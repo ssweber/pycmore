@@ -706,12 +706,10 @@ def test_the_projects_name_the_call_of_a_picture_and_of_a_font() -> None:
     assert re.match(r"Screen 1 'Test', DynamicBitmap '\w+' from picture \(Word\) at .*:\d+", tag)
     assert "Pass a Discrete tag." in tag
 
-    refused = [found for found in micro._micro_problems(screens, False) if "Bitmap" in found]  # noqa: SLF001
-    assert len(refused) == 2
-    assert all(
-        re.match(r"Screen 1 'Test', \w+ '\w+' from picture .* at .*:\d+", found)
-        for found in refused
-    )
+    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+        picture(LOGO, height=60, settings={"angle": 180})
+    turned, *_ = micro._micro_problems(hmi.screens, False)  # noqa: SLF001
+    assert re.match(r"Screen 1 'Test', StaticBitmap '\w+' from picture \"logo\" at .*:\d+", turned)
 
 
 def test_a_missing_handshake_tag_says_why_it_is_needed() -> None:

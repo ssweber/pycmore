@@ -330,7 +330,9 @@ the tags or messages of the project that they have open, run `pycmore pull plant
    Python also prints a `LayoutWarning` for it, which says what helps.
 4. Search the script for `Missing:` and `Different in the old project:`. These comments name what pycmore
    could not write.
-5. Change the script and run it again. Show the user the previews.
+5. If the old project had pictures, `write-script` saved them beside the script, with names such as
+   `line3_picture_1.png`. The script reads these files, so do not delete or rename them.
+6. Change the script and run it again. Show the user the previews.
 
 **Each run replaces that new file without asking.** If the user has changed it, for example its IP address or a
 password, a run deletes their work. Give the file another name in the `write_ea9` or `write_micro` call at the

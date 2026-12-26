@@ -1,6 +1,7 @@
 """The projects that `tests/test_simulator_micro_live.py`, `tests/test_simulator_micro_controls_live.py`,
 `tests/test_simulator_micro_words_live.py`, `tests/test_simulator_micro_alarms_live.py`,
-`tests/test_simulator_micro_dials_live.py` and `tests/test_simulator_micro_drawings_live.py` run.
+`tests/test_simulator_micro_dials_live.py`, `tests/test_simulator_micro_drawings_live.py` and
+`tests/test_simulator_micro_pictures_live.py` run.
 
 Together they have each function of `pycmore.screens` that a C-more Micro accepts. The Screen List of the simulator of
 C-more Micro shows four rows, so a project has at most four screens. The blank project for a CM5 panel has
@@ -20,6 +21,7 @@ from micro_folder import with_folder
 from pycmore import Tag, TagDataType
 from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._draw import micro_text_edges
+from pycmore.ea9._images import PictureFile, png_of
 from pycmore.ea9._schema import FRAME
 from pycmore.ea9.micro import ScreenProject, read_micro, write_micro
 from pycmore.ea9.move import move_screens
@@ -44,6 +46,8 @@ from pycmore.screens import (
     numeric_display,
     numeric_entry,
     panel,
+    picture,
+    picture_button,
     recipe_button,
     row,
     screen,
@@ -877,4 +881,79 @@ def build_drawings(size: Any = PANEL_EA3_4IN) -> Any:
                 lamp(
                     "", tag=CLAMP, look=word, name=look, width=side + 20, height=side, settings=none
                 )
+    return hmi
+
+
+PICTURES = "Pictures"
+RED, GREEN, BLUE, YELLOW = (200, 0, 0), (0, 144, 0), (0, 0, 200), (240, 240, 0)
+# The colors of the upper left, upper right, lower left and lower right quarter of each file. None is clear.
+QUARTERS: dict[str, tuple[Any, Any, Any, Any]] = {
+    "all": (RED, GREEN, BLUE, YELLOW),
+    "clear": (None, GREEN, BLUE, None),
+    "on": (GREEN, GREEN, GREEN, YELLOW),
+    "off": (RED, RED, RED, YELLOW),
+    "one": (BLUE, BLUE, YELLOW, YELLOW),
+    "two": (YELLOW, YELLOW, BLUE, BLUE),
+}
+
+
+def save_pictures(folder: Path) -> dict[str, str]:
+    """Save a file of 32 x 20 pixels for each of `QUARTERS`, and a large one, and return their paths."""
+    found = {}
+    for name, colors in [*QUARTERS.items(), ("large", QUARTERS["all"])]:
+        width, height = (96, 60) if name == "large" else (32, 20)
+        points = [
+            colors[2 * (y >= height // 2) + (x >= width // 2)]
+            for y in range(height)
+            for x in range(width)
+        ]
+        pixels = b"".join(bytes(color or (0, 0, 0)) for color in points)
+        path = folder / f"{name}.png"
+        path.write_bytes(
+            png_of(PictureFile(width, height, pixels, bytes(255 * (c is not None) for c in points)))
+        )
+        found[name] = str(path)
+    return found
+
+
+BIT, STEP = Tag("PICTURE BIT", _T.DISCRETE), Tag("PICTURE STEP", _T.UNSIGNED_INT_16)
+
+
+def build_pictures(folder: Path, size: Any = PANEL_EA3_4IN) -> Any:
+    """Return the `hmi` with pictures of files that `save_pictures` puts into *folder*.
+
+    An EA3-T6CL has only the pictures that do not need a press.
+    """
+    files = save_pictures(folder)
+    simple: Any = {"settings": {"frame": "simple"}}
+    with (
+        panel(size, PLANT_LIGHT, tags=[BIT, STEP]) as hmi,
+        screen(2, PICTURES, title_bar=False),
+    ):
+        picture(files["all"], at=(8, 8, 32, 20), name="Own")
+        picture(files["all"], at=(48, 8, 64, 40), name="Twice")
+        picture(files["all"], at=(120, 8, 60, 60), name="High")
+        picture(files["large"], at=(188, 8, 48, 30), name="Less")
+        picture(files["clear"], at=(244, 8, 32, 20), name="Clear")
+        picture(
+            tag=BIT, on=files["on"], off=files["off"], at=(8, 80, 76, 60), name="Lamp", **simple
+        )
+        picture(files["all"], at=(92, 80, 32, 20), visible=BIT, name="Seen")
+        picture_button(
+            tag=BIT,
+            on=files["on"],
+            off=files["off"],
+            action="toggle",
+            label="Go",
+            at=(132, 80, 80, 90),
+            name="Button",
+        )
+        if size != PANEL_EA3_6IN:
+            picture(
+                tag=STEP,
+                states={1: files["one"], 3: files["two"]},
+                at=(300, 8, 32, 20),
+                name="States",
+            )
+            up_down("", tag=STEP, step=1, at=(300, 100, 140, 80), name="Step")
     return hmi

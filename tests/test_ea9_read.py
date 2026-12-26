@@ -18,9 +18,11 @@ import pytest
 
 from pycmore import Tag, TagDataType
 from pycmore.ea9._code import code
-from pycmore.ea9._container import format_container, parse_container
+from pycmore.ea9._container import EA9, MICRO, format_container, parse_container
+from pycmore.ea9._convert import screen_pictures
 from pycmore.ea9._ea9_defaults import _OPERATE, _default, ea9_defaults, without_calculated
 from pycmore.ea9._fonts import Font
+from pycmore.ea9._images import read_images
 from pycmore.ea9._object import StyledObject, get_field, with_fields
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
 from pycmore.ea9._schema import Each, Flag, One, OnOff
@@ -76,7 +78,7 @@ def test_the_objects_set_each_field_to_a_value_of_its_own(name: str) -> None:
     objects = [obj for obj in page.objects if isinstance(obj, StyledObject)]
     assert len(objects) == ea9_fields.VARIANTS
     patterns = []
-    for prop in CLASSES[name].SETTINGS:
+    for prop in ea9_fields.settings(CLASSES[name]):
         values = [get_field(obj, prop.path) for obj in objects]
         assert None not in values, prop.path
         if isinstance(prop.rule, Flag | OnOff):
@@ -108,7 +110,7 @@ def _differences(new: ScreenProject) -> Iterator[tuple[str, str, object, object]
             assert type(read) is type(obj)
             assert (read.name, read.rect, read.extra) == (obj.name, obj.rect, ())
             assert getattr(read, "recipes", None) == getattr(obj, "recipes", None)
-            for prop in obj.SETTINGS:
+            for prop in ea9_fields.settings(type(obj)):
                 value = get_field(read, prop.path)
                 value = _default(type(read), prop.path) if value is None else value
                 # The editor or the reader drops some values that have no effect. `losses` then has a note.
@@ -161,7 +163,7 @@ def test_a_script_needs_few_trials_to_keep_the_valid_settings(
         return trial(self, *args)
 
     monkeypatch.setattr(_Writer, "trial", counted)
-    writer = _Writer(saved, {page.number for page in saved.screens})
+    writer = _Writer(saved, {page.number for page in saved.screens}, Path("screens.py"))
     script = writer.script()
     assert script.problems == ()  # `write_ea9` accepts the new project.
     items = [item for page in writer.pages for item in page.items]
@@ -434,6 +436,39 @@ def test_the_character_set_that_an_import_gives_a_font_is_no_loss(
     assert (new.screens, new.losses) == (old.screens, old.losses)
     assert [get_field(o, "content.font") for o in new.screens[0].objects[-1:]] == [font]
     write_ea9(tmp_path / "c.eap9", new.screens, new.tags)
+
+
+@windows
+@pytest.mark.filterwarnings("ignore::pycmore.screens.LayoutWarning")
+@pytest.mark.parametrize("form", [EA9, MICRO], ids=["eap9", "mgp"])
+def test_a_picture_that_pycmore_cannot_read_leaves_the_others_alone(
+    tmp_path: Path, form: Any
+) -> None:
+    source = FIXTURE.parents[2] / "cmore-micro" / "v4.51" / "pictures.mgp"
+    if form == EA9:
+        source = tmp_path / "every.eap9"
+        write_ea9(source, *ea9_fields.every_type(tmp_path))
+    container = parse_container(source.read_bytes(), form)
+    section = container.sections[3]
+    assert section is not None
+    head, old, unread = read_images(section, form)
+    first = next(iter(old))
+    # Byte 16 of the header of a picture is its compression. The first header follows a number and a size.
+    at = len(head) + 2 + 6 + 16
+    damaged = section[:at] + b"\x01" + section[at + 1 :]
+    assert unread == {} and read_images(damaged, form)[1] == {
+        n: picture for n, picture in old.items() if n != first
+    }
+    sections = (*container.sections[:3], damaged, *container.sections[4:])
+    path = tmp_path / f"damaged{source.suffix}"
+    path.write_bytes(format_container(replace(container, sections=sections), form))
+    new, before = read_project(path), read_project(source)
+    (loss,) = (loss for loss in new.losses if loss.kind == "Picture" and not loss.note)
+    assert (loss.name, loss.screen) == (f"<{first}>", None)
+    assert loss.reason.startswith("pycmore cannot read it. The picture has the compression 1.")
+    lost = {picture for s in before.screens for picture in screen_pictures(s)}
+    lost -= {picture for s in new.screens for picture in screen_pictures(s)}
+    assert lost <= {old[first]}
 
 
 @windows

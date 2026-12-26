@@ -504,10 +504,10 @@ def _styled(obj: StyledObject, theme: Theme, role: str) -> StyledObject:
     On a C-more Micro, a button cannot have the frame ``none``, so it gets ``simple``. `panel` warns. A text
     from a tag gets a KOYO font there. The theme sets nothing that the type does not have there.
     """
-    styled = theme.style(obj, role)
     if not _blocks.is_micro():
-        return styled
-    styled = replace(with_micro_look(styled, obj), micro=True)
+        return theme.style(obj, role)
+    obj = replace(obj, micro=True)
+    styled = with_micro_look(theme.style(obj, role), obj)
     if styled.frame is None:
         return styled
     return replace(styled, frame=nearest_frame(FRAME.held(styled.frame), type(styled)))

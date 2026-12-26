@@ -2007,9 +2007,16 @@ def cmd_write_script(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any]
     source, target = Path(args.project), Path(args.python)
     if target.suffix.lower() != ".py":
         raise Failure(EXIT_REFUSED, "target", f"{target} does not end in .py.")
+    exists = Failure(
+        EXIT_REFUSED,
+        "exists",
+        f"{target} exists already, and it can have your changes. Pass another name, or --force to replace it.",
+    )
+    if target.exists() and not args.force:
+        raise exists
     try:
         project = read_project(source)
-        script = made_script(project, exact=args.exact)
+        script = made_script(project, exact=args.exact, target=target)
     except OSError as err:
         raise Failure(
             EXIT_REFUSED,
@@ -2019,16 +2026,19 @@ def cmd_write_script(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any]
     except (ValueError, RuntimeError) as err:
         raise Failure(EXIT_REFUSED, "source", str(err)) from err
     try:
+        script.save_pictures()
+    except OSError as err:
+        raise Failure(
+            EXIT_REFUSED,
+            "target",
+            f"pycmore could not write the pictures beside {target}: {err.strerror or err}.",
+        ) from err
+    try:
         # Mode x never replaces a file, also not one that somebody saved just now.
         with target.open("w" if args.force else "x", encoding="utf-8", newline="\n") as file:
             file.write(script.text)
     except FileExistsError as err:
-        raise Failure(
-            EXIT_REFUSED,
-            "exists",
-            f"{target} exists already, and it can have your changes. Pass another name, or --force to "
-            "replace it.",
-        ) from err
+        raise exists from err
     except OSError as err:
         raise Failure(
             EXIT_REFUSED, "target", f"pycmore could not write {target}: {err.strerror or err}."
@@ -2047,8 +2057,11 @@ def cmd_write_script(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any]
         "missing": missing,
         "problems": list(problems),
         "path": str(target),
+        "pictures": [str(path) for path in script.pictures],
     }
     lines = [f"Wrote {target} with {_number(len(project.screens), 'screen')} of {source.name}."]
+    if script.pictures:
+        lines.append(f"Saved {_number(len(script.pictures), 'picture')} beside it.")
     if missing:
         lines.append(
             f"{_number(missing, 'object')} of the project {'is' if missing == 1 else 'are'} missing. "

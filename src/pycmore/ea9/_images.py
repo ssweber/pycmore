@@ -1,15 +1,18 @@
-"""The pictures of a project, in the fourth section of an `.eap9` file, and files with pictures.
+"""The pictures of a project, in the fourth section of an `.eap9` or `.mgp` file, and files with pictures.
 
 The section starts with `EA-IMG  `. At byte 60 is the number of pictures, as a 16-bit number. Each
 picture is a 16-bit number, a 32-bit size and that many bytes. The bytes are a Windows bitmap
 without its file header, a "DIB": a header of 40 bytes, then masks or a palette, then the rows from
-the bottom to the top. Four zero bytes follow the last picture.
+the bottom to the top. In an `.eap9` file, four zero bytes follow the last picture. In an `.mgp` file of C-more
+Micro, nothing does.
 
 The samples of the EA9 editor have these four forms. None is compressed.
 
 - 24 bits: 12 zero bytes, then blue, green and red for each pixel. pycmore writes only this form.
 - 32 bits: three masks of 4 bytes, then blue, green, red and 255 for each pixel.
 - 8 bits and 4 bits: a palette of 256 or 16 colors, then the number of a color for each pixel.
+
+The samples of C-more Micro have the first form, and one with 1 bit and a palette of 2 colors.
 
 The section has no names of files. An object refers to a picture with a text such as `<4>`, the
 number of the picture. Objects that show the same picture have the same number. A picture has no
@@ -22,23 +25,30 @@ import base64
 import struct
 import zlib
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import accumulate, chain, pairwise
 from typing import NamedTuple
 
+from ._container import EA9, Format
 from ._values import shown
 
 Color = tuple[int, int, int]
 """Red, green and blue, each 0 to 255."""
+
+held_files: ContextVar[Mapping[str, PictureFile] | None] = ContextVar("held_files", default=None)
+"""The files that `picture` finds here by their path, before it looks on the disk.
+
+`write_script` runs its calls with the pictures of a project, and has not saved their files yet.
+"""
 
 MAX_SIDE = 2048
 """The most pixels of a side of a picture. The limit is pycmore's. The largest panel has 1920 x 1080."""
 
 _SECTION = b"EA-IMG  "
 _COUNT = 60  # The offset of the number of pictures.
-_END = bytes(4)
 # C-more 9.03 leaves out a picture with the number 1 without a message, and its objects show
 # nothing. The lowest number in the samples is 2.
 _FIRST = 2
@@ -185,8 +195,13 @@ class ImageSection:
                 raise ValueError(f"Two pictures have the number {number}.")
 
 
-def parse_images(data: bytes) -> ImageSection:
-    """Return the pictures of the section *data*.
+def parse_images(
+    data: bytes, form: Format = EA9, unread: dict[int, str] | None = None
+) -> ImageSection:
+    """Return the pictures of the section *data* of a file with the format *form*.
+
+    If *unread* is a dictionary, a picture that pycmore cannot read goes there: its number, and the reason. The
+    result then does not have it.
 
     Raises:
         TypeError: *data* is not bytes.
@@ -206,26 +221,51 @@ def parse_images(data: bytes) -> ImageSection:
         pos += 6
         if size > len(data) - pos:
             raise ValueError(f"byte {pos}: picture {number} ends past the end of the section.")
-        pictures.append(StoredPicture(number, data[pos : pos + size]))
+        try:
+            pictures.append(StoredPicture(number, data[pos : pos + size]))
+        except ValueError as error:
+            if unread is None:
+                raise
+            unread[number] = str(error)
         pos += size
-    if data[pos:] != _END:
+    if data[pos:] != form.after_pictures:
+        known = "four zero bytes there" if form.after_pictures else "a file with nothing there"
         raise ValueError(
-            f"byte {pos}: {len(data) - pos} bytes follow the last picture. pycmore knows only "
-            "four zero bytes there."
+            f"byte {pos}: {len(data) - pos} bytes follow the last picture. pycmore knows only {known}."
         )
     return ImageSection(data[:_COUNT], tuple(pictures))
 
 
-def format_images(section: ImageSection) -> bytes:
-    """Return the bytes of *section*."""
+def read_images(data: bytes, form: Format) -> tuple[bytes, dict[int, Picture], dict[int, str]]:
+    """Return the head of the section *data*, its pictures by number, and why pycmore cannot read the others.
+
+    Raises:
+        ValueError: As for `parse_images`, but not for a single picture.
+    """
+    unread: dict[int, str] = {}
+    section, pictures = parse_images(data, form, unread), {}
+    for item in section.pictures:
+        try:
+            pictures[item.number] = item.picture()
+        except ValueError as error:
+            unread[item.number] = str(error)
+    return section.head, pictures, unread
+
+
+def format_images(section: ImageSection, form: Format = EA9) -> bytes:
+    """Return the bytes of *section* for a file with the format *form*."""
     parts = [section.head, struct.pack("<H", len(section.pictures))]
     for item in section.pictures:
         parts += [struct.pack("<HI", item.number, len(item.dib)), item.dib]
-    return b"".join([*parts, _END])
+    return b"".join([*parts, form.after_pictures])
 
 
-def add_pictures(data: bytes, pictures: Iterable[Picture]) -> tuple[bytes, dict[Picture, int]]:
+def add_pictures(
+    data: bytes, pictures: Iterable[Picture], form: Format = EA9
+) -> tuple[bytes, dict[Picture, int]]:
     """Return the section *data* with each picture of *pictures*, and the number of each.
+
+    *form* is the format of the file that has the section.
 
     If two pictures have the same size and the same pixels, the section has them one time. This
     is also true of a picture that is in *data* already, if its bytes are those that pycmore
@@ -238,7 +278,7 @@ def add_pictures(data: bytes, pictures: Iterable[Picture]) -> tuple[bytes, dict[
         TypeError: *data* is not bytes, or an item of *pictures* is not a `Picture`.
         ValueError: *data* is not a section that pycmore can read, or no number is free.
     """
-    section = parse_images(data)
+    section = parse_images(data, form)
     stored = list(section.pictures)
     known = {item.dib: item.number for item in reversed(stored) if item.number >= _FIRST}
     used = {item.number for item in stored}
@@ -258,7 +298,7 @@ def add_pictures(data: bytes, pictures: Iterable[Picture]) -> tuple[bytes, dict[
             stored.append(StoredPicture(number, dib))
             known[dib] = number
         numbers[picture] = known[dib]
-    return format_images(ImageSection(section.head, tuple(stored))), numbers
+    return format_images(ImageSection(section.head, tuple(stored)), form), numbers
 
 
 def color_number(color: Color) -> int:
@@ -284,19 +324,38 @@ def data_address(picture: Picture) -> str:
         b"\0" + b"".join(color + (b"\0" if color == clear else b"\xff") for color in row)
         for row in rows
     )
+    data = _png(width, height, 6, b"".join(lines))
+    return f"data:image/png;base64,{base64.b64encode(data).decode('ascii')}"
+
+
+def _png(width: int, height: int, kind: int, lines: bytes) -> bytes:
+    """Return a PNG of the color type *kind*. *lines* has a zero byte before the pixels of each row."""
     chunks = (
-        (b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)),
-        (b"IDAT", zlib.compress(b"".join(lines))),
+        (b"IHDR", struct.pack(">IIBBBBB", width, height, 8, kind, 0, 0, 0)),
+        (b"IDAT", zlib.compress(lines)),
         (b"IEND", b""),
     )
-    data = _PNG + b"".join(
+    return _PNG + b"".join(
         struct.pack(">I", len(content))
-        + kind
+        + name
         + content
-        + struct.pack(">I", zlib.crc32(kind + content))
-        for kind, content in chunks
+        + struct.pack(">I", zlib.crc32(name + content))
+        for name, content in chunks
     )
-    return f"data:image/png;base64,{base64.b64encode(data).decode('ascii')}"
+
+
+def png_of(file: PictureFile) -> bytes:
+    """Return the bytes of a PNG file with the pixels of *file*. `decode_file` does the reverse."""
+    pixels, step = file.pixels, 3
+    if file.alpha is not None:
+        mixed, step = bytearray(4 * file.width * file.height), 4
+        for part in range(3):
+            mixed[part::4] = pixels[part::3]
+        mixed[3::4] = file.alpha
+        pixels = bytes(mixed)
+    size = step * file.width
+    lines = b"".join(b"\0" + pixels[at : at + size] for at in range(0, len(pixels), size))
+    return _png(file.width, file.height, 6 if step == 4 else 2, lines)
 
 
 def drawn_size(
@@ -328,6 +387,37 @@ def drawn_size(
         return max(1, height * across // down), height
     scale = min(width / picture.width, height / picture.height)
     return max(1, round(picture.width * scale)), max(1, round(picture.height * scale))
+
+
+def resampled(picture: Picture, width: int, height: int) -> Picture:
+    """Return *picture* at the size *width* x *height*. Each pixel keeps a color of *picture*, as in C-more Micro."""
+    if (width, height) == (picture.width, picture.height):
+        return picture
+    columns = [3 * (x * picture.width // width) for x in range(width)]
+    size, rows = 3 * picture.width, []
+    for y in range(height):
+        start = y * picture.height // height * size
+        row = picture.pixels[start : start + size]
+        rows.append(b"".join([row[at : at + 3] for at in columns]))
+    return Picture(width, height, b"".join(rows), picture.transparent)
+
+
+def placed(picture: Picture, width: int, height: int, at: tuple[int, int]) -> PictureFile:
+    """Return an area of *width* x *height* pixels with *picture* at the point *at*, which can be negative.
+
+    The rest of the area is clear, and so are the pixels with the color `Picture.transparent`.
+    """
+    left, top = at
+    clear = None if picture.transparent is None else bytes(picture.transparent)
+    pixels, alpha = bytearray(3 * width * height), bytearray(width * height)
+    for y in range(max(0, top), min(height, top + picture.height)):
+        for x in range(max(0, left), min(width, left + picture.width)):
+            start = 3 * ((y - top) * picture.width + x - left)
+            color = picture.pixels[start : start + 3]
+            if color != clear:
+                here = y * width + x
+                pixels[3 * here : 3 * here + 3], alpha[here] = color, 255
+    return PictureFile(width, height, bytes(pixels), None if 0 not in alpha else bytes(alpha))
 
 
 # ---------------------------------------------------------------- DIB and BMP
@@ -713,6 +803,12 @@ class PictureFile:
             for part, value in enumerate(clear)
         )
         return Picture(width, height, _joined(*planes), clear)
+
+    def resized(self, width: int, height: int) -> PictureFile:
+        """Return the file at another size. Each pixel is the mean of the area that it covers."""
+        if (width, height) == (self.width, self.height):
+            return self
+        return PictureFile(width, height, *_resized(self, width, height))
 
 
 def enlarged(file: PictureFile, times: int) -> PictureFile:

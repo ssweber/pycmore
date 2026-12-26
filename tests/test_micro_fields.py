@@ -35,6 +35,7 @@ from pycmore.ea9._records import parse_project
 from pycmore.ea9._schema import LabelPosition
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.meters import AnalogMeter, BarMeter
+from pycmore.ea9.kinds.pictures import _Bitmap
 from pycmore.ea9.micro import MICRO, read_micro, write_micro
 
 from . import micro_candidates as candidates
@@ -105,6 +106,7 @@ SAME_NUMBER: dict[str, set[frozenset[str]]] = {
     "TD Full": {_LABEL},
     # Other objects of this type have each of the 40 styles, so a swap shows in them.
     "GL Full": {_LABEL | {"object_style"}},
+    "BB Full": {_LABEL},
 }
 
 
@@ -158,9 +160,20 @@ def _written(folder: Path, name: str) -> Path:
         ("texts", []),
         ("alarms", []),
         ("dials", [("BM Full", "0x225d"), ("AM Full", "0x225d"), ("BM Up", "0x2674")]),
+        ("pictures", []),
         ("drawings", [("GL Label", "0x21fb"), ("GL POWER", "0x2674")]),
     ],
-    ids=["fields", "selectors", "controls", "words", "texts", "alarms", "dials", "drawings"],
+    ids=[
+        "fields",
+        "selectors",
+        "controls",
+        "words",
+        "texts",
+        "alarms",
+        "dials",
+        "pictures",
+        "drawings",
+    ],
 )
 def test_no_value_is_a_default_of_ea1_pgm(
     tmp_path: Path, name: str, defaults: list[tuple[str, str]]
@@ -172,6 +185,22 @@ def test_no_value_is_a_default_of_ea1_pgm(
     # can be only 0.
     sources = {"0x2322", "0x2325", "0x2328", "0x232b"}
     dials = {obj.name for obj in fields.objects() if isinstance(obj, BarMeter | AnalogMeter)}
+    if name == "pictures":
+        # Each of these defaults has another value in another object. So a flag that `read_micro` puts in the
+        # field of another flag shows there.
+        found = [
+            (settings["type"], key, settings)
+            for objects in project.values()
+            for name, settings in objects.items()
+            if name
+            for key in settings
+        ]
+        values: dict[tuple[str, str], set[str]] = {}
+        for kind, key, settings in found:
+            values.setdefault((kind, key), set()).add(str(settings[key]))
+        usual = {(kind, key) for kind, key, each in found if candidates._is_default(key, each)}
+        assert usual and all(len(values[each]) > 1 for each in usual)
+        return
     assert [
         (name, key)
         for objects in project.values()
@@ -227,6 +256,8 @@ def test_each_setting_is_in_its_field(tmp_path: Path, name: str, source: Any) ->
                 expected, found = get_field(own, prop.path), get_field(obj, prop.path)
                 if expected is None and found in ADDED:
                     continue
+                if expected is None and found is False and isinstance(own, _Bitmap):
+                    continue  # `write_micro` writes these flags also if they are off.
                 if source is _fixture and expected is LabelPosition.TOP:
                     # EA1-PGM leaves out this default.
                     expected = None

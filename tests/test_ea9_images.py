@@ -14,6 +14,7 @@ from dataclasses import replace
 import pytest
 
 from pycmore.ea9 import _images
+from pycmore.ea9._container import MICRO
 from pycmore.ea9._images import (
     MAX_SIDE,
     ImageSection,
@@ -28,6 +29,9 @@ from pycmore.ea9._images import (
     drawn_size,
     format_images,
     parse_images,
+    placed,
+    png_of,
+    resampled,
 )
 
 HEAD = b"EA-IMG  \0\0\x34\x06" + bytes(4) + b"\x09" + bytes(36) + bytes(range(1, 8))
@@ -154,6 +158,17 @@ def test_a_stored_picture_can_be_larger_than_the_limit() -> None:
     assert format_images(parse_images(data)) == data
     with pytest.raises(ValueError, match="A side must have 1 to 2048"):
         parse_images(data).pictures[0].picture()
+
+
+def test_the_section_of_a_micro_ends_after_the_last_picture() -> None:
+    data = section((4, DIB_24), end=b"")
+    stored = parse_images(data, MICRO)
+    assert [item.number for item in stored.pictures] == [4]
+    assert format_images(stored, MICRO) == data
+    with pytest.raises(ValueError):
+        parse_images(data)
+    with pytest.raises(ValueError):
+        parse_images(section((4, DIB_24)), MICRO)
 
 
 def test_a_section_must_be_bytes() -> None:
@@ -658,6 +673,31 @@ def test_a_clear_pixel_gives_no_color_to_a_reduced_picture() -> None:
     assert file.on((0, 0, 100), (2, 1)) == Picture(
         2, 1, flat((100, 0, 50), (255, 0, 255)), (255, 0, 255)
     )
+
+
+def test_a_resampled_picture_copies_whole_pixels() -> None:
+    assert resampled(SMALL, 3, 2) == SMALL
+    rows = [[COLORS[3 * y + x] for x in (0, 0, 1, 1, 2, 2)] for y in (0, 0, 1, 1)]
+    assert resampled(SMALL, 6, 4).pixels == bytes(p for row in rows for color in row for p in color)
+
+
+def test_a_placed_picture_is_cut_or_gets_clear_pixels() -> None:
+    clear = replace(SMALL, transparent=COLORS[4])
+    larger = placed(clear, 5, 3, (1, 1))
+    assert (larger.width, larger.height) == (5, 3)
+    # The pixel in the middle of the second row of SMALL has the transparent color.
+    assert larger.alpha == bytes((0, 0, 0, 0, 0, 0, 255, 255, 255, 0, 0, 255, 0, 255, 0))
+    assert larger.pixels[3 * 6 : 3 * 9] == SMALL.pixels[:9]
+    cut = placed(SMALL, 2, 1, (-1, -1))
+    assert cut.pixels == bytes((*COLORS[4], *COLORS[5]))
+
+
+@pytest.mark.parametrize("alpha", [None, bytes((0, 255, 255, 0, 255, 255))])
+def test_a_png_of_a_file_has_its_pixels(alpha: bytes | None) -> None:
+    file = PictureFile(3, 2, SMALL.pixels, alpha)
+    found = decode_file(png_of(file))
+    assert (found.width, found.height, found.alpha) == (3, 2, alpha)
+    assert found.pixels == file.pixels
 
 
 def test_the_data_address_holds_the_picture() -> None:

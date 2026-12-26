@@ -28,9 +28,10 @@ from ._blocks import LayoutWarning
 from ._click import PLC_DEVICE
 from ._click import Click as Device
 from ._container import MICRO, Container, format_container, parse_container
-from ._convert import _object
+from ._convert import _object, screen_pictures
 from ._ea9_defaults import without_calculated
 from ._fonts import MICRO_FONTS, _entry_font, _read_list
+from ._images import Picture, parse_images, read_images
 from ._micro import (
     BEHIND,
     COLOR_PANELS,
@@ -79,7 +80,7 @@ from ._panels import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from ._program import PROGRAMS, Program
 from ._records import ObjectRecord, ProjectRecord, ScreenRecord, parse_project
 from ._rect import Rect
-from ._schema import FontRef, Names, TagRef
+from ._schema import Each, FontRef, Names, PictureRef, TagRef
 from ._source import tag_database
 from ._values import character_problem, shown, some_of
 from .kinds import CLASSES
@@ -243,8 +244,9 @@ def read_micro(path: str | Path) -> ScreenProject:
     the name from the file, such as ``TxScrollText``. The objects of a group are on the screen without the
     group.
 
-    `losses` also names what the project has besides screens, tags, messages and alarms, such as pictures, and
-    a tag that pycmore cannot hold. It does not name these, because they say nothing about the project:
+    `losses` also names what the project has besides screens, tags, messages and alarms, a picture that no object
+    shows, and a tag that pycmore cannot hold. It does not name these, because they say nothing about the
+    project:
 
     - The area inside the frame of an object, which EA1-PGM calculates.
     - The position of a control among the others, if the order is that of the screen. `write_micro`
@@ -290,6 +292,8 @@ def read_micro(path: str | Path) -> ScreenProject:
     sections, blank = list(project.sections), list(_base(click or "serial").sections)
     alarms, found = _read_alarms(sections, blank, tag_names, tags)
     losses += found
+    pictures, found = _read_pictures(sections, blank)
+    losses += found
     losses += _section_losses(sections, blank)
     losses += table_losses(counts)
 
@@ -302,8 +306,12 @@ def read_micro(path: str | Path) -> ScreenProject:
         (size for size in _NAMED_PANELS.values() if (size.width, size.height) == (width, height)),
         PanelSize(width, height, micro=True),
     )
-    screens, found = read_pages(project, tags, {"tags": tag_names, "pictures": {}}, panel)
+    screens, found = read_pages(project, tags, {"tags": tag_names, "pictures": pictures}, panel)
     losses += found
+    shown = {picture for screen in screens for picture in screen_pictures(screen)}
+    for number in (n for n, picture in pictures.items() if picture not in shown):
+        reason = "No object that pycmore can read shows it, so it is not in the screens."
+        losses.append(Loss(None, "Picture", f"<{number}>", reason, note=True))
     model = COLOR_PANELS.get(panel_type)
     return ScreenProject(
         panel, click, screens, tags, tuple(losses), model, messages, path=path, alarms=alarms
@@ -520,6 +528,31 @@ def _read_alarms(
     return read.alarms, losses
 
 
+def _read_pictures(
+    sections: list[bytes | None], blank: list[bytes | None]
+) -> tuple[dict[int, Picture], list[Loss]]:
+    """Return the pictures in *sections* by number, and the losses. Remove them from *sections* and *blank*.
+
+    *blank* are the sections of a blank project. If pycmore cannot read the section, both stay as they are.
+    """
+    own, base = sections[_PICTURES], blank[_PICTURES]
+    assert own is not None and base is not None  # Every project has it.
+    try:
+        head, pictures, unread = read_images(own, MICRO)
+    except ValueError:
+        return {}, []  # `_section_losses` names the section.
+    sections[_PICTURES], blank[_PICTURES] = head, parse_images(base, MICRO).head
+    return pictures, picture_losses(unread)
+
+
+def picture_losses(unread: Mapping[int, str]) -> list[Loss]:
+    """Return a loss for each picture that `read_images` could not read."""
+    return [
+        Loss(None, "Picture", f"<{number}>", f"pycmore cannot read it. {reason}")
+        for number, reason in unread.items()
+    ]
+
+
 def _section_losses(
     sections: Sequence[bytes | None], base: Sequence[bytes | None]
 ) -> Iterator[Loss]:
@@ -721,6 +754,8 @@ def _read_object(
                 reason = f"The font is {unread_fonts[value]}, and pycmore cannot write it."
         elif isinstance(rule, TagRef):
             reason = "The project has no tag with this number, or pycmore cannot use its name."
+        elif isinstance(rule.rule if isinstance(rule, Each) else rule, PictureRef):
+            reason = "The project has no picture with this number, or pycmore cannot read it."
         if rule is not None and value != get_field(obj, paths[item.id]):
             kept.append(unread(item.id, value, reason))
         losses.append(loss(item.id, value, f"{reason} It is in extra, and {writer} refuses it."))
@@ -811,8 +846,8 @@ def write_micro(
       panel does with them.
     - An object that covers another one, unless it has a ``visible=`` that the other one does not have. EA1-PGM
       warns that overlapping objects may not work on the panel. So you get a warning if both can show at the
-      same time. A shape without a fill or a condition, such as the frame of a `group`, may lie behind any
-      object.
+      same time. A shape without a fill, such as the frame of a `group`, and a `picture` of one file may lie
+      behind any object, if they have no ``visible=``.
     - A screen without a title, or with a title of more than 32 characters.
     - A tag name of more than 40 characters, and a string tag for more than 40 characters.
     - More than 2046 tags that a screen or an alarm uses.

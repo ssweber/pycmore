@@ -20,6 +20,7 @@ from pycmore.ea9._container import MICRO, parse_container
 from pycmore.ea9._convert import _all_names, _object_record
 from pycmore.ea9._draw import hex_color
 from pycmore.ea9._fonts import MICRO_FONTS, Font, _read_list
+from pycmore.ea9._images import Picture
 from pycmore.ea9._object import ProjectContents, StyledObject, Visibility
 from pycmore.ea9._records import (
     ObjectRecord,
@@ -29,7 +30,7 @@ from pycmore.ea9._records import (
     parse_project,
 )
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import ButtonAction, Condition, FrameName, Maps, SoundType
+from pycmore.ea9._schema import Alignment, ButtonAction, Condition, FrameName, Maps, SoundType
 from pycmore.ea9.build import (
     PANEL_4IN,
     PANEL_7IN,
@@ -55,6 +56,7 @@ from pycmore.ea9.build import (
     text,
 )
 from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.kinds.pictures import AnimationBitmap, StaticBitmap
 from pycmore.ea9.kinds.shapes import Circle, Line, LineStyle, Rectangle
 from pycmore.ea9.kinds.up_downs import IncDecValue
 from pycmore.ea9.micro import read_micro, write_micro
@@ -552,11 +554,6 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "recipe_table_button": partial(
         build.recipe_table_button, "S", sheet="S", recipes={"R": {"W": 1}}
     ),
-    "picture of a file": partial(build.picture, FILES[0]),
-    "picture with a condition": partial(build.picture, FILES[0], visible="BIT"),
-    "picture for a bit": partial(build.picture, tag="BIT", on=FILES[0], off=FILES[1]),
-    "picture for a number": partial(build.picture, tag="W", states={0: FILES[0]}),
-    "picture_button": partial(build.picture_button, FILES[0], tag="BIT"),
     "valve": partial(build.valve, "S", opened="BIT", closed="B"),
 }
 
@@ -572,12 +569,27 @@ def test_each_function_and_type_without_a_row_is_tested() -> None:
     missing = {
         name
         for name, kind in KINDS.items()
-        if not {cls.__name__ for cls in kind.classes} <= _micro.TYPES.keys()
+        if not {cls.__name__ for cls in kind.classes} <= {*_micro.TYPES, "AnimationBitmap"}
     }
     assert missing == {name.partition(" ")[0] for name in WITHOUT_A_ROW}
     types = {type(_on_another_panel(add)).__name__ for add in WITHOUT_A_ROW.values()}
-    # tests/test_ea9_popup_windows.py has the test of `popup`, which is a block.
-    assert types | {"ShowPopupWindow"} == CLASSES.keys() - _micro.TYPES.keys()
+    # tests/test_ea9_popup_windows.py has the test of `popup`, which is a block. The next test has the picture.
+    others = {"ShowPopupWindow", "AnimationBitmap"}
+    assert types | others == CLASSES.keys() - _micro.TYPES.keys()
+
+
+def test_a_picture_with_a_condition_has_another_type_than_on_a_cm5() -> None:
+    def add() -> None:
+        build.picture(FILES[0], visible="BIT")
+
+    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
+        add()
+    assert isinstance(hmi.screens[0].objects[-1], StaticBitmap)
+    obj = _on_another_panel(add)
+    assert isinstance(obj, AnimationBitmap)
+    (problem,) = _refused(replace(obj, rect=RECT), tags=[BIT])
+    assert "pycmore cannot write a" in problem
+    assert problem.endswith("AnimationBitmap for C-more Micro. Use a StaticBitmap instead.")
 
 
 @pytest.mark.parametrize("name", WITHOUT_A_ROW)
@@ -790,8 +802,8 @@ def test_two_objects_that_overlap_are_refused() -> None:
     (problem,) = _named([lower, upper])
     assert problem == (
         "StaticText 'Under': it lies behind ChangeScreen 'Go'. On a C-more Micro, an object may cover "
-        "another one only if it has a visible= that the other one does not have, or if the other one is a "
-        "shape without a fill or a condition. Move one of them."
+        "another one only if it has a visible= that the other one does not have, or if the other one has no "
+        "visible= and is a shape without a fill or a picture that does not change. Move one of them."
     )
     # A shape may not hide a control.
     (problem,) = _named([upper, Rectangle("BX", RECT)])
@@ -876,7 +888,75 @@ def test_a_shape_may_lie_behind_other_objects(tmp_path: Path, shape: Any) -> Non
 def test_a_shape_with_a_condition_or_a_fill_may_not_lie_behind(shape: Any, advice: str) -> None:
     (problem,) = _named([shape, CHANGE], [Tag("DS SIGNED", T.SIGNED_INT_16)])
     assert problem.startswith(f"{type(shape).__name__} 'BX': it lies behind ChangeScreen 'Go'.")
-    assert problem.endswith(f"is a shape without a fill or a condition. {advice}")
+    assert problem.endswith(
+        f"is a shape without a fill or a picture that does not change. {advice}"
+    )
+
+
+def _picture_at_the_button(**options: Any) -> None:
+    build.picture(at=(10, 10, 100, 100), **options)
+    build.button("Go", tag="BIT", at=(20, 20, 60, 60))
+
+
+def test_only_a_picture_that_does_not_change_may_lie_behind() -> None:
+    _screen(lambda: _picture_at_the_button(file=FILES[0]))
+    for options in (
+        {"file": FILES[0], "visible": "BIT"},
+        {"tag": "BIT", "on": FILES[0], "off": FILES[1]},
+        {"tag": "W", "states": {0: FILES[0]}},
+    ):
+        (problem,) = _problems(lambda options=options: _picture_at_the_button(**options))
+        assert "a picture that does not change" in problem
+
+
+def test_a_micro_shows_at_most_16_pictures_in_one_object() -> None:
+    def add(count: int) -> None:
+        build.picture(tag="W", states=dict.fromkeys(range(count), FILES[0]))
+
+    _screen(lambda: add(16))
+    (problem,) = _problems(lambda: add(17))
+    assert "C-more Micro shows at most 16 pictures in one object. Use a second object" in problem
+
+
+@pytest.mark.parametrize(
+    ("old", "changed", "note"),
+    [
+        (
+            {"keep_ratio": True, "stretch": False},
+            {"stretch": True},
+            ("stretch", False, "C-more Micro then stretches the picture too."),
+        ),
+        (
+            {"stretch": True, "alignment": Alignment.TOP_LEFT},
+            {"alignment": None},
+            ("alignment", Alignment.TOP_LEFT, "It has no effect, because C-more puts a picture"),
+        ),
+        (
+            {"transparent": False, "transparent_color": (1, 2, 3)},
+            {"transparent_color": None},
+            ("transparent_color", (1, 2, 3), "It has no effect, because transparent is not True."),
+        ),
+        # `MicroType.defaults` has the white, not the file.
+        (
+            {"transparent": False, "transparent_color": (255, 255, 255)},
+            {"transparent_color": None},
+            None,
+        ),
+    ],
+)
+def test_a_setting_of_a_picture_that_changes_nothing_is_a_note(
+    old: dict[str, Any], changed: dict[str, Any], note: Any
+) -> None:
+    obj = StaticBitmap("P", RECT, picture=Picture(1, 1, bytes(3)), micro=True, **old)
+    new, notes = obj.as_read(ProjectContents({}, {1}, micro=True))
+    assert new == replace(obj, **changed)
+    assert [(path, value) for path, value, _ in notes] == ([note[:2]] if note else [])
+    assert not note or notes[0][2].startswith(note[2])
+
+
+def test_a_picture_cannot_be_turned() -> None:
+    (problem,) = _problems(lambda: build.picture(FILES[0], settings={"angle": 180}))
+    assert "Turn the picture in its file." in problem
 
 
 @windows

@@ -18,6 +18,7 @@ from pycmore.ea9._click import PLC_DEVICE
 from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._draw import text_edges, text_lines, text_room
 from pycmore.ea9._fonts import Font, stored_font
+from pycmore.ea9._images import Picture, parse_images
 from pycmore.ea9._micro import (
     _DATATYPE,
     _GOTOSCREEN,
@@ -42,8 +43,17 @@ from pycmore.ea9._panels import (
 )
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import Alignment, ButtonAction, FillEffect, Frame, Justify, ObjectStyle
+from pycmore.ea9._schema import (
+    Alignment,
+    ButtonAction,
+    Condition,
+    FillEffect,
+    Frame,
+    Justify,
+    ObjectStyle,
+)
 from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.kinds.pictures import NO_COLOR, AnimationBitmap, StaticBitmap
 from pycmore.ea9.kinds.selectors import TriStateSwitch
 from pycmore.ea9.kinds.shapes import Circle, Line, Rectangle, RectangleStyle
 from pycmore.ea9.micro import Loss, ScreenProject, read_micro
@@ -257,12 +267,53 @@ def test_only_tags_and_texts_have_no_default(name: str) -> None:
     # `read_micro` sets these, also if the file does not have them.
     read = {"screen", "button_count", "add_amount", "subtract_amount", "data_type"}
     read |= {"major", "minor", "decimals", "value"}
+    # An object without its picture is an error, and these belong to the picture.
+    read |= {"picture", "pictures", "count", "values", "back_colors", "transparent_colors"}
+    read |= {"stretch", "keep_ratio", "transparent", "transparent_color", "other_value"}
+    if name == "StaticBitmap":
+        # Solid is the default of C-more 9.03 too.
+        read.add("back_effect")
     assert empty <= texts | tags | read
 
 
 def test_a_font_that_the_file_lacks_is_arial_9() -> None:
     [moved], _ = _moved(_button(rect=Rect(0, 0, 200, 90)))
     assert moved.on.font == moved.off.font == Font("Arial", 15)
+
+
+# The pictures
+
+
+def _picture(width: int = 30, height: int = 20) -> Picture:
+    return Picture(width, height, bytes((0, 0, 200)) * width * height)
+
+
+def test_a_picture_has_the_same_place_in_its_object_after_the_move() -> None:
+    [own, wide], losses = _moved(
+        StaticBitmap("Own", Rect(0, 0, 60, 40), picture=_picture(), back_color=NO_COLOR),
+        StaticBitmap("Wide", Rect(90, 0, 60, 40), picture=_picture(), stretch=True),
+    )
+    # CM5 pixels are 5/3 of those of the EA3-T4CL. A picture that C-more stretches grows with its object.
+    assert (type(own), own.rect.width, own.picture.width) == (StaticBitmap, 100, 50)
+    assert (wide.picture.width, wide.stretch) == (30, True)
+    assert losses == ()
+
+
+def test_a_picture_with_a_condition_becomes_a_type_that_obeys_it() -> None:
+    seen = Visibility(enabled=True, tag="BIT", condition=Condition.EQUAL, value=1.0)
+    [moved], losses = _moved(StaticBitmap("P", PLACE, picture=_picture(), visibility=seen))
+    assert (type(moved), moved.visibility, losses) == (AnimationBitmap, seen, ())
+
+
+@windows
+def test_the_pictures_of_the_fixture_move(tmp_path: Path) -> None:
+    old = read_micro(FIXTURE.with_name("pictures.mgp"))
+    new = move_screens(old, PANEL_7IN)
+    before, after = old.screens[0].objects, new.screens[0].objects[1:]
+    assert [obj.name for obj in after] == [obj.name for obj in before]
+    path = tmp_path / "new.eap9"
+    write_ea9(path, new.screens, new.tags)
+    assert len(parse_images(parse_project(path.read_bytes()).sections[3] or b"").pictures) > 1
 
 
 # The place and the size

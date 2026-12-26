@@ -18,7 +18,7 @@ from ..messages import Message
 from ._click import _SERIAL, Click
 from ._container import EA9, MICRO, version_text
 from ._fonts import _read_list
-from ._images import Picture, parse_images
+from ._images import read_images
 from ._palette import PALETTE
 from ._panels import CM5_PANELS, EA9_MODELS, EA9_PANELS, PanelSize
 from ._program import PROGRAMS
@@ -32,6 +32,7 @@ from .micro import (
     Loss,
     ScreenProject,
     named_errors,
+    picture_losses,
     plc_losses,
     read_micro,
     read_pages,
@@ -114,7 +115,7 @@ def read_ea9(path: str | Path) -> ScreenProject:
         size, model = _size_and_model(project, first)
         panel = _PANELS.get(size) or PanelSize(*size)
         images = sections[_PICTURES]
-        stored = () if images is None else parse_images(images).pictures
+        _, pictures, unread = (b"", {}, {}) if images is None else read_images(images, EA9)
         sheets = parse_sheets(sections[SHEETS] or bytes(2))
         devices, rows, texts, counts = read_tables(sections[_DATABASE], program)
         row, losses = read_plc(devices, program)
@@ -135,12 +136,7 @@ def read_ea9(path: str | Path) -> ScreenProject:
     tags, tag_names, found = read_tags(rows, devices)
     losses += found
 
-    pictures: dict[int, Picture] = {}
-    for item in stored:
-        try:
-            pictures[item.number] = item.picture()
-        except ValueError as error:
-            losses.append(Loss(None, "Picture", item.name, f"pycmore cannot read it. {error}"))
+    losses += picture_losses(unread)
     recipes: dict[str, RecipeSheet] = {}
     for name, text in sheets.items():
         try:

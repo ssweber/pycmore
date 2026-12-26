@@ -630,10 +630,9 @@ def _build(
     sections[0] = _list_screens(project, [screen.number for screen in screens])
     pictures: dict[Picture, int] = {}
     if shown := [picture for screen in screens for picture in screen_pictures(screen)]:
-        # `add_pictures` reads only the section of an `.eap9` file. `write_micro` refuses pictures.
         images = sections[_PICTURES]
         assert images is not None  # The base has it.
-        sections[_PICTURES], pictures = add_pictures(images, shown)
+        sections[_PICTURES], pictures = add_pictures(images, shown, form)
     if sheets := {name: recipes.text(tags) for _, name, recipes in _recipe_sheets(screens)}:
         sections[SHEETS] = format_sheets(sheets)
     numbers = {name: number for number, name in enumerate(tags, 1)}

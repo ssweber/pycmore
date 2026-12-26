@@ -34,6 +34,7 @@ import pytest
 
 from pycmore import click_tag, read_events_xls, read_tags_csv, screens
 from pycmore.cli import EXIT_OK, Env, main
+from pycmore.ea9._images import PictureFile, png_of
 from pycmore.ea9._theme_file import read_programs
 from pycmore.ea9.objects import Screen
 from pycmore.live._cmore import StepTimes
@@ -389,6 +390,9 @@ def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Pull the workspace `plant` into *folder*, for the examples about screens."""
     run(["pull", "plant"], FakeSystem(folder / "temp"), plant())
     shutil.copy(FIXTURES / "fixture_language.XLS", folder / "texts.xls")
+    for name in ("logo", "run", "stop", "pump"):
+        blue = PictureFile(60, 40, bytes((0, 0, 200)) * 2400)
+        (folder / f"{name}.png").write_bytes(png_of(blue))
     if sys.platform != "win32":
         # The writers need Windows for the tags. Everything else runs everywhere.
         for writer in ("write_ea9", "write_micro", "write_script"):

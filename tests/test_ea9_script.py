@@ -18,9 +18,11 @@ from typing import Any
 import pytest
 
 from pycmore import Tag, TagDataType, screens
-from pycmore.ea9 import _script
+from pycmore.ea9 import _images, _script
 from pycmore.ea9._click import DEFAULT_CLICK
+from pycmore.ea9._ea9_defaults import ea9_defaults
 from pycmore.ea9._fonts import EA9_FONTS, stored_font
+from pycmore.ea9._images import Picture, PictureFile, decode_file, held_files
 from pycmore.ea9._micro import TYPES, page_settings
 from pycmore.ea9._object import (
     Caption,
@@ -35,18 +37,28 @@ from pycmore.ea9._object import (
 )
 from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import Condition, Justify
+from pycmore.ea9._schema import Alignment, Condition, Justify
 from pycmore.ea9._script import CALLS, Script, made_script, meaning, write_script
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.buttons import ButtonAction, IndicatorButton
 from pycmore.ea9.kinds.messages import LookupText
 from pycmore.ea9.kinds.meters import AnalogMeter, Band, BandSource, BarMeter, BarStyle
 from pycmore.ea9.kinds.numbers import NumericEntry, Range, Scaling
+from pycmore.ea9.kinds.pictures import (
+    AnimationBitmap,
+    BitmapButton,
+    DynamicBitmap,
+    Image,
+    MultiStateBitmap,
+    StaticBitmap,
+    _Bitmap,
+)
 from pycmore.ea9.kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
 from pycmore.ea9.kinds.screen_buttons import ScreenSelector
 from pycmore.ea9.kinds.selectors import RadioButton, TagOption
 from pycmore.ea9.kinds.shapes import Circle, Rectangle, RectangleStyle
 from pycmore.ea9.kinds.sliders import Slider
+from pycmore.ea9.kinds.states import MultiStateIndicator
 from pycmore.ea9.kinds.strings import DynamicText, TextEntry
 from pycmore.ea9.kinds.up_downs import IncDecValue, StepOperation, UpDownStyle
 from pycmore.ea9.micro import Loss, ScreenProject, _base, read_micro
@@ -392,13 +404,21 @@ def screen_of(number: int, objects: tuple = (), title: str | None = None, **opti
     return Screen(number, title, objects, panel=PANEL_EA3_4IN, **options)
 
 
-def screens_of(code: str, project: ScreenProject) -> list[Screen]:
-    """Run *code* without its last lines, which read and write files, and return its screens."""
+def screens_of(script: str | Script, project: ScreenProject) -> list[Screen]:
+    """Run *script* without its last lines, which read and write files, and return its screens.
+
+    The pictures of a `Script` need no files.
+    """
+    code, pictures = (script, {}) if isinstance(script, str) else (script.text, script.pictures)
     code = code.partition("\nhmi.save_preview")[0]
     found: dict[str, Any] = {"tags": project.tags}
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", LayoutWarning)
-        exec(re.sub(r"\ntags = read_\w+\(.*\n", "\n", code), found)
+    held = held_files.set({path.as_posix(): decode_file(data) for path, data in pictures.items()})
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", LayoutWarning)
+            exec(re.sub(r"\ntags = read_\w+\(.*\n", "\n", code), found)
+    finally:
+        held_files.reset(held)
     return found["hmi"].screens
 
 
@@ -751,7 +771,7 @@ def test_an_unfinished_object_leaves_the_others_alone(kind: str, exact: bool) ->
     known = test_micro_sweep.TAGS | {tag.tag_name: tag for tag in micro_candidates.TAGS}
     project = ScreenProject(PANEL_EA3_4IN, "serial", tuple(pages), known, (), path=Path("old.mgp"))
     script = made_script(project, exact=exact)
-    new = screens_of(script.text, project)
+    new = screens_of(script, project)
     assert len(new[0].objects) == 2
     assert all("Other" in [o.name for o in screen.objects] for screen in new)
     assert sum(len(screen.objects) for screen in new) + script.missing == 2 * len(broken)
@@ -803,7 +823,7 @@ def test_an_unfinished_ea9_object_leaves_the_others_alone(kind: str, exact: bool
     pages = [Screen(n, f"Page {n}", (obj, other)) for n, obj in enumerate(broken, 1)]
     project = replace(ea9_project(*pages), tags=tags | {"Bit": Tag("Bit", TagDataType.DISCRETE)})
     script = made_script(project, exact=exact)
-    new = screens_of(script.text, project)
+    new = screens_of(script, project)
     names = [[o.name for o in page.objects if o.name != "ST_Page"] for page in new]
     assert all("Other" in found for found in names)
     assert sum(map(len, names)) + script.missing == 2 * len(broken)
@@ -844,7 +864,7 @@ def test_no_text_of_an_ea9_project_becomes_code(separator: str, exact: bool) -> 
     assert all(each.isprintable() for each in script.text.split("\n"))
     names = {node.id for node in ast.walk(ast.parse(script.text)) if isinstance(node, ast.Name)}
     assert "INJECTED" not in names
-    assert len(screens_of(script.text, project)) == len(pages)
+    assert len(screens_of(script, project)) == len(pages)
 
 
 def test_an_ea9_script_keeps_the_numbers_and_the_page_color() -> None:
@@ -1042,7 +1062,8 @@ def test_the_theme_is_what_its_line_in_the_script_makes() -> None:
     for exact in (True, ["Main", 4]):
         script = made_script(project, exact=exact)
         (line,) = re.findall(r"^(?:old_)?theme = (replace\(.*?^\))", script.text, re.M | re.S)
-        writer = _script._Writer(project, {3, 4, 5} if exact is True else {3, 4})
+        numbers = {3, 4, 5} if exact is True else {3, 4}
+        writer = _script._Writer(project, numbers, Path("screens.py"))
         assert eval(line, {**vars(screens), "replace": replace}) == writer.old
 
 
@@ -1107,6 +1128,340 @@ def test_an_ea9_script_names_what_it_cannot_make() -> None:
     said = comments(script.text)
     assert said.count("Missing:") >= len(page.objects)
     assert "popup" in said
+
+
+def _with_pictures(*pictures: Picture | None, **options: Any) -> ScreenProject:
+    """Return a project with a picture of 60 x 40 pixels for each of *pictures*."""
+    objects = [
+        StaticBitmap(f"P{n}", Rect(10 + 70 * n, 10, 60, 40), picture=each, **options)
+        for n, each in enumerate(pictures)
+    ]
+    return project_of(tuple(objects))
+
+
+BLUE = Picture(30, 20, bytes((0, 0, 200)) * 600)
+
+
+def _shown(script: Script) -> list[PictureFile]:
+    return [decode_file(data) for data in script.pictures.values()]
+
+
+def test_the_name_in_the_project_is_not_in_the_name_of_a_file(tmp_path: Path) -> None:
+    # An old project can name a picture as somebody likes. A file of that name could be anywhere.
+    names = ("../../up", "C:\\Windows\\x", "a:b?*", "NUL", "", "\0", "x" * 40)
+    objects = [
+        StaticBitmap(
+            "A", Rect(10, 10 + 30 * n, 30, 20), picture=replace(BLUE, pixels=bytes((n, 0, 0)) * 600)
+        )
+        for n in range(len(names))
+    ]
+    renamed = [
+        replace(obj, name=name) if name.strip() and "\0" not in name else obj
+        for obj, name in zip(objects, names, strict=True)
+    ]
+    script = made_script(project_of(tuple(renamed)), target=tmp_path / "line 3.py")
+    assert [*script.pictures] == [
+        tmp_path / f"line 3_picture_{n}.png" for n in range(1, len(names) + 1)
+    ]
+
+
+def test_equal_pictures_have_one_file(tmp_path: Path) -> None:
+    script = made_script(_with_pictures(BLUE, BLUE), target=tmp_path / "s.py")
+    assert [*script.pictures] == [tmp_path / "s_picture_1.png"]
+    assert script.text.count("s_picture_1.png") == 2
+
+
+def test_a_file_shows_what_the_micro_shows(tmp_path: Path) -> None:
+    """`picture` fills the room of the object in the shape of the file, so the file has what else the object does."""
+
+    def file(**options: Any) -> PictureFile:
+        (found,) = _shown(made_script(_with_pictures(BLUE, **options), target=tmp_path / "s.py"))
+        return found
+
+    assert (file(stretch=True, keep_ratio=True).width, file(stretch=True).width) == (30, 60)
+    own = file()
+    assert (own.width, own.height) == (60, 40)
+    assert own.alpha is not None
+    # The picture is in the middle, at (15, 10), and the rest is clear.
+    solid = [(n % 60, n // 60) for n, part in enumerate(own.alpha) if part]
+    assert (solid[0], solid[-1], len(solid)) == ((15, 10), (44, 29), 600)
+    corner = file(alignment=Alignment.TOP_LEFT).alpha
+    assert corner is not None and corner[0] == 255 and corner[-1] == 0
+
+
+def test_a_picture_that_pycmore_cannot_read_is_missing() -> None:
+    script = made_script(_with_pictures(BLUE, None))
+    assert (script.missing, len(script.pictures)) == (1, 1)
+    assert "StaticBitmap 'P1'. pycmore cannot read its picture." in script.text
+
+
+def _files(obj: StyledObject) -> tuple[PictureFile, ...]:
+    found = obj.picture_files()
+    assert found
+    return found
+
+
+def _ea9_pictures(*objects: StyledObject) -> ScreenProject:
+    tags = {name: Tag(name, TagDataType.DISCRETE) for name in ("Bit", "Lit")}
+    tags["W"] = Tag("W", TagDataType.UNSIGNED_INT_16)
+    return ea9_project(Screen(1, "Main", objects), tags=tags)
+
+
+# Four colors, one of them white, in a shape that no object here has.
+_COLORS = bytes((200, 0, 0)) * 15 + bytes((0, 0, 200)) * 15 + bytes((0, 90, 0)) * 15
+MIXED = Picture(30, 20, (_COLORS + bytes((255,) * 45)) * 10)
+_CLEAR: dict[str, Any] = {"transparent": True, "transparent_color": (200, 0, 0)}
+_ON, _OFF = Image(MIXED, 12, **_CLEAR), Image(BLUE, 12, True, True)
+_STATES: dict[str, Any] = {
+    "values": (0, 3),
+    "pictures": (BLUE, MIXED),
+    "stretch": (True, False),
+    "keep_ratio": (False, False),
+    "back_colors": (255, 33),
+    "transparent": (False, True),
+    "transparent_colors": ((255, 255, 255), (200, 0, 0)),
+}
+EA9_PICTURES: dict[str, StyledObject] = {
+    "own size": StaticBitmap("P", Rect(10, 10, 60, 40), picture=MIXED),
+    "corner": StaticBitmap(
+        "P", Rect(10, 10, 60, 40), picture=MIXED, alignment=Alignment.BOTTOM_RIGHT, **_CLEAR
+    ),
+    "white": StaticBitmap("P", Rect(10, 10, 60, 40), picture=MIXED, transparent=True),
+    "stretched": StaticBitmap("P", Rect(10, 10, 20, 50), picture=MIXED, stretch=True),
+    "in its shape": StaticBitmap(
+        "P", Rect(10, 10, 60, 90), picture=MIXED, stretch=True, keep_ratio=True, angle=180
+    ),
+    "condition": AnimationBitmap(
+        "P", Rect(10, 10, 60, 40), picture=MIXED, visibility=shown_if("Bit"), **_CLEAR
+    ),
+    "animation without a condition": AnimationBitmap("P", Rect(10, 10, 60, 40), picture=MIXED),
+    # The editor leaves out the frame if it is the default one.
+    "bit": DynamicBitmap("P", Rect(10, 10, 90, 80), tag="Bit", on=_ON, off=_OFF),
+    "one state": DynamicBitmap("P", Rect(10, 10, 90, 80), tag="Bit", on=_ON, frame=0),
+    "numbers": MultiStateBitmap("P", Rect(10, 10, 90, 80), tag="W", frame=0, **_STATES),
+    "button": BitmapButton(
+        "P",
+        Rect(10, 10, 140, 120),
+        tag="Bit",
+        lamp="Lit",
+        action=ButtonAction.TOGGLE,
+        on=_ON,
+        off=_OFF,
+        label=Label(True, "Pump", font=Font("Arial", 12)),
+    ),
+}
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("old", EA9_PICTURES.values(), ids=[*EA9_PICTURES])
+def test_a_picture_of_an_ea9_project_looks_the_same(old: Any, exact: bool) -> None:
+    project = _ea9_pictures(old)
+    script = made_script(project, exact=exact)
+    assert script.missing == 0
+    assert "Different" not in script.text
+    (new,) = (o for o in _styled(screens_of(script, project)[0]) if o.name != "ST_Page")
+    assert isinstance(new, _Bitmap)
+    if exact:
+        usual = {path: value for path, value in ea9_defaults(old).items() if path == "frame"}
+        old = with_fields(old, usual)
+        assert (new.rect, new.shown_frame()) == (old.rect, old.shown_frame())
+        # The new object shows each file as it is, and `picture_files` gives it back.
+        names = re.findall(r"screens_picture_\d+\.png", script.text)
+        saved = tuple(decode_file(script.pictures[Path(name)]) for name in names)
+        assert _files(new) == saved
+        assert saved == _files(old)
+
+
+def test_a_picture_that_c_more_reduces_has_mixed_colors() -> None:
+    """C-more 9.03 mixes the pixels. C-more Micro leaves some of them out."""
+    stripes = Picture(60, 40, (bytes((255, 0, 0)) + bytes((0, 0, 255))) * 1200)
+    small = StaticBitmap("P", Rect(10, 10, 30, 40), picture=stripes, stretch=True)
+    (mixed,) = _files(small)
+    (left_out,) = _files(replace(small, micro=True))
+    assert (mixed.width, mixed.height, mixed.pixels[:3]) == (30, 40, bytes((128, 0, 128)))
+    assert left_out.pixels[:3] == bytes((255, 0, 0))
+
+
+def test_an_object_larger_than_every_panel_has_a_file() -> None:
+    huge = StaticBitmap("P", Rect(0, 0, 9000, 20), picture=BLUE)
+    assert [file.width for file in _shown(made_script(_ea9_pictures(huge)))] == [2048]
+
+
+def test_an_ea9_script_says_what_a_picture_cannot_do() -> None:
+    turned = StaticBitmap("Turned", Rect(10, 10, 60, 40), picture=BLUE, angle=90)
+    places = Property(0xA2D6, ((0, 0), (1, 4)))
+    placed = MultiStateBitmap("Placed", Rect(100, 10, 60, 40), tag="W", extra=(places,), **_STATES)
+    said = comments(format_script(_ea9_pictures(turned, placed), exact=True))
+    assert "Different in the old project: angle was 90." in said
+    assert "BMPALIGNMENTARRAY was" in said
+
+
+def _made(obj: StyledObject, micro: bool, exact: bool) -> tuple[Any, Script]:
+    """Return the object that the script for a project with only *obj* makes, and the script."""
+    project = _ea9_pictures(obj)
+    if micro:
+        project = replace(project_of((obj,)), tags=project.tags)
+    script = made_script(project, exact=exact)
+    assert script.missing == 0
+    kind = type(obj)
+    (new,) = (o for o in _styled(screens_of(script, project)[0]) if isinstance(o, kind))
+    return new, script
+
+
+def _of_each_state(obj: Any) -> dict[int, tuple[Any, ...]]:
+    """Return the back color and the first pixel of each state by its number."""
+    pixels = [file.pixels[:3] for file in _files(obj)]
+    return dict(zip(obj.values, zip(obj.back_colors, pixels, strict=True), strict=True))
+
+
+# A picture for each number, with another first pixel in each.
+_PURPLE = Picture(30, 20, bytes((90, 0, 90)) * 600)
+_STRETCHED: dict[str, Any] = {"stretch": (True,) * 3, "keep_ratio": (True,) * 3}
+
+
+@pytest.mark.parametrize("micro", [False, True])
+@pytest.mark.parametrize("exact", [False, True])
+def test_the_states_of_a_picture_can_have_any_order(micro: bool, exact: bool) -> None:
+    old = MultiStateBitmap(
+        "P",
+        Rect(10, 10, 90, 60),
+        tag="W",
+        frame=0,
+        values=(9, 2, 5),
+        pictures=(BLUE, MIXED, _PURPLE),
+        back_colors=(255, 33, 44),
+        **_STRETCHED,
+    )
+    new, script = _made(old, micro, exact)
+    assert new.values == (2, 5, 9)
+    assert "Different" not in script.text
+    seen, was = _of_each_state(new), _of_each_state(old)
+    assert {n: pixel for n, (_, pixel) in seen.items()} == {n: p for n, (_, p) in was.items()}
+    if exact:
+        assert seen == was
+
+
+@pytest.mark.parametrize("micro", [False, True])
+def test_the_first_picture_of_a_number_is_the_one_in_the_script(micro: bool) -> None:
+    """The simulators of an EA3-T4CL and of a CM5-T4W showed the first one."""
+    old = MultiStateBitmap(
+        "P",
+        Rect(10, 10, 90, 60),
+        tag="W",
+        frame=0,
+        values=(5, 2, 5),
+        pictures=(BLUE, MIXED, _PURPLE),
+        back_colors=(255, 33, 44),
+        **_STRETCHED,
+    )
+    new, script = _made(old, micro, exact=True)
+    assert _of_each_state(new) == {2: (33, MIXED.pixels[:3]), 5: (255, BLUE.pixels[:3])}
+    assert len(script.pictures) == 2
+    said = comments(script.text)
+    assert "The old object had more than one picture for 5. C-more shows the first one" in said
+    assert "Different" not in script.text
+
+
+@pytest.mark.parametrize(
+    ("numbers", "colors", "result"),
+    [
+        ((5, 2, 5), (11, 22), None),
+        ((5, 2, 7), (11,), None),
+        ((5, 2, 7), (11, 22, 33, 44), (22, 11, 33, 44)),
+        ((2, 5, 7), (11,), (11,)),
+    ],
+)
+def test_each_color_of_a_damaged_picture_stays_at_its_number(
+    numbers: tuple[int, ...], colors: tuple[int, ...], result: tuple[int, ...] | None
+) -> None:
+    old = MultiStateBitmap(
+        "P", Rect(10, 10, 90, 60), values=numbers, pictures=(BLUE,) * 3, back_colors=colors
+    )
+    new, said = _script._one_state_each(old)
+    assert get_field(new, "back_colors") == result
+    gone = "The old file has too few values for back_colors, so they are not here."
+    assert (gone in said) == (result is None)
+
+
+def test_the_first_text_of_a_number_is_the_one_in_the_script() -> None:
+    fonts = tuple(Font("Arial", size) for size in (12, 14, 16))
+    old = MultiStateIndicator(
+        "T",
+        Rect(10, 10, 200, 60),
+        tag="W",
+        number_type=1,
+        numbers=(5, 5, 2),
+        used=(True,) * 3,
+        texts=("Fill", "Never", "Empty"),
+        text_colors=(1, 2, 3),
+        back_colors=(11, 12, 13),
+        fonts=fonts,
+    )
+    new, script = _made(old, micro=False, exact=True)
+    found = (new.numbers, new.texts, new.text_colors, new.back_colors, new.fonts)
+    # A text that is too large gets a smaller font, and none of these is.
+    assert found == ((5, 2), ("Fill", "Empty"), (1, 3), (11, 13), (fonts[0], fonts[2]))
+    assert "had more than one text for 5. C-more shows the first one" in comments(script.text)
+
+
+def test_a_large_picture_changes_its_size_only_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It takes about a second, and the script writer runs each call several times."""
+    sizes: list[tuple[int, int]] = []
+    resized = _images._resized
+
+    def counted(file: PictureFile, width: int, height: int) -> Any:
+        sizes.append((file.width, file.height))
+        return resized(file, width, height)
+
+    monkeypatch.setattr(_images, "_resized", counted)
+    big = Picture(700, 90, bytes((1, 99, 7)) * 63000)
+    old = StaticBitmap("P", Rect(10, 10, 350, 45), picture=big, stretch=True, keep_ratio=True)
+    _made(old, micro=True, exact=True)
+    # The test runs the script again, and the new picture is remembered.
+    assert sizes == [(700, 90)]
+
+
+@pytest.mark.parametrize("flag", [0x15AB, 0x15DD, 0x160F], ids=["moves", "grows", "turns"])
+def test_an_animation_that_no_call_can_make_is_a_comment(flag: int) -> None:
+    rect, still = Rect(10, 10, 60, 40), Property(flag, False)
+    objects = (
+        AnimationBitmap("Moves", rect, picture=BLUE, extra=(Property(flag, True),)),
+        AnimationBitmap("Many", replace(rect, x=100), count=3),
+        AnimationBitmap("Still", replace(rect, x=200), picture=MIXED, extra=(still,)),
+    )
+    project = _ea9_pictures(*objects)
+    script = made_script(project, exact=True)
+    assert script.missing == 2
+    said = comments(script.text)
+    assert "Missing: A tag moves the old picture, turns it or changes its size" in said
+    # The picture is a file too, for the case that the user wants it without the animation.
+    assert '# picture("screens_picture_1.png", name="Moves"' in script.text
+    assert "AnimationBitmap 'Many'. It shows several pictures in turn" in said
+    assert len(script.pictures) == 2
+    assert [o.name for o in _styled(screens_of(script, project)[0])] == ["ST_Page", "Still"]
+
+
+def test_read_ea9_changes_no_setting_of_a_picture() -> None:
+    """C-more 9.03 ignores `keep_ratio` without `stretch`. C-more Micro stretches the picture then."""
+    obj = DynamicBitmap("P", Rect(10, 10, 60, 40), tag="Bit", on=Image(BLUE, keep_ratio=True))
+    read, notes = obj.as_read(ProjectContents({}, {1}))
+    assert (read, notes) == (obj, [])
+    on, _ = _files(read)
+    assert (on.width, on.height) == (60, 40)
+
+
+def test_write_script_saves_no_picture_twice(tmp_path: Path) -> None:
+    project, path = _with_pictures(BLUE), tmp_path / "s.py"
+    write_script(path, project)
+    write_script(path, project)
+    assert sorted(each.name for each in tmp_path.iterdir()) == ["s.py", "s_picture_1.png"]
+    # Another program can make a file between the choice of the name and the write.
+    script = made_script(project, target=path)
+    (file,) = script.pictures
+    file.write_text("mine", "utf-8")
+    with pytest.raises(FileExistsError):
+        script.save_pictures()
+    assert file.read_text("utf-8") == "mine"
 
 
 def test_a_call_has_the_numbers_and_the_lamp_of_its_object() -> None:
@@ -1362,7 +1717,7 @@ def test_a_value_that_no_field_holds_is_a_comment_at_its_object(kind: str) -> No
         for exact in (False, True):
             script = made_script(project, exact=exact)
             count += 1
-            new = _styled(screens_of(script.text, project)[0])
+            new = _styled(screens_of(script, project)[0])
             texts = [o.content.text for o in new if isinstance(o, StaticText)]
             assert "Other" in texts, setting
             assert script.missing or setting in comments(script.text), setting
@@ -1768,7 +2123,7 @@ def test_a_call_keeps_each_setting_that_pycmore_accepts(
 
     monkeypatch.setattr(_script._Writer, "trial", trial)
     project = project_of((old := push("Go", (10, 10, 90, 60)),))
-    writer = _script._Writer(project, ())
+    writer = _script._Writer(project, (), Path("screens.py"))
     item = _script.Item(old, old.rect, writer.pages[0], function="button")
     settings = {f"s{n}": 3 for n in range(32)}
     assert writer.add(item, settings) is old

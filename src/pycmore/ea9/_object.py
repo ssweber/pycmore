@@ -13,6 +13,7 @@ import operator
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence, Set
 from dataclasses import KW_ONLY, dataclass, field, fields, replace
+from fractions import Fraction
 from functools import cache, partial
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self, TypeVar, get_type_hints
 
@@ -34,6 +35,7 @@ from ._draw import (
     text_room,
 )
 from ._fonts import Font
+from ._images import PictureFile
 from ._panels import PANEL_7IN, PanelSize
 from ._records import ObjectRecord, Property
 from ._rect import NO_PLACE, Rect
@@ -280,6 +282,8 @@ class StyledObject:
     """
     COUNTS_FRAME: ClassVar[bool] = False
     """True if `standard_width` and `standard_height` have room for a frame of any thickness."""
+    FROM_FILES: ClassVar[frozenset[str]] = frozenset()
+    """The last parts of the paths that `picture_files` decides. A script has the files in place of them."""
     MICRO_ADVICE: ClassVar[str] = "Remove it."
     """What to do if C-more Micro does not have the type."""
     FIXED: ClassVar[tuple[Property, ...]] = ()
@@ -562,6 +566,21 @@ class StyledObject:
         its old value, and the reason.
         """
         return self, []
+
+    def picture_files(self) -> tuple[PictureFile, ...] | None:
+        """Return the picture of each state of the object as a file, for `write_script`.
+
+        Return () if pycmore could read no picture, and None if the type has none.
+        """
+        return None
+
+    def grown(self, across: Fraction, down: Fraction) -> Self:
+        """Return the object for a panel that is *across* times as wide and *down* times as high.
+
+        `move_screens` calls this. The object already has its new rectangle, fonts and lines. A type overrides this
+        if something in it has a size of its own.
+        """
+        return self
 
     def extra_reason(
         self, item: Property, names: Mapping[int, str], project: ProjectContents

@@ -8,17 +8,31 @@ leaves out one color, which `picture` uses for the clear pixels.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import KW_ONLY, dataclass, field, replace
+from dataclasses import KW_ONLY, dataclass, field, fields, replace
 from enum import IntEnum
+from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 
+from .. import _blocks
 from .._calls import NO_RECT, Call, Common, adds
 from .._draw import Face, ShownPicture, picture_room, text_lines
-from .._images import Color, Picture, PictureFile, color_number, decode_file, drawn_size
-from .._object import ProjectContents, StyledObject, ValueStyle
+from .._images import (
+    MAX_SIDE,
+    Color,
+    Picture,
+    PictureFile,
+    color_number,
+    decode_file,
+    drawn_size,
+    held_files,
+    placed,
+    resampled,
+)
+from .._object import ProjectContents, StyledObject, ValueStyle, Visibility, get_field, with_fields
 from .._palette import PALETTE
+from .._records import Property
 from .._rect import Rect
 from .._schema import (
     COMPARED,
@@ -78,6 +92,8 @@ _WHITE = (255, 255, 255)
 # longer side than this before it stores the picture, so that the project stays small.
 _LONGEST = 512
 _MOST_STATES = 0x7FFF  # The count is a signed 16-bit number.
+_MOST_MICRO_STATES = 16
+_NUMBER_TYPE = 0x26A2
 _PATH = "Pass the path of a PNG or BMP file."
 
 
@@ -177,6 +193,54 @@ class Image:
     transparent: bool | None = None
     transparent_color: Color | None = None
 
+    def for_micro(self) -> Image:
+        """Return the image as C-more Micro needs it, with False for each flag that is not set.
+
+        EA1-PGM stretches a picture and leaves out white, unless the file says that it must not. It also stretches
+        a picture if only `stretch` is False.
+        """
+        if self.picture is None:
+            return self
+        stretch = bool(self.stretch)
+        return replace(
+            self,
+            stretch=stretch,
+            keep_ratio=stretch and bool(self.keep_ratio),
+            transparent=bool(self.transparent),
+        )
+
+    def from_micro(self) -> Image:
+        """Return the image without the settings that change nothing on a C-more Micro."""
+        if self.picture is None:
+            return Image(back_color=self.back_color)
+        # EA1-PGM also stretches a picture if only `keep_ratio` is True.
+        return replace(self, stretch=True) if self.keep_ratio else self
+
+    def file(
+        self, width: int, height: int, alignment: Alignment | None, *, smooth: bool
+    ) -> PictureFile:
+        """Return the picture as a file that looks the same in a room of *width* x *height* pixels.
+
+        `picture` keeps the shape of a file and fills the room with it. So a picture that fills the room in its own
+        shape stays as it is. Any other one gets the size of the room, with clear pixels around it.
+
+        C-more 9.03 mixes the pixels of a picture that it reduces, and C-more Micro leaves some of them out.
+        *smooth* is True for the first way.
+        """
+        if self.picture is None:
+            return PictureFile(width, height, bytes(3 * width * height), bytes(width * height))
+        color = (self.transparent_color or _WHITE) if self.transparent else None
+        shown = replace(self.picture, transparent=color)
+        if self.stretch and self.keep_ratio:
+            return placed(shown, shown.width, shown.height, (0, 0))
+        if self.stretch and smooth:
+            return placed(shown, shown.width, shown.height, (0, 0)).resized(width, height)
+        if self.stretch:
+            shown = resampled(shown, width, height)
+        column, row = divmod(Alignment.CENTER if alignment is None else alignment, 3)[::-1]
+        at = int((width - shown.width) * column / 2), int((height - shown.height) * row / 2)
+        return placed(shown, width, height, at)
+
     def problems(self, *, white: bool = False) -> Iterator[tuple[str, str]]:
         """Yield each field that does not work with the others, and the rest of a sentence about it.
 
@@ -227,9 +291,9 @@ class Image:
             angle or 0,
         )
 
-    def face(self, **options: Any) -> Face:
-        """Return the face of an object that shows this picture."""
-        clear = self.back_color == NO_COLOR
+    def face(self, *, micro: bool, **options: Any) -> Face:
+        """Return the face of an object that shows this picture. Without a back color, C-more Micro fills nothing."""
+        clear = self.back_color == NO_COLOR or (micro and self.back_color is None)
         return Face(
             text_lines("", None),
             ValueStyle(back_color=None if clear else self.back_color),
@@ -248,13 +312,17 @@ def _plural(count: int, noun: str) -> str:
     return noun if count == 1 else f"{noun}s"
 
 
-def _around(obj: _Bitmap) -> tuple[int, int]:
-    """Return how much of the width and the height of *obj* its frame and its label take."""
-    frame, label, side = obj.shown_frame(), obj.shown_label(), 1000
-    room = picture_room(Rect(0, 0, side, side), frame, label, sunken=obj.SUNKEN)
-    # C-more would draw the picture over the line of this frame.
-    line = 2 if frame == Frame.SIMPLE else 0
-    return side - room.width + line, side - room.height + line
+def _around(obj: _Bitmap, height: int = 1000) -> tuple[int, int]:
+    """Return how much of the width and the height of *obj* its frame and its label take.
+
+    On a C-more Micro, a label of several lines takes more of an object with a larger *height*.
+    """
+    frame, label, micro = obj.shown_frame(), obj.shown_label(), obj.micro
+    whole = Rect(0, 0, 1000, height if micro else 1000)
+    room = picture_room(whole, frame, label, sunken=obj.SUNKEN, micro=micro)
+    # C-more 9.03 would draw the picture over the line of this frame.
+    line = 2 if frame == Frame.SIMPLE and not micro else 0
+    return whole.width - room.width + line, whole.height - room.height + line
 
 
 def _fit(
@@ -262,36 +330,33 @@ def _fit(
 ) -> tuple[bool, tuple[int, int] | None]:
     """Return whether C-more must stretch *file* in *obj* if it has the rectangle *rect*.
 
-    The second result is the size that pycmore gives the file first, or None. If C-more stretches a picture
-    in the frame Simple, it draws it over the line of the frame. So pycmore does that itself.
+    The second result is the size that pycmore gives the file first, or None. If C-more 9.03 stretches a picture
+    in the frame Simple, it draws it over the line of the frame. So pycmore does that itself. C-more Micro
+    reduces a picture badly, because it leaves out rows and columns. So pycmore does that too.
     """
-    across, down = _around(obj)
+    across, down = _around(obj, rect.height)
     # `_Bitmap.frame_problem` reports a frame that leaves no room.
     width, height = max(1, rect.width - across), max(1, rect.height - down)
     scale = min(width / file.width, height / file.height)
     if scale == 1 or (scale > 1 and not enlarge):
         return False, None
     long = scale < 1 and max(file.width, file.height) > _LONGEST
-    if long or obj.shown_frame() == Frame.SIMPLE:
+    if long or (scale < 1 if obj.micro else obj.shown_frame() == Frame.SIMPLE):
         return False, drawn_size(file, width, height, stretch=True, keep_ratio=True)
     return True, None
 
 
-def _image(
-    file: PictureFile,
-    obj: _Bitmap,
-    enlarge: bool,
-    back: int,
-    on: Callable[[PictureFile, Color, tuple[int, int] | None], Picture] = PictureFile.on,
-) -> Image:
-    """Return *file* as *obj* shows it on an area with the color *back*, in its own shape.
+# A screen can have many lamps with the same drawing, and a drawing takes about 50 ms. `write_script` runs the
+# call of a picture several times, and a large picture takes seconds.
+_remembered = lru_cache(maxsize=80)(PictureFile.on)
 
-    *on* does the work of `PictureFile.on`.
-    """
+
+def _image(file: PictureFile, obj: _Bitmap, enlarge: bool, back: int) -> Image:
+    """Return *file* as *obj* shows it on an area with the color *back*, in its own shape."""
     fit, size = _fit(file, obj.rect, obj, enlarge)
     if not obj.placed:
         size = None  # The object is only checked. To change the size of a file can take seconds.
-    found = on(file, _rgb(back), size)
+    found = _remembered(file, _rgb(back), size)
     return Image(
         picture=replace(found, transparent=None),
         stretch=fit or None,
@@ -301,9 +366,8 @@ def _image(
     )
 
 
-# A screen can have many lamps with the same drawing, and a drawing takes about 50 ms.
-_remembered = lru_cache(maxsize=80)(PictureFile.on)
-
+# The fields that `_Bitmap.as_read` removes if they have no effect.
+_WITH_NO_EFFECT = ("alignment", "transparent_color")
 # The fields that `picture` sets from its files.
 _SHOWN = ("picture", "stretch", "keep_ratio", "transparent", "transparent_color")
 
@@ -345,17 +409,97 @@ class _Bitmap(StyledObject):
     SHAPE: ClassVar[bool] = True
     SUNKEN: ClassVar[bool] = True
     """True if C-more draws the object as a lamp, with a groove inside a thick frame."""
+    FROM_FILES: ClassVar[frozenset[str]] = frozenset(
+        {*_SHOWN, "pictures", "transparent_colors", "count", "alignment"}
+        | {"drawn_width", "drawn_height"}
+    )
 
     _: KW_ONLY
     #: What `picture` got. The project does not hold it. `Source` says how to use it again.
     source: Source | None = field(default=None, compare=False, repr=False)
+
+    def images(self) -> tuple[Image, ...]:
+        """Return the `Image` of each state, in the order of `source`."""
+        raise NotImplementedError
+
+    def with_images(self, change: Callable[[Image], Image]) -> Self:
+        """Return the object with the result of *change* for the `Image` of each state."""
+        raise NotImplementedError
+
+    def picture_files(self) -> tuple[PictureFile, ...] | None:
+        images = self.images()
+        if all(image.picture is None for image in images):
+            return ()
+        # A file can have an object that is larger than every panel.
+        width, height = (min(MAX_SIDE, max(1, side)) for side in self.room(self.rect))
+        alignment = getattr(self, "alignment", None)
+        return tuple(
+            image.file(width, height, alignment, smooth=not self.micro) for image in images
+        )
+
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        obj, notes = super().as_read(project)
+        if not project.micro:
+            return obj, notes
+        new = obj._with_flags(Image.from_micro)
+        for prop in self.SETTINGS:
+            was, now = get_field(obj, prop.path), get_field(new, prop.path)
+            if was is None or was == now:
+                continue
+            if now:
+                why = "C-more Micro then stretches the picture too."
+                notes = [*notes, (prop.path, was, why)]
+            elif was not in (True, _WHITE):
+                # A state without a picture has True and white if the file has no settings for it, so nobody
+                # chose them.
+                notes = [*notes, (prop.path, was, "There is no picture.")]
+        unused = {
+            path: reason
+            for path, reason in new.ignored().items()
+            if get_field(new, path) is not None and path.rpartition(".")[2] in _WITH_NO_EFFECT
+        }
+        for path, reason in unused.items():
+            # A file without a transparent color gets white, so nobody chose it.
+            if (value := get_field(new, path)) != _WHITE:
+                notes = [*notes, (path, value, f"It has no effect, because {reason}")]
+        return with_fields(new, dict.fromkeys(unused)), notes
+
+    def fitted(self, project: ProjectContents) -> Self:
+        obj = super().fitted(project)
+        return obj._with_flags(Image.for_micro) if project.micro else obj
+
+    def _with_flags(self, change: Callable[[Image], Image]) -> Self:
+        # A setting of a field is in `extra` if the file has it twice. The field cannot have a value then.
+        ids = {prop.id for prop in self.SETTINGS}
+        return self if any(item.id in ids for item in self.extra) else self.with_images(change)
+
+    def grown(self, across: Fraction, down: Fraction) -> Self:
+        room = Rect(0, 0, *(max(1, side) for side in self.room(self.rect)))
+        thin = self.shown_frame() == Frame.SIMPLE
+
+        def change(image: Image) -> Image:
+            picture = image.picture
+            if picture is None or (image.stretch and not thin):
+                return image
+            if image.stretch:
+                # `_fit` says why C-more must not stretch a picture in this frame.
+                options = {"stretch": True, "keep_ratio": bool(image.keep_ratio)}
+                size = drawn_size(picture, room.width, room.height, **options)
+            else:
+                size = tuple(
+                    min(MAX_SIDE, max(1, round(side * factor)))
+                    for side, factor in ((picture.width, across), (picture.height, down))
+                )
+            return replace(image, picture=resampled(picture, *size), stretch=None, keep_ratio=None)
+
+        return self.with_images(change)
 
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         return self.frame_problem(rect)
 
     def room(self, rect: Rect) -> tuple[int, int]:
         """Return the width and the height that the frame and the label leave in *rect*. They can be negative."""
-        across, down = _around(self)
+        across, down = _around(self, rect.height)
         return rect.width - across, rect.height - down
 
     def frame_problem(self, rect: Rect, *, text: int = 0) -> str | None:
@@ -363,7 +507,7 @@ class _Bitmap(StyledObject):
 
         *text* is the height of a text of its own that needs a part of *rect* too.
         """
-        across, down = _around(self)
+        across, down = _around(self, rect.height)
         side, down = across // 2, down + text
         if rect.width > across and rect.height > down:
             return None
@@ -380,8 +524,10 @@ class _Bitmap(StyledObject):
         if self.source is None or self.rect is NO_RECT:
             return []
         page = theme.label.back
+        # `look` gives the frame None to an object that has none. Without a number, C-more Micro draws its default one.
+        framed = self if self.shown_frame() is not None else replace(self, frame=Frame.NONE)
         return [
-            _image(file, self, self.source.enlarge, page if back in (None, NO_COLOR) else back)
+            _image(file, framed, self.source.enlarge, page if back in (None, NO_COLOR) else back)
             for file, back in zip(self.source.files, backs, strict=True)
         ]
 
@@ -454,7 +600,16 @@ class _OnePicture(_Bitmap):
             )
         return reasons
 
+    def images(self) -> tuple[Image, ...]:
+        return (self._image(),)
+
+    def with_images(self, change: Callable[[Image], Image]) -> Self:
+        image = change(self._image())
+        return replace(self, **{f.name: getattr(image, f.name) for f in fields(image)})
+
     def fitted(self, project: ProjectContents) -> Self:
+        if project.micro:
+            return super().fitted(project)
         assert self.picture is not None
         width, height = drawn_size(
             self.picture,
@@ -466,7 +621,7 @@ class _OnePicture(_Bitmap):
         return replace(self, drawn_width=width, drawn_height=height)
 
     def face(self, state: str) -> Face:
-        return self._image().face(alignment=self.alignment, angle=self.angle)
+        return self._image().face(micro=self.micro, alignment=self.alignment, angle=self.angle)
 
     def shown_frame(self) -> int:
         return 0
@@ -494,35 +649,53 @@ class StaticBitmap(_OnePicture):
     `write_ea9` sets `drawn_width` and `drawn_height`, the size that the EA9 editor stores for the
     picture. C-more does not use it.
 
-    C-more 9.03 drops the condition of `visible=` on this type. Use an `AnimationBitmap` for that.
+    C-more 9.03 drops the condition in `visibility` on this type, so `write_ea9` refuses it. Use an
+    `AnimationBitmap` for that. C-more Micro has no `AnimationBitmap`, and there a `StaticBitmap` can have a
+    condition. It cannot have an `angle` there.
 
     `write_ea9` refuses these:
 
     - no `picture`
     - an `alignment` with `stretch`, `keep_ratio` without `stretch`, and a `transparent_color` without
       `transparent`, because they have no effect
-    - a condition, TURN or a frame type in `extra`, because C-more drops or ignores them
+    - a condition, and TURN or a frame type in `extra`, because C-more drops or ignores them
     """
 
-    SETTINGS: ClassVar[tuple[Prop, ...]] = (*NAME, *_one_picture((0x473C, _RGB)), *END)
+    SETTINGS: ClassVar[tuple[Prop, ...]] = (
+        *NAME,
+        *VISIBILITY,
+        *_one_picture((0x473C, _RGB)),
+        *END,
+    )
     WHITE_IS_CLEAR: ClassVar[bool] = True
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {
-        0x13E9: "VISIBLE",
-        0x307D: "VISIBLETAGID",
-        0x23EB: "VISIBLECONDITION",
-        0x53EC: "VISIBLEVALUE",
         0x2452: "TURN",
         0x21FB: "FRAME",
     }
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = {
-        **{
-            prop.id: "C-more drops the condition of this type, so the picture would always show. Use "
-            "an AnimationBitmap."
-            for prop in VISIBILITY
-        },
         0x2452: "C-more does not turn the picture. Use angle.",
         **{prop.id: "C-more draws no frame around this type." for prop in FRAME_TYPE},
     }
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().problems(project)
+        if self.visibility != Visibility() and not project.micro:
+            yield (
+                "visibility has a condition. C-more drops the condition of this type, so the picture would always "
+                "show. Use an AnimationBitmap."
+            )
+
+    def moved_to_cm5(self, project: ProjectContents) -> tuple[Any, list[tuple[str, object, str]]]:
+        if not self.visibility.enabled:
+            return replace(self, visibility=Visibility()), []
+        names = [f.name for f in fields(self) if f.init and f.name != "transparent_color"]
+        clear = (self.transparent_color or _WHITE) if self.transparent else None
+        same = {name: getattr(self, name) for name in names}
+        return AnimationBitmap(**same, transparent_color=clear), []
+
+
+# The editor names these flags Move Animation, Size Animation and Rotation Animation.
+_ANIMATIONS = frozenset({0x15AB, 0x15DD, 0x160F})
 
 
 @dataclass(frozen=True)
@@ -544,10 +717,16 @@ class AnimationBitmap(_OnePicture):
         *END,
     )
     NO_LOOK: ClassVar[frozenset[str | int]] = _OnePicture.NO_LOOK | {"count"}
+    MICRO_ADVICE: ClassVar[str] = "Use a StaticBitmap instead."
 
     _: KW_ONLY
     #: The number of pictures. `write_ea9` sets it to 1.
     count: int | None = None
+
+    @property
+    def moves(self) -> bool:
+        """Whether a tag moves the picture, turns it or changes its size."""
+        return any(item.id in _ANIMATIONS and item.value is True for item in self.extra)
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         yield from super().problems(project)
@@ -609,7 +788,7 @@ class DynamicBitmap(_Bitmap):
         assert self.source is not None
         enlarge = self.source.enlarge
         on, off = (
-            replace(_image(file, self, enlarge, _GRAY, _remembered), back_color=image.back_color)
+            replace(_image(file, self, enlarge, _GRAY), back_color=image.back_color)
             for file, image in zip(self.source.files, (self.on, self.off), strict=True)
         )
         return replace(self, on=on, off=off)
@@ -630,9 +809,15 @@ class DynamicBitmap(_Bitmap):
             for name, reason in getattr(self, state).ignored().items()
         }
 
+    def images(self) -> tuple[Image, ...]:
+        return self.on, self.off
+
+    def with_images(self, change: Callable[[Image], Image]) -> Self:
+        return replace(self, on=change(self.on), off=change(self.off))
+
     def face(self, state: str) -> Face:
         image, other = (self.on, "off") if state == "on" else (self.off, "on")
-        return replace(image.face(), unused=frozenset({other}), sunken=self.SUNKEN)
+        return replace(image.face(micro=self.micro), unused=frozenset({other}), sunken=self.SUNKEN)
 
 
 @dataclass(frozen=True)
@@ -687,7 +872,8 @@ class BitmapButton(DynamicBitmap, _Button):
         found |= {f"{state}.back_color": back for state, back in colors.items()}
         # The room for the picture depends on the frame and the label, and the theme can decide both.
         label = replace(self.label, font=self.label.font or theme.label_font)
-        framed = replace(self, label=label)
+        # `extra` can have the font too, if a file has it twice. It does not change the room.
+        framed = replace(self, label=label, extra=())
         if self.shown_frame() is None:
             framed = replace(framed, frame=theme.frame)
         images = framed._images(theme, list(colors.values()))
@@ -762,6 +948,12 @@ class MultiStateBitmap(_Bitmap):
     )
     # The preview shows the first state, and says nothing about the other values of the tag.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({"count", "values", "other_value"})
+    EXTRA_NAMES: ClassVar[Mapping[int, str]] = {
+        _NUMBER_TYPE: "NUMBERTYPE",
+        0xA2D6: "BMPALIGNMENTARRAY",
+    }
+    # The editor names this Image Number. It means that `values` are values of the tag.
+    MICRO_FIXED: ClassVar[tuple[Property, ...]] = (Property(_NUMBER_TYPE, 1),)
 
     _: KW_ONLY
     tag: str | None = None
@@ -793,6 +985,22 @@ class MultiStateBitmap(_Bitmap):
             }
         return found
 
+    def images(self) -> tuple[Image, ...]:
+        return tuple(self._image(n) for n in range(len(self.pictures or ())))
+
+    def with_images(self, change: Callable[[Image], Image]) -> Self:
+        if self.pictures is None:
+            return self
+        images = [change(image) for image in self.images()]
+        return replace(
+            self,
+            pictures=tuple(image.picture for image in images),
+            keep_ratio=tuple(bool(image.keep_ratio) for image in images),
+            stretch=tuple(bool(image.stretch) for image in images),
+            transparent=tuple(bool(image.transparent) for image in images),
+            transparent_colors=tuple(image.transparent_color or _WHITE for image in images),
+        )
+
     def _image(self, n: int) -> Image:
         """Return the picture of the state *n*. Each entry can be missing."""
 
@@ -823,6 +1031,11 @@ class MultiStateBitmap(_Bitmap):
             yield "pictures is None. Pass a Picture for each value."
             return
         count, uneven = len(self.pictures), False
+        if project.micro and count > _MOST_MICRO_STATES:
+            yield (
+                f"pictures has {count} entries. C-more Micro shows at most {_MOST_MICRO_STATES} pictures in one "
+                "object. Use a second object for the others."
+            )
         for name in ("values", "keep_ratio", "stretch", "back_colors"):
             uneven |= (found := len(getattr(self, name) or ())) != count
             if found != count:
@@ -856,10 +1069,10 @@ class MultiStateBitmap(_Bitmap):
         return {"transparent_colors": "transparent is None. Set transparent too, or remove them."}
 
     def fitted(self, project: ProjectContents) -> Self:
-        return replace(self, count=len(self.pictures or ()))
+        return replace(super().fitted(project), count=len(self.pictures or ()))
 
     def face(self, state: str) -> Face:
-        return replace(self._image(0).face(), sunken=self.SUNKEN)
+        return replace(self._image(0).face(micro=self.micro), sunken=self.SUNKEN)
 
 
 _ENTRIES = "Pass one entry for each picture."
@@ -875,6 +1088,8 @@ def _read(call: Call, argument: str, path: object) -> PictureFile | None:
     if not isinstance(path, str | Path) or "\0" in str(path):
         call.wrong(argument, path, _PATH)
         return None
+    if (held := (held_files.get() or {}).get(str(path))) is not None:
+        return held
     file = Path(path)
     # `Call.wrong` cuts a long value, so each reason has the full path.
     full = repr(str(file.absolute()))
@@ -999,13 +1214,15 @@ def picture(
     not know the colors of a picture that lies below another object. A partly clear pixel, and the
     background of a text, then get the color of the page, group or box below both. If you put a picture
     on another picture, use one with hard edges.
+
+    On a C-more Micro, *states* can have at most 16 files, and a picture cannot be turned.
     """
     call = Call("picture", Path(file).stem if isinstance(file, str | Path) else None, common)
     files: list[PictureFile] | None = None
     form = call.form(file=file, tag=tag, on=on, off=off, states=states)
     if form == ("file",):
         files = _files(call, {"file": file})
-        if common.get("visible") is not None:
+        if common.get("visible") is not None and not _blocks.is_micro():
             call.cls = AnimationBitmap
     elif form == ("tag", "on", "off"):
         call.cls = DynamicBitmap

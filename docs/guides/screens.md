@@ -883,11 +883,11 @@ C-more Micro has only capitals in a tag name, so `write_micro` writes each name 
 
 The EA3-T6CL has fewer pixels than the EA3-T4CL, but they are almost twice as large. So it uses the same sizes, and fewer objects fit: in landscape, two rows of two buttons below the title bar. In portrait, two buttons beside each other fit only with `width=100`. For lamps with a label such as "Pump 1", use `grid(3)` there. In `grid(4)`, C-more Micro leaves out a part of the label. An object that an operator presses should have at least 40 x 40 pixels there.
 
-Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `up_down`, `numeric_entry`, `numeric_display`, `screen_button`, `text_entry`, `recipe_button`, `text_lookup`, `text`, `box`, `circle` and `line`. A `selector` works with `off=`, or with one tag that holds an integer. A `text_display` works for the text in a tag, and with `on=` and `off=`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
+Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `up_down`, `numeric_entry`, `numeric_display`, `screen_button`, `text_entry`, `recipe_button`, `text_lookup`, `text`, `box`, `circle`, `line`, `picture` and `picture_button`. A `selector` works with `off=`, or with one tag that holds an integer. A `text_display` works for the text in a tag, and with `on=` and `off=`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
 
 A `text_entry` and a `text_display` for the text in a tag show it in a KOYO font, because the simulator of C-more Micro showed nothing in Arial or in a DSEG font. pycmore picks the KOYO font that is about as large as the one of the theme. To choose another KOYO font, pass `settings={"value.font": Font("KOYO8x16LO", 12)}`. The operator can type the letters A to Z, small letters, digits and spaces.
 
-Each object of a `stack` needs a `visible=` of its own there, except the last one. Outside a stack too, an object may cover another one only if it has a `visible=` that the other one does not have. A shape without a fill may lie behind any object.
+Each object of a `stack` needs a `visible=` of its own there, except the last one. Outside a stack too, an object may cover another one only if it has a `visible=` that the other one does not have. A shape without a fill may lie behind any object, and so may a `picture` of one file. Neither can have a `visible=` then.
 
 If more than one object can show in one place at the same time, you get a warning. C-more Micro Programming Software warns about it too: such objects may not work on the panel. We have not tested this on a panel. Test your screen on yours. There is no warning if only one object shows at a time. For two objects, use a pair such as `visible="Fault"` and `visible=when("Fault", "==", 0)`. For more objects, let your PLC write a number, and give each object its own value, such as `visible=when("State", "==", 2)`.
 
@@ -1010,6 +1010,38 @@ The same call works for a CM5 panel if C-more Micro is installed on your compute
 
 If C-more Micro is installed, the preview and the `.eap9` file contain drawings that belong to AutomationDirect. Think of that before you give one of them to somebody.
 
+### Your own pictures on a C-more Micro
+
+`picture` and `picture_button` take the same arguments as on a CM5 panel. This screen shows a logo, a pump that changes with a bit, and a button with a picture:
+
+```python
+from pycmore import Tag, TagDataType
+from pycmore.screens import PANEL_EA3_4IN, panel, picture, picture_button, row, screen, write_micro
+
+with panel(PANEL_EA3_4IN, tags=[Tag("Pump1_Run", TagDataType.DISCRETE)]) as hmi:
+    with screen(1, "Pump"):
+        with row():
+            picture("logo.png")
+            picture(tag="Pump1_Run", on="run.png", off="stop.png")
+            picture_button("pump.png", tag="Pump1_Run", action="toggle", label="Pump 1")
+
+write_micro("pump.mgp", hmi, click="ethernet")
+```
+
+We observed these things in the simulator of an EA3-T4CL. Nobody has tested them on a panel.
+
+- **Colors:** The panel shows fewer colors than your file has. It rounds red, green and blue to 32 steps each, so a soft gradient gets stripes. The preview shows the colors of your file.
+- **Clear parts:** A clear pixel of a PNG shows what is below. pycmore mixes a partly clear pixel with the color below it, as on a CM5 panel.
+- **Size:** If the picture has to be smaller, pycmore reduces it, because C-more Micro leaves out whole rows and columns of pixels. A larger picture shows each pixel as a block. A file in the size that you need looks best.
+
+A C-more Micro differs in these points:
+
+- A picture of one file can have a `visible=`.
+- A picture with `states=` has at most 16 pictures.
+- C-more Micro does not turn a picture. Turn it in its file.
+
+C-more Micro stores a picture with 3 bytes for each pixel, and once if several objects show it. A project can become too large for the panel. C-more Micro then shows the error GUI-164 when you send the project, and its help names no size. A picture of 480 x 272 pixels takes about 390 KB.
+
 ### Other objects on a C-more Micro
 
 A `bar` and a `gauge` look different on a C-more Micro:
@@ -1070,10 +1102,11 @@ with screen(1, "Pumps", title_bar=False):
 - Objects that were nearly in line become a row or a column, so their places and sizes change. A frame gets the size of the objects inside it. If the rows do not fit on a screen, or a frame would have other objects inside it, each object of that screen has its old place with `at=`. A comment says so.
 - The screens get the standard theme of pycmore. It decides the colors, the fonts, the frames, the alignments and the places of the labels. A label that was below its button can be above it. A number or a text that was much larger than the others stays larger.
 - A button gets `role="start"` or `role="stop"` if that is its text. A red, yellow or green lamp or shape gets a role too. The top of the script lists these objects. It also lists each object with a strong color that the theme leaves out, such as a yellow button, a lamp that was red when off, or a red text. Give them back what the operator needs.
-- For an object that pycmore cannot make, the script has a comment that starts with `Missing:`. In a row, a `spacer()` keeps its place. The command prints how many there are. Keep the old screen, or add the object by hand after the import. Examples are a button that opens a popup window, a picture, and a recipe button that copies a number to a tag with fewer bits.
+- The script reads the pictures of the old project from PNG files. The command saves them beside the script, as `line3_picture_1.png` and so on. If a file of yours has that name, the picture gets the next number. Run the script in the folder in which you ran the command, so that it finds them. A picture that did not fill its object, or that had another shape, becomes a file in the size of the object. The rest of that file is clear.
+- For an object that pycmore cannot make, the script has a comment that starts with `Missing:`. In a row, a `spacer()` keeps its place. The command prints how many there are. Keep the old screen, or add the object by hand after the import. Examples are a button that opens a popup window, a picture that a tag moves, and a recipe button that copies a number to a tag with fewer bits.
 - A number or the text of a tag that does not fit gets a smaller font. If the tag holds more characters than fit, the call has `longest_text=`. If the old object had room for more, a comment says so.
 - If a text display showed its text only while a trigger was true, it gets `visible=` with that condition. This hides the frame and the label too, and a comment says so.
-- For a setting that pycmore cannot write, such as the text of a button in a second language, the object has a comment that starts with `Different in the old project:`. If pycmore refuses the setting, the comment says why.
+- For a setting that pycmore cannot write, such as the text of a button in a second language or a picture that is turned by 90 degrees, the object has a comment that starts with `Different in the old project:`. If pycmore refuses the setting, the comment says why.
 
 With `--exact`, the screens look as they were: each object keeps its old place, size, colors, font and frame, and each screen its page color. The comments name what still differs. To keep only some screens as they were and tidy the others, name them after the two files, by the title or by the number in the old project: `pycmore write-script line3.eap9 line3.py --exact Main 5`. If a title has only digits, a screen with that number comes first.
 
@@ -1113,7 +1146,7 @@ write_script("drinks old.py", read_ea9("drinks.eap9"), exact=True)
 
 ### If pycmore refuses the project
 
-The command writes the script for any PLC. But if `write_ea9` or `write_micro` cannot write the project, the last line of the script ends with an error. The command says so, and the top of the script lists the reasons. The pictures work.
+The command writes the script for any PLC. But if `write_ea9` or `write_micro` cannot write the project, the last line of the script ends with an error. The command says so, and the top of the script lists the reasons. The script still saves the pictures of the screens in the folder `preview`.
 
 | Reason | What you can do |
 |---|---|
