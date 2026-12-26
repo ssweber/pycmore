@@ -292,6 +292,10 @@ EACH_FORM = {
     for function in FUNCTIONS
     for n, form in enumerate(_forms(function))
 }
+# The settings without which a call is an error on a C-more Micro.
+NEEDED_ON_MICRO: dict[str, dict[str, Any]] = {
+    "screen_list": {"object_type": "popup", "content.text": "Screens"}
+}
 # The shortest calls of each function.
 SHORTEST = [pytest.param(*each, id=name) for name, each in EACH_FORM.items()]
 

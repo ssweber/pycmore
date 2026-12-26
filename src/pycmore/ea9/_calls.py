@@ -32,6 +32,7 @@ from ._micro import (
     nearest_frame,
     only_fill_hides,
     refusals,
+    visible_font,
     with_micro_look,
     without_refused,
 )
@@ -953,7 +954,7 @@ class Call:
         complete = not self.problems
         if not complete and _blocks.is_micro():
             # The caller has to remove these settings, so their tags do not matter.
-            obj = without_refused(obj, refusals(obj))
+            obj = without_refused(obj, refusals(obj, in_call=True))
         whole = self._panel_tags.listed is not None
 
         def said(path: str) -> str:
@@ -986,7 +987,7 @@ class Call:
 
         Return True if it does not have the type.
         """
-        for refusal in refusals(obj):
+        for refusal in refusals(obj, in_call=True):
             path = refusal.path
             if path is None:
                 # The caller has to remove the object, so its other problems do not matter.
@@ -1096,7 +1097,7 @@ class Call:
             else:
                 self.problems.append(f"With these settings, {path} does not fit. {problem}")
             return obj
-        if _blocks.is_micro() and any(refusals(changed)):
+        if _blocks.is_micro() and any(refusals(changed, in_call=True)):
             return changed  # `place` reports what C-more Micro does not have.
         # The theme sets what the caller left open, such as the columns of an alarm list.
         reasons = current_theme().style(changed, self.cls.ROLES[0]).ignored()
@@ -1137,6 +1138,8 @@ class Call:
         # The numbers of a scale keep the font of the theme, because they are smaller than the value.
         names = ("font", "fonts")
         fonts = [p for p in paths if p.rpartition(".")[2] in names and p != "divisions.font"]
+        if _blocks.is_micro():
+            fonts = [path for path in fonts if missing(self.cls, path) is None]
         found = {
             "frame": (style.frame, [path for path in paths if path == "frame"]),
             "setting for a font": (style.font, fonts),
@@ -1158,6 +1161,8 @@ class Call:
             for path in fonts
             if path in fields and isinstance(look[path], tuple)
         }
+        if _blocks.is_micro():
+            fields = {path: visible_font(self.cls, path, value) for path, value in fields.items()}
         return with_fields(obj, fields)
 
     def _check_sizes(self, obj: StyledObject, role: str) -> None:

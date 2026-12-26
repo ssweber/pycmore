@@ -51,7 +51,6 @@ from pycmore.ea9.build import (
     row,
     screen,
     screen_button,
-    screen_list,
     selector,
     switch,
     text,
@@ -521,15 +520,10 @@ def _add_switch(**common: Any) -> None:
     switch("S", tag="BIT", **common)
 
 
-def _add_screen_list(**common: Any) -> None:
-    screen_list(to=[1], **common)
-
-
 # A call of each function for each of its types that has no row in `_micro.TYPES`. A key starts with
 # the name of the function.
 WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "switch": _add_switch,
-    "screen_list": _add_screen_list,
     "slider": partial(build.slider, "S", tag="W", limits=(0, 9)),
     "thumbwheel": partial(build.thumbwheel, "S", tag="W"),
     "alarm_list": build.alarm_list,
@@ -540,7 +534,6 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "qr": partial(build.qr, "S"),
     "system_button": partial(build.system_button, "S", action="screen_off"),
     "system_button for the hour": partial(build.system_button, "S", action="hour_up"),
-    "brightness": partial(build.brightness, "S"),
     "volume": partial(build.volume, "S"),
     "language_button": partial(build.language_button, "S", language=2),
     "recipe_table_button": partial(
@@ -605,7 +598,6 @@ def test_a_type_without_a_row_is_named(name: str) -> None:
         "recipe_table_button": "Use a recipe_button for each recipe",
         "valve": "Use two lamps instead",
         "switch": 'Use button(action="toggle") instead.',
-        "brightness": "Add the object Adjust Contrast in C-more Micro.",
         "text_display for a number": "In a stack, add a text for each number instead",
     }
     advice = others.get(name, "Remove it.")

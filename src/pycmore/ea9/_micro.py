@@ -83,6 +83,53 @@ RECIPE_ZEROS: Mapping[int, float] = {_RECIPE_NUMBERS: 0.0, _RECIPE_TYPES: 0}
 # Where each value comes from, with 1 for another tag, and the numbers of these tags.
 _RECIPE_SOURCES, _RECIPE_SOURCE_TAGS = 0xA57B, 0xB095
 
+FUNCTION_KEYS = (0x276D, 0x2771, *range(0x2793, 0x27A1))
+"""The settings with the function key that does the same as a press of the object, 1 for F1.
+
+An object with several buttons has one for each button, in this order. In the simulator of an EA3-T6CL, the first
+two pressed the up arrow and the down arrow of an `up_down` and of a `brightness`, and the first three pressed the
+buttons 1 to 3 of both kinds of `selector`.
+"""
+_KEY_ACTIONS = 0xA76E
+"""What each function key of a `Function` object does, from F1. Print.ini has the numbers."""
+_ACTIONS = {1: "was a shift key", 2: "showed another screen"}
+_ARROWS = {0x276D: "the up arrow", 0x2771: "the down arrow"}
+_BUTTONS = {key: f"button {n}" for n, key in enumerate(FUNCTION_KEYS, 1)}
+
+
+def function_keys(
+    obj: StyledObject | ObjectRecord, *, screen: int | None = None, name: str = "this object"
+) -> str:
+    """Return a sentence for each function key of *obj*, or "" if it has none.
+
+    The sentences name *screen*, the number of the old screen, and call the object *name*.
+    """
+    if isinstance(obj, ObjectRecord):
+        kind, items = obj.type_name.removeprefix("Tx"), obj.properties
+        style = next((item.value for item in items if item.id == _STYLE), None)
+    else:
+        kind, items = TYPES[type(obj).__name__].name, obj.extra
+        style = getattr(obj, "object_style", None)
+    parts: Mapping[int, str] = {}
+    two = style == 1 or any(item.id == 0x2771 and item.value for item in items)
+    if kind == "AdjustContrast" or (kind == "IncDecValue" and two):
+        parts = _ARROWS
+    elif kind in ("RadioButton", "TriStateSwitch"):
+        parts = _BUTTONS
+    at, found = "" if screen is None else f" of screen {screen}", list[str]()
+    for item in dict.fromkeys(items):
+        if item.id in FUNCTION_KEYS and item.value:
+            what = f"{parts[item.id]} of {name}" if item.id in parts else name
+            found.append(f"Function key F{item.value}{at} did the same as a press of {what}.")
+        elif item.id == _KEY_ACTIONS and isinstance(item.value, tuple):
+            found += [
+                f"Function key F{n + 1}{at} {_ACTIONS.get(action, 'did something')}."
+                for n, action in item.value
+                if action
+            ]
+    return " ".join((*found, "pycmore does not write function keys.")) if found else ""
+
+
 # Maps the number of a value in EA9 to its number in EA1-PGM, by the ID of the setting. For None, pycmore
 # writes no property, and EA1-PGM uses its default. A value that is not here is refused.
 _FRAME = 0x21FB
@@ -208,6 +255,13 @@ class MicroType:
     """What to do instead, for a value that `values` does not have."""
     koyo: frozenset[int] = frozenset()
     """The fonts that must be a KOYO font. In any other font, the simulator of an EA3-T4CL showed nothing."""
+    needs: tuple[int, object, str] | None = None
+    """The ID of a setting, the only value that pycmore accepts for it, and the error for any other value."""
+    apart: frozenset[int] = frozenset()
+    """The settings of EA9 for which `StyledObject.parts` adds another object, such as a text for a label.
+
+    A caller of `pycmore.screens` can set them. `write_micro` refuses an object that has one of them.
+    """
     unusual_defaults: Mapping[int, float | None] = field(default_factory=dict)
     """The defaults of EA1-PGM that differ from those of the other types.
 
@@ -222,6 +276,8 @@ class MicroType:
         """Return True if a caller can set the setting *key* of this type."""
         if self.joined is not None and key in (self.joined.setting, *self.joined.parts):
             return key != self.joined.setting
+        if key in self.apart:
+            return True
         return self.has(key) and key not in self.calculated and key not in _UNPROVEN
 
 
@@ -324,6 +380,15 @@ _TWO_PICTURES_DEFAULTS = {
     **dict.fromkeys((0x12C4, 0x12C5, 0x12C8, 0x12CB, 0x12CC, 0x12CF), True),
     **{0x30E0: 255, 0x30E1: 255, 0x473C: _WHITE, 0x473D: _WHITE},
 }
+# The look of the buttons of a list that is always open, and how it places them.
+_OPEN_LIST = frozenset(
+    {0x30DB, 0x30DC, 0x312E, 0x1291, 0x3292, 0x1293, 0x2294, 0x30DD, 0x30DE, 0x1296, 0x3297, 0x1298}
+    | {_STYLE, 0x2735, 0x2736, 0x2737, 0x1739, 0x173A}
+)
+_NO_OPEN_LIST = (
+    "C-more Micro has no list with a button for each screen. Use a row with a screen_button for each screen. Or "
+    'pass settings={"object_type": "popup", "content.text": "Screens"} for one button that opens the list.'
+)
 _TURN_THE_FILE = "Turn the picture in its file."
 _BIT_NUMBER = (
     "This is Bit Number, and write_micro writes Image Number. In the simulator, both showed the same pictures for each "
@@ -439,6 +504,30 @@ TYPES: Mapping[str, MicroType] = {
         frozenset(_BOXED | _TEXT | {0x128C, 0x2674, 0x26A4, 0x36A5, 0x66A6, 0x276D}),
         values=_BUTTON_FRAME,
         defaults={_SCREENNUMBER: 1},
+    ),
+    "ScreenSelector": MicroType(
+        "ScreenSelector",
+        frozenset(
+            _BOXED
+            | _TEXT
+            | {0x11F9, 0x325B, 0x128C, 0x128E, 0x276D, 0x176C, 0x1730, 0xB731}
+            | {0x2733, 0x2734, 0x2738}
+            | _OPEN_LIST
+        ),
+        # Its dialog has no such list. In the simulator of an EA3-T4CL, the list was black, without its texts.
+        needs=(0x2733, 1, _NO_OPEN_LIST),
+        calculated=_OPEN_LIST,
+        # Without a text, the simulator showed this one.
+        defaults={0x1730: True, 0x2733: 1, 0x2734: 2, 0x628B: "\t".join(["Screen Selector"] * 9)},
+    ),
+    "AdjustContrast": MicroType(
+        "AdjustContrast",
+        frozenset((_COMMON - {_FRAME, 0x11FC}) | _EDGES | {0x30D9, 0x30DA, 0x312D, 0x276D, 0x2771}),
+        # The text for the label can have only the effects of EA1-PGM.
+        values={_FRAME: {Frame.NONE: None}, 0x325B: _EFFECTS},
+        defaults={_FRAME: Frame.NONE},
+        koyo=frozenset({0x312D}),
+        apart=frozenset(prop.id for prop in LABEL),
     ),
     "BarMeter": MicroType(
         "BarGraph",
@@ -683,11 +772,24 @@ def with_micro_look(obj: StyledObject, before: StyledObject) -> StyledObject:
         return obj
     fields: dict[str, Any] = {}
     for prop in obj.SETTINGS:
-        if not kind.has(prop.id):
+        if prop.id in kind.calculated or not (kind.has(prop.id) or prop.id in kind.apart):
             fields[prop.path] = get_field(before, prop.path)
-        elif prop.id in kind.koyo and isinstance(font := get_field(obj, prop.path), Font):
-            fields[prop.path] = koyo_font(font)
+        elif prop.id in kind.koyo:
+            fields[prop.path] = visible_font(type(obj), prop.path, get_field(obj, prop.path))
     return with_fields(obj, fields)
+
+
+def visible_font(cls: type[StyledObject], path: str, value: Any) -> Any:
+    """Return *value*, for the field at *path* of a *cls*. A font that would not show there becomes a KOYO font."""
+    kind = TYPES.get(cls.__name__)
+    if kind is None or not isinstance(value, Font):
+        return value
+    only_koyo = any(prop.path == path and prop.id in kind.koyo for prop in cls.SETTINGS)
+    return koyo_font(value) if only_koyo else value
+
+
+_LACKS = "{} does not have this setting in C-more Micro."
+_APART = "Leave it out, and add a StaticText."
 
 
 def missing(cls: type[StyledObject], path: str) -> str | None:
@@ -699,7 +801,7 @@ def missing(cls: type[StyledObject], path: str) -> str | None:
     key = next((prop.id for prop in cls.SETTINGS if prop.path == path), None)
     if kind is None or key is None or kind.accepts(key):
         return None
-    reason = f"{_named(cls.__name__, 'A')} does not have this setting in C-more Micro."
+    reason = _LACKS.format(_named(cls.__name__, "A"))
     return f"{_UNPROVEN.get(key, reason)} Leave it out."
 
 
@@ -715,11 +817,14 @@ def without_refused(obj: StyledObject, found: Iterable[Refusal]) -> StyledObject
     return with_fields(obj, {path: get_field(blank, path) for path in paths})
 
 
-def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
+def refusals(
+    obj: StyledObject, *, fitted: bool = False, in_call: bool = False
+) -> Iterator[Refusal]:
     """Yield each thing of *obj* that C-more Micro does not have.
 
     Pass True for *fitted* if *obj* comes from `StyledObject.fitted`. That method can write the settings
-    of `MicroType.calculated`, which a caller cannot set.
+    of `MicroType.calculated`, which a caller cannot set. Pass True for *in_call* if `StyledObject.parts` will
+    add the objects for the settings of `MicroType.apart`.
     """
     type_name = type(obj).__name__
     kind = TYPES.get(type_name)
@@ -727,9 +832,19 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
         reason = f"pycmore cannot write {_named(type_name)} for C-more Micro. {obj.MICRO_ADVICE}"
         yield Refusal(None, None, reason)
         return
+    if kind.needs is not None:
+        key, needed, reason = kind.needs
+        if any(prop.id == key and get_field(obj, prop.path) != needed for prop in obj.SETTINGS):
+            yield Refusal(None, None, reason)
+            return
     for prop in obj.SETTINGS:
         value = get_field(obj, prop.path)
         if not prop.rule.is_set(value) or (fitted and prop.id in kind.calculated):
+            continue
+        if prop.id in kind.apart and not in_call:
+            yield Refusal(prop.path, value, f"{_LACKS.format(_named(type_name, 'A'))} {_APART}")
+            continue
+        if prop.id in kind.apart and prop.id not in kind.values:
             continue
         if kind.joined and prop.id in kind.joined.parts and not kind.has(prop.id):
             continue
@@ -757,7 +872,9 @@ def refusals(obj: StyledObject, *, fitted: bool = False) -> Iterator[Refusal]:
                 yield Refusal(prop.path, value, f"{reason} Leave {prop.path} out.")
             continue
         values = _values(kind, prop.id)
-        if values is not None and value in values:
+        # A value that EA1-PGM has for other types has no effect on a type without the setting.
+        there = prop.id in kind.values or kind.has(prop.id)
+        if values is not None and value in values and (there or values[value] is None):
             continue
         if advice := kind.advice.get(prop.id):
             yield Refusal(prop.path, value, f"C-more Micro does not have that. {advice}")

@@ -687,6 +687,7 @@ _DEFAULTS_OF: dict[str, dict[int, Any]] = {
     "BarGraph": {0x1693: True, 0x16F6: True, 0x30CD: 0},
     "IncDecValue": {0x267D: 0, 0x267E: 0, 0x567F: 1.0, 0x5680: 1.0, 0x5355: 65535.0},
     "RadioButton": {0x2675: 2, 0x2676: 1, 0x30C9: 12, 0x30DE: 16, 0x3686: 0},
+    "ScreenSelector": {0x1730: True, 0x2733: 1, 0x2734: 2},
 }
 _ONE = dict.fromkeys((0x92D4, 0x92D5, 0x92D9), ((0, True),)) | {
     0xB118: ((0, 255),),
@@ -828,6 +829,8 @@ def _compare(
                 continue
             if key not in one and _is_added(key, two[key]):
                 continue
+            if key == "0xb731" and key not in one and one.get("0x1730", True):
+                continue  # A list of all screens. EA1-PGM saves their numbers too.
             if key not in one or key not in two or one[key] != two[key]:
                 yield f"{what} {name!r}: {key} {one.get(key)!r} -> {two.get(key)!r}"
 

@@ -1402,8 +1402,7 @@ def _objects(
         name = names.get(id(item), obj.name)
         call = _layout.name_of(item.node)
         obj = replace(obj, name=name, added_by=call, known_tags=make.tags)
-        parts = (obj,) if _blocks.is_micro() else obj.parts()
-        for part in with_free_names(parts, taken):
+        for part in with_free_names(obj.parts(), taken):
             drawn.append((part, _role_of(part, make)))
             found.append((item.node, part))
     return found

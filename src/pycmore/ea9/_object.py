@@ -1078,7 +1078,7 @@ class StyledObject:
         return [(start, flaw) for flaw, start in found.items()]
 
     def parts(self) -> tuple[StyledObject, ...]:
-        """Return the objects that a CM5 or an EA9 panel gets for this one. Most types return only themselves.
+        """Return the objects that the panel gets for this one. Most types return only themselves.
 
         The first object has the name of this one. The others need a name that is free on the screen.
         """

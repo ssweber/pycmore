@@ -32,6 +32,7 @@ from pycmore.screens import (
     LayoutError,
     LayoutWarning,
     PanelSize,
+    Style,
     bar,
     gauge,
     panel,
@@ -145,7 +146,17 @@ def test_the_scale_of_a_float_has_the_decimals(add: Callable[..., None]) -> None
 def test_a_setting_that_c_more_micro_does_not_have_is_refused(
     add: Callable[..., None], settings: dict[str, Any], reason: str
 ) -> None:
-    assert reason in _problem(add, settings=settings)
+    problem = _problem(add, settings=settings)
+    assert reason in problem
+    assert f"settings['{next(iter(settings))}'] is " in problem  # What the user wrote.
+
+
+@BOTH
+def test_the_font_of_a_style_that_fits_many_objects_is_no_error(add: Callable[..., None]) -> None:
+    style = Style(font=Font("Arial", 14), label_font=Font("Arial", 11))
+    obj, plain = _add(add, style=style), _add(add)
+    assert obj.display == plain.display
+    assert [*_micro.refusals(obj)] == []
 
 
 def test_a_ring_is_refused() -> None:

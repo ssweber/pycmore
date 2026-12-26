@@ -6,9 +6,9 @@ None of them has a tag.
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from dataclasses import KW_ONLY, dataclass, field
+from dataclasses import KW_ONLY, dataclass, field, replace
 from itertools import count
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
 from .._calls import Call, Common, adds
 from .._draw import (
@@ -21,7 +21,9 @@ from .._draw import (
     between_sides,
     decimal,
     draw_control,
+    hex_color,
     rect_element,
+    stroke_element,
     text_lines,
 )
 from .._fonts import Font
@@ -53,6 +55,7 @@ from .._schema import (
 )
 from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON, TOUCH
 from .._values import shown
+from .texts import LEFT_OUT, font_as_read, label_text, without_label
 from .up_downs import StepOperation
 
 if TYPE_CHECKING:
@@ -246,6 +249,9 @@ class AdjustContrast(_SystemArrows):
     """The brightness of the screen as a number, with a button to raise it and one to lower it.
 
     The colors and the font are those of the number. The buttons are always light gray with black arrows.
+
+    On a C-more Micro, the arrows and the edges have the color of the number, and the buttons have its back
+    color. The type has no frame and no label there. `parts` adds a `StaticText` for the label.
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -261,19 +267,61 @@ class AdjustContrast(_SystemArrows):
         *_REST,
     )
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"ADJUST DISPLAY"})
-    MICRO_ADVICE: ClassVar[str] = "Add the object Adjust Contrast in C-more Micro."
     BUTTONS: ClassVar[int] = 2
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         return {"frame": theme.frame, **colored("value", theme.colors(role), theme.button_font)}
 
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        obj, notes = super().as_read(project)
+        font = font_as_read(self, self.value.font, project)
+        return replace(obj, value=replace(obj.value, font=font)), notes
+
     def _number(self) -> Lines:
-        return Lines(("10",), self.value.font or DEFAULT_FONT)
+        return Lines(("10",), self.value.font or (LEFT_OUT if self.micro else DEFAULT_FONT))
 
     def _above(self, height: int) -> int:
+        if self.micro:
+            # EA1-PGM has a line above the number and one below it.
+            return max(0, min(self._number().line_height + 2, height))
         return max(0, min(2 * self._number().label_height, height // 2))
 
+    def _room(self, rect: Rect) -> Box:
+        if not self.micro:
+            return super()._room(rect)
+        room, _ = without_label(rect, self.shown_label(), micro=True)
+        return Box(room.x, room.y, room.width, room.height)
+
+    def parts(self) -> tuple[StyledObject, ...]:
+        label = self.shown_label()
+        rect, strip = without_label(self.rect, label, micro=True)
+        if not self.micro or label is None or strip is None:
+            return (self,)
+        return replace(self, rect=rect, label=Label()), label_text(self, label, strip)
+
+    def _draw_micro(self, canvas: Canvas) -> None:
+        """Draw what the simulator of an EA3-T4CL shows."""
+        room, below = self._room(self.rect), self.pressed_box(self.rect)
+        back = _BUTTON_COLOR if self.value.back_color is None else self.value.back_color
+        ink = hex_color(self.value.text_color or 0)
+        number = Box(room.x, room.y, room.width, below.y - room.y)
+        middle = Box(room.x + (room.width - 1) // 2, below.y - 1, 1, below.height + 1)
+        line = Box(room.x, below.y - 1, room.width, 1)
+        canvas.out.append(rect_element(room, hex_color(back)))
+        canvas.out.extend(rect_element(each, ink) for each in (line, middle))
+        canvas.out.append(stroke_element(room, ink))
+        add_text(canvas, self._number(), number, self.value.text_color or 0)
+        top, bottom = below.y + 3, below.bottom - 3
+        sides = (room.x + 2, middle.x - 1), (middle.x + 2, room.right - 3)
+        for (left, right), (base, tip) in zip(sides, ((bottom, top), (top, bottom)), strict=True):
+            if left < right and top < bottom:
+                points = f"{left},{base} {right},{base} {decimal((left + right) / 2)},{tip}"
+                canvas.out.append(f'<polygon points="{points}" fill="{ink}"/>')
+
     def draw(self, canvas: Canvas, state: str) -> None:
+        if canvas.micro:
+            replace(self, micro=True)._draw_micro(canvas)
+            return
         number, up, down = self._draw_buttons(canvas)
         add_text(canvas, self._number(), number, self.value.text_color or 0)
         canvas.out.extend((_arrow(up, 0, -1), _arrow(down, 0, 1)))
@@ -407,6 +455,10 @@ def brightness(label: str, **common: Unpack[Common[BrightnessSettings]]) -> None
     The buttons are always light gray with black arrows. The colors and the font in ``settings=`` are those
     of the number. A frame with thick sides, such as ``raised``, makes the object larger, so that each
     button has room for a finger.
+
+    On a C-more Micro, the arrows have the color of the number, and the buttons have its back color. The
+    object has no frame there, and the label is a separate text. In the simulator of an EA3-T4CL, a press
+    changes the number.
     """
     call = Call("brightness", label, common)
     call.label(label)

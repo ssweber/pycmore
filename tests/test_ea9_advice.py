@@ -49,7 +49,7 @@ from pycmore.screens import (
 from pycmore.tags import Device, Tag, TagDataType
 
 from .ea9_reports import Report, report
-from .test_ea9_feel import EACH_FORM, _good, _parameters, _values
+from .test_ea9_feel import EACH_FORM, NEEDED_ON_MICRO, _good, _parameters, _values
 from .test_ea9_sizes import framed
 
 T = TagDataType
@@ -262,6 +262,7 @@ def _advised(function: str, advice: str) -> Iterator[tuple[str, list[dict[str, A
 def test_pycmore_accepts_what_it_advises(name: str, size: str) -> None:
     function, form = EACH_FORM[name]
     kind, good = KINDS[function], _good(function, form)
+    needed = NEEDED_ON_MICRO.get(function, {}) if SIZES[size].micro else {}
     settings = {path for cls in kind.classes for path in kind.settings(cls)}
     tried = {*MEANT, *settings, *(path.rpartition(".")[2] for path in settings)}
     tried |= {argument for own in OWN.values() for argument in own}
@@ -273,7 +274,8 @@ def test_pycmore_accepts_what_it_advises(name: str, size: str) -> None:
         def add() -> None:
             with inside():
                 for call in calls:
-                    kind.function(**{**good, **call})
+                    own = {"settings": needed | call.get("settings", {})} if needed else {}
+                    kind.function(**{**good, **call, **own})
 
         found = said(add, SIZES[size], tags=None)[0]
         return (*found.errors, *found.warnings)

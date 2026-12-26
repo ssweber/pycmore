@@ -57,11 +57,13 @@ press changed the tags as in C-more 9.03.
 characters there, and `MicroType.limits` has that number.
 
 These functions are errors on a C-more Micro: `text_display` for a number, `selector` with a
-Discrete tag for each button and without `off=`, `screen_list`, `switch`, `slider`, `thumbwheel`,
+Discrete tag for each button and without `off=`, `switch`, `slider`, `thumbwheel`,
 `trend`, `alarm_list`, `clock`, `language_button`,
-`recipe_table_button`, `popup`, `valve`, `qr`, `system_button`, `brightness` and
-`volume`. Of the last four functions, EA1-PGM has only the Adjust Contrast. It has no label and no frame
-there, so the sizes of `brightness` do not fit it.
+`recipe_table_button`, `popup`, `valve`, `qr`, `system_button` and
+`volume`. A `screen_list` that is always open is an error too.
+
+`brightness` adds an Adjust Contrast. EA1-PGM gives it no label and no frame, so `AdjustContrast.parts` adds a
+`StaticText` for the label.
 
 The function calculates these settings of EA1-PGM:
 
@@ -195,6 +197,8 @@ shape in its object gets a file in the size of the object, with clear pixels aro
 | `NumericEntry` | `value.back_blink`, `label.back_effect`, all of `focus`, all of `notification`, `password`, `locked` |
 | `NumericDisplay` | `value.back_blink`, `label.back_effect`, `locked` |
 | `ChangeScreen` | `content.back_blink`, `locked` |
+| `ScreenSelector` | `object_style`, `button_columns`, `button_rows`, `button_order`, `next_page`, `previous_page`, `rollover`, all of `on`, all of `off`, `locked` |
+| `AdjustContrast` | `frame`, `value.text_blink`, `value.back_effect`, `value.back_blink`, `password`, `locked` |
 | `BarMeter` | `frame`, `bar_effect`, `bar_blink`, `track_blink`, `back_blink`, `start_angle`, `sweep`, `bar_width`, all of `bipolar`, `divisions.font`, all of `display`, `label.back_effect`, all of `scaling`, `locked` |
 | `AnalogMeter` | `object_style`, `needle_style`, `fill_effect`, `divisions.font`, all of `display`, `label.back_effect`, all of `scaling`, `low_low.tag`, `low.tag`, `high.tag`, `high_high.tag`, `locked` |
 | `LookupText` | `label.back_effect`, `locked` |
@@ -448,6 +452,31 @@ an EA3-T4CL.
 
 EA1-PGM stores no drawing in the project that it saves. `drawings.mgp` holds none, compared with all 526 files of the
 program folder.
+
+### The list of screens and the brightness
+
+On 2026-12-26, these facts came from EA1-PGM 4.51 and the simulators of an EA3-T4CL and a CM5-T4W. No panel has shown
+them.
+
+- The simulator draws a Screen Selector with a button for each screen as a black area, and a press on it opens the list
+  over the whole panel. So `write_micro` refuses that type.
+- The open list has the title "Screen Selector", rows of 32 pixels, and keys for up, down, ESC and ENT. The top row is
+  marked at first. A tap on another row marks that row. ENT or a tap on the marked row shows its screen. ESC closes
+  the list.
+- The rows are in the order of the screen numbers, whatever the order of `to=` is. C-more keeps the order of `to=`. So
+  `move_screens` sorts the screens.
+- EA1-PGM leaves out the defaults: all screens, the type with one button, and number and name in each row. For all
+  screens, it also saves the number of each one.
+- An Adjust Contrast shows its number in a box that is 2 pixels higher than the font. The number was 16 at the start,
+  and the arrows changed it to 15 and back. With Arial, the simulator shows no number. So pycmore accepts only a KOYO
+  font for it. After a move to a CM5, the font is Arial.
+- EA1-PGM leaves out the font KOYO6x8LO of an Adjust Contrast when it saves, as it does for the entries. An object
+  without a back color was light gray, color 12, in the simulator of an EA3-T6CL.
+- The function keys of that simulator worked for objects with several buttons. 0x276D pressed the up arrow of an
+  Inc/Dec Value and of an Adjust Contrast, and 0x2771 pressed the down arrow. For a Radio Button and for a Tri State
+  Switch, 0x276D, 0x2771 and 0x2793 pressed the buttons 1, 2 and 3.
+- The manual gives the brightness of the color panels as 1 to 16. The help of the object speaks only of the contrast
+  of the monochrome panels.
 
 ## Messages
 

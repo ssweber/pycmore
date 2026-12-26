@@ -9,7 +9,7 @@ This page takes you from the name of an EA9 object type to a merged Python funct
 - What does the object do on a panel? Say it in two sentences.
 - Does a function do the job already? `box` and `group` cover Frame, for example.
 - Does it need more than the object, such as a recipe sheet or an alarm? Then find out if an import of the screen brings that along. If it does not, the function must say so. `pycmore add-screens` (`src/pycmore/live/_add_screens.py`) may have to check it too, as it does for a recipe sheet.
-- Does C-more Micro have the type? Its name can differ: LineTrendGraph is `HistoricalGraph` there, and `LineGraph` is something else. Look for `EATx<NAME>.dll` in the program folder of C-more Micro, then run `uv run python devtools/micro_bindings.py NAME`.
+- Does C-more Micro have the type? Its name can differ: LineTrendGraph is `LineGraph` there, and its editor calls it Real Time Graph. `HistoricalGraph` is another object, which draws the values of consecutive addresses of the PLC. Look for `EATx<NAME>.dll` in the program folder of C-more Micro, then run `uv run python devtools/micro_bindings.py NAME`.
 
 ## 2. Look at what C-more does
 

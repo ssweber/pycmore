@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 from ...tags import Tag, TagDataType
 from .._calls import COMPARISONS, Call, Common, When, adds, current_theme
 from .._draw import DEFAULT_FONT, WHITE, Face, Lines, between_sides, micro_text_edges, text_edges
-from .._fonts import Font, FontName
 from .._object import Label, ProjectContents, StyledObject, ValueStyle, colored
 from .._records import Property
 from .._rect import Rect
@@ -43,6 +42,7 @@ from .numbers import (
     Focus,
 )
 from .states import MOST_STATES, NUMBER_TYPE, MultiStateIndicator, StateNumber
+from .texts import font_as_read
 
 if TYPE_CHECKING:
     from .._settings import TextDisplaySettings, TextEntrySettings
@@ -68,7 +68,6 @@ def _string_tag(types: TagTypes, *, writes: bool) -> tuple[Prop, ...]:
 
 _ALIGNMENT = rows(("alignment", 0x228F, choice(Alignment)))
 _LENGTH = Int(1, 0x7FFF)
-_FONT = next(prop.id for prop in VALUE if prop.path == "value.font")
 _CAPITALS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _WORD = 8  # The characters that a line can lose, because the next word does not fit in it.
 # The trigger of a text display: the number of the system tag SYS Bit On, and 1 for ON. The EA9
@@ -185,11 +184,8 @@ class _String(StyledObject):
             )
 
     def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
-        font = self.value.font
-        if project.micro and font is None and all(item.id != _FONT for item in self.extra):
-            # EA1-PGM leaves out this font when it saves.
-            font = Font(FontName.KOYO6X8LO, 6)
         obj, notes = super().as_read(project)
+        font = font_as_read(self, self.value.font, project)
         obj = replace(obj, value=replace(self.value, font=font))
         fitting, tag = obj._fitting(project), self.known_tag(project, "tag")
         if tag is None or not fitting or not obj.cuts_text(project):

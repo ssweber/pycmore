@@ -329,7 +329,10 @@ class _Mover:
         whole = replace(obj, extra=(), unread=(), micro=False)
         # The value of each setting that cannot move, and why.
         cannot = "pycmore cannot move it."
-        faults = {r.path or "": (r.value, cannot) for r in refusals(whole)}
+        refused = [*refusals(whole)]
+        if why := next((r.reason for r in refused if r.path is None), None):
+            return lose(f"{cannot} {why}")
+        faults = {r.path or "": (r.value, cannot) for r in refused}
         fields = {path: get_field(obj, path) for path in paths.values()}
         unused, explained = set(), set()
         for setting, value, why, has, no_effect in obj.unread:

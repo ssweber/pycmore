@@ -36,6 +36,8 @@ from pycmore.ea9._schema import LabelPosition
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.meters import AnalogMeter, BarMeter
 from pycmore.ea9.kinds.pictures import _Bitmap
+from pycmore.ea9.kinds.screen_buttons import ScreenSelector
+from pycmore.ea9.kinds.system_controls import AdjustContrast
 from pycmore.ea9.micro import MICRO, read_micro, write_micro
 
 from . import micro_candidates as candidates
@@ -66,7 +68,11 @@ def _accepted(name: str) -> Iterator[str]:
         ("Circle", "line_style"),
     }
     for prop in CLASSES[name].SETTINGS:
-        if kind.accepts(prop.id) and (name, prop.path) not in only_one:
+        if (
+            kind.accepts(prop.id)
+            and prop.id not in kind.apart
+            and (name, prop.path) not in only_one
+        ):
             yield prop.path
 
 
@@ -107,6 +113,12 @@ SAME_NUMBER: dict[str, set[frozenset[str]]] = {
     # Other objects of this type have each of the 40 styles, so a swap shows in them.
     "GL Full": {_LABEL | {"object_style"}},
     "BB Full": {_LABEL},
+    # Another object has only the round button, and `object_type` can have only one value.
+    "SS Full": {
+        frozenset({"object_type", "popup_style", "label.position"}),
+        _LABEL,
+        frozenset({"content.alignment", "visibility.value"}),
+    },
 }
 
 
@@ -140,6 +152,18 @@ def test_each_flag_is_set_alone(name: str) -> None:
 
 # EA1-PGM
 
+# A list needs its type, and either all screens or some of them. "SS Full" and "SS Some" have some, and "SS Full"
+# and "SS Name" have another text on the buttons.
+_LISTS = [str(obj.name) for obj in fields.objects() if type(obj).__name__ == "ScreenSelector"]
+PANEL_DEFAULTS = [
+    (name, key)
+    for name in _LISTS
+    for key in ("0x1730", "0x2733", "0x2734")
+    if key == "0x2733"
+    or (key == "0x1730" and name not in ("SS Full", "SS Some"))
+    or (key == "0x2734" and name not in ("SS Full", "SS Name"))
+]
+
 
 def _written(folder: Path, name: str) -> Path:
     path = folder / "written.mgp"
@@ -162,6 +186,7 @@ def _written(folder: Path, name: str) -> Path:
         ("dials", [("BM Full", "0x225d"), ("AM Full", "0x225d"), ("BM Up", "0x2674")]),
         ("pictures", []),
         ("drawings", [("GL Label", "0x21fb"), ("GL POWER", "0x2674")]),
+        ("panel", PANEL_DEFAULTS),
     ],
     ids=[
         "fields",
@@ -173,6 +198,7 @@ def _written(folder: Path, name: str) -> Path:
         "dials",
         "pictures",
         "drawings",
+        "panel",
     ],
 )
 def test_no_value_is_a_default_of_ea1_pgm(
@@ -244,7 +270,15 @@ def test_each_setting_is_in_its_field(tmp_path: Path, name: str, source: Any) ->
         and isinstance(obj, StyledObject)
         and obj.frame == 25
     ]
-    assert [(loss.screen, loss.name, loss.setting) for loss in project.losses] == button_1
+    # EA1-PGM also saves the numbers for a list of all screens. They have no effect.
+    all_screens = [
+        (screen.number, obj.name, "screens")
+        for screen in screens
+        for obj in screen.objects
+        if source is _fixture and isinstance(obj, ScreenSelector) and obj.all_screens
+    ]
+    lost = [(loss.screen, loss.name, loss.setting) for loss in project.losses]
+    assert lost == button_1 + all_screens
     assert project.tags == {tag.tag_name: tag for tag in tags}
     assert [screen.title for screen in project.screens] == [s.title for s in screens]
     for wanted, screen in zip(screens, project.screens, strict=True):
@@ -258,6 +292,12 @@ def test_each_setting_is_in_its_field(tmp_path: Path, name: str, source: Any) ->
                     continue
                 if expected is None and found is False and isinstance(own, _Bitmap):
                     continue  # `write_micro` writes these flags also if they are off.
+                if isinstance(own, AdjustContrast) and (prop.path, expected) == (
+                    "value.font",
+                    None,
+                ):
+                    # EA1-PGM leaves out this font, so `read_micro` fills it in.
+                    expected = Font("KOYO6x8LO", 6)
                 if source is _fixture and expected is LabelPosition.TOP:
                     # EA1-PGM leaves out this default.
                     expected = None

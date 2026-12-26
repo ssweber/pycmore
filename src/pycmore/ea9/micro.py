@@ -67,6 +67,7 @@ from ._micro import (
     Refusal,
     data_type_property,
     ea9_record,
+    function_keys,
     micro_record,
     only_fill_hides,
     order_kept,
@@ -142,6 +143,10 @@ _NAMED_PANELS = {
     "PANEL_EA3_6IN.portrait": PANEL_EA3_6IN.portrait,
 }
 _PAGES = {Rect(0, 0, size.width, size.height): name for name, size in _NAMED_PANELS.items()}
+
+
+# Why the reader makes a `RawObject` of a type that it knows.
+NOT_VALID = "It has no valid name, size or number of digits, so it is a RawObject."
 
 
 @dataclass(frozen=True)
@@ -721,7 +726,9 @@ def _read_object(
     if not isinstance(obj, StyledObject):
         reason = "pycmore cannot read this type, so it is a RawObject."
         if cls is not None:
-            reason = "It has no valid name, size or number of digits, so it is a RawObject."
+            reason = NOT_VALID
+        if micro and (keys := function_keys(record)):
+            reason += f" {keys}"
         # With the name from the file, nobody takes it for the EA9 type of that name.
         raw = RawObject(replace(record, type_name=program.form.prefix + record.type_name))
         return raw, [Loss(None, record.type_name, record.name, reason)]

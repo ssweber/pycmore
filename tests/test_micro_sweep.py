@@ -38,7 +38,13 @@ TARGETS = {0x26A4, 0x66A6}  # GOTOSCREEN and SCREENNAME.
 LABEL_IDS = {prop.id for prop in LABEL}
 TAGS = {tag.tag_name: tag for _, tags in fields.PROJECTS.values() for tag in tags}
 # `read_micro` gives a text from a tag KOYO6x8LO if its record has no font.
-FONTS = (*fields.FONTS, *fields.KOYO_FONTS, Font("Arial", 9), Font("KOYO6x8LO", 6))
+FONTS = (
+    *fields.FONTS,
+    *fields.KOYO_FONTS,
+    fields.LARGE_KOYO,
+    Font("Arial", 9),
+    Font("KOYO6x8LO", 6),
+)
 PICTURES = dict.fromkeys(
     picture
     for screens, _ in fields.PROJECTS.values()
@@ -174,6 +180,13 @@ def test_each_setting_is_in_the_object_or_a_loss(name: str) -> None:
         if isinstance(obj, RawObject):
             assert obj.record.properties == record.properties, what
             assert [loss.setting for loss in losses] == [None], what
+            continue
+        if any(refusal.path is None for refusal in _micro.refusals(replace(obj, extra=()))):
+            # Such as a list that is always open. A loss without a setting stands for the whole object.
+            needs = _micro.TYPES[name].needs
+            assert needs is not None and key == needs[0], what
+            assert [loss.note for loss in losses if loss.setting is None] == [False], what
+            assert not _is_accepted(obj), what
             continue
         assert _silent(record, obj, losses) == [], what
         # What `write_micro` refuses of the object is a loss.

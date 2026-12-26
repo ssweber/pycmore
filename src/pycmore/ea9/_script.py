@@ -44,7 +44,16 @@ from ._code import WIDTH, broken, call, code, comment, filled, flat, named, with
 from ._drawings import check_settings
 from ._fonts import LAST_SIZE, Font, PanelFonts, koyo_font
 from ._images import PictureFile, decode_file, held_files, png_of
-from ._micro import TYPES, _other_target, background, groups_off, missing, page_settings
+from ._micro import (
+    FUNCTION_KEYS,
+    TYPES,
+    _other_target,
+    background,
+    function_keys,
+    groups_off,
+    missing,
+    page_settings,
+)
 from ._micro_alarms import MicroAlarm, alarm_tags, problems_of
 from ._micro_messages import MicroMessage, message_problems
 from ._object import (
@@ -80,14 +89,14 @@ from .kinds.numbers import WHOLE_NUMBERS
 from .kinds.pictures import AnimationBitmap, MultiStateBitmap, StaticBitmap
 from .kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
 from .kinds.recipe_table_buttons import CallRecipe, RecipeAccess
-from .kinds.screen_buttons import ScreenSelector
+from .kinds.screen_buttons import ScreenListType, ScreenSelector
 from .kinds.selectors import TagOption
 from .kinds.states import MultiStateIndicator
 from .kinds.strings import DynamicText, TextEntry
 from .kinds.texts import StaticText
 from .kinds.up_downs import IncDecValue, StepOperation, UpDownStyle
-from .micro import Loss, ScreenProject, blank_head, write_micro
-from .objects import ChangeScreen, Screen, ScreenObject
+from .micro import NOT_VALID, Loss, ScreenProject, blank_head, write_micro
+from .objects import ChangeScreen, RawObject, Screen, ScreenObject
 from .project import _count_uses, write_ea9
 from .themes import PLANT_LIGHT, Colors, Theme
 
@@ -995,6 +1004,8 @@ class _Writer:
         has, now = self.meaning(old), self.meaning(new.fitted(self.contents))
         if "screen" in has:
             has["screen"] = self.numbers.get(has["screen"])
+        if has.get("screens"):
+            has["screens"] = tuple(self.numbers.get(number) for number in has["screens"])
         if (
             isinstance(old, CallRecipe)
             and isinstance(new, CallRecipe)
@@ -1055,6 +1066,8 @@ class _Writer:
                 # The type has a call, but the reader could not read this object.
                 found = (o for o in self.project.losses if (o.kind, o.name) == (kind, obj.name))
                 why = next((o.reason for o in found if o.screen == page.old.number), "")
+                if isinstance(obj, RawObject):
+                    why = NOT_VALID  # The loss names the function keys too, and so does `fill`.
                 item.refused = f"{what}. {why}".strip()
             return item
         item.has = has
@@ -1086,6 +1099,9 @@ class _Writer:
                 given["to"] = list(self.targets.values())
             if None in given["to"]:
                 item.refused = "It opens a screen that the old project does not have."
+            if has["object_type"] == ScreenListType.POPUP:
+                # Without these, a C-more Micro refuses the first trial of the call.
+                item.settings = {path: has[path] for path in ("object_type", "content.text")}
         if isinstance(obj, CallRecipe):
             if obj.recipes is None:
                 item.refused = f"The old project has no recipes for the sheet {code(obj.sheet)}."
@@ -1426,9 +1442,17 @@ class _Writer:
         self.describe(page)
         bar = {id(obj) for obj in (*page.bar.values(), page.area)}
         for layer, obj in enumerate(page.old.objects):
+            said, name = page.said, f"the old {obj.name!r}"
             if id(obj) not in bar:
                 page.items.append(self.item(obj, page))
                 page.items[-1].layer = layer
+                said, name = page.items[-1].comments, "this object"
+            # The script names each key here, whether it makes the object or not.
+            has = obj if isinstance(obj, StyledObject) else obj.record
+            if self.project.panel.micro and (
+                keys := function_keys(has, screen=page.old.number, name=name)
+            ):
+                said.append(keys)
         if not page.items:
             page.said.append("The old screen has no objects.")
         elif page.exact:
@@ -1465,6 +1489,8 @@ class _Writer:
                     found = {
                         p: v for p, v in found.items() if p.removeprefix("content.") not in unseen
                     }
+                keys = {f"{key:#06x}" for key in FUNCTION_KEYS}  # `fill` names them.
+                found = {p: v for p, v in found.items() if p.removesuffix(" (again)") not in keys}
                 if item and found.pop("all_screens", False):
                     item.comments.append(
                         "The old list showed every screen, also one that you add later."

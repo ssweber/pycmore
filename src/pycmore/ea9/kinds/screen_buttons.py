@@ -391,6 +391,10 @@ class ScreenSelector(StyledObject):
         reason = "It has no effect, because all_screens is True. C-more then shows every screen."
         return replace(obj, screens=None), [*notes, ("screens", self.screens, reason)]
 
+    def moved_to_cm5(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        # EA1-PGM lists the screens in the order of their numbers, and C-more in the order of `screens`.
+        return replace(self, screens=self.screens and tuple(sorted(self.screens))), []
+
     def _shape(self) -> tuple[int, int]:
         """Return the number of columns and of rows that C-more has room for."""
         columns, lines = self.button_columns or 5, self.button_rows or 5
@@ -505,6 +509,10 @@ def screen_list(
 
     Pass ``settings={"object_type": "popup", "content.text": "Screens"}`` for one button
     that opens the list. `write_ea9` refuses such a button without a text.
+
+    A C-more Micro has only the list that such a button opens, so without these settings the call is an
+    error there. The list covers the whole panel and sorts the screens by number. The top row is marked. A
+    tap on a marked row shows its screen, and a tap on another row marks that row.
     """
     call = Call("screen_list", None, common, label=label, look=look)
     given = common.get("settings")

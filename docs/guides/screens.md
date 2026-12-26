@@ -938,9 +938,9 @@ C-more Micro has only capitals in a tag name, so `write_micro` writes each name 
 
 The EA3-T6CL has fewer pixels than the EA3-T4CL, but they are almost twice as large. So it uses the same sizes, and fewer objects fit: in landscape, two rows of two buttons below the title bar. In portrait, two buttons beside each other fit only with `width=100`. For lamps with a label such as "Pump 1", use `grid(3)` there. In `grid(4)`, C-more Micro leaves out a part of the label. An object that an operator presses should have at least 40 x 40 pixels there.
 
-Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `up_down`, `numeric_entry`, `numeric_display`, `screen_button`, `text_entry`, `recipe_button`, `text_lookup`, `text`, `box`, `circle`, `line`, `picture` and `picture_button`. A `selector` works with `off=`, or with one tag that holds an integer. A `text_display` works for the text in a tag, and with `on=` and `off=`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
+Rows, columns, grids and groups work as on the other panels. These objects work: `button`, `lamp`, `up_down`, `numeric_entry`, `numeric_display`, `screen_button`, `text_entry`, `recipe_button`, `text_lookup`, `bar`, `gauge`, `screen_list`, `brightness`, `text`, `box`, `circle`, `line`, `picture` and `picture_button`. A `selector` works with `off=`, or with one tag that holds an integer. A `text_display` works for the text in a tag, and with `on=` and `off=`. Any other object is an error, and so is a setting that C-more Micro does not have. Each screen needs a title.
 
-A `text_entry` and a `text_display` for the text in a tag show it in a KOYO font, because the simulator of C-more Micro showed nothing in Arial or in a DSEG font. pycmore picks the KOYO font that is about as large as the one of the theme. To choose another KOYO font, pass `settings={"value.font": Font("KOYO8x16LO", 12)}`. The operator can type the letters A to Z, small letters, digits and spaces.
+A `text_entry` and a `text_display` for the text in a tag show it in a KOYO font, because the simulator of C-more Micro showed nothing in Arial or in a DSEG font. pycmore picks the KOYO font that is about as large as the one of the theme or of `style=`. To choose another KOYO font, pass `settings={"value.font": Font("KOYO8x16LO", 12)}`. The operator can type the letters A to Z, small letters, digits and spaces.
 
 Each object of a `stack` needs a `visible=` of its own there, except the last one. Outside a stack too, an object may cover another one only if it has a `visible=` that the other one does not have. A shape without a fill may lie behind any object, and so may a `picture` of one file. Neither can have a `visible=` then.
 
@@ -1106,6 +1106,11 @@ A `bar` and a `gauge` look different on a C-more Micro:
 - A `bar` has no frame and cannot be a ring.
 - A `gauge` is a half or a quarter of a circle. The error for any other `start_angle` or `sweep` lists what you can pass.
 
+`screen_list` and `brightness` differ too:
+
+- `screen_list` needs `settings={"object_type": "popup", "content.text": "Screens"}`. It is one button that opens a list over the whole panel. The list sorts the screens by number, and its top row is marked. A tap on a marked row shows its screen. A tap on another row marks that row. If you want one button for each screen, use a `row` of `screen_button`s.
+- `brightness` has no frame. Its label is a separate text. Its number shows only in a KOYO font, as the text of a `text_entry` does.
+
 For some of the other objects, you can use this instead:
 
 | On a CM5 panel | On a C-more Micro |
@@ -1118,7 +1123,6 @@ For some of the other objects, you can use this instead:
 | `alarm_list` | [`alarms=`](#alarms-on-a-c-more-micro) of `write_micro`, or a `lamp` for each alarm. Neither keeps a list of past alarms. |
 | `popup` | a `screen` with `back=` |
 | `valve` | two `lamp`s, one for each limit switch |
-| `brightness` | the object Adjust Contrast, which you add in C-more Micro |
 
 ## Start from an old project
 
@@ -1133,7 +1137,7 @@ For some of the other objects, you can use this instead:
 2. **Tidy it up.** Run `python line3.py`. It saves a picture of each screen in the folder `preview`, and it writes `line3 new.eap9`, or `line3 new.mgp` for an `.mgp` file. Read the comments at the top of the script and at the objects. They name what differs from the old project. Change the script and run it again until you like the pictures.
 3. **Import the new screens.** For an `.eap9` file, follow [Import into an EA9 project](#import-into-an-ea9-project), or [Into your project](#into-your-project) for a CM5 project. For an `.mgp` file, make a copy of the project and open it in C-more Micro Programming Software. Choose File > Import > Project Data and open `line3 new.mgp`. Tick Screen Data and Tag Name Database, select all screens and press OK. The new screens use the tags that the project has. If the script has `messages`, read [Messages](#messages-of-an-old-micro-project) first. If it has `alarms`, read [Alarms](#alarms-of-an-old-micro-project).
 4. **Set the passwords again.** pycmore writes no password and no interlock. In an `.mgp` file, it writes no press delay either. The top of the script lists each screen and each object that had one. The new ones have none, so anyone at the panel can use them. Set a password for the screen in C-more or in C-more Micro Programming Software. A password for the screen does not replace an interlock or a press delay.
-5. **Delete the old screens of an `.mgp` project.** Try the new screens on a panel first. In the Panel Manager, set Start Screen Number to the new first screen, such as 101. pycmore does not write function keys. If the old screens have some, add them to the new screens before you delete the old ones. Then delete the old screens with Screen > Delete Screen. The new screens keep their tags. Before you delete tags that you no longer need, open the Tag Name Database and press OK. C-more Micro counts the uses of each tag again only then.
+5. **Delete the old screens of an `.mgp` project.** Try the new screens on a panel first. In the Panel Manager, set Start Screen Number to the new first screen, such as 101. pycmore does not write function keys. If the old screens have some, comments in the script name them. Add those keys to the new screens before you delete the old ones. Then delete the old screens with Screen > Delete Screen. The new screens keep their tags. Before you delete tags that you no longer need, open the Tag Name Database and press OK. C-more Micro counts the uses of each tag again only then.
 
 For an `.eap9` file, each screen keeps its number. If you import the new screens into the old EA9 project, work in a copy and delete the old screens there first. Nobody has tried to delete every screen of a project. If the editor keeps the last one, do not give its number to a new screen. The script says how many events the project has, but it does not make them. To get the events and the messages, open the old project in the EA9 editor 6.80 or in C-more 9.03 and run [`pycmore pull`](command.md#ea9-and-c-more-micro). If you want to `push` them later, open it in the program in which you will push. A folder that you pulled from one program does not work with the other.
 

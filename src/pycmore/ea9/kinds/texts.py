@@ -5,11 +5,25 @@ from __future__ import annotations
 from dataclasses import KW_ONLY, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 
-from .._calls import Call, Common, adds
+from .._calls import NAME_LENGTH, Call, Common, adds
 from .._draw import Face, text_lines
-from .._fonts import Font
-from .._object import Caption, ProjectContents, StyledObject, colored
-from .._schema import END, FLAG, FRAME_TYPE, NAME, VISIBILITY, Prop, content_rows, rows
+from .._fonts import Font, FontName
+from .._object import Caption, Label, ProjectContents, StyledObject, colored
+from .._rect import Rect
+from .._schema import (
+    END,
+    FLAG,
+    FRAME_TYPE,
+    NAME,
+    VISIBILITY,
+    Alignment,
+    Frame,
+    LabelAlignment,
+    LabelPosition,
+    Prop,
+    content_rows,
+    rows,
+)
 
 if TYPE_CHECKING:
     from .._settings import TextSettings
@@ -61,6 +75,71 @@ class StaticText(StyledObject):
             content = replace(content, back_color=None)
         lines = text_lines(content.text, content.font, kerned=False)
         return Face(lines, content, content.alignment, empty=None, sunken=True)
+
+
+#: EA1-PGM leaves out this font of a number or of the text in a tag when it saves.
+LEFT_OUT = Font(FontName.KOYO6X8LO, 6)
+_FONT = next(prop.id for prop in StaticText.SETTINGS if prop.path == "content.font")
+
+
+def font_as_read(obj: StyledObject, font: Font | None, project: ProjectContents) -> Font | None:
+    """Return *font*, which `read_micro` found for the value of *obj*, or the font that EA1-PGM left out."""
+    if project.micro and font is None and all(item.id != _FONT for item in obj.extra):
+        return LEFT_OUT
+    return font
+
+
+_ALIGNMENTS = {
+    LabelAlignment.LEFT: Alignment.LEFT,
+    LabelAlignment.CENTER: Alignment.CENTER,
+    LabelAlignment.RIGHT: Alignment.RIGHT,
+}
+#: The fields that a text for the label of an object takes from the object.
+KEPT = ("locked", "visibility", "added_by", "known_tags", "in_stack")
+
+
+def label_height(label: Label | None, *, micro: bool = False) -> int:
+    """Return the height that a `StaticText` for *label* needs, or 0 without a label."""
+    if label is None:
+        return 0
+    lines = text_lines(label.text, label.font, kerned=False)
+    return (lines.micro_height if micro else lines.line_height) * len(lines.lines) + 4
+
+
+def without_label(
+    rect: Rect, label: Label | None, *, micro: bool = False
+) -> tuple[Rect, Rect | None]:
+    """Return the rectangles for an object and for a `StaticText` with its *label*, both inside *rect*."""
+    if label is None:
+        return rect, None
+    high = max(1, min(label_height(label, micro=micro), rect.height - 1))
+    rest = max(1, rect.height - high)
+    upper, lower = (rest, high) if label.position == LabelPosition.BOTTOM else (high, rest)
+    first = Rect(rect.x, rect.y, rect.width, upper)
+    second = Rect(rect.x, rect.bottom - lower, rect.width, lower)
+    return (first, second) if label.position == LabelPosition.BOTTOM else (second, first)
+
+
+def label_text(obj: StyledObject, label: Label, rect: Rect) -> StaticText:
+    """Return a text in *rect* that shows *label*, the label of *obj*."""
+    end = "_Label"
+    kept: dict[str, Any] = {name: getattr(obj, name) for name in KEPT}
+    return StaticText(
+        obj.name[: NAME_LENGTH - len(end)] + end,
+        rect,
+        is_label=True,
+        micro=obj.micro,
+        frame=Frame.NONE,
+        content=Caption(
+            label.text,
+            label.text_color,
+            label.back_color,
+            label.back_effect,
+            label.font,
+            _ALIGNMENTS.get(label.alignment, Alignment.CENTER),
+        ),
+        **kept,
+    )
 
 
 @adds(StaticText, size=(None, 32), small=(None, 24), prefix="ST")

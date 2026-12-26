@@ -54,6 +54,7 @@ from pycmore.ea9.kinds.pictures import (
     StaticBitmap,
 )
 from pycmore.ea9.kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
+from pycmore.ea9.kinds.screen_buttons import ScreenListText, ScreenListType, ScreenSelector
 from pycmore.ea9.kinds.selectors import RadioButton, SelectorStyle, TriStateSwitch
 from pycmore.ea9.kinds.shapes import (
     Circle,
@@ -65,6 +66,7 @@ from pycmore.ea9.kinds.shapes import (
     RectangleStyle,
 )
 from pycmore.ea9.kinds.strings import DynamicText, TextEntry
+from pycmore.ea9.kinds.system_controls import AdjustContrast
 from pycmore.ea9.kinds.up_downs import IncDecValue, NumberFormat, StepOperation, UpDownStyle
 from pycmore.ea9.micro import MicroAlarm, MicroMessage
 from pycmore.ea9.objects import (
@@ -996,6 +998,79 @@ ALARMS: dict[str, tuple[MicroAlarm, ...]] = {
         MicroAlarm("Last", when("LATE WORD", "!=", 7), ("normal", "cyan"), beep=True),
     )
 }
+LARGE_KOYO = Font("KOYO16x32LO", 24)
+PANEL_TAGS = [_click("SEEN WORD", T.SIGNED_INT_16, "DS51")]
+LISTED = (5, 2, 3)
+
+
+def _lists() -> list[Any]:
+    """Return the buttons that open a list of screens."""
+
+    def small(number: int, name: str, **values: Any) -> ScreenSelector:
+        fields: dict[str, Any] = {
+            "all_screens": True,
+            "object_type": ScreenListType.POPUP,
+            "button_text": ScreenListText.SCREEN_NUMBER_AND_NAME,
+            "content": Caption(name),
+        }
+        return ScreenSelector(f"SS {name}", _small(number, 3, 102, 48), **{**fields, **values})
+
+    return [
+        ScreenSelector(
+            "SS Full",
+            Rect(4, 4, 232, 90),
+            frame=18,
+            all_screens=False,
+            screens=LISTED,
+            object_type=ScreenListType.POPUP,
+            button_text=ScreenListText.SCREEN_NUMBER,
+            popup_style=ObjectStyle.ROUND,
+            content=Caption("Button text", 33, 80, 17, FONTS[0], Alignment.BOTTOM_LEFT, True, True),
+            label=Label(
+                shown=True,
+                text="Label text",
+                text_color=50,
+                back_color=90,
+                back_effect=34,
+                font=FONTS[2],
+                alignment=LabelAlignment.RIGHT,
+                position=LabelPosition.BOTTOM,
+            ),
+            visibility=_seen(6.0),
+            description="SS note",
+        ),
+        small(0, "All"),
+        small(1, "Some", all_screens=False, screens=LISTED),
+        small(2, "Name", button_text=ScreenListText.SCREEN_NAME),
+        small(3, "Round", popup_style=ObjectStyle.ROUND),
+        small(4, "Blink", content=Caption("Blink", text_blink=True)),
+        small(5, "Back", content=Caption("Back", back_blink=True)),
+        small(6, "Label", label=Label(shown=True, text="Label")),
+        small(7, "Seen", visibility=_seen(7.0)),
+    ]
+
+
+def _brightness() -> list[Any]:
+    return [
+        AdjustContrast(
+            "AC Full",
+            Rect(4, 4, 232, 110),
+            frame=0,
+            value=ValueStyle(text_color=33, back_color=80, font=LARGE_KOYO),
+            visibility=_seen(6.0),
+            description="AC note",
+        ),
+        AdjustContrast("AC Plain", _small(0), frame=0),
+        AdjustContrast("AC Seen", _small(1), frame=0, visibility=_seen(7.0)),
+    ]
+
+
+PANEL = (
+    micro_screen(1, "Lists", tuple(_lists())),
+    micro_screen(2, "Brightness", tuple(_brightness())),
+    micro_screen(3, "Third"),
+    micro_screen(5, "Fifth"),
+)
 PROJECTS: dict[str, tuple[Sequence[Screen], Sequence[Tag]]] = {
     "fields": (SCREENS, TAGS),
     "selectors": ((micro_screen(1, "Selectors", tuple(_selectors())),), SELECTOR_TAGS),
@@ -1006,6 +1081,7 @@ PROJECTS: dict[str, tuple[Sequence[Screen], Sequence[Tag]]] = {
     "dials": ((micro_screen(1, "Dials", tuple(_dials())),), DIAL_TAGS),
     "drawings": ((micro_screen(1, "Drawings", tuple(_drawings())),), DRAWING_TAGS),
     "pictures": ((micro_screen(1, "Pictures", tuple(_pictures())),), PICTURE_TAGS),
+    "panel": (PANEL, PANEL_TAGS),
 }
 
 

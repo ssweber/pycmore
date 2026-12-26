@@ -7,7 +7,7 @@ from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
 from .. import _blocks
-from .._calls import NAME_LENGTH, Call, Common, adds, panel_context
+from .._calls import Call, Common, adds, panel_context
 from .._draw import (
     WHITE,
     Box,
@@ -45,10 +45,7 @@ from .._schema import (
     ON,
     STYLE,
     VISIBILITY,
-    Alignment,
     Frame,
-    LabelAlignment,
-    LabelPosition,
     LanguageText,
     Looks,
     ObjectStyle,
@@ -60,7 +57,7 @@ from .._schema import (
 from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
 from .._values import shown
 from .pictures import NO_COLOR, DynamicBitmap, Image, Source
-from .texts import StaticText
+from .texts import KEPT, StaticText, label_height, label_text, without_label
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -103,11 +100,6 @@ _FIELDS: dict[IntEnum, dict[str, Any]] = {
 _NAME_FONT = Font("Arial", 9)  # Of the word that the preview shows in place of a drawing.
 # A smaller drawing on a CM5 gets a warning. The smallest lock of C-more Micro has this size.
 _SEEN = 16
-_ALIGNMENTS = {
-    LabelAlignment.LEFT: Alignment.LEFT,
-    LabelAlignment.CENTER: Alignment.CENTER,
-    LabelAlignment.RIGHT: Alignment.RIGHT,
-}
 _OWN_FILES = (
     'Pass two files of your own to picture(tag=, on=, off=), such as "locked.png" and "open.png".'
 )
@@ -199,28 +191,10 @@ class GraphicIndicatorLight(StyledObject):
                 f"only a C-more Micro has this type. Use `lamp` for it. {_OWN_FILES}"
             )
 
-    def _label_height(self) -> int:
-        """Return the height that the text for the label needs on a CM5, or 0 without a label."""
-        if (label := self.shown_label()) is None:
-            return 0
-        lines = text_lines(label.text, label.font, kerned=False)
-        return lines.line_height * len(lines.lines) + 4
-
-    def _split(self, rect: Rect) -> tuple[Rect, Rect | None]:
-        """Return the rectangles that the picture and the text for the label get on a CM5, both inside *rect*."""
-        if (label := self.shown_label()) is None:
-            return rect, None
-        high = max(1, min(self._label_height(), rect.height - 1))
-        rest = max(1, rect.height - high)
-        upper, lower = (rest, high) if label.position == LabelPosition.BOTTOM else (high, rest)
-        first = Rect(rect.x, rect.y, rect.width, upper)
-        second = Rect(rect.x, rect.bottom - lower, rect.width, lower)
-        return (first, second) if label.position == LabelPosition.BOTTOM else (second, first)
-
     def part_areas(self, rect: Rect) -> tuple[tuple[Rect, bool], ...]:
         if self.micro:
             return super().part_areas(rect)
-        picture, text = self._split(rect)
+        picture, text = without_label(rect, self.shown_label())
         areas = ((picture, DynamicBitmap.SHAPE),)
         return areas if text is None else (*areas, (text, StaticText.SHAPE))
 
@@ -229,26 +203,10 @@ class GraphicIndicatorLight(StyledObject):
         style = self.object_style or Drawing.POWER
         if self.micro or (files := lamp_pictures(style, self.script)) is None:
             return (self,)
-        kept = ("locked", "visibility", "added_by", "known_tags", "in_stack")
-        both: dict[str, Any] = {name: getattr(self, name) for name in kept}
-        (rect, strip), label, text = self._split(self.rect), self.shown_label(), None
-        if label is not None and strip is not None:
-            end = "_Label"
-            text = StaticText(
-                self.name[: NAME_LENGTH - len(end)] + end,
-                strip,
-                is_label=True,
-                frame=Frame.NONE,
-                content=Caption(
-                    label.text,
-                    label.text_color,
-                    label.back_color,
-                    label.back_effect,
-                    label.font,
-                    _ALIGNMENTS.get(label.alignment, Alignment.CENTER),
-                ),
-                **both,
-            )
+        both: dict[str, Any] = {name: getattr(self, name) for name in KEPT}
+        label = self.shown_label()
+        rect, strip = without_label(self.rect, label)
+        text = None if label is None or strip is None else label_text(self, label, strip)
         # In a stack, the upper objects must hide those below them.
         clear = style >= FIRST_IN_COLOR and not self.in_stack and not self.above
         back = Image(back_color=NO_COLOR if clear else WHITE)
@@ -276,11 +234,11 @@ class GraphicIndicatorLight(StyledObject):
         if self.micro or not self.shown_frame():
             return None
         picture = DynamicBitmap(self.name, rect, frame=self.frame)
-        return picture.frame_problem(rect, text=self._label_height())
+        return picture.frame_problem(rect, text=label_height(self.shown_label()))
 
     def _part_warning(self, rect: Rect) -> str | None:
         """Return the `size_warning` for the picture of a CM5, which C-more reduces to any size."""
-        inside, _ = self._split(rect)
+        inside, _ = without_label(rect, self.shown_label())
         width, height = DynamicBitmap(self.name, inside, frame=self.frame).room(inside)
         if min(width, height) >= _SEEN or min(width, height) < 1:
             return None  # `size_problem` reports a frame that leaves no room.
@@ -295,7 +253,7 @@ class GraphicIndicatorLight(StyledObject):
             what = f"{what[0].upper()}{what[1:]} {width} x {height} pixels for the drawing"
         high = rect.height
         if height < _SEEN:
-            high = self._label_height() + inside.height - height + _SEEN
+            high = label_height(self.shown_label()) + inside.height - height + _SEEN
         return (
             f"{what}, so the operator can hardly see it. Make it at least "
             f"{rect.width + max(0, _SEEN - width)} x {high} pixels{self.or_thinner_frame()}."

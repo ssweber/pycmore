@@ -59,7 +59,7 @@ from pycmore.ea9.project import _base, _font_problems, write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
 from tests.micro_candidates import KOYO_SIZES, micro_screen
-from tests.test_ea9_feel import SHORTEST, _good
+from tests.test_ea9_feel import NEEDED_ON_MICRO, SHORTEST, _good
 
 PROGRAMS = Path(r"C:\Program Files (x86)\AutomationDirect")
 EA9_NAMES = (
@@ -190,12 +190,14 @@ def _paths(function: str, cls: type[StyledObject]) -> dict[str, str]:
 
 
 def _add(size: PanelSize, function: str, form: int, settings: dict[str, object]) -> Any:
-    """Return the object of a screen that only *function* fills."""
+    """Return the objects of a screen that only *function* fills."""
     arguments = _good(function, form)
     first = [arguments.pop(name) for name in ("text", "label", "file") if name in arguments]
+    if size.micro:
+        settings = NEEDED_ON_MICRO.get(function, {}) | settings
     with panel(size) as hmi, screen(1, "Test", title_bar=False), row():
         KINDS[function].function(*first, **arguments, settings=settings)
-    return hmi.screens[0].objects[-1]
+    return hmi.screens[0].objects
 
 
 @pytest.mark.parametrize(("size", "good", "bad", "problem"), PANELS)
@@ -204,7 +206,7 @@ def _add(size: PanelSize, function: str, form: int, settings: dict[str, object])
 def test_each_object_names_a_font_in_the_same_way(
     function: str, form: int, size: PanelSize, good: Font, bad: Font, problem: str
 ) -> None:
-    cls = type(_add(PANEL_7IN, function, form, {}))
+    cls = type(_add(PANEL_7IN, function, form, {})[-1])
     if size.micro and cls.__name__ not in TYPES:
         pytest.skip(f"C-more Micro has no {cls.__name__}.")
     if size.micro and cls is RadioButton and "tags" in _good(function, form):
@@ -219,6 +221,9 @@ def test_each_object_names_a_font_in_the_same_way(
         prop.path
         for prop in cls.SETTINGS
         if size.micro and not TYPES[cls.__name__].accepts(prop.id)
+    }
+    apart = {
+        prop.path for prop in cls.SETTINGS if size.micro and prop.id in TYPES[cls.__name__].apart
     }
     accepted = set()
     for name, path in _paths(function, cls).items():
@@ -245,12 +250,15 @@ def test_each_object_names_a_font_in_the_same_way(
             fonts = [Font("KOYO8x16LO", 12)]
         for font in fonts:
             try:
-                obj = _add(size, function, form, settings | {name: font})
+                *others, obj = _add(size, function, form, settings | {name: font})
             except LayoutError as error:
                 # Some objects show no text at first, such as an `up_down` with two buttons.
                 assert all("has no effect" in line for line in error.problems)
             else:
-                assert get_field(obj, path) == font
+                if path in apart:  # The label is a text of its own.
+                    assert isinstance(obj, StaticText) and obj.content.font == font
+                else:
+                    assert get_field(others[-1] if apart else obj, path) == font
                 accepted.add(path)
     assert accepted or not _paths(function, cls)
 

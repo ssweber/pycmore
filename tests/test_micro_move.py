@@ -269,6 +269,9 @@ def test_only_tags_and_texts_have_no_default(name: str) -> None:
     if name == "StaticBitmap":
         # Solid is the default of C-more 9.03 too.
         read.add("back_effect")
+    if name == "ScreenSelector":
+        # A list of all screens has no `screens`.
+        read |= {"all_screens", "object_type", "screens"}
     assert empty <= texts | tags | read
 
 

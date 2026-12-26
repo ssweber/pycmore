@@ -125,6 +125,11 @@ NAMES |= {
     "count": "NumberOfBmp",
     "values": "BmpNumber",
     "other_value": "DefaultAction",
+    "all_screens": "AllScreen",
+    "screens": "ScreenNoArray",
+    "object_type": "ObjectType",
+    "button_text": "DisplayContents",
+    "popup_style": "CallPopupButtonStyle",
 }
 for group, start in (("on", "On"), ("off", "Off")):
     NAMES |= {
@@ -225,7 +230,7 @@ def test_the_setting_of_a_field_has_the_name_of_ea1_pgm(name: str) -> None:
     fields = {
         p.path: names.get(kind.renamed.get(p.id, p.id))
         for p in CLASSES[name].SETTINGS
-        if kind.accepts(p.id)
+        if kind.accepts(p.id) and p.id not in kind.apart
     }
     wanted = NAMES | UNCLEAR
     assert fields == {path: OWN_NAMES.get((name, path), wanted.get(path)) for path in fields}

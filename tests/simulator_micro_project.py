@@ -1,7 +1,7 @@
 """The projects that `tests/test_simulator_micro_live.py`, `tests/test_simulator_micro_controls_live.py`,
 `tests/test_simulator_micro_words_live.py`, `tests/test_simulator_micro_alarms_live.py`,
-`tests/test_simulator_micro_dials_live.py`, `tests/test_simulator_micro_drawings_live.py` and
-`tests/test_simulator_micro_pictures_live.py` run.
+`tests/test_simulator_micro_dials_live.py`, `tests/test_simulator_micro_drawings_live.py`,
+`tests/test_simulator_micro_pictures_live.py` and `tests/test_simulator_micro_panel_live.py` run.
 
 Together they have each function of `pycmore.screens` that a C-more Micro accepts. The Screen List of the simulator of
 C-more Micro shows four rows, so a project has at most four screens. The blank project for a CM5 panel has
@@ -35,6 +35,7 @@ from pycmore.screens import (
     MicroMessage,
     bar,
     box,
+    brightness,
     button,
     circle,
     column,
@@ -52,6 +53,7 @@ from pycmore.screens import (
     row,
     screen,
     screen_button,
+    screen_list,
     selector,
     stack,
     text,
@@ -822,7 +824,7 @@ def write(folder: Path, size: Any = PANEL_EA3_4IN, make: Callable[[Any], Any] = 
     """Write a project for C-more Micro to *folder*, which it also stores as its own folder.
 
     *make* is `build`, `build_controls`, `build_values`, `build_words`, `build_texts`, `build_alarms`,
-    `build_dials` or `build_drawings`.
+    `build_dials`, `build_drawings` or `build_panel`.
     """
     path = folder / "simulator.mgp"
     write_micro(
@@ -880,6 +882,26 @@ def build_drawings(size: Any = PANEL_EA3_4IN) -> Any:
                 lamp(
                     "", tag=CLAMP, look=word, name=look, width=side + 20, height=side, settings=none
                 )
+    return hmi
+
+
+LISTS, LIGHT, PUMPS = "Lists", "Light", "Pumps"
+
+
+def build_panel(size: Any = PANEL_EA3_4IN) -> Any:
+    """Return the `hmi` with the objects that change what the panel shows: `screen_list` and `brightness`."""
+    opens: Any = {"object_type": "popup", "content.text": "Screens"}
+    numbers = {**opens, "content.text": "Numbers", "button_text": "screen_number"}
+    with panel(size, PLANT_LIGHT) as hmi:
+        with screen(2, LISTS):
+            # The simulator lists the screens in the order of their numbers.
+            screen_list(to=[PUMPS, LIGHT], label="Menu", settings=opens, at=(8, 74, 140, 90))
+            screen_list(to=[PUMPS, LIGHT], settings=numbers, at=(170, 74, 140, 90))
+        with screen(3, LIGHT):
+            brightness("Brightness", at=(8, 40, 149, 128), name="Labeled")
+            brightness("", at=(170, 60, 140, 80), name="Plain")
+        with screen(4, PUMPS):
+            text("The pumps")
     return hmi
 
 
