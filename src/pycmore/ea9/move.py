@@ -391,6 +391,8 @@ class _Mover:
             has = f"{has.name} {has.size}" if isinstance(has, Font) else shown(has)
             says = path in fields and path not in unused
             lose(why + f" The object has {has}." * says, path, value, note=True)
+        if flaw := new.moved_flaw():
+            lose(flaw, note=True)
         if parts != (new,):
             text = ", and a text for its label" if len(parts) > 1 else ""
             reason = f"A CM5 has no such object. A picture takes its place{text}."

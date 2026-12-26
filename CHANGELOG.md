@@ -26,6 +26,7 @@
 
 - `pycmore pull`, `diff`, `push` and `undo` now work without a folder name inside a workspace: `cd plant`, then `pycmore push`.
 - `LanguageKey` now has a fourth field, `index`, for an object with several texts, such as a selector. [Guide](https://pyrung.com/pycmore/guides/files/#translate-a-project)
+- `trend` now also works on a C-more Micro. The graph is empty each time that its screen opens, and it has at most 24 points and 8 lines. [Guide](https://pyrung.com/pycmore/guides/screens/#other-objects-on-a-c-more-micro)
 - `screen_list` and `brightness` now also work on a C-more Micro. A Micro has no list with a button for each screen, so pass `settings={"object_type": "popup", "content.text": "Screens"}` there for one button that opens the list. [Guide](https://pyrung.com/pycmore/guides/screens/#other-objects-on-a-c-more-micro)
 - `picture` and `picture_button` now also work on a C-more Micro. `read_micro` reads the pictures of an old project, and `move_screens` takes them to a CM5 panel. [Guide](https://pyrung.com/pycmore/guides/screens/#your-own-pictures-on-a-c-more-micro)
 - `lamp` accepts `look="lock"` and 39 more words, for the drawings of C-more Micro. A CM5 shows them too if C-more Micro is installed on your computer. [Guide](https://pyrung.com/pycmore/guides/screens/#drawings-of-a-lamp)

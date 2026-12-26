@@ -531,7 +531,6 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "slider": partial(build.slider, "S", tag="W", limits=(0, 9)),
     "thumbwheel": partial(build.thumbwheel, "S", tag="W"),
     "alarm_list": build.alarm_list,
-    "trend": partial(build.trend, "S", tag="W", limits=(0, 9)),
     "text_display for a number": partial(build.text_display, "S", tag="W", states={1: "Go"}),
     "clock": partial(build.clock, "S"),
     "clock with hands": partial(build.clock, "S", look="analog"),

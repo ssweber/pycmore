@@ -11,7 +11,8 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 
 from ...tags import TagDataType
-from .._calls import Call, Common, adds
+from .. import _blocks
+from .._calls import NAME_LENGTH, Call, Common, adds
 from .._draw import (
     DEFAULT_FONT,
     PAD,
@@ -26,15 +27,28 @@ from .._draw import (
     font_flaw,
     hex_color,
     rect_element,
+    size_flaws,
     stroke_element,
     text_edges,
     text_lines,
+    text_room,
 )
-from .._fonts import Font
-from .._object import Label, ProjectContents, StyledObject, ValueStyle, with_fields
+from .._fonts import Font, FontName
+from .._micro import SCALE_FONT, TYPES
+from .._object import (
+    Label,
+    ProjectContents,
+    StyledObject,
+    ValueStyle,
+    Whole,
+    get_field,
+    reason_for,
+    with_fields,
+)
 from .._palette import contrast
-from .._panels import PANEL_7IN
+from .._panels import PANEL_7IN, PANEL_EA3_4IN
 from .._records import Property
+from .._rect import Rect
 from .._schema import (
     COLOR,
     DISCRETE,
@@ -50,7 +64,10 @@ from .._schema import (
     WHOLE_NUMBERS,
     Alignment,
     Each,
+    Frame,
     Int,
+    LabelAlignment,
+    LabelPosition,
     LanguageText,
     Prop,
     TagRef,
@@ -70,6 +87,7 @@ from .numbers import (
     range_problems,
     set_limits,
 )
+from .texts import label_height, label_text
 
 if TYPE_CHECKING:
     from .._settings import TrendSettings
@@ -190,8 +208,24 @@ _UNITS = {
 _ON_LIGHT = (51, 30, 48, 118, 2, 94)
 _ON_DARK = (46, 29, 56, 48, 24, 30)
 _STYLES = (TrendLine.THICK_SOLID, TrendLine.THICK_DASHED, TrendLine.THICK_DOTTED)
+# A C-more Micro has no dashes, so each of its 8 lines needs a color of its own.
+_MORE_ON_LIGHT, _MORE_ON_DARK = (49, 77), (31, 77)
 
 _DATA_TYPE = 0x267D
+_FLOATING = 2  # Of the other types, 0 is for signed numbers and 1 for unsigned ones.
+# In EA1-PGM, the switch of a scale that takes its ends from two tags, and those tags.
+_DYNAMIC, _RANGE_TAGS = 0x1353, (0x3078, 0x3079)
+_MICRO_LINES = 8
+_MICRO_POINTS, _MICRO_LEAST_POINTS = 24, 13
+_MICRO_LEAST = 4  # The fewest points of a graph. A CM5 has the same limit.
+_MICRO_INTERVAL = 32767  # The longest interval in the dialog of EA1-PGM, in every unit.
+_MICRO_ROOM = 128, 64
+"""The least size without the label. If the graph is smaller, a C-more Micro leaves out the scale and its marks."""
+_NO_SCALE = "show no scale"  # Only a larger graph helps.
+_LETTER, _LETTER_HEIGHT = 6, 8  # The pixels of a character of a title there.
+_NOT_THERE = "\u00b0\u00b5\u03a9"
+"""The characters that the simulator of an EA3-T4CL did not show in a title: degree, micro and ohm."""
+_MOVED_FONT = 10  # The points of the numbers on a CM5, for a graph from a C-more Micro.
 _HEIGHT, _SMALL_HEIGHT = 240, 196
 _HALF_SCREEN = 390  # The width of a trend in one of two columns on a 7 inch panel.
 _LARGEST = 1200
@@ -247,6 +281,8 @@ class _Room:
     """What the numbers and the times take above and below the chart."""
     buttons: tuple[tuple[str, ...], tuple[str, ...]]
     """The buttons in the middle and those at the right."""
+    strip: int = 0
+    """The height of all names below the graph on a C-more Micro. It is less than their rows need if they do not fit."""
 
     @property
     def fits(self) -> bool:
@@ -289,6 +325,12 @@ class LineTrendGraph(StyledObject):
     - `interval` is above 3600 seconds, because C-more then rounds it.
     - A setting in `extra` that C-more loses or changes: a tag for a limit, an average, a log, or another
       data type than floating point.
+
+    EA1-PGM calls the type Real Time Graph. A C-more Micro reads the tags only while it shows the screen, so
+    the graph is empty each time that the screen opens. The first point is at the left edge. A full graph shows
+    the last ``points - 1`` times `interval`. It has 4 to 24 points and at most 8 lines. A line stays at the edge
+    of the graph while its number is outside the range. The type has no names for the lines there, so `parts`
+    adds a `StaticText` for each.
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -369,15 +411,23 @@ class LineTrendGraph(StyledObject):
         "x_axis.tick_numbers": False,
         **{f"{axis}.minor": 1 for axis in ("x_axis", "y_axis")},
         **{f"{axis}.title_shown": False for axis in ("x_axis", "y_axis")},
+        # The defaults of EA1-PGM: a black title and one color behind the chart.
+        **{f"{axis}.title_color": 0 for axis in ("x_axis", "y_axis")},
+        "chart_effect": 0,
     }
     ARGUMENTS: ClassVar[Mapping[str, str]] = {"line_names": "tags"}
     IN_TAG: ClassVar[Mapping[str, str]] = dict.fromkeys(LIMITS_IN_TAG, "tags")
     # The data type of the numbers is always floating point. With another type, C-more 9.03 changes
     # limits that the type cannot hold, such as 4000000000 to 2147483647. It then draws the lines for the
     # changed limits. C-more does nothing else with the type, also for tags that hold whole numbers.
-    FIXED: ClassVar[tuple[Property, ...]] = (Property(_DATA_TYPE, 2),)
+    FIXED: ClassVar[tuple[Property, ...]] = (Property(_DATA_TYPE, _FLOATING),)
+    # In the simulator of an EA3-T4CL, the scale was right with this type for every tag. With the type for
+    # unsigned numbers, it showed 7196 for -100.
+    MICRO_FIXED: ClassVar[tuple[Property, ...]] = FIXED
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {
         _DATA_TYPE: "DATATYPE",
+        # The names of EA1-PGM. Its dialog calls the first one Dynamic Range.
+        **{_DYNAMIC: "Range", 0x3078: "LowTag", 0x3079: "HighTag"},
         0x235D: "AVERAGEPERSAMPLE",
         0x14E3: "LOG",
         0x24E6: "STRAGE",
@@ -395,6 +445,7 @@ class LineTrendGraph(StyledObject):
         0x14E3: "C-more turns it into an entry of the Log Manager, which pycmore cannot check.",
         0x309B: "C-more 9.03 loses the tag, so the scale would not change.",
         0x309C: "C-more 9.03 loses the tag, so the scale would not change.",
+        _DYNAMIC: "The scale then takes its ends from two tags, and pycmore writes only numbers for them.",
     }
 
     _: KW_ONLY
@@ -444,9 +495,14 @@ class LineTrendGraph(StyledObject):
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         chart = theme.setpoint.back if self.chart_color is None else self.chart_color
-        colors = _ON_DARK if contrast(15, chart) > contrast(0, chart) else _ON_LIGHT
+        dark = contrast(15, chart) > contrast(0, chart)
+        colors = _ON_DARK if dark else _ON_LIGHT
         count = range(len(self.tags or ()) or 1)
         text = theme.label.text
+        if self.micro:
+            # The numbers and the titles are on the chart there.
+            colors += _MORE_ON_DARK if dark else _MORE_ON_LIGHT
+            text = theme.setpoint.text if self.chart_color is None else 15 if dark else 0
         found = {
             "frame": theme.frame,
             "line_colors": tuple(colors[n % len(colors)] for n in count),
@@ -526,7 +582,254 @@ class LineTrendGraph(StyledObject):
             places = _tick_places(low, high, major or 1) if self._shows_scale() else None
             fine = math.ceil(2 - math.log10(high - low) - 1e-9)  # A hundredth of the range.
             values["decimals"] = max(0, min(5, max(places or 0, fine)))
-        return with_fields(self, values)
+        # An object from a file can have the setting in `extra`, such as one that the file has twice.
+        paths, held = {prop.path: prop.id for prop in self.SETTINGS}, {i.id for i in self.extra}
+        return with_fields(self, {p: value for p, value in values.items() if paths[p] not in held})
+
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        if not project.micro:
+            return super().as_read(project)
+        ids = [item.id for item in self.extra]
+        fields: dict[str, Any] = {}
+        notes: list[tuple[str, object, str]] = []
+        dropped: set[int] = set()
+        kind = next((item.value for item in self.extra if item.id == _DATA_TYPE), 0)
+        if ids.count(_DATA_TYPE) < 2 and kind in (0, 1, _FLOATING):
+            dropped.add(_DATA_TYPE)
+            if kind == 1:
+                why = "pycmore writes 2, for floating point. Only numbers below 0 look different on the scale."
+                notes.append((self.EXTRA_NAMES[_DATA_TYPE], kind, why))
+            if self.decimals and kind != _FLOATING:
+                why = "It has no effect, because the numbers of the scale are whole."
+                notes.append(("decimals", self.decimals, why))
+            if kind != _FLOATING:
+                fields["decimals"] = 0
+            elif self.decimals is None:
+                fields["decimals"] = 2
+        if Property(_DYNAMIC, True) not in self.extra:
+            dropped |= {_DYNAMIC, *_RANGE_TAGS}
+            why = "It has no effect, because Dynamic Range is off."
+            tags = [item for item in self.extra if item.id in _RANGE_TAGS]
+            notes += [(self.EXTRA_NAMES[item.id], item.value, why) for item in tags]
+        # EA1-PGM leaves out the color of a line if it is 16 times the position of the line.
+        colors = (*(self.line_colors or ()), *(None,) * len(self.tags or ()))
+        count = max(len(self.tags or ()), len(self.line_colors or ()))
+        fields["line_colors"] = (
+            tuple(n * 16 % 128 if c is None else c for n, c in enumerate(colors[:count])) or None
+        )
+        for path, title in (("x_axis", "X Axis"), ("y_axis", "Y Axis")):
+            axis: TrendAxis = getattr(self, path)
+            if axis.title is None and axis.title_shown is not False:
+                fields[f"{path}.title"] = title
+        if self.sample_by == SampleBy.TAG and self.trigger_state is None:
+            fields["trigger_state"] = 0
+        # A setting stays in `extra` if no field can hold its value.
+        paths = {prop.path: prop.id for prop in self.SETTINGS}
+        fields = {path: value for path, value in fields.items() if paths[path] not in ids}
+        extra = tuple(item for item in self.extra if item.id not in dropped)
+        obj = with_fields(replace(self, extra=extra), fields)
+        # `write_micro` refuses a value without an effect. EA1-PGM saves some, such as the interval of a graph with a
+        # trigger tag.
+        reasons, blank = obj.ignored(), type(self)(self.name, self.rect)
+        usual = TYPES[type(self).__name__].defaults
+        for prop in self.SETTINGS:
+            why, value = reason_for(prop.path, reasons), get_field(obj, prop.path)
+            if why is not None and obj.asks_for(prop, value):
+                obj = with_fields(obj, {prop.path: None})
+                # Nobody asked for a default of EA1-PGM or of this class.
+                if value not in (usual.get(prop.id), get_field(blank, prop.path)):
+                    notes.append((prop.path, value, f"It has no effect, because {why}"))
+        return obj, notes
+
+    def moved_to_cm5(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        types, count = self._types(project), len(self.tags or ())
+        points, interval, unit, why_points = self._moved_time()
+        fields: dict[str, Any] = {
+            "frame": Frame.NONE,
+            "points": points,
+            "interval": interval,
+            "interval_unit": unit,
+            "stored_points": points * 10,
+            "buttons.scroll": True,
+            "line_styles": (TrendLine.THIN_SOLID,) * count or None,
+            "point_styles": (TrendPoint.NONE,) * count or None,
+            "back_color": self.chart_color,
+            **dict.fromkeys(("grid_color", "number_color"), self.axis_color),
+        }
+        reasons = dict.fromkeys(("points", "interval", "interval_unit"), why_points)
+        if self.decimals and types and all(kind in WHOLE_NUMBERS for kind in types):
+            fields["decimals"] = None
+            reasons["decimals"] = "The tags hold whole numbers, so the scale has none either."
+        obj = with_fields(self, fields)
+        if types and not [*range_problems(self.range, None)] and obj._rounded(types):
+            why = "The numbers of the scale were rounded. pycmore chooses other divisions."
+            for path in ("y_axis.major", "decimals"):
+                if obj._rounded(types):
+                    reasons[path] = why
+                    obj = with_fields(obj, {path: None})
+        changes = ((path, get_field(self, path), why) for path, why in reasons.items())
+        notes = [each for each in changes if get_field(obj, each[0]) != each[1] is not None]
+        if (points, interval) == (self.points, self.interval):
+            # The CM5 shows one interval more.
+            notes.append(("points", points, why_points))
+        return obj, notes
+
+    def _moved_time(self) -> tuple[int, int | None, IntervalUnit | None, str]:
+        """Return the points, the interval and its unit with which a CM5 shows the same time, and the reason."""
+        points, unit = self.points or 10, self.interval_unit or IntervalUnit.SECONDS
+        if self.sample_by == SampleBy.TAG:
+            why = (
+                "On a CM5, the same number of points shows one reading more. pycmore removes one point, so the "
+                "graph shows as many readings."
+            )
+            if points <= _MICRO_LEAST:
+                why = f"The graph shows one reading more, because a CM5 has at least {_MICRO_LEAST} points."
+            return max(_MICRO_LEAST, points - 1), self.interval, self.interval_unit, why
+        interval, (size, longest) = self.interval or 1, _UNITS[unit]
+        if points > _MICRO_LEAST and interval <= longest:
+            why = (
+                "On a CM5, the same number of points shows one interval more. pycmore removes one point, so the "
+                "graph shows the same time."
+            )
+            return points - 1, self.interval, self.interval_unit, why
+        # The time, and then the fewest points for which a CM5 can have the interval.
+        total = (points - 1) * interval * size
+        choices = (
+            (count, total // count // each, kind)
+            for count in range(max(_MICRO_LEAST, points - 1), _MOST_POINTS + 1)
+            for kind, (each, most) in _UNITS.items()
+            if total % (count * each) == 0 and total // count // each <= most
+        )
+        same = "The graph shows the same time."
+        if found := next(choices, None):
+            count, number, kind = found
+            why = f"A CM5 has at least {_MICRO_LEAST} points, and one interval for each. {same}"
+            if interval > longest:
+                why = f"The longest interval of a CM5 is {longest} {_word(unit)}. {same}"
+            return count, number, kind, why
+        # No interval gives exactly the same time. A graph of more weeks than a CM5 can show gets the most.
+        each, most = _UNITS[IntervalUnit.HOURS]
+        count = max(_MICRO_LEAST, points - 1, min(_MOST_POINTS, math.ceil(total / each / most)))
+        fits = (k for k, (each, most) in _UNITS.items() if total <= count * each * most)
+        kind = next(fits, IntervalUnit.HOURS)
+        number = min(_UNITS[kind][1], math.ceil(total / count / _UNITS[kind][0]))
+        shows = f"{shown(count * number)} {_word(kind)}"
+        why = f"A CM5 has no interval for exactly the same time. The graph shows {shows}."
+        return count, number, kind, why
+
+    def grown(self, across: Fraction, down: Fraction) -> Self:
+        # EA1-PGM has a font of its own for the numbers.
+        size = max(_MOVED_FONT, int(_MOVED_FONT * min(across, down)))
+        return replace(self, number_font=self.number_font or Font(FontName.ARIAL, size))
+
+    def moved_flaw(self) -> str | None:
+        return " ".join(self._left_out(self._room(self.rect.width, self.rect.height))) or None
+
+    def parts(self) -> tuple[StyledObject, ...]:
+        if not self.micro:
+            return (self,)
+        graph, *texts = self._graph_and_names()
+        cut = [text for text in texts if _is_cut(text)]
+        flaws = [f"C-more has no room for {len(cut)} of the names of its lines."] if cut else []
+        if len(cut) == 1:
+            name = text_lines(cut[0].content.text, None).lines
+            flaws = [f"C-more has no room for the name {' '.join(name)!r} of a line."]
+        whole = Whole(self.rect, self.way_to_fit(micro=True), tuple(flaws))
+        return tuple(replace(part, whole=whole) for part in (graph, *texts))
+
+    def _graph_and_names(self) -> Iterator[Any]:
+        """Yield the graph without the names of its lines, and then a text for each name, all in the rectangle."""
+        room, rect = self._room(self.rect.width, self.rect.height), self.rect
+        inside = Rect(rect.x, rect.y, rect.width, max(1, rect.height - room.strip))
+        yield replace(self, rect=inside, line_names=None, legend=False, number_font=None)
+        names, wide = self._shown_names(), rect.width // room.columns
+        for n, name in enumerate(names):
+            row, column = divmod(n, room.columns)
+            last = column == room.columns - 1 or n == len(names) - 1
+            x = rect.x + column * wide
+            top, end = (room.strip * edge // room.rows for edge in (row, row + 1))
+            y = rect.bottom - room.strip + top
+            place = Rect(x, y, rect.right - x if last else wide, max(1, end - top))
+            color = ((self.line_colors or ())[n : n + 1] or (0,))[0]
+            text = label_text(self, self._name_label(name, color), place)
+            yield replace(text, name=f"{self.name[: NAME_LENGTH - 6]}_Line{n + 1}")
+
+    def _misfits(self, width: int, height: int, *, careful: bool = False) -> Iterator[str]:
+        """Yield what helps, besides another size, for each thing that does not fit at this size.
+
+        This is for a C-more Micro. The size is that of the graph and the names together. pycmore only estimates
+        the width of a text there. So if *careful*, a text also counts if C-more could show the whole of it.
+        """
+        rect = Rect(self.rect.x, self.rect.y, width, height)
+        parts = replace(self, rect=rect)._graph_and_names()
+        graph = next(parts)
+        for _, each in graph.languages():
+            yield from (way for _, way in each._chart_flaws() if way)
+            canvas = Canvas(micro=True, way="-")
+            draw_control(canvas, each.rect, Frame.NONE, each.shown_label(), each.face("off"))
+            label = each.shown_label()
+            lines = text_lines(label.text if label else "", label and label.font, kerned=False)
+            needed = max(lines.text_width(line, micro=True)[0] for line in lines.lines)
+            if canvas.flaws or (careful and needed > width):
+                yield "use a shorter label"
+        room = self._room(width, height)
+        shorter = room.strip == room.rows * room.row
+        for text in parts:
+            if _is_cut(text, careful=careful):
+                yield "use shorter names" if shorter else "leave out some lines"
+
+    def way_to_fit(self, *, micro: bool) -> str | None:
+        """Return the change after which a C-more Micro shows all of the graph and its names, or None if it does."""
+        rect = self.rect
+        if micro and not self.micro:
+            return replace(self, micro=True).way_to_fit(micro=True)
+        ways = [*dict.fromkeys(self._misfits(rect.width, rect.height))] if micro else []
+        if not ways:
+            return None
+
+        def fits(width: int, height: int) -> bool:
+            return next(self._misfits(width, height, careful=True), None) is None
+
+        panel = PANEL_EA3_4IN if self.from_call is None else self.from_call[1].panel
+        top = TITLE_HEIGHT if rect.y >= TITLE_HEIGHT else 0
+        widest, highest = panel.width - 2 * _LEAST_PADDING, panel.height - top - 2 * _LEAST_PADDING
+        high = next((h for h in range(rect.height + 1, highest + 1) if fits(rect.width, h)), None)
+        wide = next((w for w in range(rect.width + 1, widest + 1) if fits(w, rect.height)), None)
+        # One change is enough for one thing that does not fit.
+        others = ways if len(ways) == 1 and ways != [_NO_SCALE] else []
+        sizes = [
+            (rect.y + (high or 0) <= panel.height - _LEAST_PADDING, high, "high"),
+            (rect.x + (wide or 0) <= panel.width - _LEAST_PADDING, wide, "wide"),
+        ]
+        found = [(here, size, side) for here, size, side in sizes if size is not None]
+        for here, size, side in sorted(found, key=lambda each: not each[0]):
+            move = "" if here else ", and make room for that on the screen"
+            return _choices(f"make it {size} pixels {side}{move}", *others)[:-1]
+        if (
+            high := next((h for h in range(rect.height, highest + 1) if fits(widest, h)), None)
+        ) and (wide := next((w for w in range(rect.width, widest + 1) if fits(w, high)), None)):
+            return _choices(f"make it {wide} x {high} pixels", *others)[:-1]
+        widest, highest = max(widest, rect.width), max(highest, rect.height)
+        ways = [*dict.fromkeys(self._misfits(widest, highest))]
+        if _NO_SCALE in ways:
+            ways = [each for each in ways if each != _NO_SCALE] or ["leave out some lines"]
+        choice = _choices(*ways, "use a larger panel")[:-1]
+        if (widest, highest) == (rect.width, rect.height):
+            return choice
+        return f"Make it {widest} x {highest} pixels, and {choice[0].lower()}{choice[1:]}"
+
+    def _shown_names(self) -> tuple[str | tuple[str, ...], ...]:
+        """Return the name of each line in every language, or nothing if they do not show."""
+        return tuple(name or "" for name in self.line_names or ()) if self.legend else ()
+
+    def _name_label(self, name: str | tuple[str, ...], color: int | None = None) -> Label:
+        return Label(
+            text=name,
+            text_color=color,
+            back_color=self.chart_color,
+            font=self.number_font,
+            alignment=LabelAlignment.CENTER,
+        )
 
     def _types(self, project: ProjectContents) -> list[str]:
         tags = (project.tags.get(name or "") for name in self.tags or ())
@@ -539,12 +842,14 @@ class LineTrendGraph(StyledObject):
         found = [*range_problems(self.range, None)]
         yield from found
         count = len(self.tags or ())
+        if project.micro and count > _MICRO_LINES:
+            yield f"tags has {count} tags. A trend has at most {_MICRO_LINES} lines on a C-more Micro."
         for path in ("line_names", "line_colors", "line_styles", "point_styles"):
             values = getattr(self, path)
             if values is not None and len(values) < count:
                 yield f"{path} has {len(values)} values for {count} tags. Pass one for each tag."
         unit = self.interval_unit or IntervalUnit.SECONDS
-        most = _UNITS[unit][1]
+        most = _MICRO_INTERVAL if project.micro else _UNITS[unit][1]
         if self.sample_by != SampleBy.TAG and (self.interval or 1) > most:
             advice = "" if unit == IntervalUnit.HOURS else " For a longer one, set interval_unit."
             yield f"interval is {self.interval}. C-more keeps at most {most} {_word(unit)}.{advice}"
@@ -553,6 +858,9 @@ class LineTrendGraph(StyledObject):
             return
         whole = all(kind in WHOLE_NUMBERS for kind in types)
         limits = self.range.minimum or 0, self.range.maximum or 0
+        if project.micro and self.from_call is None:
+            # An old project can have 100.00 or a rounded number on its scale. `number_warnings` tells the user.
+            return
         if whole and self.decimals:
             low, high = (shown(_in_tag(limit, self.decimals)) for limit in limits)
             example = f"{limits[1]:.{self.decimals}f}"
@@ -566,22 +874,69 @@ class LineTrendGraph(StyledObject):
                 f"range is {shown(limits[0])} to {shown(limits[1])}, and every tag holds whole numbers. "
                 f"Pass whole numbers.{in_build('limits')}"
             )
-        elif self._shows_scale():
-            obj = self.completed(types)
-            major = obj.y_axis.major or 1
-            needed = _tick_places(*limits, major)
-            if needed is None or needed > (obj.decimals or 0):
-                step = (limits[1] - limits[0]) / major
-                yield (
-                    f"the scale has {major} parts of {step:.7g}, and C-more would round the numbers next to "
-                    "them. Choose other limits, or set y_axis.major or decimals in settings."
-                )
+        elif rounded := self._rounded(types):
+            yield rounded
+
+    def _rounded(self, types: Sequence[str]) -> str | None:
+        """Return that C-more would round the numbers of the scale, or None. The range must be complete."""
+        obj = self.completed(types)
+        low, high, major = self.range.minimum or 0, self.range.maximum or 0, obj.y_axis.major or 1
+        needed = _tick_places(low, high, major)
+        if not self._shows_scale() or (needed is not None and needed <= (obj.decimals or 0)):
+            return None
+        return (
+            f"the scale has {major} parts of {(high - low) / major:.7g}, and C-more would round the numbers "
+            "next to them. Choose other limits, or set y_axis.major or decimals in settings."
+        )
+
+    def in_file(self, project: ProjectContents) -> tuple[Self, list[str], list[str]]:
+        obj, problems, warnings = super().in_file(project)
+        types = self._types(project)
+        if project.micro and self.from_call is None and types:
+            # `problems` refuses this on a CM5.
+            if not [*range_problems(self.range, None)] and (rounded := self._rounded(types)):
+                warnings = [f"shows rounded numbers, because {rounded}"]
+        return obj, problems, warnings
+
+    def _micro_room(self, width: int, height: int) -> _Room:
+        """Return what a C-more Micro shows of the graph at this size.
+
+        EA1-PGM 4.51 saves where the chart is. The numbers come from about 150 graphs that it saved.
+        """
+        label = self.shown_label()
+        edge, height = (
+            (0, height) if label is None else (1, height - label_height(label, micro=True))
+        )
+        row = rows = 0
+        columns = 1
+        if names := self._shown_names():
+            texts = [text_lines(name, self.number_font, kerned=False) for name in names]
+            needed = max(text.free_width(micro=True) for text in texts)
+            columns = min(len(names), max(1, width // needed))
+            rows = math.ceil(len(names) / columns)
+            columns = math.ceil(len(names) / rows)
+            # `label_height` counts the lines of a name. C-more breaks a name that is wider than its text.
+            size = width // columns, height
+            kinds = {"groove": True, "circle": False, "micro": True}
+            room = text_room(size, Frame.NONE, None, **kinds)[0]
+            broken = [text.wrapped(room, micro=True, strict=True)[0].lines for text in texts]
+            labels = [self._name_label("\n".join(lines)) for lines in broken]
+            row = max(label_height(label, micro=True) for label in labels)
+        strip = rows * row
+        if height - strip < _MICRO_ROOM[1] + edge:
+            # The names cover the graph if they get all that they need.
+            strip = min(strip, max(1, height // 2))
+        shows = width >= _MICRO_ROOM[0] + 2 * edge and height - strip >= _MICRO_ROOM[1] + edge
+        missing = ("scale",) if self._shows_scale() and not shows else ()
+        return _Room(missing, False, shows, rows, columns, row, 0, 0, ((), ()), strip)
 
     def _room(self, width: int, height: int) -> _Room:
         """Return what C-more 9.03 shows of the graph at this size.
 
         The numbers were measured with about 1400 graphs, and they can be 4 pixels too high.
         """
+        if self.micro:
+            return self._micro_room(width, height)
         used = text_edges(self.shown_frame(), self.shown_label(), groove=False)
         width, height = width - used[0], height - used[1]
         font = Lines(("",), self.number_font or DEFAULT_FONT)
@@ -629,11 +984,11 @@ class LineTrendGraph(StyledObject):
     def _flaw(self) -> str | None:
         """Return what C-more leaves out because the graph is too small, and what helps."""
         room = self._room(self.rect.width, self.rect.height)
-        if room.fits:
-            return None
+        return None if room.fits else " ".join((*self._left_out(room), self._advice(room)))
+
+    def _left_out(self, room: _Room) -> list[str]:
         found = [f"C-more has no room for its {_joined(room.missing)}."] if room.missing else []
-        found += ["C-more cuts names in the legend."] if room.cut else []
-        return " ".join((*found, self._advice(room)))
+        return found + (["C-more cuts names in the legend."] if room.cut else [])
 
     def _advice(self, room: _Room) -> str:
         """Return the first height or width that shows everything, or what the caller can leave out."""
@@ -660,6 +1015,8 @@ class LineTrendGraph(StyledObject):
 
     def standard_height(self, height: int, project: ProjectContents) -> int:
         """Return the least height that shows every part, or the body of a 4 inch panel."""
+        if self.micro:
+            return min(height, project.panel.height - TITLE_HEIGHT - 2 * SMALL_GAP)
         if height < _HEIGHT:
             # A legend can need more than the body of the panel. Only a label that is higher than one line
             # in Arial 12 adds height.
@@ -683,9 +1040,95 @@ class LineTrendGraph(StyledObject):
     def face(self, state: str) -> Face:
         # The frame and the background. `draw` adds the graph.
         font = self.number_font or DEFAULT_FONT
-        return Face(Lines(("",), font), ValueStyle(back_color=self.back_color))
+        back = self.chart_color if self.micro else self.back_color
+        return Face(Lines(("",), font), ValueStyle(back_color=back))
+
+    def _micro_chart(self) -> tuple[Self, Box, Box, list[str], bool]:
+        """Return the complete object, the boxes of the graph and of its chart, and the numbers of its scale.
+
+        The last item says whether a C-more Micro shows the scale and the titles. Without them, there are no
+        numbers.
+        """
+        obj = self.completed(self._types(ProjectContents(self.known_tags, None)))
+        obj = replace(obj, grid_color=obj.axis_color)
+        rect, label = obj.rect, obj.shown_label()
+        room, major = obj._room(rect.width, rect.height), max(1, obj.y_axis.major or 1)
+        strip, edge = label_height(label, micro=True), int(label is not None)
+        below = label is not None and label.position == LabelPosition.BOTTOM
+        top = 0 if below else strip
+        inside = Box(rect.x, rect.y + top, rect.width, max(0, rect.height - strip))
+        inside = inside.inset(edge, 0, edge, edge + room.strip)
+        plot, scale = inside.inset(3, 3, 3, 3), []
+        if room.shows:
+            if obj._shows_scale():
+                low, high = obj.range.minimum or 0, obj.range.maximum or 100
+                places = obj.decimals or 0
+                scale = [f"{high - n * (high - low) / major:.{places}f}" for n in range(major + 1)]
+            x_axis, y_axis = obj.x_axis, obj.y_axis
+            left = 3 if y_axis.shown is False else 11 + _LETTER * max(map(len, scale), default=0)
+            left += _LETTER * (y_axis.title_shown is not False)
+            under = 3 if x_axis.shown is False else 9 + 8 * (x_axis.tick_numbers is not False)
+            under += 9 * (x_axis.title_shown is not False)
+            plot = inside.inset(left, 5, 4, under)
+        return obj, inside, plot, scale, room.shows
+
+    def _draw_micro(self, canvas: Canvas, state: str) -> None:
+        """Draw what the simulator of an EA3-T4CL shows, with an example of each line."""
+        obj, inside, plot, scale, _ = self._micro_chart()
+        rect, major = obj.rect, max(1, obj.y_axis.major or 1)
+        draw_control(canvas, rect, Frame.NONE, obj.shown_label(), obj.face(state))
+        if plot.width > 0 and plot.height > 0:
+            obj._draw_lines(canvas, plot, major)
+        numbers = Lines(("",), SCALE_FONT)
+        for n, text in enumerate(scale):
+            place = Box(inside.x, plot.y + n * plot.height // major - 4, plot.x - inside.x - 6, 8)
+            line = replace(numbers, lines=(text,))
+            add_text(canvas, line, place, obj.axis_color or 0, Alignment.RIGHT, checked=True)
+        for flaw, helps in self._chart_flaws():
+            advice = f" {canvas.way}." if helps and canvas.way else ""
+            canvas.flag(flaw + advice, rect.x, rect.y, rect.width, rect.height)
+
+    def _chart_flaws(self) -> Iterator[tuple[str, str]]:
+        """Yield what a C-more Micro does not show of the graph without its label, and what helps.
+
+        That is a change besides another size. It is empty if no size helps.
+        """
+        obj, inside, plot, scale, shows = self._micro_chart()
+        titles = []
+        for axis, letter, room in (
+            (obj.x_axis, _LETTER, plot.width),
+            # The title of the vertical axis has its letters below each other.
+            (obj.y_axis, _LETTER_HEIGHT, inside.height - 5),
+        ):
+            if axis.title_shown is not False and axis.title:
+                title = axis.title if isinstance(axis.title, str) else axis.title[0]
+                titles.append((title, letter * len(title), room))
+        for title, _, _ in titles:
+            if lost := [char for char in _NOT_THERE if char in title]:
+                yield (
+                    f"C-more leaves {' and '.join(map(repr, lost))} out of the title {title!r} of an axis. "
+                    "Use other characters.",
+                    "",
+                )
+        if not shows:
+            missing = ["scale"] * obj._shows_scale() + ["titles"] * bool(titles)
+            if missing:
+                yield f"C-more has no room for its {_joined(missing)}.", _NO_SCALE
+            return
+        for title, needed, room in titles:
+            if needed > room:
+                yield (
+                    f"C-more cuts off the title {title!r} of an axis, which needs {needed} pixels and has "
+                    f"{max(room, 0)}.",
+                    "use a shorter title",
+                )
+        if scale and 8 * max(1, obj.y_axis.major or 1) > plot.height:
+            yield "The numbers of its scale overlap.", "set y_axis.major to a smaller number"
 
     def draw(self, canvas: Canvas, state: str) -> None:
+        if canvas.micro:
+            replace(self, micro=True)._draw_micro(canvas, state)
+            return
         obj = self.completed(self._types(ProjectContents(self.known_tags, None)))
         rect, room = obj.rect, obj._room(obj.rect.width, obj.rect.height)
         box = draw_control(canvas, rect, obj.shown_frame(), obj.shown_label(), obj.face(state))
@@ -821,6 +1264,19 @@ class LineTrendGraph(StyledObject):
             add_text(canvas, named, text, number[0] or 0, Alignment.LEFT, checked=True)
 
 
+def _is_cut(name: Any, *, careful: bool = False) -> bool:
+    """Return True if a C-more Micro does not show the whole *name*, the text for the name of a line.
+
+    If *careful*, return True also if it could break a word.
+    """
+    if careful:
+        lines = text_lines(name.content.text, name.content.font, kerned=False)
+        size, kinds = (name.rect.width, name.rect.height), {"groove": True, "circle": False}
+        if lines.word_width(micro=True) > text_room(size, Frame.NONE, None, micro=True, **kinds)[0]:
+            return True
+    return bool(size_flaws(flaw for _, flaw in name.text_flaws(micro=True, way="-")))
+
+
 def _draw_buttons(canvas: Canvas, strip: Box, room: _Room) -> None:
     pitch = _BUTTON + 2
     middle, sides = room.buttons
@@ -847,15 +1303,17 @@ def _word(unit: IntervalUnit) -> str:
     return unit.name.lower()
 
 
-def _plan(seconds: float) -> tuple[int, int, IntervalUnit]:
-    """Return the points, the interval and its unit that show the last *seconds*.
+def _plan(
+    seconds: float, least: int = _LEAST_POINTS, most: int = _MOST_POINTS
+) -> tuple[int, int, IntervalUnit]:
+    """Return how many intervals show the last *seconds*, from *least* to *most*, and an interval with its unit.
 
-    A time that no number of points divides gets a longer interval, so that the graph covers it all.
+    A time that no such number divides gets a longer interval, so that the graph covers it all.
     """
     whole = math.ceil(seconds - 1e-6)
     found = [
         (count * step * size, -count, step, unit)
-        for count in range(min(_LEAST_POINTS, whole), min(_MOST_POINTS, whole) + 1)
+        for count in range(min(least, whole), min(most, whole) + 1)
         for unit, (size, longest) in _UNITS.items()
         if (step := math.ceil(whole / (count * size))) <= longest
     ]
@@ -865,30 +1323,42 @@ def _plan(seconds: float) -> tuple[int, int, IntervalUnit]:
 
 def _set_time(call: Call, minutes: object) -> None:
     """Set the points and the interval of *call* so that it shows the last *minutes*."""
-    given = call.given
-    longest = _MOST_POINTS * 168 * 60
-    points = 60
+    given, micro = call.given, _blocks.is_micro()
+    # On a C-more Micro, the first point is at the left edge, so there is one more point than intervals.
+    first = 1 if micro else 0
+    most = _MICRO_POINTS - first if micro else _MOST_POINTS
+    longest = most * 168 * 60
+    points = _MICRO_POINTS if micro else 60
     wanted = 10 if minutes is None else minutes
     few = False
     instead = [name for name in ("interval", "trigger_tag") if name in given]
+    if micro or instead:
+        # A C-more Micro refuses the default of the class. After a wrong `minutes`, that would be a second error.
+        call.default("points", points)
     if instead:
         if minutes is not None:
             reason = f"Leave it out, or leave {instead[0]!r} out of settings."
             call.wrong("minutes", minutes, reason)
-        call.default("points", points)
     elif not is_number(wanted) or not isinstance(wanted, int | float) or wanted <= 0:
         call.wrong("minutes", minutes, "Pass a number of minutes.")
     elif not 10 <= wanted * 60 <= longest * 60:
-        reason = f"C-more can show 10 seconds to {longest} minutes, which is 99 weeks."
+        reason = f"C-more can show 10 seconds to {longest} minutes, which is {most} weeks."
         call.wrong("minutes", minutes, reason)
     else:
-        points, step, unit = _plan(wanted * 60)
+        least = _MICRO_LEAST_POINTS - first if micro else _LEAST_POINTS
+        count, step, unit = _plan(wanted * 60, least, most)
+        points = count + first
         fields = {"points": points, "interval": step, "interval_unit": unit}
         call.set("minutes", wanted, fields)
         few = wanted <= _FEW_MINUTES
     if "trigger_tag" in given:
         call.default("sample_by", SampleBy.TAG)
         call.default("trigger_state", 1)
+    if micro:
+        call.default("times", False)
+        call.default("buttons.scroll", False)
+        call.default("stored_points", None)
+        return
     chosen = call.setting("points")
     # `place` reports a wrong number.
     seen = chosen if type(chosen) is int and 4 <= chosen <= _MOST_POINTS else points
@@ -970,6 +1440,17 @@ def trend(
     The graph is 240 pixels high, or more if its legend needs that. On a 4 inch panel it is 196 pixels high.
     If it is too small, C-more leaves out the legend, or the scale and the times, or some buttons. pycmore then
     warns and says what helps, and the preview leaves out the same parts.
+
+    On a C-more Micro, the graph differs. These facts are from C-more's simulator:
+
+    - The panel reads the tags only while it shows the screen. **The graph is empty each time that the screen
+      opens.** An operator cannot look at the past.
+    - It has at most 8 lines and 24 points. *minutes* can be up to 23 weeks.
+    - A line stays at the edge while its number is outside *limits*.
+    - It has no buttons and shows no times. ``"x_axis.title"`` can say how long the graph is. Measure that on
+      your panel first. In the simulator, the graph showed 1.2 times as long as *minutes*.
+    - The name of each line is a text below the graph. The size that you pass counts for both together.
+    - It is 196 pixels high on an EA3-T4CL and 164 on an EA3-T6CL.
     """
     # An error names the trend by its label, which can also come from `settings`.
     settings = common.get("settings")
@@ -983,8 +1464,9 @@ def trend(
         names = call.tags(tags, "tags", *(("line_names",) if isinstance(tags, Mapping) else ()))
         if len(set(names or ())) < len(names or ()):
             call.wrong("tags", tags, "It has a tag two times. Pass each tag one time.")
-        if len(names or ()) > _MOST_LINES:
-            reason = f"A trend has at most {_MOST_LINES} lines. Add another trend for the others."
+        most = _MICRO_LINES if _blocks.is_micro() else _MOST_LINES
+        if len(names or ()) > most:
+            reason = f"A trend has at most {most} lines. Add another trend for the others."
             call.wrong("tags", tags, reason)
             names = None
         if names and not isinstance(tags, Mapping):

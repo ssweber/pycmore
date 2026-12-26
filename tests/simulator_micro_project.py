@@ -1,7 +1,8 @@
 """The projects that `tests/test_simulator_micro_live.py`, `tests/test_simulator_micro_controls_live.py`,
 `tests/test_simulator_micro_words_live.py`, `tests/test_simulator_micro_alarms_live.py`,
 `tests/test_simulator_micro_dials_live.py`, `tests/test_simulator_micro_drawings_live.py`,
-`tests/test_simulator_micro_pictures_live.py` and `tests/test_simulator_micro_panel_live.py` run.
+`tests/test_simulator_micro_pictures_live.py`, `tests/test_simulator_micro_panel_live.py` and
+`tests/test_simulator_micro_trends_live.py` run.
 
 Together they have each function of `pycmore.screens` that a C-more Micro accepts. The Screen List of the simulator of
 C-more Micro shows four rows, so a project has at most four screens. The blank project for a CM5 panel has
@@ -60,6 +61,7 @@ from pycmore.screens import (
     text_display,
     text_entry,
     text_lookup,
+    trend,
     up_down,
     when,
     write_ea9,
@@ -820,11 +822,60 @@ def build_dials(size: Any = PANEL_EA3_4IN) -> Any:
     return hmi
 
 
+KINDS, PENS, LEVEL = "Kinds", "Pens", "Level"
+ADD = Tag("Add", _T.DISCRETE)
+# The numbers of the two lines of `PENS`. Both have the scale of "S16", so they are at 3/4 and 1/4 of it.
+PEN_VALUES = {"S16": 200, "Tenths": 0}
+_TWENTY_SECONDS = 1 / 3  # In minutes.
+
+
+def build_trends(size: Any = PANEL_EA3_4IN) -> Any:
+    """Return the `hmi` with the `trend` objects. Only an EA3-T4CL has room for each type of number."""
+    names = [*SCALES] if size == PANEL_EA3_4IN else ["S16"]
+    with panel(size, PLANT_LIGHT, tags=[*DIAL_TAGS, ADD]) as hmi:
+        with screen(2, KINDS, title_bar=False, gap=4, padding=4):
+            with row(gap=2):
+                for name, part in PARTS.items():
+                    recipe_button(name, values=written(part), width=60, height=40)
+            with grid(3 if len(names) > 1 else 1):
+                for name in names:
+                    trend(
+                        "",
+                        tag=name,
+                        limits=SCALES[name][1:],
+                        minutes=_TWENTY_SECONDS,
+                        name=f"TR_{name}",
+                        height=66,
+                        settings={"y_axis.major": 2},
+                    )
+        with screen(3, PENS, title_bar=False):
+            with row():
+                recipe_button("Numbers", values=PEN_VALUES, width=140, height=44)
+                button("Add", tag=ADD, action="toggle", width=140, height=44)
+            pens: Any = {"S16": "Tank", "Tenths": "Set point"}
+            by_tag = {"trigger_tag": ADD, "points": 5}
+            limits = SCALES["S16"][1:]
+            trend(
+                "Two lines", tags=pens, limits=limits, name="TR_Pens", height=160, settings=by_tag
+            )
+        with screen(4, LEVEL, title_bar=False):
+            axes = {"x_axis.title": "20 seconds", "y_axis.title": "Liters"}
+            trend(
+                "Level",
+                tag="S16",
+                limits=SCALES["S16"][1:],
+                minutes=_TWENTY_SECONDS,
+                name="TR_Level",
+                settings=axes,
+            )
+    return hmi
+
+
 def write(folder: Path, size: Any = PANEL_EA3_4IN, make: Callable[[Any], Any] = build) -> Path:
     """Write a project for C-more Micro to *folder*, which it also stores as its own folder.
 
     *make* is `build`, `build_controls`, `build_values`, `build_words`, `build_texts`, `build_alarms`,
-    `build_dials`, `build_drawings` or `build_panel`.
+    `build_dials`, `build_drawings`, `build_panel` or `build_trends`.
     """
     path = folder / "simulator.mgp"
     write_micro(

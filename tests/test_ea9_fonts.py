@@ -53,6 +53,7 @@ from pycmore.ea9.build import (
 from pycmore.ea9.kinds.selectors import RadioButton
 from pycmore.ea9.kinds.strings import DynamicText
 from pycmore.ea9.kinds.texts import StaticText
+from pycmore.ea9.kinds.trends import LineTrendGraph
 from pycmore.ea9.micro import write_micro
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import _base, _font_problems, write_ea9
@@ -236,6 +237,11 @@ def test_each_object_names_a_font_in_the_same_way(
         (line,) = caught.value.problems
         assert f": {function} " in line and "test_ea9_fonts.py" in line
         assert line.endswith(f"settings['{name}'] is not valid. {bad.name!r} {problem}")
+        if path == "number_font" and cls is LineTrendGraph and size.micro:
+            # Nobody can change the font of the scale of a trend there.
+            with pytest.raises(LayoutError, match="always have the font KOYO6x8LO there"):
+                _add(size, function, form, {name: good})
+            continue
 
         settings: dict[str, object] = {}
         switch = _switch(path, rules)
@@ -258,7 +264,9 @@ def test_each_object_names_a_font_in_the_same_way(
                 if path in apart:  # The label is a text of its own.
                     assert isinstance(obj, StaticText) and obj.content.font == font
                 else:
-                    assert get_field(others[-1] if apart else obj, path) == font
+                    # Its texts can be objects of their own, before or after it.
+                    main = next(o for o in (*others, obj) if type(o) is cls) if apart else obj
+                    assert get_field(main, path) == font
                 accepted.add(path)
     assert accepted or not _paths(function, cls)
 

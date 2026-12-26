@@ -94,6 +94,7 @@ from .kinds.selectors import TagOption
 from .kinds.states import MultiStateIndicator
 from .kinds.strings import DynamicText, TextEntry
 from .kinds.texts import StaticText
+from .kinds.trends import LineTrendGraph
 from .kinds.up_downs import IncDecValue, StepOperation, UpDownStyle
 from .micro import NOT_VALID, Loss, ScreenProject, blank_head, write_micro
 from .objects import ChangeScreen, RawObject, Screen, ScreenObject
@@ -1102,6 +1103,9 @@ class _Writer:
             if has["object_type"] == ScreenListType.POPUP:
                 # Without these, a C-more Micro refuses the first trial of the call.
                 item.settings = {path: has[path] for path in ("object_type", "content.text")}
+        if isinstance(obj, LineTrendGraph) and self.project.panel.micro and len(obj.tags or ()) > 1:
+            # There, the names of the lines are texts of their own. The old project has them, or it has none.
+            item.settings = {"legend": False}
         if isinstance(obj, CallRecipe):
             if obj.recipes is None:
                 item.refused = f"The old project has no recipes for the sheet {code(obj.sheet)}."

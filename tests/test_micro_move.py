@@ -52,7 +52,12 @@ from pycmore.ea9._schema import (
     ObjectStyle,
 )
 from pycmore.ea9.kinds import CLASSES
-from pycmore.ea9.kinds.pictures import NO_COLOR, AnimationBitmap, StaticBitmap
+from pycmore.ea9.kinds.pictures import (
+    NO_COLOR,
+    AnimationBitmap,
+    MultiStateBitmap,
+    StaticBitmap,
+)
 from pycmore.ea9.kinds.selectors import TriStateSwitch
 from pycmore.ea9.kinds.shapes import Circle, Line, Rectangle, RectangleStyle
 from pycmore.ea9.micro import Loss, ScreenProject, read_micro, write_micro
@@ -266,6 +271,10 @@ def test_only_tags_and_texts_have_no_default(name: str) -> None:
     # An object without its picture is an error, and these belong to the picture.
     read |= {"picture", "pictures", "count", "values", "back_colors", "transparent_colors"}
     read |= {"stretch", "keep_ratio", "transparent", "transparent_color", "other_value"}
+    if name == "LineTrendGraph":
+        # `read_micro` sets the first two. The others belong to the names of the lines, which are texts of their own.
+        read |= {"title", "line_colors", "line_names", "number_font"}
+        tags = tags | {"trigger_tag"}
     if name == "StaticBitmap":
         # Solid is the default of C-more 9.03 too.
         read.add("back_effect")
@@ -1215,3 +1224,29 @@ def test_a_small_text_gets_no_note_if_the_panel_does_not_shrink_it(
     low = StaticText("Low", Rect(10, 10, 120, 40), content=Caption("Low", font=Font("Arial", 7)))
     new = move_screens(_project(low, panel=old, model=model), PANEL_EA9_6IN)
     assert [loss for loss in new.losses if loss.kind == "Screen"] == []
+
+
+@pytest.mark.parametrize("name", ["GraphicIndicatorLight", "MultiStateBitmap", "ScreenSelector"])
+def test_types_that_have_no_frame_if_the_file_names_none(name: str) -> None:
+    """For these types, EA1-PGM leaves out a frame that is "none". For the others, it leaves out "default"."""
+    assert micro_defaults(CLASSES[name](name, PLACE))["frame"] == Frame.NONE
+
+
+@windows
+def test_a_picture_from_the_dialog_reads_writes_and_moves(tmp_path: Path) -> None:
+    """The dialog of EA1-PGM made the second object, with Bit Number and with sizes that EA1-PGM changes later."""
+    old = read_micro(FIXTURE.with_name("states.mgp"))
+    ours, dialog = (each for each in old.screens[0].objects if isinstance(each, MultiStateBitmap))
+    assert old.losses == ()
+    assert (ours.values, dialog.values) == ((0, 1, 2, 3), (0, 1, 2, 4))
+    write_micro(tmp_path / "new.mgp", old.screens, old.tags)
+    project = parse_project((tmp_path / "new.mgp").read_bytes(), MICRO)
+    pictures = [r for r in project.screens[0].objects if r.type_name == "MultiStateBitmap"]
+    assert len(pictures) == 2
+    for record in pictures:
+        has = {item.id: item.value for item in record.properties}
+        assert (has[0x26A2], has[0xB2D8]) == (1, ((0, 0), (1, 0), (2, 0), (3, 0)))
+    new = move_screens(old, PANEL_7IN)
+    assert [loss for loss in new.losses if not loss.note] == []
+    moved = [each for each in new.screens[0].objects if isinstance(each, MultiStateBitmap)]
+    assert [each.values for each in moved] == [(0, 1, 2, 3), (0, 1, 2, 4)]

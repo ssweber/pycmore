@@ -173,6 +173,38 @@ OWN_NAMES = {
     ("BarMeter", "divisions.decimals"): "PrecisionForFloat",
     ("AnalogMeter", "divisions.shown"): "Division",
     ("AnalogMeter", "divisions.decimals"): "DecimalPoint",
+    ("LineTrendGraph", "line_colors"): "PenColor",
+    ("LineTrendGraph", "line_styles"): "PenStyle",
+    ("LineTrendGraph", "point_styles"): "PointStyle",
+    ("LineTrendGraph", "sample_by"): "SampleRateSetup",
+    ("LineTrendGraph", "interval"): "SampleRate",
+    ("LineTrendGraph", "interval_unit"): "TimeUnit",
+    ("LineTrendGraph", "trigger_tag"): "SampleRateTag",
+    ("LineTrendGraph", "trigger_state"): "TriggerEdge",
+    ("LineTrendGraph", "stored_points"): "StoreSample",
+    ("LineTrendGraph", "points"): "SamplePerChat",
+    ("LineTrendGraph", "range.minimum"): "RangeMin",
+    ("LineTrendGraph", "range.maximum"): "RangeMax",
+    ("LineTrendGraph", "decimals"): "DecimalPoint",
+    ("LineTrendGraph", "chart_color"): "ObjectBackColor",
+    ("LineTrendGraph", "chart_effect"): "ObjectBackEffect",
+    ("LineTrendGraph", "axis_color"): "AxisTickColor",
+    ("LineTrendGraph", "buttons.stop"): "DisplayStop",
+    ("LineTrendGraph", "buttons.clear"): "DisplayClear",
+    **{
+        ("LineTrendGraph", f"{axis.lower()}_axis.{path}"): f"{axis}-Axis{name}"
+        for axis in "XY"
+        for path, name in {
+            "shown": "Division",
+            "major": "MajorDivision",
+            "minor": "MinorDivision",
+            "grid": "Grid",
+            "tick_numbers": "TickNumber",
+            "title_shown": "Label",
+            "title": "LabelText",
+            "title_color": "LabelColor",
+        }.items()
+    },
 }
 # These names do not prove what the setting does, and no picture shows it. Somebody must check these fields in
 # the dialogs of EA1-PGM.

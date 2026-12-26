@@ -67,6 +67,13 @@ from pycmore.ea9.kinds.shapes import (
 )
 from pycmore.ea9.kinds.strings import DynamicText, TextEntry
 from pycmore.ea9.kinds.system_controls import AdjustContrast
+from pycmore.ea9.kinds.trends import (
+    IntervalUnit,
+    LineTrendGraph,
+    SampleBy,
+    TrendAxis,
+    TrendButtons,
+)
 from pycmore.ea9.kinds.up_downs import IncDecValue, NumberFormat, StepOperation, UpDownStyle
 from pycmore.ea9.micro import MicroAlarm, MicroMessage
 from pycmore.ea9.objects import (
@@ -1071,6 +1078,106 @@ PANEL = (
     micro_screen(3, "Third"),
     micro_screen(5, "Fifth"),
 )
+TREND_TAGS = [
+    _click("OWN REAL", T.FLOATING_PT_32, "DF1"),
+    _click("OWN WORD", T.UNSIGNED_INT_16, "DH1"),
+    _click("TRIGGER BIT", T.DISCRETE, "C41"),
+    _click("SEEN WORD", T.SIGNED_INT_16, "DS51"),
+]
+_TREND_FLAGS = ("shown", "grid", "tick_numbers", "title_shown")
+
+
+def _trend(name: str, rect: Rect, **values: Any) -> LineTrendGraph:
+    """Return a trend that has nothing of what only an EA9 panel shows."""
+    none: Any = dict.fromkeys(
+        ("legend", "hide_lines", "stored_points", "times", "time_format", "date_format")
+        + ("record_by_tag", "clear_by_tag")
+    )
+    buttons = TrendButtons(None, None, None, None)
+    return LineTrendGraph(name, rect, frame="none", buttons=buttons, **{**none, **values})
+
+
+def _small_trend(name: str, number: int, off: str = "", **values: Any) -> LineTrendGraph:
+    """Return a trend whose axes have each part, except the one at the path *off*."""
+    axes = {}
+    for axis, major, minor in (("x_axis", 4, 3), ("y_axis", 3, 4)):
+        title = f"{axis[0].upper()} {number}"
+        flags: Any = {flag: off != f"{axis}.{flag}" for flag in _TREND_FLAGS}
+        axes[axis] = TrendAxis(major=major, minor=minor, title=title, **flags)
+        if off == f"{axis}.shown":
+            # The others have no effect then.
+            axes[axis] = TrendAxis(False, None, None, None, None, True, title)
+    usual: dict[str, Any] = {
+        "tags": ("OWN REAL",),
+        "line_colors": (24,),
+        "range": Range(minimum=6.0, maximum=96.0),
+        "decimals": 5,
+        "points": 12,
+        "sample_by": SampleBy.TIME,
+        "interval": 11,
+        "interval_unit": IntervalUnit.MINUTES,
+    }
+    place = _small(number, 3, 4, 44)
+    return _trend(f"LT {name}", place, **{**usual, **axes, **values})
+
+
+def _trends() -> list[LineTrendGraph]:
+    """Return the small trends. Each flag is off, or on, in one of them only."""
+    parts = [f"{axis}.{flag}" for axis in ("x_axis", "y_axis") for flag in _TREND_FLAGS]
+    by_tag: Any = {"sample_by": SampleBy.TAG, "trigger_tag": "TRIGGER BIT", "trigger_state": 0}
+    by_tag |= dict.fromkeys(("interval", "interval_unit"))
+    return [
+        *(_small_trend(path, n, path) for n, path in enumerate(parts)),
+        _small_trend("Label", 8, label=Label(shown=True, text="L")),
+        _small_trend("Seen", 9, visibility=_seen(8.0)),
+        # An hour has the number 2, which no other object has.
+        _small_trend("Hours", 10, interval_unit=IntervalUnit.HOURS),
+        _small_trend("Off", 12, **by_tag),
+        # EA1-PGM leaves out the color of the second line, because it is 16.
+        _small_trend("Two", 11, tags=("OWN WORD", "OWN REAL"), line_colors=(24, 16)),
+    ]
+
+
+TRENDS = (
+    micro_screen(
+        1,
+        "Trend",
+        (
+            _trend(
+                "LT Full",
+                Rect(4, 4, 232, 240),
+                tags=("OWN REAL", "OWN WORD", "SEEN WORD"),
+                line_colors=(21, 22, 23),
+                range=Range(minimum=-12.5, maximum=87.5),
+                decimals=3,
+                points=14,
+                sample_by=SampleBy.TAG,
+                interval=None,  # It has no effect with a trigger tag. The small trends have one.
+                interval_unit=None,
+                trigger_tag="TRIGGER BIT",
+                trigger_state=1,
+                x_axis=TrendAxis(True, 7, 6, True, True, True, "X title", 25),
+                y_axis=TrendAxis(True, 4, 8, True, True, True, "Y title", 26),
+                chart_color=27,
+                chart_effect=33,
+                axis_color=28,
+                label=Label(
+                    shown=True,
+                    text="Label text",
+                    text_color=50,
+                    back_color=90,
+                    back_effect=34,
+                    font=FONTS[2],
+                    alignment=LabelAlignment.RIGHT,
+                    position=LabelPosition.BOTTOM,
+                ),
+                visibility=_seen(9.0),
+                description="LT note",
+            ),
+        ),
+    ),
+    micro_screen(2, "Small trends", tuple(_trends())),
+)
 PROJECTS: dict[str, tuple[Sequence[Screen], Sequence[Tag]]] = {
     "fields": (SCREENS, TAGS),
     "selectors": ((micro_screen(1, "Selectors", tuple(_selectors())),), SELECTOR_TAGS),
@@ -1082,6 +1189,7 @@ PROJECTS: dict[str, tuple[Sequence[Screen], Sequence[Tag]]] = {
     "drawings": ((micro_screen(1, "Drawings", tuple(_drawings())),), DRAWING_TAGS),
     "pictures": ((micro_screen(1, "Pictures", tuple(_pictures())),), PICTURE_TAGS),
     "panel": (PANEL, PANEL_TAGS),
+    "trends": (TRENDS, TREND_TAGS),
 }
 
 

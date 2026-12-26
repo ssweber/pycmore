@@ -65,6 +65,12 @@ COLOR_PANELS = _COLOR | {n + 1: name for n, name in _COLOR.items()}
 # calculates them when it draws the object. If EA1-PGM has not drawn an object, it saves the object without
 # them.
 _EDGES = {0x3772, 0x3773, 0x3774, 0x3775}
+# Of a picture with several states: the value of the tag for each picture, and the back effects.
+_STATE_VALUES, _BACK_EFFECTS = 0xC2D1, 0xB2D8
+_POINTS, _STORED_POINTS = (
+    0x235C,
+    0x335B,
+)  # Of a trend: those in view, and those that the panel keeps.
 # The settings that pycmore calculates.
 _ORDER = 0x2778
 """The position of an object among those of the screen that an operator can press, from 1.
@@ -246,11 +252,8 @@ class MicroType:
     """The arrays of an object with pictures from which EA1-PGM leaves out this value at position 0 only."""
     usual: Mapping[int, Any] = field(default_factory=dict)
     """The arrays that EA1-PGM saves with this value for each picture. `ea9_record` leaves such an array out."""
-    replaced: Mapping[int, str] = field(default_factory=dict)
-    """The settings for which pycmore writes another value than 0, each with the reason for the loss of a 0.
-
-    EA1-PGM leaves out the 0.
-    """
+    replaced: Mapping[int, int] = field(default_factory=dict)
+    """The settings whose 0 does the same as this value, which pycmore writes. EA1-PGM leaves out the 0."""
     advice: Mapping[int, str] = field(default_factory=dict)
     """What to do instead, for a value that `values` does not have."""
     koyo: frozenset[int] = frozenset()
@@ -260,7 +263,8 @@ class MicroType:
     apart: frozenset[int] = frozenset()
     """The settings of EA9 for which `StyledObject.parts` adds another object, such as a text for a label.
 
-    A caller of `pycmore.screens` can set them. `write_micro` refuses an object that has one of them.
+    A caller of `pycmore.screens` can set them. `write_micro` refuses an object that has one of them, unless it
+    is False.
     """
     unusual_defaults: Mapping[int, float | None] = field(default_factory=dict)
     """The defaults of EA1-PGM that differ from those of the other types.
@@ -355,6 +359,12 @@ _BAR_UNUSED = {
 }
 # The tag of each band, with its source. In the simulator, the band began at the number of its value.
 _BAND_TAGS = {0x3077: 0x2322, 0x3078: 0x2325, 0x3079: 0x2328, 0x307A: 0x232B}
+# The names of the lines, their switch and two buttons of a trend. They changed nothing in the simulator of an
+# EA3-T4CL.
+_TREND_UNUSED = {0xE69B: 0x169C, 0x169C: 0x169C, 0x1303: 0x1303, 0x1304: 0x1304}
+# The switches of what only an EA9 panel adds to a trend: the names and their check boxes, the times, the buttons,
+# and the tags that stop the recording and clear it.
+_TREND_SWITCHES = (0x169C, 0x11FA, 0x1765, 0x14BD, 0x14BE, 0x1303, 0x1304, 0x14B1, 0x14B2)
 _NO_DIGITS = "It shows no digits there. Leave it out, or set it to False. A numeric_display can show the number."
 _NO_TAG = (
     "A band starts at a fixed number there. Set its value, and leave out its source and its tag."
@@ -390,10 +400,6 @@ _NO_OPEN_LIST = (
     'pass settings={"object_type": "popup", "content.text": "Screens"} for one button that opens the list.'
 )
 _TURN_THE_FILE = "Turn the picture in its file."
-_BIT_NUMBER = (
-    "This is Bit Number, and write_micro writes Image Number. In the simulator, both showed the same pictures for each "
-    "value from 0 to 6. No test has shown what a panel does."
-)
 
 TYPES: Mapping[str, MicroType] = {
     "PushButton": MicroType(
@@ -519,6 +525,7 @@ TYPES: Mapping[str, MicroType] = {
         calculated=_OPEN_LIST,
         # Without a text, the simulator showed this one.
         defaults={0x1730: True, 0x2733: 1, 0x2734: 2, 0x628B: "\t".join(["Screen Selector"] * 9)},
+        unusual_defaults={_FRAME: Frame.NONE},
     ),
     "AdjustContrast": MicroType(
         "AdjustContrast",
@@ -616,6 +623,61 @@ TYPES: Mapping[str, MicroType] = {
             **{0x30EA: 50, 0x30EB: 24, 0x30EC: 33, 0x30ED: 16},
         },
     ),
+    "LineTrendGraph": MicroType(
+        "LineGraph",
+        frozenset(
+            (_BOXED - {_FRAME, 0x11FC, _ORDER, 0x1779})
+            | {0x3073, 0x3078, 0x3079, 0xB08D, 0x30C9, 0xB0CF, 0x30E6, 0x30E7, 0x30E8, 0x325B}
+            | {0x1353, 0x5354, 0x5355, 0x335B, 0x235C, 0x235D, 0x3686, 0x3694, _DATATYPE, 0x177E}
+            | {0x12F5, 0x32F6, 0x32F7, *range(0x12F8, 0x12FB), 0x62FB}
+            | {0x12FC, 0x32FD, 0x32FE, *range(0x12FF, 0x1302), 0x6302, 0x1303, 0x1304}
+            | {0xA699, 0xA69A, 0xE69B, 0x169C, 0x269D, 0x369E, 0x269F, 0x26A0}
+        ),
+        # In the simulator of an EA3-T4CL, none of these changed the graph. `micro_record` writes the stored points
+        # (0x335B). Its dialog hides the number of readings for an average (0x235D).
+        calculated=frozenset({0x335B, 0x235D, 0xA699, 0xA69A, *_TREND_UNUSED}),
+        unused=_TREND_UNUSED,
+        apart=frozenset({0xE69B, 0x169C, 0x3133}),  # The names of the lines and their font.
+        values={
+            _FRAME: {Frame.NONE: None},
+            **dict.fromkeys((0x3686, 0x325B), _EFFECTS),
+            0x235C: {n: n for n in range(4, 25)},
+            0x3133: {
+                SCALE_FONT: None
+            },  # The theme can have another one, for the names of the lines.
+            **dict.fromkeys(_TREND_SWITCHES, {False: None}),
+            **dict.fromkeys((0x2766, 0x268E), dict.fromkeys(range(4))),  # How it writes a time.
+        },
+        advice={
+            0x235C: "Its graph has 4 to 24 points.",
+            0x335B: "It keeps no points for later. Set it to None.",
+            0x1765: "Its graph shows no times. Leave it out.",
+            0x3133: "The numbers of its scale always have the font KOYO6x8LO there. Leave it out.",
+            **dict.fromkeys(
+                (0x14BD, 0x14BE, 0x1303, 0x1304),
+                "Its graph has no buttons. Leave it out, or set it to False.",
+            ),
+            **dict.fromkeys(
+                (0xA699, 0xA69A),
+                "Each line is thin and solid there. Leave it out. line_colors can tell the lines apart.",
+            ),
+            0x30FC: "The chart fills the whole object there. Set chart_color.",
+            **dict.fromkeys(
+                (0x3126, 0x3127),
+                "The grid and the numbers have the color of the axes there. Set axis_color.",
+            ),
+        },
+        defaults={
+            _FRAME: Frame.NONE,
+            **dict.fromkeys(_TREND_SWITCHES, False),
+            **{0x269D: 0, 0x369E: 60, 0x269F: 0, 0x235C: 10, 0x5354: 0.0, 0x5355: 100.0},
+            # The divisions. Without small ones, a large one has 1 part.
+            **{0x32F6: 9, 0x32F7: 1, 0x32FD: 2, 0x32FE: 2},
+            **dict.fromkeys((0x12F5, *range(0x12F8, 0x12FB)), True),
+            **dict.fromkeys((0x12FC, *range(0x12FF, 0x1302)), True),
+        },
+        unusual_defaults={0x30C9: 15, 0x5355: 100.0},
+    ),
     "LookupText": MicroType(
         "LookupText",
         # The look of the text, the back color and the scroll text of C-more Micro have no field.
@@ -680,12 +742,16 @@ TYPES: Mapping[str, MicroType] = {
             | {0x3065, 0x325B, 0x26A1, 0x26A2, 0x26A3, 0x32DC, 0xC2D1, 0xC2DA, 0xC2DD, 0xE2DB}
             | {0xB74C, 0xB74D, 0x1792}
         ),
-        # The back effects that EA1-PGM saves are not of any use: they were other numbers after each save.
-        calculated=frozenset({0xC2DD, 0xB2D8}),
+        # The dialog of EA1-PGM saves the size of the object in 0xB74C and 0xB74D. It saves 0 when the project was
+        # opened again. `micro_record` writes the back effects (0xB2D8).
+        calculated=frozenset({0xC2DD, 0xB2D8, 0xB74C, 0xB74D}),
         firsts={0xC2D1: 0, 0x92D4: False, 0x92D5: False, 0x92D9: True, 0xC2DA: _WHITE},
         defaults={0x26A1: 0},
-        usual={0xA2D6: Alignment.CENTER, 0xB74C: 0, 0xB74D: 0, 0xE2DB: ""},
-        replaced={0x26A2: _BIT_NUMBER},
+        unusual_defaults={_FRAME: Frame.NONE},
+        usual={0xA2D6: Alignment.CENTER, 0xE2DB: ""},
+        # This is Bit Number in the dialog. The file then has the number of the tag for each bit, such as 4 for bit 2.
+        # In the simulator, the picture showed while the tag had exactly that number, as with Image Number.
+        replaced={0x26A2: 1},
     ),
     "StaticText": MicroType(
         "StaticText",
@@ -841,11 +907,13 @@ def refusals(
         value = get_field(obj, prop.path)
         if not prop.rule.is_set(value) or (fitted and prop.id in kind.calculated):
             continue
-        if prop.id in kind.apart and not in_call:
-            yield Refusal(prop.path, value, f"{_LACKS.format(_named(type_name, 'A'))} {_APART}")
-            continue
-        if prop.id in kind.apart and prop.id not in kind.values:
-            continue
+        if prop.id in kind.apart:
+            # A switch that is off needs no other object, and `parts` adds one for a switch that is on.
+            if value is False or (in_call and (value is True or prop.id not in kind.values)):
+                continue
+            if not in_call:
+                yield Refusal(prop.path, value, f"{_LACKS.format(_named(type_name, 'A'))} {_APART}")
+                continue
         if kind.joined and prop.id in kind.joined.parts and not kind.has(prop.id):
             continue
         if (most := kind.limits.get(prop.id)) is not None:
@@ -1104,6 +1172,16 @@ def micro_record(
     data_type = data_type_property(obj, tags)
     if data_type is not None and all(item.id != _DATATYPE for item in properties):
         properties.append(data_type)
+    if kind.has(_STORED_POINTS):
+        # The dialog of EA1-PGM stores one point more than the graph shows.
+        points = next((item.value for item in properties if item.id == _POINTS), None)
+        seen = points if isinstance(points, int) else kind.defaults[_POINTS]
+        properties.append(Property(_STORED_POINTS, seen + 1))
+    if kind.has(_STATE_VALUES):
+        # The dialog writes these zeros. Without them, EA1-PGM saves any number.
+        states = next((item.value for item in properties if item.id == _STATE_VALUES), None)
+        count = len(states) if isinstance(states, tuple) else 0
+        properties.append(Property(_BACK_EFFECTS, tuple((n, 0) for n in range(count))))
     if obj.PRESSABLE and kind.has(_ORDER):
         properties.append(Property(_ORDER, order))
     return replace(record, type_name=kind.name, properties=tuple(properties))
@@ -1190,10 +1268,9 @@ def ea9_record(
         else:
             lost.append((item, f"pycmore has no such value for C-more Micro. {_NOT_KEPT}"))
     kept = _with_firsts(with_zeros(kept, kind.zeros), kind)
-    for key, reason in kind.replaced.items():
+    for key, same in kind.replaced.items():
         if not counts[key] or (counts[key] == 1 and has[key] == 0):
-            kept = [item for item in kept if item.id != key]
-            lost.append((Property(key, 0), reason))
+            kept = [*(item for item in kept if item.id != key), Property(key, same)]
     for unused, used in kind.same_as.items():
         kept += [
             Property(unused, item.value) for item in kept if item.id == used and counts[used] == 1
@@ -1305,6 +1382,7 @@ _DEFAULTS: Mapping[str, Any] = {
         ("action", "object_style", "operation", "ends", "turn", "angle", "line_style"), 0
     ),
     **dict.fromkeys(("divisions.color", "needle_color", "movement", "source"), 0),
+    **dict.fromkeys(("axis_color", "title_color", "chart_effect"), 0),
     **dict.fromkeys(("condition", "position", "fractional_digits", "text_color", "line_color"), 0),
     "back_color": 12,
     "on.back_color": 32,

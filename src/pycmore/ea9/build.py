@@ -802,8 +802,18 @@ def _screen(
             # The preview calls this for the same objects, so it marks each text that gets a warning.
             way, circle_way = node.make.way, node.make.circle_way
             flaws = obj.text_flaws(micro=size.micro, way=way, circle_way=circle_way)
+            rect = obj.rect
+            if (whole := obj.whole) is not None:
+                # The first part says what does not fit in the others.
+                rect, more = whole.rect, [("", flaw) for flaw in whole.flaws]
+                if obj.is_label:
+                    flaws, more = [each for each in flaws if isinstance(each[1], FontFlaw)], []
+                advice = f" {whole.way}."
+                flaws = [(start, flaw.removesuffix(advice)) for start, flaw in flaws] + more
+                if any(not isinstance(flaw, FontFlaw) for _, flaw in flaws) and whole.way:
+                    flaws.append(("", advice.strip()))
             if flaws:
-                what = f"is {obj.rect.width} x {obj.rect.height} pixels."
+                what = f"is {rect.width} x {rect.height} pixels."
                 if all(isinstance(flaw, FontFlaw) for _, flaw in flaws):
                     what = "has characters that its font does not have."
                 elif node.kind == "group":

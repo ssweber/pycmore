@@ -58,7 +58,7 @@ RECT = Rect(10, 20, 200, 90)
 NOT_SETTINGS = {
     "rect", "extra", "given", "source", "visibility.bit", "visibility.from_when", "in_stack", "above",
     "longest_text", "added_by", "known_tags", "project", "micro", "recipes", "unread", "from_call", "moved",
-    "is_label",
+    "is_label", "whole",
 }  # fmt: skip
 
 Row = tuple[str, Any, str]

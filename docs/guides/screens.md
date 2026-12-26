@@ -390,6 +390,8 @@ write_ea9("history.eap9", hmi)
 - `settings={"record_tag": "Record"}` lets the PLC decide when the panel records. **The panel records only while that bit is on.** This was seen in C-more's simulator.
 - `settings={"times": False}` removes the times and leaves more room for the lines. It also removes the cursor, which shows the value at the finger.
 
+A `trend` on a C-more Micro remembers nothing and has no buttons. [Other objects on a C-more Micro](#other-objects-on-a-c-more-micro) lists the differences.
+
 If a graph is too small, C-more leaves out the legend, the scale and the times, or some buttons, and shows no message. pycmore warns about it and says what helps, and the preview leaves out the same parts. A graph with several lines has no room for everything below the title bar of a 4 inch panel. The title bar can say what the graph shows. So leave out the label, and make the space above and below the graph 2 pixels smaller:
 
 ```python
@@ -1146,12 +1148,20 @@ A `bar` and a `gauge` look different on a C-more Micro:
 - `screen_list` needs `settings={"object_type": "popup", "content.text": "Screens"}`. It is one button that opens a list over the whole panel. The list sorts the screens by number, and its top row is marked. A tap on a marked row shows its screen. A tap on another row marks that row. If you want one button for each screen, use a `row` of `screen_button`s.
 - `brightness` has no frame. Its label is a separate text. Its number shows only in a KOYO font, as the text of a `text_entry` does.
 
+You write a `trend` the same way for a C-more Micro, but the panel does less with it. These facts are from C-more's simulator:
+
+- **The graph is empty each time that its screen opens.** The panel does not read the tags while it shows another screen, and an operator cannot look at the past.
+- It has at most 24 points, for any `minutes=`. With `minutes=10`, the panel reads the tag 21 times. A short peak between two points does not show.
+- In the simulator, a graph with `minutes=10` showed the last 12 minutes. Nobody has measured a panel, so yours may do the same.
+- It has at most 8 lines. The name of each line is a separate text below the graph. The size that you pass counts for the graph and the names together.
+- A line stays at the edge of the graph while its number is outside `limits=`. So a line at the edge can stand for any number past the limit. To show the number too, add a `numeric_display`.
+- It has no buttons and shows no times. A title can say how long the graph is, such as `settings={"x_axis.title": "10 minutes"}`. Measure the time on your panel first. If your panel does the same as the simulator, that title is wrong, and the graph shows 12 minutes.
+
 For some of the other objects, you can use this instead:
 
 | On a CM5 panel | On a C-more Micro |
 |---|---|
 | `switch` | `button` with `action="toggle"` |
-| `trend` | `numeric_display` |
 | `recipe_table_button` | a `recipe_button` for each recipe |
 | `text_display` with `states=` | a `stack` with a `text` for each number, such as `text("Filling", visible=when("Step", "==", 1))` |
 | `selector` with a Discrete tag for each choice, without `off=` | a `selector` with one integer tag and `states=`, or with two Discrete tags and `off=` |

@@ -25,6 +25,7 @@ import pytest
 
 from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._fonts import Font
+from pycmore.ea9._images import Picture
 from pycmore.ea9._micro import (
     COLOR_PANELS,
     PANEL_TYPE,
@@ -41,6 +42,7 @@ from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.meters import NeedleStyle
 from pycmore.ea9.kinds.recipe_buttons import RecipeType
+from pycmore.ea9.kinds.screen_buttons import ScreenListType
 from pycmore.ea9.kinds.shapes import Line, Rectangle
 from pycmore.ea9.micro import read_micro, write_micro
 from pycmore.ea9.move import move_screens
@@ -96,6 +98,10 @@ TAGS = [
     Tag("MOVE SETPOINT", T.SIGNED_INT_16, "DS402", Device("click serial")),
     Tag("MOVE LAMP TEST", T.DISCRETE),
 ]
+# The types that need a Discrete tag.
+BITS = {"PushButton", "IndicatorButton", "IndicatorLight"}
+BITS |= {"GraphicIndicatorLight", "DynamicBitmap", "BitmapButton"}
+PICTURE = Picture(8, 8, bytes((200, 40, 40)) * 64)
 PLAIN, LARGE = Font("Arial", 12), Font("Arial", 16, bold=True)
 
 
@@ -238,16 +244,29 @@ def test_ea1_pgm_leaves_out_the_defaults(tmp_path: Path, panel_type: int) -> Non
     written, objects = {}, []
     for n, name in enumerate(TYPES):
         obj = CLASSES[name](name, Rect(4 + 78 * (n % 6), 4 + 78 * (n // 6), 72, 72))
-        accepted = {prop.path for prop in obj.SETTINGS if TYPES[name].accepts(prop.id)}
+        # A label can be an object of its own, such as that of the brightness.
+        settings = [prop for prop in obj.SETTINGS if prop.id not in TYPES[name].apart]
+        accepted = {prop.path for prop in settings if TYPES[name].accepts(prop.id)}
         needs: dict[str, Any] = {p: True for p in accepted if p.endswith((".enabled", ".shown"))}
-        bit = name in ("PushButton", "IndicatorButton", "IndicatorLight")
+        bit = name in BITS
         text = name in ("TextEntry", "DynamicText")
         tags = {"tag": "MOVE PUMP RUN" if bit else "MOVE LEVEL", "visibility.tag": "MOVE LEVEL"}
         others: dict[str, Any] = {"screen": 402, "texts": ("Off", "Hand", "Auto")}
         others |= {"lamp": "MOVE PUMP RUN", "read_tag": "MOVE COUNT", "button_count": 2}
         others |= {"on_texts": ("1", "2"), "off_texts": ("1", "2")}
+        others |= dict.fromkeys(("picture", "on.picture", "off.picture"), PICTURE)
+        others["all_screens"] = True
         if name == "RadioButton":
             others["tags"] = ("MOVE LEVEL",)
+        elif name == "MultiStateBitmap":
+            others |= {"pictures": (PICTURE,) * 2, "values": (1, 2), "back_colors": (12, 12)}
+            others |= dict.fromkeys(("keep_ratio", "stretch"), (False, False))
+        elif name == "ScreenSelector":
+            others |= {"object_type": ScreenListType.POPUP, "content.text": "Screens"}
+        elif name == "LineTrendGraph":
+            others |= {"tags": ("MOVE LEVEL",), "range.minimum": 0, "range.maximum": 100}
+            # The class has the values of a CM5 for these four.
+            needs |= {"points": 10, "stored_points": None, "times": False, "buttons.scroll": False}
         elif name == "Recipe":
             others |= {"tags": ("MOVE LEVEL",), "numbers": (5.0,), "texts": None}
             others["data_types"] = (RecipeType.SIGNED,)
@@ -269,11 +288,16 @@ def test_ea1_pgm_leaves_out_the_defaults(tmp_path: Path, panel_type: int) -> Non
                 f"{band}.value": edge for band, edge in edges.items() if f"{band}.value" in accepted
             }
         obj = with_fields(obj, needs)
-        defaults = {path: value for path, value in micro_defaults(obj).items() if value is not None}
+        defaults = {
+            path: value
+            for path, value in micro_defaults(obj).items()
+            if value is not None and path in accepted
+        }
         written[name] = defaults
         # With the scaling on, 65535 fits the limits of an entry for a signed tag. The text of a tag shows only
         # in a KOYO font.
-        font = {"value.font": Font("KOYO8x16LO", 12)} if text else {}
+        koyo = text or name == "AdjustContrast"
+        font = {"value.font": Font("KOYO8x16LO", 12)} if koyo else {}
         objects.append(with_fields(obj, defaults | font))
     screens = [micro_screen(401, "Plain", tuple(objects)), micro_screen(402, "Other")]
     count = Tag("MOVE COUNT", T.UNSIGNED_INT_16)  # It holds 65535, the default of the maximum.
@@ -293,8 +317,11 @@ def test_ea1_pgm_leaves_out_the_defaults(tmp_path: Path, panel_type: int) -> Non
     kept = []
     for obj in saved.screens[0].objects:
         assert isinstance(obj, StyledObject)
+        # `read_micro` fills in these too, so the field does not say whether the file has the setting.
+        defaults = {key & 0xFFF for key in TYPES[type(obj).__name__].defaults}
+        filled = {prop.path for prop in obj.SETTINGS if prop.id & 0xFFF in defaults}
         for path in written[type(obj).__name__]:
-            if path.endswith(added) or (type(obj).__name__, path) in always:
+            if path.endswith(added) or (type(obj).__name__, path) in always or path in filled:
                 continue
             if (value := get_field(obj, path)) is not None:
                 kept.append((obj.name, path, value))

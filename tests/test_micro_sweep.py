@@ -24,7 +24,7 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import LABEL, ButtonAction, Maps
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.micro import Loss, ScreenProject, read_micro, write_micro
-from pycmore.ea9.objects import NumericEntry, PushButton, RawObject
+from pycmore.ea9.objects import LineTrendGraph, NumericEntry, PushButton, RawObject
 from pycmore.ea9.project import _extra_problems, _fitted
 from pycmore.live._jet import JetDatabase, Statement, Table
 from pycmore.tags import CLICK_PROTOCOL, Device, Tag, TagDataType
@@ -137,8 +137,18 @@ def _silent(record: ObjectRecord, obj: StyledObject, losses: list[Loss]) -> list
         setting = paths.get(item.id) or obj.setting_name(item.id) or f"{item.id:#06x}"
         off = item.id in flags and item.value is False and counts[item.id] == 1
         by_number = item == Property(0x26A4, 3) and counts[item.id] == 1
+        # Another value does the same, and `write_micro` writes that one.
+        same = item.value == 0 and back.get(item.id) == kind.replaced.get(item.id, 0)
         if item.id in dropped or off or by_number or setting in named:
             continue
+        if item.id in kind.replaced and same:
+            continue
+        if isinstance(obj, LineTrendGraph) and counts[item.id] == 1:
+            # Whole numbers with a sign. `read_micro` says so with `decimals`.
+            signed = item == Property(0x267D, 0) and obj.decimals == 0
+            # Dynamic Range is off, as in a file without this setting.
+            if signed or item == Property(0x1353, False):
+                continue
         if counts[item.id] == 1 and item in obj.extra:
             alone = replace(obj, extra=(item,))
             refused = any(r.path in (None, "extra") for r in _micro.refusals(alone))

@@ -1220,7 +1220,11 @@ def _overlap_problems(where: str, screen: Screen) -> Iterator[str]:
         for obj in screen.objects
         if isinstance(obj, StyledObject) and type(obj).__name__ in TYPES
     ]
-    for lower, above in overlaps(objects):
+    for lower, over in overlaps(objects):
+        # The names of a trend that is far too low lie on each other. `panel` already warned about its size.
+        above = [obj for obj in over if lower.whole is None or obj.whole != lower.whole]
+        if not above:
+            continue
         listed = some_of([obj.described() for obj in above])
         advice = "Move one of them."
         if only_fill_hides(lower):

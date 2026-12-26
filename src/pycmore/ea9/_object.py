@@ -164,6 +164,17 @@ TEXT_GROUPS = (Caption, ValueStyle, Label)
 
 
 @dataclass(frozen=True)
+class Whole:
+    """The object that a caller placed, for each of the objects that `StyledObject.parts` returns for it."""
+
+    rect: Rect
+    way: str | None
+    """The change of the whole object after which every part fits, as `Canvas.way`. It is None if every part fits."""
+    flaws: tuple[str, ...] = ()
+    """What does not fit in the parts after the first one. The warning about the object says it."""
+
+
+@dataclass(frozen=True)
 class ProjectContents:
     """What an object can refer to in the project that `write_ea9` writes.
 
@@ -361,6 +372,11 @@ class StyledObject:
 
     It has the condition of the first of the `parts`. So a check of the condition leaves it out, because the user
     wrote only one object. The file does not hold it.
+    """
+    whole: Whole | None = field(default=None, compare=False, repr=False)
+    """What the caller placed, if `parts` returned this object for a `LineTrendGraph` of a C-more Micro.
+
+    A message about the size then says the size of that object. The file does not hold this field.
     """
     unread: tuple[Unread, ...] = field(default=(), compare=False, repr=False)
     """The settings that no field of the object could hold, from `read_micro` or `read_ea9`.
@@ -587,6 +603,10 @@ class StyledObject:
         if something in it has a size of its own.
         """
         return self
+
+    def moved_flaw(self) -> str | None:
+        """Return what C-more leaves out of the object at its size, or None. `move_screens` adds a note with it."""
+        return None
 
     def extra_reason(
         self, item: Property, names: Mapping[int, str], project: ProjectContents
@@ -1064,6 +1084,7 @@ class StyledObject:
         empty if the object looks like that in *state* and the first language. *way* and *circle_way* are those
         of `Canvas`.
         """
+        way = way or (self.whole.way if self.whole else self.way_to_fit(micro=micro))
         states = self.states()
         found: dict[str, str] = {}
         for number, obj in self.languages():
@@ -1076,6 +1097,13 @@ class StyledObject:
                     # A label or a text that several looks have is there only once.
                     found.setdefault(flaw, start[:1].upper() + start[1:])
         return [(start, flaw) for flaw, start in found.items()]
+
+    def way_to_fit(self, *, micro: bool) -> str | None:
+        """Return the advice for every text that does not fit, as `Canvas.way`, or None.
+
+        With None, the advice for each text counts only what that text needs.
+        """
+        return None
 
     def parts(self) -> tuple[StyledObject, ...]:
         """Return the objects that the panel gets for this one. Most types return only themselves.

@@ -655,8 +655,8 @@ def expected(screen: Screen) -> list[str]:
 
 # EA1-PGM calculates the edges of the area inside the frame.
 _RECALCULATED = {0x3772, 0x3773, 0x3774, 0x3775, 0x377B, 0x377C, 0x377D}
-# It also calculates the size of each picture.
-_RECALCULATED |= {0x42C9, 0x42D0, 0xC2DD}
+# It also calculates the size of each picture, and the stored points of a trend.
+_RECALCULATED |= {0x42C9, 0x42D0, 0xC2DD, 0x335B}
 # In a copy of a sample, EA1-PGM saved other values of these in each run, for a rectangle that has no bit.
 # So a difference counts only if the first file has the setting.
 _UNSET_MEMORY = {"0x30d8", "0x36bc"}
@@ -686,6 +686,13 @@ _DEFAULTS_OF: dict[str, dict[int, Any]] = {
     },
     "BarGraph": {0x1693: True, 0x16F6: True, 0x30CD: 0},
     "IncDecValue": {0x267D: 0, 0x267E: 0, 0x567F: 1.0, 0x5680: 1.0, 0x5355: 65535.0},
+    "LineGraph": {
+        **dict.fromkeys((0x12F5, *range(0x12F8, 0x12FB)), True),
+        **dict.fromkeys((0x12FC, *range(0x12FF, 0x1302)), True),
+        **dict.fromkeys((0x267D, 0x269D, 0x269F, 0x26A0, 0x325B, 0x3686), 0),
+        **{0x30C9: 15, 0x30E6: 0, 0x30E7: 0, 0x30E8: 0, 0x5355: 100.0},
+        **{0x32F6: 9, 0x32F7: 0, 0x32FD: 2, 0x32FE: 2, 0x3694: 2, 0x235C: 10, 0x369E: 60},
+    },
     "RadioButton": {0x2675: 2, 0x2676: 1, 0x30C9: 12, 0x30DE: 16, 0x3686: 0},
     "ScreenSelector": {0x1730: True, 0x2733: 1, 0x2734: 2},
 }
@@ -719,7 +726,7 @@ _ADDED: dict[int, Any] = {
     0x56C1: 0.25,  # The corner, for a polygon.
 }
 _FONTS = {0x312D, 0x312E, 0x312F, 0x3132}
-_TAGS = {0x3065, 0x3066, 0x3067, 0x306A, 0x306B, 0x306C, 0x306D, 0x307D}
+_TAGS = {0x3065, 0x3066, 0x3067, 0x306A, 0x306B, 0x306C, 0x306D, 0x3073, 0x307D}
 
 
 def tag_rows(project: ProjectRecord) -> dict[int, dict[str, Any]]:
@@ -745,6 +752,9 @@ def _settings(
         elif item.id in (0xD57C, 0xA57D):
             # EA1-PGM leaves out a 0 of the numbers and of the data types of a recipe button.
             value = tuple(pair for pair in value if pair[1])
+        elif item.id == 0xB0CF:
+            # EA1-PGM leaves out the color of a line of a trend if it is 16 times the position of the line.
+            value = tuple((at, color) for at, color in value if color != 16 * at)
         elif item.id in (0xB08D, 0xB085, 0xB095):
             value = tuple((at, tags[number]["TagName"]) for at, number in value)
         elif item.id in _FONTS:

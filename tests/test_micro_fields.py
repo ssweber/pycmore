@@ -38,6 +38,7 @@ from pycmore.ea9.kinds.meters import AnalogMeter, BarMeter
 from pycmore.ea9.kinds.pictures import _Bitmap
 from pycmore.ea9.kinds.screen_buttons import ScreenSelector
 from pycmore.ea9.kinds.system_controls import AdjustContrast
+from pycmore.ea9.kinds.trends import LineTrendGraph
 from pycmore.ea9.micro import MICRO, read_micro, write_micro
 
 from . import micro_candidates as candidates
@@ -119,6 +120,8 @@ SAME_NUMBER: dict[str, set[frozenset[str]]] = {
         _LABEL,
         frozenset({"content.alignment", "visibility.value"}),
     },
+    # "LT Off" has a trigger tag too, and its `trigger_state` is 0.
+    "LT Full": {frozenset({"sample_by", "trigger_state", "label.position"}), _LABEL},
 }
 
 
@@ -165,6 +168,14 @@ PANEL_DEFAULTS = [
 ]
 
 
+# "LT Full" has the other value of both settings: it samples by a tag, when the bit turns on.
+TREND_DEFAULTS = [
+    (str(obj.name), "0x26a0" if obj.name == "LT Off" else "0x269d")
+    for obj in fields.objects()
+    if isinstance(obj, LineTrendGraph) and obj.name != "LT Full"
+]
+
+
 def _written(folder: Path, name: str) -> Path:
     path = folder / "written.mgp"
     screens, tags = fields.PROJECTS[name]
@@ -187,6 +198,7 @@ def _written(folder: Path, name: str) -> Path:
         ("pictures", []),
         ("drawings", [("GL Label", "0x21fb"), ("GL POWER", "0x2674")]),
         ("panel", PANEL_DEFAULTS),
+        ("trends", TREND_DEFAULTS),
     ],
     ids=[
         "fields",
@@ -199,6 +211,7 @@ def _written(folder: Path, name: str) -> Path:
         "pictures",
         "drawings",
         "panel",
+        "trends",
     ],
 )
 def test_no_value_is_a_default_of_ea1_pgm(
@@ -210,7 +223,9 @@ def test_no_value_is_a_default_of_ea1_pgm(
     # out some flags of a bar and of a gauge that are on, and another object has False for each of them. The source of a band
     # can be only 0.
     sources = {"0x2322", "0x2325", "0x2328", "0x232b"}
-    dials = {obj.name for obj in fields.objects() if isinstance(obj, BarMeter | AnalogMeter)}
+    # The same holds for the flags of the axes of a trend.
+    with_flags = BarMeter | AnalogMeter | LineTrendGraph
+    dials = {obj.name for obj in fields.objects() if isinstance(obj, with_flags)}
     if name == "pictures":
         # Each of these defaults has another value in another object. So a flag that `read_micro` puts in the
         # field of another flag shows there.
@@ -290,7 +305,11 @@ def test_each_setting_is_in_its_field(tmp_path: Path, name: str, source: Any) ->
                 expected, found = get_field(own, prop.path), get_field(obj, prop.path)
                 if expected is None and found in ADDED:
                     continue
-                if expected is None and found is False and isinstance(own, _Bitmap):
+                if (
+                    expected is None
+                    and found is False
+                    and isinstance(own, _Bitmap | LineTrendGraph)
+                ):
                     continue  # `write_micro` writes these flags also if they are off.
                 if isinstance(own, AdjustContrast) and (prop.path, expected) == (
                     "value.font",

@@ -58,12 +58,13 @@ characters there, and `MicroType.limits` has that number.
 
 These functions are errors on a C-more Micro: `text_display` for a number, `selector` with a
 Discrete tag for each button and without `off=`, `switch`, `slider`, `thumbwheel`,
-`trend`, `alarm_list`, `clock`, `language_button`,
+`alarm_list`, `clock`, `language_button`,
 `recipe_table_button`, `popup`, `valve`, `qr`, `system_button` and
 `volume`. A `screen_list` that is always open is an error too.
 
 `brightness` adds an Adjust Contrast. EA1-PGM gives it no label and no frame, so `AdjustContrast.parts` adds a
-`StaticText` for the label.
+`StaticText` for the label. `trend` adds a Real Time Graph. It has no legend, so `LineTrendGraph.parts` adds a
+`StaticText` for the name of each line.
 
 The function calculates these settings of EA1-PGM:
 
@@ -144,8 +145,9 @@ values.
 
 The setting NUMBERTYPE of a `MultiStateBitmap` is Bit Number or Image Number in the dialog. Image Number is 1, and
 pycmore writes it. Bit Number is 0, and EA1-PGM leaves out the 0. In the simulator, both showed the same picture for
-each value from 0 to 6: the one with the value of the tag, and not one for a bit that is on. Nobody has tried it on a
-panel. So `losses` names an object with Bit Number.
+each value from 0 to 6: the one with the value of the tag, and not one for a bit that is on. The reason is in the file.
+For the bits 0, 1 and 2, the dialog stores 1, 2 and 4, the numbers of the tag with only that bit on. So pycmore reads
+an object with Bit Number as one with Image Number. Nobody has tried it on a panel.
 
 On 2026-12-25, we observed this in the simulator of an EA3-T4CL:
 
@@ -169,8 +171,10 @@ On 2026-12-25, we observed this in the simulator of an EA3-T4CL:
 `tests/test_simulator_micro_pictures_live.py` compares the pictures with the preview in the simulators of an EA3-T4CL
 and an EA3-T6CL. It does the same for the screens of the EA3-T4CL after `move_screens`, in the simulator of a CM5-T4W.
 
-EA1-PGM calculates the sizes ONBMPSIZE, OFFBMPSIZE and BMPSIZEARRAY. In BMPBACKEFFECTARRAY of a `MultiStateBitmap`, it saves
-other numbers each time. pycmore reads neither.
+EA1-PGM calculates the sizes ONBMPSIZE, OFFBMPSIZE and BMPSIZEARRAY. The dialog of a `MultiStateBitmap` also saves the
+size of the object in 0xB74C and 0xB74D, and EA1-PGM changes both to 0 when it saves the project again. pycmore reads
+none of these. In BMPBACKEFFECTARRAY of a `MultiStateBitmap`, the dialog saves 0. Without that array, EA1-PGM sometimes
+saved other numbers, such as 34072, so pycmore writes the zeros. The other numbers changed nothing in the simulator.
 
 pycmore refuses more than 16 pictures in a `MultiStateBitmap`. The page `help\EATxMultiStateBitmap.htm` in the program
 folder of C-more Micro names 16 as the most. In the help topic "Multi-State Bitmap Object", the preview of the dialog
@@ -201,6 +205,7 @@ shape in its object gets a file in the size of the object, with clear pixels aro
 | `AdjustContrast` | `frame`, `value.text_blink`, `value.back_effect`, `value.back_blink`, `password`, `locked` |
 | `BarMeter` | `frame`, `bar_effect`, `bar_blink`, `track_blink`, `back_blink`, `start_angle`, `sweep`, `bar_width`, all of `bipolar`, `divisions.font`, all of `display`, `label.back_effect`, all of `scaling`, `locked` |
 | `AnalogMeter` | `object_style`, `needle_style`, `fill_effect`, `divisions.font`, all of `display`, `label.back_effect`, all of `scaling`, `low_low.tag`, `low.tag`, `high.tag`, `high_high.tag`, `locked` |
+| `LineTrendGraph` | `frame`, `line_styles`, `point_styles`, `hide_lines`, `stored_points`, `times`, `time_format`, `date_format`, all of `buttons`, `record_by_tag`, `record_tag`, `clear_by_tag`, `clear_tag`, `back_color`, `grid_color`, `number_color`, `locked` |
 | `LookupText` | `label.back_effect`, `locked` |
 | `TextEntry` | `label.back_effect`, all of `focus`, `locked` |
 | `DynamicText` | `label.back_effect`, `locked` |
@@ -477,6 +482,38 @@ them.
   Switch, 0x276D, 0x2771 and 0x2793 pressed the buttons 1, 2 and 3.
 - The manual gives the brightness of the color panels as 1 to 16. The help of the object speaks only of the contrast
   of the monochrome panels.
+
+### Trends
+
+On 2026-12-26, these facts came from EA1-PGM 4.51 and the simulator of an EA3-T4CL. No panel has shown them. EA1-PGM
+calls the type Real Time Graph, and its name in the file is `LineGraph`.
+
+- **What it remembers:** nothing. The graph is empty each time that its screen opens. The help says the same. The first
+  point is at the left edge. It has the number of the tag when the screen opened, also with a trigger tag. The line
+  begins at the second point. In a full graph, the newest point is at the right edge.
+- **How long it is:** `points - 1` intervals. A graph has 4 to 24 points. The dialog accepts an interval up to 32767.
+- **The interval:** in the simulator, each interval lasted 1.2 times as long as its number says. For 1, 2, 10, 30 and
+  60 seconds, it lasted 1.2, 2.4, 12, 36 and 72 seconds. pycmore writes the number without a correction, because nobody
+  has measured a panel.
+- **The dialog:** a graph from the dialog of EA1-PGM has the same interval, unit and points in the file as one from
+  pycmore. In the simulator, on one screen, both got every point at the same time: every 12.0 seconds for an interval of
+  10. So the factor of 1.2 does not come from the file of pycmore.
+- **The range:** a line stays at the edge while its number is past a limit. On a CM5, it leaves the graph. EA1-PGM has a
+  switch that it calls Dynamic Range (0x1353). With the switch on, the ends of the scale come from two tags
+  (0x3078 and 0x3079). Without those tags, the simulator then draws the axes and no line. pycmore does not write
+  the switch.
+- **The numbers of the scale:** with the data type 2, for floating point, they were right for each type of tag. With the
+  data type for unsigned numbers, the scale showed 7196 for -100. So pycmore always writes 2.
+- **What has no effect:** `line_styles`, `point_styles`, the names of the lines, the buttons Stop and Clear, and the
+  number of readings for an average (0x235D). EA1-PGM saves them all. A graph from its dialog has one stored point (0x335B) more
+  than `points`, and pycmore writes the same.
+- **Colors:** `chart_color` fills the whole object. The axes, the grid and the numbers of the scale have `axis_color`.
+- **Titles:** the title of the vertical axis has its letters below each other. The simulator showed no degree sign and no
+  micro sign, and it showed a wrong character for the ohm sign. It cuts off a long title.
+- **A small graph:** without a label, below 128 x 64 pixels, there is no scale and no title.
+- **The defaults that EA1-PGM leaves out:** 10 points, 60 seconds, a range of 0 to 100, 2 decimals, white behind the
+  graph, 9 large divisions for the horizontal axis and 2 for the vertical one, and the titles "X Axis" and "Y Axis". The
+  color of a line is 16 times the position of the line, from 0.
 
 ## Messages
 
