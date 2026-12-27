@@ -36,7 +36,7 @@ from pycmore.ea9._records import parse_project  # noqa: E402
 from pycmore.ea9._rect import Rect  # noqa: E402
 from pycmore.ea9._script import made_script  # noqa: E402
 from pycmore.ea9.micro import read_micro, write_micro  # noqa: E402
-from pycmore.ea9.objects import Caption, PushButton, Screen, StaticText  # noqa: E402
+from pycmore.ea9.objects import Caption, ChangeScreen, PushButton, Screen, StaticText  # noqa: E402
 from pycmore.screens import (  # noqa: E402
     PANEL_EA3_4IN,
     MicroAlarm,
@@ -237,6 +237,40 @@ def test_an_old_project_gets_its_screens_back_from_a_script(
     write_micro("changed.mgp", hmi, messages=changed)
     _imported(old, tmp_path / "changed.mgp", tmp_path / "msg", "--messages", "--delete-messages")
     assert read_micro(tmp_path / "msg" / "imported.mgp").messages == changed
+
+
+def test_new_screens_get_the_numbers_of_the_old_ones(tmp_path: Path) -> None:
+    """Take the steps of "Screen numbers" in docs/guides/screens.md. Every button must follow its screen."""
+
+    def write(name: str, first: int) -> Path:
+        with panel(PANEL_EA3_4IN) as hmi:
+            with screen(first, f"{name} main", next=f"{name} more"), row():
+                screen_button("Last", to=f"{name} last")
+            with screen(first + 1, f"{name} more", back=f"{name} main", next=f"{name} last"):
+                screen_button("Home", to=f"{name} main")
+            with screen(first + 2, f"{name} last", back=f"{name} more"):
+                screen_button("Home", to=f"{name} main")
+        write_micro(tmp_path / f"{name}.mgp", hmi)
+        return tmp_path / f"{name}.mgp"
+
+    def links(path: Path) -> dict[tuple[int, str], dict[str, object]]:
+        return {
+            (page.number, page.title): {
+                each.name: each.screen for each in page.objects if isinstance(each, ChangeScreen)
+            }
+            for page in read_micro(path).screens
+        }
+
+    _imported(write("Old", 1), write("New", 101), tmp_path / "import")
+    steps = ["delete:1", "delete:2", "delete:3", "rename:101:1", "rename:102:2", "rename:103:3"]
+    out = tmp_path / "out"
+    _run("renumber_screens.py", tmp_path / "import" / "imported.mgp", *steps, out=out)
+    # The script opened the saved file again and compared the Screen List.
+    assert links(out / "renumbered.mgp") == {
+        (1, "New main"): {"SB_Next": 2, "SB_Last": 3},
+        (2, "New more"): {"SB_Back": 1, "SB_Next": 3, "SB_Home": 1},
+        (3, "New last"): {"SB_Back": 2, "SB_Home": 1},
+    }
 
 
 def test_ea1_pgm_keeps_the_capitals_of_a_tag_name(tmp_path: Path) -> None:

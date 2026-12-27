@@ -641,6 +641,32 @@ change, so the tag of the old screen still had 1 use. Reopening the project did 
 Database and OK did. `devtools/micro_delete_screens.py` repeats these steps, and `tests/test_micro_project_live.py`
 checks them.
 
+Runs on December 27, 2026 showed what screen numbers do in EA1-PGM:
+
+- **The old numbers.** `devtools/renumber_screens.py` deletes screens, and gives others new numbers with Screen > Rename
+  Screen. The dialog changes only the active screen. EA1-PGM changes the target of every button too, also of Back and
+  Next. It refuses a number that another screen has, with "Error GUI-016". `tests/test_micro_project_live.py` imports
+  screens beside the old ones, deletes the old ones, renames the new ones and compares the buttons.
+- **A second import.** After that, EA1-PGM imported the same file again, deleted the renamed screens and renamed the new
+  ones. All buttons went to the right screens. No test repeats this run and the next three.
+- **The start screen.** The Panel Manager showed the Start Screen Number 1 for a file of `write_micro` that had only
+  the screens 101 and 102.
+- **The last screen.** After EA1-PGM deleted the only screen of a project, the project had an empty screen 1, "Screen 1".
+  An import of the screens 1 and 2 then gave them the numbers 2 and 3. Their buttons still had the numbers 2 and 1.
+- **A deleted target.** EA1-PGM deleted screen 2. The buttons to it on the other screens kept the number 2.
+- **The PLC of another project.** A file for an EA3-T6CL had the project of an EA3-T4CL as `workspace`. EA1-PGM opened
+  and saved it, and the CLICK had the IP address of that project.
+
+The section "Into your project" of the guide also has these claims from the installed help of the three programs. The
+topics CM are in the help of C-more 9.03 and of the EA9 editor, and CMM in that of C-more Micro. No run has checked them:
+
+- The panel starts with the screen of the Start Screen Number: "Panel Manager", CM300 and CMM164.
+- A transfer overwrites the project on the panel: "Project Transfer", CM350. CMM182 does not say so for C-more Micro.
+- "Current Screen" and "Switch to Screen Number" of PLC <-> Panel: CM309, CM325 and CMM212.
+- C-more 9.03 calls the object Screen Change: CM004. The others call it Screen Change Pushbutton: CM191 and CMM210.
+
+The menu items are from the menus in the three EXE files, and Home > Panel Manager from a picture of C-more 9.03.
+
 ## Reading a project
 
 ```python

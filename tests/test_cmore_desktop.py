@@ -89,6 +89,8 @@ class FakeDesktop(cd.Desktop):
         # The items of a list box, or None for a list that does not answer.
         self.lists: dict[int, list[str] | None] = {}
         self.listed: set[tuple[int, int]] = set()
+        # What a list view answers about its selected rows, if it is not the row of the last call.
+        self.selected: dict[int, tuple[int, int] | None] = {}
         # The processes that the program started and that still run, and how many it started.
         self.children: dict[int, str] = {}
         self.children_started = 0
@@ -193,8 +195,11 @@ class FakeDesktop(cd.Desktop):
             return None if items is None else (list(items), -1)
         return ["a"], -1
 
-    def _select_first_row(self, hwnd: int) -> None:
-        self.selects.append((hwnd, 0))
+    def _select_row(self, hwnd: int, index: int) -> None:
+        self.selects.append((hwnd, index))
+
+    def _selected_rows(self, hwnd: int) -> tuple[int, int] | None:
+        return self.selected.get(hwnd, (1, self.selects[-1][1]))
 
     def _list_view_count(self, hwnd: int) -> int | None:
         self.reads.append(("list view", hwnd))
@@ -244,12 +249,13 @@ def test_command_refuses_an_unknown_id() -> None:
     assert desktop.commands == []
 
 
-def test_only_cmore_9_03_may_start_the_simulator() -> None:
+def test_what_only_9_03_and_only_the_other_programs_may_do() -> None:
     assert cd.check_command(cd.SIMULATION) == "Simulation"
     for editor in (cd.EA9, cd.MICRO):
         with pytest.raises(cd.ForbiddenCommandError):
             cd.check_command(cd.SIMULATION, editor)
     assert set(cd.ALLOWED_COMMANDS) - set(cd.EA9_COMMANDS) == {cd.SIMULATION}
+    assert set(cd.EA9_COMMANDS) - set(cd.ALLOWED_COMMANDS) == {cd.DELETE_SCREEN}
 
 
 def test_no_forbidden_command_is_allowed() -> None:
@@ -289,7 +295,7 @@ def test_win32_desktop_keeps_the_rules_of_desktop() -> None:
         "combo_box",
         "list_box",
         "list_view_count",
-        "select_first_row",
+        "select_row",
     )
     for name in names:
         assert getattr(cd.Win32Desktop, name) is getattr(cd.Desktop, name), name
@@ -545,18 +551,33 @@ def test_select_in_list_refuses(change: Callable[[FakeDesktop], object], match: 
     assert desktop.selects == []
 
 
-def test_select_first_row_selects_only_in_a_list_view_that_works() -> None:
+def test_select_row_selects_only_in_a_list_view_that_works() -> None:
     list_view = cd.Accessible("Messages", cd.ROLE_LIST, 0)
     off = cd.Accessible("Messages", cd.ROLE_LIST, cd.STATE_UNAVAILABLE)
     desktop = FakeDesktop(classes={5: "SysListView32"}, states={5: list_view})
-    desktop.select_first_row(5)
-    assert desktop.selects == [(5, 0)]
+    desktop.select_row(5, 0)
+    desktop.select_row(5, 2)
+    for index in (-1, 3):  # The list of the fake has 3 rows.
+        with pytest.raises(cd.SelectRefusedError, match="the list has 3 rows"):
+            desktop.select_row(5, index)
+    assert desktop.selects == [(5, 0), (5, 2)]
 
     for classes, state in (({5: "ListBox"}, list_view), ({5: "SysListView32"}, off)):
         desktop = FakeDesktop(classes=classes, states={5: state})
         with pytest.raises(cd.SelectRefusedError):
-            desktop.select_first_row(5)
+            desktop.select_row(5, 0)
         assert desktop.selects == []
+
+
+@pytest.mark.parametrize("selected", [(0, -1), (1, 1), (2, 2), None])
+def test_select_row_raises_if_the_list_selected_other_rows(
+    selected: tuple[int, int] | None,
+) -> None:
+    list_view = cd.Accessible("Screens", cd.ROLE_LIST, 0)
+    desktop = FakeDesktop(classes={5: "SysListView32"}, states={5: list_view})
+    desktop.selected[5] = selected
+    with pytest.raises(cd.SelectRefusedError, match="did not select only row 2"):
+        desktop.select_row(5, 2)
 
 
 # ---------------------------------------------------------------- list reads

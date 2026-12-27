@@ -252,6 +252,48 @@ hmi.save_preview("preview")
 
 **To change it:** pass another `decimals=` to both numbers. Both need the same one. In a DF address, 50.5 is 50.5.
 
+### Setpoints on a small panel
+
+A C-more Micro has no room for a row of headings, so each number has a label here. Three rows fit on an EA3-T4CL, and two on an EA3-T6CL. `pages` puts the others on a second screen:
+
+```python
+from pycmore import Device
+from pycmore.screens import PANEL_EA3_4IN, PANEL_EA3_6IN, grid, numeric_display, numeric_entry
+from pycmore.screens import pages, panel, text
+
+zones = {  # the unit, and the lowest and highest setpoint
+    "Oven": ("°C", (20, 250)),
+    "Dryer": ("°C", (20, 90)),
+    "Cooler": ("°C", (2, 30)),
+    "Belt": ("Hz", (0, 60)),
+}
+tags = []
+plc = Device("click")
+for n, name in enumerate(zones, start=1):
+    tags += [plc.tag(f"{name}_PV", f"DS{500 + n}"), plc.tag(f"{name}_SP", f"DS{600 + n}")]
+
+
+def zone(name, unit, limits):
+    text(f"{name}, {unit}")
+    numeric_display("Actual", tag=f"{name}_PV", decimals=1, grow=1)
+    numeric_entry("Setpoint", tag=f"{name}_SP", limits=limits, decimals=1, grow=1)
+
+
+def setpoint_screens(size, rows):
+    with panel(size, tags=tags) as hmi:
+        for part in pages("Setpoints", zones, per_screen=rows, start=1):
+            with grid(3, rows):
+                for name in part:
+                    zone(name, *zones[name])
+    return hmi
+
+
+setpoint_screens(PANEL_EA3_4IN, rows=3).save_preview("preview/EA3-T4CL")
+setpoint_screens(PANEL_EA3_6IN, rows=2).save_preview("preview/EA3-T6CL")
+```
+
+To get the file for C-more Micro, pass what `setpoint_screens` returns to [`write_micro`](screens.md#c-more-micro).
+
 ## Hand, Off, Auto and the step of a sequence
 
 A selector for each motor, and the step of the machine as a text:

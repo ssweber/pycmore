@@ -3,8 +3,9 @@
 A ```text block whose commands start with `> pycmore` is a transcript. The test runs each
 command against the fakes of EA-PGM and `EA_.mdb`, and compares the output with the block.
 `convert-screens` runs against a fake of the C-more that pycmore starts. A ```csv block is a line
-that the page tells the reader to add to `tags.csv`, and a ```json block before a transcript is an
-event for `events.json`. The ```python blocks of a page run in order, in one namespace. If a block
+that the page tells the reader to add to `tags.csv`, except on the page about screens, where it is the
+`tags.csv` that `pull` writes for a Modbus device. A ```json block before a transcript is an event for
+`events.json`. The ```python blocks of a page run in order, in one namespace. If a block
 about screens gives a `LayoutError` or a `LayoutWarning`, the ```text block after it has the message.
 A ```toml block is the file `pycmore.toml` of the blocks after it, unless it starts with `[programs]`.
 
@@ -148,6 +149,25 @@ def plant(*, enabled: bool = True) -> FakeDatabase:
     )
 
 
+def modbus_drive() -> FakeDatabase:
+    """Return the project with a Modbus TCP device that the page about screens uses."""
+    empty = {name: [] for name in ("Message", "Alarm", "AlarmEventTag", "AlarmActionAlarm")}
+    return FakeDatabase(
+        {
+            "Device": [
+                {"DeviceID": 1, "DeviceName": "<INTERNAL>", "Protocol": 0},
+                {"DeviceID": 2, "DeviceName": "DRIVE", "Protocol": 211},
+            ],
+            "Tag": [
+                _tag(10001, 2, "Drive_Speed", 3, "4", "0001"),
+                _tag(10002, 2, "Drive_Fault", 0, "4", "0002", Bit=3),
+                _tag(10003, 2, "Drive_Run", 0, "0", "0001"),
+            ],
+            **empty,
+        }
+    )
+
+
 def screen(red: int) -> Capture:
     """Return an 800x600 canvas with a 480x272 screen in its corner and C-more's grey around it."""
     row = bytes([0, 0, red, 255]) * 480 + bytes([192, 192, 192, 255]) * 320
@@ -262,7 +282,7 @@ def test_commands_print_what_the_page_shows(
 
     commands = 0
     for language, text in blocks(ROOT / name):
-        if language == "csv":
+        if language == "csv" and ROOT / name != SCREENS_PAGE:
             with (workspace / "tags.csv").open("ab") as file:
                 file.write(text.replace("\n", "\r\n").encode("cp1252"))
         elif language == "json" and "trigger" in (event := json.loads(text)):
@@ -387,12 +407,15 @@ def test_python_examples_run(page: Path, tmp_path: Path, monkeypatch: pytest.Mon
 
 
 def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pull the workspace `plant` into *folder*, for the examples about screens."""
+    """Pull the workspaces `plant` and `drive` into *folder*, for the examples about screens."""
     columns = "## System ID,Tag Name,Number of Characters\r\n## 2.0\r\n"
     rows = "C-000001,Pack_Run,\r\nSTR-000001,Recipe_Name,16\r\n"
     (folder / "line_Basic.csv").write_bytes((columns + rows).encode())
     shutil.copy(ROOT / "tests" / "fixtures" / "domore" / "line.csv", folder)
     run(["pull", "plant"], FakeSystem(folder / "temp"), plant())
+    run(["pull", "drive"], FakeSystem(folder / "temp of the drive"), modbus_drive())
+    (rows,) = [text for language, text in blocks(SCREENS_PAGE) if language == "csv"]
+    assert (folder / "drive" / "tags.csv").read_text(encoding="cp1252") == rows
     shutil.copy(FIXTURES / "fixture_language.XLS", folder / "texts.xls")
     for name in ("logo", "run", "stop", "pump"):
         blue = PictureFile(60, 40, bytes((0, 0, 200)) * 2400)

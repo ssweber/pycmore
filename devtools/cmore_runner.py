@@ -763,8 +763,8 @@ def _ea9_kind(name: str) -> Kind:
     return replace(kind, import_dialog=None, export_options=options, box_title=EA9_BOX_TITLE)
 
 
-# What ``export_kind`` can export from the EA9 editor. No run has imported a file there. An export
-# stores its folder in the user's registry.
+# What ``export_kind`` can export from the EA9 editor. ``import_file`` does not work there, because
+# the box at its end has the title EA9_BOX_TITLE. An export stores its folder in the user's registry.
 EA9_KINDS = {name: _ea9_kind(name) for name in ("events-simple", "events-all", "messages", "tags")}
 
 

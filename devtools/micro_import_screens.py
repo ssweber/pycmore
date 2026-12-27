@@ -59,7 +59,7 @@ def _delete_first_message(s: cr.Session) -> int:
     if before is None:
         raise cr.RunnerError("The list of messages did not answer.")
     if before:
-        d.select_first_row(rows)
+        d.select_row(rows, 0)
         s.click("delete", window, "Delete")
         s.settle("delete", (DELETE,), background=lambda w: w.hwnd == window.hwnd, target=ready)
         if d.list_view_count(rows) != before - 1:

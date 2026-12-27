@@ -27,6 +27,8 @@ anything:
   box's parent holds a code from ``ALLOWED_NOTIFICATIONS``.
 - ``Desktop.select_in_list`` keeps the same rules for a list box. Its only notification is
   LBN_SELCHANGE.
+- ``Desktop.select_row`` keeps the same rules for a list view. It sends only the keys Home and Down,
+  and then reads which rows are selected.
 - ``Desktop.command``, ``Desktop.press``, ``Desktop.select``, ``Desktop.select_in_list`` and
   ``Desktop.set_text`` refuse a window of a process that the desktop did not launch.
 - ``Desktop.combo_box``, ``Desktop.list_box`` and ``Desktop.list_view_count`` send their
@@ -161,6 +163,11 @@ MESSAGE_DATABASE = 40397
 EVENT_MANAGER = 40398
 LANGUAGE = 40407
 DUPLICATE_SCREEN = 40340
+# From the Screen menu in the resources of EA-PGM.exe 9.03 and 6.80, and of EA1-PGM.exe 4.51.
+# ``renumber_screens.py`` sends both to a copy of a project in --out, and Delete Screen only to the
+# last two programs. They change a project only in the memory of the program until Save Project As.
+RENAME_SCREEN = 40218
+DELETE_SCREEN = 40219
 # Language Edit's Import and Export are only in the File menu. UIA and MSAA do not see that
 # menu, and the string table does not name these ids. They come from a live run in December
 # 2026 that opened both dialogs with them.
@@ -182,6 +189,7 @@ ALLOWED_COMMANDS = {
     EVENT_MANAGER: "Event Manager",
     LANGUAGE: "Language",
     DUPLICATE_SCREEN: "Duplicate Screen",
+    RENAME_SCREEN: "Rename Screen",
     LANGUAGE_IMPORT: "Language Edit Import",
     LANGUAGE_EXPORT: "Language Edit Export",
     SIMULATION: "Simulation",
@@ -191,7 +199,9 @@ ALLOWED_COMMANDS = {
 # and the Message Database, also when Cancel closes them, store their size, columns, sorting and
 # filter in the user's registry. An export stores its folder there. The user allowed both for hidden
 # runs on December 24, 2026.
-EA9_COMMANDS = {id_: name for id_, name in ALLOWED_COMMANDS.items() if id_ != SIMULATION}
+EA9_COMMANDS = {id_: name for id_, name in ALLOWED_COMMANDS.items() if id_ != SIMULATION} | {
+    DELETE_SCREEN: "Delete Screen"
+}
 
 # From File > Export of EA1-PGM 4.51. In the runs of December 2026, these exports changed no file
 # and no registry value of the user.
@@ -204,10 +214,9 @@ MICRO_MESSAGE_DATABASE = 40398
 # because no import brings them into a project.
 MICRO_ALARM_SETUP = 40440
 
-# From the menus Screen and Database of EA1-PGM 4.51. A user who has imported new screens deletes the old ones,
-# and only EA1-PGM can say what that does to the tags. ``micro_delete_screens.py`` sends both commands to a copy
-# of a project in --out. They change a project only in the memory of EA1-PGM until Save Project As.
-MICRO_DELETE_SCREEN = 40219
+# From the Database menu of EA1-PGM 4.51. A user who has imported new screens deletes the old ones, and
+# only EA1-PGM can say what that does to the tags. ``micro_delete_screens.py`` opens the Tag Name Database of a
+# copy of a project in --out. Its OK changes the project only in the memory of EA1-PGM until Save Project As.
 MICRO_TAG_NAME_DATABASE = MICRO.tag_name_database
 
 # From the Setup menu of EA1-PGM 4.51. `spike/micro/save_question.py` closes the dialog without a
@@ -228,7 +237,8 @@ MICRO_COMMANDS = {
     MICRO_EXPORT_MESSAGES: "Export Message Database",
     MICRO_EXPORT_ALARMS: "Export Alarm Message",
     MICRO_MESSAGE_DATABASE: "Message Database",
-    MICRO_DELETE_SCREEN: "Delete Screen",
+    DELETE_SCREEN: "Delete Screen",
+    RENAME_SCREEN: "Rename Screen",
     MICRO_TAG_NAME_DATABASE: "Tag Name Database",
     MICRO_ALARM_SETUP: "Alarm Control Setup",
     MICRO_PANEL_MANAGER: "Panel Manager",
@@ -302,7 +312,8 @@ class ExtraProcessError(DesktopError):
 
 
 class SelectRefusedError(RuntimeError):
-    """Raised when ``Desktop.select`` or ``Desktop.select_in_list`` refuses to select an item."""
+    """Raised when ``Desktop.select``, ``Desktop.select_in_list`` or ``Desktop.select_row`` refuses to
+    select an item, or if ``Desktop.select_row`` did not select the row."""
 
 
 class LockHeldError(RuntimeError):
@@ -666,18 +677,35 @@ class Desktop(_hidden.Desktop):
             return None
         return self._list_view_count(hwnd)
 
-    def select_first_row(self, hwnd: int) -> None:
-        """Select the first row of a list view with the Home key.
+    def select_row(self, hwnd: int, index: int) -> None:
+        """Select the row *index* of a list view, from 0, with the Home key and the Down key.
 
-        ``Win32Desktop`` sends the key to the list view itself, so no window needs the focus. Raise
-        SelectRefusedError if *hwnd* is not a list view of a launched process, or if MSAA reports it
-        unavailable or invisible.
+        ``Win32Desktop`` sends the keys to the list view itself, so no window needs the focus. Raise
+        SelectRefusedError if *hwnd* is not a list view of a launched process, if MSAA reports it
+        unavailable or invisible, if it has no such row, or if another row, or more than this one, is
+        selected after the keys.
         """
-        self._check_box(hwnd, "the first row", "syslistview32", ROLE_LIST, "list view")
-        self._select_first_row(hwnd)
+        self._check_box(hwnd, f"row {index}", "syslistview32", ROLE_LIST, "list view")
+        count = self._list_view_count(hwnd)
+        if count is None or not 0 <= index < count:
+            raise SelectRefusedError(
+                f"Refused to select row {index} in {hwnd:#x}: the list has {count} rows."
+            )
+        self._select_row(hwnd, index)
+        if (selected := self._selected_rows(hwnd)) != (1, index):
+            raise SelectRefusedError(
+                f"The list {hwnd:#x} did not select only row {index}. Its count of selected rows and "
+                f"the first of them are {selected}."
+            )
 
-    def _select_first_row(self, hwnd: int) -> None:
-        raise NotImplementedError
+    @abstractmethod
+    def _select_row(self, hwnd: int, index: int) -> None:
+        """Send the list view *hwnd* the Home key, and the Down key *index* times."""
+
+    @abstractmethod
+    def _selected_rows(self, hwnd: int) -> tuple[int, int] | None:
+        """Return how many rows of the list view *hwnd* are selected (LVM_GETSELECTEDCOUNT), and the
+        first of them (LVM_GETNEXTITEM, -1 for none). Return None if it does not answer."""
 
     @abstractmethod
     def _child_processes(self) -> tuple[dict[int, str], int]:
@@ -1267,8 +1295,12 @@ LB_GETCOUNT = 0x018B
 GWL_STYLE = -16
 LBS_MULTIPLESEL, LBS_EXTENDEDSEL = 0x0008, 0x0800
 LVM_GETITEMCOUNT = 0x1004
+LVM_GETNEXTITEM = 0x100C
+LVM_GETSELECTEDCOUNT = 0x1032
+LVNI_SELECTED = 0x0002
 WM_KEYDOWN = 0x0100
 VK_HOME = 0x24
+VK_DOWN = 0x28
 WS_OVERLAPPEDWINDOW = 0x00CF0000
 JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION = 1
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -1514,5 +1546,14 @@ class Win32Desktop(_hidden.Win32Desktop, Desktop):
         return self._send(hwnd, LVM_GETITEMCOUNT)
 
     @_on_desktop_thread
-    def _select_first_row(self, hwnd: int) -> None:
-        self._send(hwnd, WM_KEYDOWN, VK_HOME)
+    def _select_row(self, hwnd: int, index: int) -> None:
+        for key in (VK_HOME, *[VK_DOWN] * index):
+            self._send(hwnd, WM_KEYDOWN, key)
+
+    @_on_desktop_thread
+    def _selected_rows(self, hwnd: int) -> tuple[int, int] | None:
+        count = self._send(hwnd, LVM_GETSELECTEDCOUNT)
+        first = self._send(hwnd, LVM_GETNEXTITEM, -1, LVNI_SELECTED)
+        if count is None or first is None:
+            return None
+        return count, -1 if is_error(first) else first

@@ -80,6 +80,15 @@ rows of the table above. We did not write down what it makes of a tag in the las
 number gets the lowest free one, but the editor does not change the buttons, the windows and the screen
 lists. The same test file compares each setting of an object of each type after such an import.
 
+On December 27, 2026, `devtools/renumber_screens.py` gave screens new numbers with Screen > Rename Screen, in C-more
+9.03 and in the EA9 editor. Both changed the buttons, the windows, the screen lists and the Screen Change actions of the
+events too. Both refused a number that another screen had, with "Error GUI-016". No test repeats these runs.
+
+Two more runs were only in the EA9 editor. In one, it deleted the old screens and gave the new ones their numbers. In the
+other, it gave one old screen the number 900, deleted the others, imported screens with the old numbers and deleted 900.
+All links of the new screens were right. The editor takes a deleted screen out of the screen lists, but a button to it
+keeps its number. It shows "Warning GUI-222" if a window has the deleted screen, and deletes it all the same.
+
 A PLC can also change the screen by its number. We did not check what an import means for that.
 
 ## Dataclasses are the format

@@ -3,16 +3,17 @@
 uv run python devtools/micro_delete_screens.py PROJECT.mgp --out DIR --first N [--count]
 
 The run works on a copy of PROJECT in DIR and saves the result as DIR/deleted.mgp. It uses Screen > Delete
-Screen for the N screens with the lowest numbers, because EA1-PGM selects the first screen of its list by
-itself. The run fails if the saved project lacks any other screen. With --count, it then opens the Tag Name
-Database, presses OK there, and saves DIR/counted.mgp too. DIR/result.json records the run and the hash of the
-project. The run stops at any dialog that it does not know.
+Screen for the N screens with the lowest numbers. The run fails if the saved project lacks any other screen. If
+N is the number of all screens, the saved project has an empty screen 1, which EA1-PGM makes. With --count, the
+run then opens the Tag Name Database, presses OK there, and saves DIR/counted.mgp too. DIR/result.json records
+the run and the hash of the project. The run stops at any dialog that it does not know.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Iterable
 from pathlib import Path
 
 import cmore_desktop as cd
@@ -23,41 +24,59 @@ import micro_state
 from pycmore.ea9._container import MICRO
 from pycmore.ea9._records import parse_project
 
-CONFIRM = cr.Prompt(
-    "Confirm the deletion",
-    cd.MICRO.open_title,
-    "&Yes",
-    exact=True,
-    text="Are you sure you want to delete screen?",
-)
 
+def delete_screens(s: cr.Session, numbers: Iterable[int], screens: Iterable[int]) -> list[int]:
+    """Delete the screens *numbers* and return the numbers of the screens that are left.
 
-def delete_screens(s: cr.Session, count: int) -> None:
-    """Delete the first *count* screens of the list."""
+    *screens* has the numbers of all screens of the open project. The dialog lists them in this order.
+    `renumber_screens.py` calls this for the EA9 editor too.
+    """
+    left = sorted(screens)
+    this = "" if s.editor == cd.MICRO else "this "
+    question = f"Are you sure you want to delete {this}screen?"
+    title = s.editor.open_title
+    prompts = (
+        cr.Prompt("Confirm the deletion", title, "&Yes", exact=True, text=question),
+        # The EA9 editor shows this for the screen of a window, and then deletes the screen.
+        cr.Prompt("Screen of a window", title, "OK", exact=True, text="Warning GUI-222"),
+    )
 
     def is_dialog(window: cd.Window) -> bool:
         return window.cls == "#32770" and window.title == "Delete Screen"
 
-    def rows(window: cd.Window) -> int | None:
-        found = next(c for c in s.desktop.controls(window.hwnd) if c.cls == "SysListView32")
-        return s.desktop.list_view_count(found.hwnd)
+    def view(window: cd.Window) -> int:
+        return next(c.hwnd for c in s.desktop.controls(window.hwnd) if c.cls == "SysListView32")
 
-    for _ in range(count):
-        # After a deletion the list has no selected screen, so open the dialog for each screen.
-        s.command(cd.MICRO_DELETE_SCREEN)
+    def count(window: cd.Window) -> int | None:
+        return s.desktop.list_view_count(view(window))
+
+    for number in numbers:
+        # After a deletion the button Delete is off, so open the dialog for each screen.
+        if s.editor != cd.MICRO and len(left) == 1:
+            raise cr.RunnerError("No run has shown what this program does without a screen.")
+        s.command(cd.DELETE_SCREEN)
         window = s.settle("delete", (), target=lambda w: is_dialog(w) and w.enabled)
-        before = rows(window)
-        assert before is not None
+        found = count(window)
+        if found != len(left):
+            raise cr.RunnerError(f"The list has {found} screens, and the project {len(left)}.")
+        s.desktop.select_row(view(window), left.index(number))
+        s.dump("delete")
         s.click("delete", window, "Delete")
+        left.remove(number)
+        if not left:
+            # EA1-PGM closes the dialog by itself then, and makes an empty screen 1.
+            s.settle("delete", prompts, background=is_dialog, finished=lambda m: m.enabled)
+            return [1]
         s.settle(
             "delete",
-            (CONFIRM,),
+            prompts,
             background=is_dialog,
-            target=lambda w, left=before - 1: is_dialog(w) and w.enabled and rows(w) == left,
+            target=lambda w: is_dialog(w) and w.enabled and count(w) == len(left),
         )
         s.dump("deleted")
         s.click("delete", window, "Close")
         s.settle("delete", ())
+    return left
 
 
 def count_uses(s: cr.Session) -> None:
@@ -99,10 +118,10 @@ def main() -> None:
             session = cr.Session(desktop, pid, out, cr.Settings(timeout=30), False, cd.MICRO)
             session.start()
             session.open(copy)
-            delete_screens(session, args.first)
+            left = delete_screens(session, old[: args.first], old)
             session.save_as(out / "deleted.mgp")
-            left = parse_project((out / "deleted.mgp").read_bytes(), MICRO).screens
-            if sorted(s.number for s in left) != old[args.first :]:
+            saved = parse_project((out / "deleted.mgp").read_bytes(), MICRO).screens
+            if sorted(s.number for s in saved) != left:
                 raise cr.RunnerError("EA1-PGM deleted other screens than the first ones.")
             if args.count:
                 count_uses(session)
