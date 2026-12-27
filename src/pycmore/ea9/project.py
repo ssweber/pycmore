@@ -336,7 +336,9 @@ def checked(
     for text in (*notes, *numbers, *addresses, *more):
         warnings.warn(text, LayoutWarning, stacklevel=3)
     contents = ProjectContents(tags, {screen.number for screen in screens}, micro=micro)
-    fitted = tuple([_fitted(screen, contents) for screen in screens])
+    fitted: tuple[Screen, ...] = ()
+    for screen in screens:  # In Python 3.11, a comprehension is one more frame for `stacklevel`.
+        fitted += (_fitted(screen, contents),)
     if fitted != screens:
         check(fitted, True)
     return fitted
