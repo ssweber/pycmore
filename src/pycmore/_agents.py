@@ -174,9 +174,9 @@ You write screens as Python code. {python} This example runs in this folder on W
 - Use the panel of the project, such as {panels}. If you do not know it, ask the user.
 - **`{writer}` replaces a file without asking.** Never give it the name of a file of the user.
 
-`save_preview` saves one SVG file for each screen in the folder `preview`. Open it in a browser and look
-at it. A red dashed outline marks a text that does not fit. Python also prints a `LayoutWarning` for it,
-which says what helps. Correct each one, then show the user the picture.
+`save_preview` saves one SVG file for each screen in the folder `preview`, and one page with all of them. Open
+`preview/index.html` in a browser and look at it. A red dashed outline marks a text that does not fit. Python
+also prints a `LayoutWarning` for it, which says what helps. Correct each one, then show the user the picture.
 
 """
 

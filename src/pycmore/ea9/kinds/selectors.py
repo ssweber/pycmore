@@ -153,6 +153,25 @@ class _Buttons(StyledObject):
         """Return what each button shows in *state*, one of `states`."""
         raise NotImplementedError
 
+    def look_tags(self) -> tuple[str, ...]:
+        return tuple(tag for tag in get_field(self, "tags") or () if tag is not None)
+
+    def lit(self, state: str) -> set[int]:
+        """Return the numbers of the lit buttons for the values of `seen`, or in *state*. ``off=`` does not count."""
+        lit = {1} if state == "on" else {int(n) for n in state.split()[1:]}
+        tags = self.look_tags()
+        if not any(tag in self.seen for tag in tags):
+            return lit
+        if getattr(self, "tag_option", TagOption.DISCRETE_TAGS) != TagOption.DISCRETE_TAGS:
+            return {n + 1 for n in range(_MOST_BITS) if self.seen[tags[0]] >> n & 1}
+        return {n for n, tag in enumerate(tags, 1) if self.seen.get(tag, n in lit)}
+
+    def guess(self) -> str | None:
+        if all(self.seen.get(tag, 0) >= 0 for tag in self.look_tags()):
+            return None
+        # For -5, the simulator of C-more 9.03 showed every button as pressed.
+        return "pycmore does not know which buttons C-more shows as pressed for a negative number."
+
     def is_round(self) -> bool:
         return get_field(self, "object_style") in _ROUND
 
@@ -324,6 +343,7 @@ class RadioButton(_Buttons):
             0x241D,
         }
     )
+    PLAIN: ClassVar[Mapping[str, object]] = {"back_effect": 0}
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"RADIO BUTTON", "On", "Off"})
 
     _: KW_ONLY
@@ -414,8 +434,9 @@ class RadioButton(_Buttons):
 
     def faces(self, state: str) -> list[Face]:
         found = []
+        lit = self.lit(state)
         for n in range(self.button_count or 3):
-            on = state == ("on" if n == 0 else f"on {n + 1}")
+            on = n + 1 in lit
             style, texts = (self.on, self.on_texts) if on else (self.off, self.off_texts)
             text = texts[n] if texts is not None and n < len(texts) else None
             found.append(Face(text_lines(text, style.font), style, style.alignment))
@@ -538,11 +559,11 @@ class TriStateSwitch(_Buttons):
         }
 
     def faces(self, state: str) -> list[Face]:
-        lit = ("off", "on", "on 2").index(state)
+        lit = self.lit(state) or {0}
         found = []
         for n in range(3):
             text = self.texts[n] if self.texts is not None and n < len(self.texts) else None
-            style = self.on if n == lit else self.off
+            style = self.on if n in lit else self.off
             found.append(Face(text_lines(text, self.font), style, self.alignment))
         return found
 

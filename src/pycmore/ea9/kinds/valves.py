@@ -285,6 +285,14 @@ class ValveIndicator(StyledObject):
             "between": "while both switches are off, or both are on",
         }
 
+    def look_tags(self) -> tuple[str, ...]:
+        return tuple(tag for tag in (self.opened, self.closed) if tag is not None)
+
+    def value_state(self, state: str) -> str:
+        opened = self.seen.get(self.opened, state == "on")
+        closed = self.seen.get(self.closed, state == "off")
+        return "between" if bool(opened) == bool(closed) else "on" if opened else "off"
+
     def draw(self, canvas: Canvas, state: str) -> None:
         number = {"on": _OPEN, "off": _CLOSED}.get(state, _BETWEEN)
 

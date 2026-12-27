@@ -153,9 +153,10 @@ class Visibility:
         # `panel` and `write_micro` refuse a value that is not a whole number.
         values = [1 if each.value is None else each.value for each in (self, other)]
         numbers = {value + step for value in values for step in (-1, 0, 1)}
-        return not any(self._is_true(number) and other._is_true(number) for number in numbers)
+        return not any(self.is_true(number) and other.is_true(number) for number in numbers)
 
-    def _is_true(self, number: float) -> bool:
+    def is_true(self, number: float) -> bool:
+        """Return whether the object shows while the tag has the value *number*."""
         value = 1 if self.value is None else self.value
         return COMPARE[self.condition or Condition.EQUAL](number, value)
 
@@ -370,6 +371,8 @@ class StyledObject:
     """True if the object lies above another one in a `stack`. The preview then leaves it out."""
     above: int = field(default=0, compare=False, repr=False)
     """How many objects lie above this one, if it is the lowest object of a `stack`."""
+    seen: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
+    """The values of tags that the preview shows, by the name of the tag. The file does not hold them."""
     is_label: bool = field(default=False, compare=False, repr=False)
     """True if `parts` made the object from the label of another one.
 
@@ -1011,6 +1014,26 @@ class StyledObject:
         Together, the states show every text of the object in every font that it can have.
         """
         return {"off": "while it is off", "on": "while it is on"}
+
+    def look_tags(self) -> tuple[str, ...]:
+        """Return the tags whose values decide how the object looks while it shows.
+
+        If only some of them have a value, the object gets a mark. A type overrides this if it has more than one.
+        """
+        tag = self.shown_tag() or getattr(self, "lamp", None) or getattr(self, "tag", None)
+        return () if tag is None or self.looks_same() else (tag,)
+
+    def value_state(self, state: str) -> str:
+        """Return the state for `draw` with the values of `seen`, or *state* if they do not decide it.
+
+        A type overrides this if more than one bit decides its look.
+        """
+        value = next((self.seen.get(tag) for tag in self.look_tags()), None)
+        return state if value is None else "on" if value else "off"
+
+    def drawn_now(self, micro: bool) -> Set[str]:
+        """Return the paths of the fields that the preview draws only for a value or on a C-more Micro."""
+        return frozenset()
 
     def languages(self) -> Iterator[tuple[int, Self]]:
         """Yield the number of each language, and the object with only the texts of that language.

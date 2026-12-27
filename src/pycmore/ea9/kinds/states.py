@@ -55,6 +55,10 @@ _WHOLE = TagTypes(
 )
 
 
+# The look of an object whose number has no text, as in the simulator of C-more 9.03.
+_OTHER_FONT, _OTHER_BACK = Font("Arial", 9), 12
+
+
 class OtherNumber(IntEnum):
     """What a `text_display` shows for a number that is not in ``states=``.
 
@@ -225,7 +229,24 @@ class MultiStateIndicator(StyledObject):
             for name, number in zip(names, numbers, strict=False)
         }
 
+    def value_state(self, state: str) -> str:
+        if (value := self.seen.get(self.tag or "")) is None:
+            return state
+        names = dict(zip(self.numbers or (), self.states(), strict=False))
+        return names.get(value, state if self.other_number == OtherNumber.LAST_TEXT else "other")
+
+    def guess(self) -> str | None:
+        value = self.seen.get(self.tag or "")
+        if self.other_number != OtherNumber.LAST_TEXT or value in (None, *(self.numbers or ())):
+            return None
+        return f"C-more keeps the last text for {value}, and pycmore does not know that text."
+
     def face(self, state: str) -> Face:
+        if state == "other":
+            other = f"MESSAGE {self.seen[self.tag or '']} NOT PROGRAMMED"
+            text = None if self.other_number == OtherNumber.NOTHING else other
+            style = Caption(text, 0, _OTHER_BACK, font=_OTHER_FONT)
+            return Face(text_lines(text, _OTHER_FONT), style, sunken=True)
         n = 0 if state == "off" else int(state.removeprefix("on") or 1)
         n = n if n < len(self.texts or ()) else 0  # With one text, both pictures show it.
 

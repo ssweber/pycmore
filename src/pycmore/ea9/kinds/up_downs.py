@@ -616,7 +616,7 @@ class Thumbwheel(StyledObject):
         return with_fields(self, values)
 
     def remark(self) -> str | None:
-        if self.wheels is not None or self.data_type is not None:
+        if self.wheels is not None or self.data_type is not None or self.tag in self.seen:
             return None
         unsigned, bcd = TagDataType.UNSIGNED_INT_16, TagDataType.BCD_INT_16
         return (
@@ -667,16 +667,21 @@ class Thumbwheel(StyledObject):
                 other = "set object_style to 'popup', which has no Enter and Cancel here"
                 add_text(canvas, Lines((text,), Font("Arial", 8)), button, 0, other=other)
             box = self._wheels_box(box)
-        # The preview does not know the data type of the tag, so it shows the most wheels.
-        wheels = self.wheels or _wheels_of(self.data_type)
+        # Without a value, the picture has the most wheels for any tag.
+        number, value = self.number, self.seen.get(self.tag)
+        tag = None if value is None else self.known_tags.get(self.tag or "")
+        wheels = self.wheels or self._most_wheels(tag) or _wheels_of(self.data_type)
         width, quarter = box.width // wheels, self._button_height(box)
-        number = self.number
+        digits = "".join(str((n + 1) % 10) for n in range(wheels))
+        if value is not None:
+            form = {NumberFormat.OCTAL: "o", NumberFormat.HEX: "X"}.get(self.data_type, "d")
+            digits = f"{int(value):{form}}".zfill(wheels)[-wheels:]
         for n in range(wheels):
             x = box.x + n * width
             middle = Box(x, box.y + quarter, width, box.height - 2 * quarter)
             fill = WHITE if number.back_color is None else number.back_color
             _draw_area(canvas, middle, fill, number.frame, number.frame_color)
-            digit = Lines((str((n + 1) % 10),), number.font or DEFAULT_FONT)
+            digit = Lines((digits[n],), number.font or DEFAULT_FONT)
             add_text(canvas, digit, middle, number.text_color or 0)
             for area, y, sign in ((self.up, box.y, -1), (self.down, middle.bottom, 1)):
                 button = Box(x, y, width, quarter)

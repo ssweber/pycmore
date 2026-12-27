@@ -113,12 +113,44 @@ def test_back_and_next_stand_at_the_right_end(size: PanelSize, places: Any) -> N
 @pytest.mark.parametrize("size", PANELS, ids=IDS)
 def test_no_button_moves_if_another_one_is_missing(size: PanelSize) -> None:
     both = spans(bar_of(size, back=10, next=12))
-    back = spans(bar_of(size, back=10))
-    after = spans(bar_of(size, next=12))
+    with panel(size) as hmi:
+        with screen(11, "Pumps", back=10):
+            pass
+        with screen(12, "Pumps", next=10):
+            pass
+    back, after = (spans({str(o.name): o for o in each.objects}) for each in hmi.screens)
 
     assert back == {name: both[name] for name in ("ST_Title", "SB_Back")}
     assert after["SB_Next"] == both["SB_Next"]
     assert "SB_Back" not in after
+
+
+@pytest.mark.parametrize("size", PANELS, ids=IDS)
+def test_back_stands_at_the_edge_if_no_screen_has_next(size: PanelSize) -> None:
+    after = spans(bar_of(size, next=12))
+    with panel(size) as hmi:
+        for number in (11, 12):
+            with screen(number, "Pumps", back=10):
+                lamp("Run", tag="Run")
+        with screen(10, "Menu"), row():
+            screen_button("Pumps", to=11)
+    for each in hmi.screens[:2]:
+        found = spans({str(o.name): o for o in each.objects})
+        assert found["SB_Back"] == after["SB_Next"]
+        assert found["ST_Title"][1] + 4 == found["SB_Back"][0]
+    assert [each.number for each in hmi.screens] == [11, 12, 10]
+    assert list(hmi.tags) == [] and not hmi.warnings
+
+
+def test_a_screen_keeps_its_problems_and_warnings_when_back_moves() -> None:
+    def fill(back: Any = 10) -> None:
+        with panel(PANEL_4IN), screen(11, "Pumps", back=back):
+            text("Unconfirmed alarms", width=40, height=60)
+
+    errors, warned = report(fill)
+    assert errors == () and len(warned) == 1  # Not two times.
+    errors, warned = report(lambda: fill("Nowhere"))
+    assert len(errors) == 1 and "Nowhere" in errors[0]
 
 
 @pytest.mark.parametrize("size", PANELS, ids=IDS)
@@ -139,7 +171,6 @@ def test_back_is_a_plain_screen_button(size: PanelSize, theme: Any) -> None:
 
     def fill() -> None:
         screen_button("Back", to=10)
-        spacer(width=own.rect.width)
 
     assert bar_of(size, fill=fill, theme=theme)["SB_Back"] == own
     assert isinstance(own, ChangeScreen)
@@ -242,7 +273,7 @@ def test_the_title_gets_its_width_before_the_objects_that_grow(fill: Any) -> Non
     objects = bar_of(PANEL_4IN, "Raw water pumps north", fill, back=1)
 
     assert objects["ST_Title"].rect.width >= 199
-    assert spans(objects)["SB_Back"] == (348, 412)
+    assert spans(objects)["SB_Back"] == (416, 480)
 
 
 def test_a_title_that_is_too_long_takes_the_room_of_the_others() -> None:
@@ -344,7 +375,7 @@ def test_a_size_that_the_caller_gives_stays() -> None:
     def fill() -> None:
         screen_button("Main menu", to=1, width=120)
 
-    assert spans(bar_of(fill=fill, back=10))["SB_Main_menu"] == (224, 344)
+    assert spans(bar_of(fill=fill, back=10))["SB_Main_menu"] == (292, 412)
 
 
 @pytest.mark.parametrize(("size", "width"), [(PANEL_4IN, 64), (PANEL_7IN, 88)], ids=["4", "7"])

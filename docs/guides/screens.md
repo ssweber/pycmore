@@ -45,11 +45,11 @@ hmi.save_preview("preview")
 write_ea9("conveyor.eap9", hmi, workspace="plant")
 ```
 
-`save_preview` saves `preview/1 - Conveyor.svg`. Open it in a browser:
+`save_preview` saves `preview/1 - Conveyor.svg`. It also writes `preview/index.html`, one page with all screens and the warnings about them. Open it in a browser:
 
 ![A screen with a Jog button, a lamp and a number in one row](images/conveyor.svg)
 
-You gave no position, size, color or font. `row` places the objects from left to right. The tag `Jog` is on while the operator presses the button. The number has room for five digits, because the tag at `DS1` can need five. The preview has no values from the PLC, so it shows digits such as 12345.
+You gave no position, size, color or font. `row` places the objects from left to right. The tag `Jog` is on while the operator presses the button. The number has room for five digits, because the tag at `DS1` can need five. The preview has no values from the PLC, so it shows digits such as 12345. To see a real situation, pass the values of your tags, such as `values={"Jog": True, "Speed": 850}`.
 
 `write_ea9` writes `conveyor.eap9`, a project file with the screen and the two tags. `workspace="plant"` gives the file the CLICK of your project, with the address that it has there. If the folder has a `conveyor.eap9` already, `write_ea9` replaces it without asking, also if pycmore did not write it.
 
@@ -621,16 +621,18 @@ with panel(PANEL_7IN, tags=tags) as hmi:
                 button("Start", tag="Pump1_Start", role="start", visible=when("Pump1_Run", "==", 0))
             text("Call service", visible="Pump1_Fault")
 
-hmi.save_preview("preview")
+hmi.save_preview("preview", values={"Pump1_Fault": True, "Pump1_Manual": False, "Pump1_Run": True})
 ```
 
-![A lamp that says STOP, a Start button and the text Call service](images/stacks.svg)
+![A lamp that says FAULT, a Stop button and the text Call service](images/stacks.svg)
+
+The picture shows a fault while the pump runs. `values=` leaves out each object whose `visible=` is false. A value is the number in the tag, so 725 shows as 72.5 on a number with `decimals=1`.
 
 The first object lies on top. So the lamps read like `if`, `elif` and `else`: FAULT if there is a fault, else MANUAL in manual, else RUN or STOP. Write the most important object first, and the one without a `visible=` last. Outside a stack it is the other way round: with `at=` and `on_top=True`, a later object lies above an earlier one.
 
 Stop shows while the pump runs, and Start shows while it stands still. The text shows that `visible=` also works without a stack.
 
-All objects of a stack get the size of the largest one. In C-more, they lie in one place. The list at the top of the Property List selects one by its [name](#names-in-c-more), such as `IL_Pump1_Fault`. The preview draws only the last object of a stack, with a blue dotted outline. Point at the object in a browser to read how many objects the stack has. The editor of C-more shows the first one, because it draws them all.
+All objects of a stack get the size of the largest one. In C-more, they lie in one place. The list at the top of the Property List selects one by its [name](#names-in-c-more), such as `IL_Pump1_Fault`. Without `values=`, the preview draws only the last object of a stack, with a blue dotted outline. Point at the object in a browser to read how many objects the stack has. The editor of C-more shows the first one, because it draws them all.
 
 Two stacks were tried on a CM5-T4W. In the first one, a button was hidden by its own bit during the press, and the bit went off at the release. In the second one, a Start and a Stop button took turns, as here. When the pump's bit changed during a press, the press did not go on to the button that appeared there. No PLC was connected. So try yours before you use it, and let your PLC act on the rising edge of a button's bit. Then a bit that stays on does not start the pump again.
 

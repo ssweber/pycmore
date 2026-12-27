@@ -115,6 +115,10 @@ class LookupText(StyledObject):
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         return {"frame": theme.frame}
 
+    def guess(self) -> str | None:
+        value = self.seen.get(self.tag)
+        return None if value is None else f"The picture does not show the message {value}."
+
     def face(self, state: str) -> Face:
         lines = Lines(("Message",), DEFAULT_FONT)
         # C-more offers no font with less than 8 points for a message.

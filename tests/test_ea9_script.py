@@ -88,6 +88,7 @@ from pycmore.screens import (
     panel,
     recipe_button,
     screen,
+    screen_button,
     stack,
     text,
     text_lookup,
@@ -2326,3 +2327,54 @@ def test_the_new_project_has_the_alarms(tmp_path: Path) -> None:
     script = made_script(replace(old, alarms=(OLD_ALARMS[1], *old.alarms)))
     assert (script.missing, script.problems) == (0, ())
     assert run(script.text, tmp_path).alarms == good
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("next_too", [False, True])
+def test_back_keeps_its_place_in_a_project_with_and_without_next(
+    next_too: bool, exact: bool
+) -> None:
+    with panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
+        with screen(1, "Main", next=2 if next_too else None):
+            button("Go", tag="A")
+        with screen(2, "Page 2", back=1):
+            button("Go", tag="A")
+    project = project_of(*hmi.screens)
+    code = format_script(project, exact=exact)
+    assert 'with screen(102, "Page 2", back="Main"):' in code
+    for new, old in zip(screens_of(code, project), hmi.screens, strict=True):
+        assert [o.rect for o in _styled(new)] == [o.rect for o in _styled(old)]
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize(
+    "pages",
+    [
+        # A button of the user has the name of Next.
+        [(1, "Main", {}), (2, "Page 2", {"back": 1})],
+        # A screen has the title Next.
+        [(1, "Main", {"next": 2}), (2, "Next", {}), (3, "Page 3", {"back": 2})],
+        # Back comes before the first Next, and a screen has the title 999.
+        [(1, "Main", {"back": 3}), (2, "999", {}), (3, "Page 3", {"next": 2})],
+    ],
+    ids=["button", "title", "back first"],
+)
+def test_the_title_bars_stay_what_they_are(
+    pages: list[tuple[int, str, dict[str, Any]]], exact: bool
+) -> None:
+    with panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
+        for number, title, options in pages:
+            with screen(number, title, **options):
+                button("Go", tag="A")
+                if len(pages) == 2 and number == 1:
+                    screen_button("Next", to=2)
+    project = project_of(*hmi.screens)
+    script = made_script(project, exact=exact)
+    assert script.missing == 0
+    for number, _, options in pages:
+        (line,) = [
+            each for each in script.text.splitlines() if f"with screen({number + 100}," in each
+        ]
+        assert [name for name in ("back", "next") if f"{name}=" in line] == [*options]
+    for new, old in zip(screens_of(script.text, project), hmi.screens, strict=True):
+        assert [o.rect for o in _styled(new)] == [o.rect for o in _styled(old)]

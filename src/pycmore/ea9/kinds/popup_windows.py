@@ -87,6 +87,9 @@ class ShowPopupWindow(StyledObject):
         elif project.screens is not None and self.screen not in project.screens:
             yield f"screen is {self.screen}. There is no screen with that number in screens."
 
+    def guess(self) -> str | None:
+        return "This window is open. It has its own picture." if self.seen.get(self.tag) else None
+
     def draw(self, canvas: Canvas, state: str) -> None:
         pass
 

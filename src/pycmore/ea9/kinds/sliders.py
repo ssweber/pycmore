@@ -174,7 +174,10 @@ class Slider(Scale):
         self.draw_track(canvas, track, self.track_color or 0)
         bar, (along, across) = track.bar, _HANDLE
         width, height = (along, across) if track.lying else (across, along)
-        x, y = bar.x + bar.width // 2, bar.y + bar.height // 2
+        forward = self.object_style in (SliderStyle.RIGHT, SliderStyle.DOWN)
+        at = self.value_at() if forward else 1 - self.value_at()
+        x = bar.x + int(bar.width * (at if track.lying else 0.5))
+        y = bar.y + int(bar.height * (0.5 if track.lying else at))
         handle = Box(x - width // 2, y - height // 2, width, height)
         canvas.out.append(rect_element(handle, "#404040"))
         canvas.out.append(stroke_element(handle, "#808080"))

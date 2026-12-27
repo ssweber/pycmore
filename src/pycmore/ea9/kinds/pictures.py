@@ -1071,8 +1071,17 @@ class MultiStateBitmap(_Bitmap):
     def fitted(self, project: ProjectContents) -> Self:
         return replace(super().fitted(project), count=len(self.pictures or ()))
 
+    def guess(self) -> str | None:
+        value = self.seen.get(self.tag)
+        if value in (None, *(self.values or ())) or self.other_value == OtherValue.NOTHING:
+            return None
+        return f"There is no picture for {value}, and the preview does not show what C-more shows then."
+
     def face(self, state: str) -> Face:
-        return replace(self._image(0).face(micro=self.micro), sunken=self.SUNKEN)
+        value, values = self.seen.get(self.tag), (None, *(self.values or ()))
+        n = values.index(value) if value in values else -1
+        image = Image(back_color=NO_COLOR) if n < 0 else self._image(max(0, n - 1))
+        return replace(image.face(micro=self.micro), sunken=self.SUNKEN)
 
 
 _ENTRIES = "Pass one entry for each picture."

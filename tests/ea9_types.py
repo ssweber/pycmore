@@ -56,7 +56,7 @@ SETTINGS = bytes(range(11))
 RECT = Rect(10, 20, 200, 90)
 # The fields that are not one setting of the Property List.
 NOT_SETTINGS = {
-    "rect", "extra", "given", "source", "visibility.bit", "visibility.from_when", "in_stack", "above",
+    "rect", "extra", "given", "source", "visibility.bit", "visibility.from_when", "in_stack", "above", "seen",
     "longest_text", "added_by", "known_tags", "project", "micro", "recipes", "unread", "from_call", "moved",
     "is_label", "whole",
 }  # fmt: skip

@@ -474,6 +474,8 @@ class ScreenBlock(_Block):
         #: The width and the height of a window, if this is the screen that a window shows. For one that is
         #: None, the objects decide.
         self.window: tuple[int | None, int | None] | None = None
+        #: What `lay_out` needs of the block after its end, or None.
+        self.closed: Any = None
 
     def __enter__(self) -> None:
         self._claim()
@@ -543,6 +545,12 @@ class ScreenBlock(_Block):
                     f"title_bar() at {child.source} is in a screen without a title bar. Remove "
                     "title_bar=False from the screen."
                 )
+        self.closed = block, below, in_bar, problems, finished
+        self.lay_out()
+
+    def lay_out(self) -> None:
+        """Place the objects of the closed block, and add the screen to the panel."""
+        block, below, in_bar, (*problems,), finished = self.closed
         bar = Box("title bar", (*in_bar, *self.bar[1]), gap=TITLE_GAP, source=self._source)
         box = Box(
             "screen",

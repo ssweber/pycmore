@@ -6,10 +6,15 @@ and the colors without C-more. `to_svg` describes what the preview does not show
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable, Mapping
 from dataclasses import fields, replace
 from functools import cache
+from typing import Any
 
+from ..tags import Tag, TagDataType
 from ._calls import COMPARISONS, KINDS
+from ._checks import held_problem
 from ._draw import (
     FRAME_3D,
     FRAME_DOUBLE,
@@ -33,7 +38,7 @@ from ._object import TEXT_GROUPS, StyledObject, get_field, with_fields
 from ._panels import PanelSize
 from ._records import ObjectRecord
 from ._schema import STYLE, VISIBILITY, Condition, LanguageText
-from ._values import shown
+from ._values import shown, word_list
 from .kinds.popup_windows import ShowPopupWindow
 from .objects import RawObject, Screen
 
@@ -129,7 +134,7 @@ def _condition(obj: StyledObject) -> str | None:
 def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]:
     """Return the settings of *obj* that the picture with *face* may not show."""
     cls = type(obj)
-    drawn, solid = _drawn(cls), _solid(cls)
+    drawn, solid = _drawn(cls) | obj.drawn_now(micro), _solid(cls)
     unused = _unused_groups(obj, face)
     no_look = _NO_LOOK | cls.NO_LOOK
     paths = {prop.id: prop.path for prop in cls.SETTINGS}
@@ -260,8 +265,55 @@ def _raw(record: ObjectRecord) -> tuple[Box, str]:
     return box, what
 
 
+def _with_values(objects: Iterable[Any], values: Mapping[str, Any]) -> list[Any]:
+    """Return *objects* with *values*, without those that *values* hide.
+
+    In a `stack`, the lowest object that is left shows, and each one above it whose condition is true.
+    """
+    found: list[Any] = []
+    lowest = 0
+    for obj in objects:
+        if isinstance(obj, StyledObject):
+            value, shows = values.get(obj.visibility.tag or ""), not obj.visibility.enabled
+            if value is not None and _condition(obj) is not None:
+                if not obj.visibility.is_true(value):
+                    lowest = len(found) if obj.above else lowest
+                    continue
+                shows = True
+            obj = replace(obj, seen=values)
+            if obj.above or (obj.in_stack and lowest == len(found)):
+                lowest, obj = len(found), replace(obj, above=0, in_stack=False)
+            elif obj.in_stack and shows:
+                obj = replace(obj, in_stack=False)
+            elif obj.in_stack:
+                found[lowest] = replace(found[lowest], above=found[lowest].above + 1)
+        found.append(obj)
+    return found
+
+
+def _with_type(obj: StyledObject, state: str, micro: bool) -> tuple[StyledObject, bool]:
+    """Return *obj* with a type for each tag that has a value and that nobody knows.
+
+    Return also whether the picture is another one with another type that can have the value. Other spaces before
+    a number do not count.
+    """
+    depends = False
+    for _, name, types in obj.used_tags():
+        if name not in obj.seen or name in obj.known_tags:
+            continue
+        value, pictures = obj.seen[name], {}
+        for kind in (each for each in TagDataType if each in types.types):
+            if held_problem(value, {kind}) is None:
+                tried = replace(obj, known_tags={**obj.known_tags, name: Tag(name, kind)})
+                tried.draw(canvas := Canvas(micro=micro), state)
+                text = re.sub(r' textLength="[^"]*"|(?<=>) +', "", "".join(canvas.out))
+                pictures.setdefault(text, tried)
+        obj, depends = next(iter(pictures.values()), obj), depends or len(pictures) > 1
+    return obj, depends
+
+
 def popup_svg(
-    below: Screen, window: ShowPopupWindow, screen: Screen, size: PanelSize, state: str
+    below: Screen, window: ShowPopupWindow, screen: Screen, size: PanelSize, **options: Any
 ) -> str:
     """Return the picture of *screen* in its *window* over the screen *below*, which is paler."""
     rect, edge = window.rect, WINDOW_EDGE
@@ -269,21 +321,28 @@ def popup_svg(
     place = f'<svg x="{rect.x + edge}" y="{rect.y + edge}" '
     return "\n".join(
         [
-            to_svg(below, size, state=state).removesuffix("</svg>\n").rstrip(),
+            to_svg(below, size, **options).removesuffix("</svg>\n").rstrip(),
             f'<rect width="{size.width}" height="{size.height}" fill="#ffffff" fill-opacity="0.6"/>',
-            to_svg(screen, inside, state=state).replace("<svg ", place, 1).rstrip(),
+            to_svg(screen, inside, **options).replace("<svg ", place, 1).rstrip(),
             stroke_element(_box(window), hex_color(window.frame_color or 0)),
             "</svg>\n",
         ]
     )
 
 
-def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
+def to_svg(
+    screen: Screen,
+    size: PanelSize,
+    *,
+    state: str = "off",
+    values: Mapping[str, Any] | None = None,
+) -> str:
     """Return an approximate picture of *screen* on a panel of *size* as SVG.
 
     The picture shows the layout, the texts and the colors. The editor and the panel draw some
     pixels differently. *state* is ``off`` or ``on``, and it chooses the texts and the
-    colors of the buttons and the lamps.
+    colors of the buttons and the lamps. *values* has the values of tags by their names, as
+    `hmi.save_preview` passes them. An object that they hide is not in the picture.
 
     An object gets a magenta dashed outline on top of all objects if it has a setting that the
     preview does not draw and that may change the look. The `<title>` of the object names the
@@ -299,22 +358,25 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
 
     - a fill effect other than Solid, blinking or interlock
     - `visibility.enabled` without a tag, or with a part of the condition that no field can hold
-    - `justify`, DATATYPE or a decimal point that comes from a tag
+    - DATATYPE, a decimal point that comes from a tag, or on a CM5 `justify` without a value of the tag
     - every other frame, and the frame of a static text without a back color
     - DISPLAYFRAME on an object with no frame type
     - a value in `extra` that the field cannot hold, such as a font number that was not in
       the font map
 
-    An object with a visibility condition is drawn as if the condition is true. The `<title>` names
-    the condition, such as "Shown while Step >= 3." Of the objects of a `stack`, only the last one in the code
-    is drawn, because it shows if no other condition is true. It has a dotted blue outline, and the `<title>`
-    says how many objects the stack has.
+    If *values* has no value for the tag of its condition, an object is drawn as if the condition is true.
+    The `<title>` names the condition, such as "Shown while Step >= 3." If the values do not say which objects of a
+    `stack` show, only the last one in the code is drawn, because it shows if no other condition is true. It
+    has a dotted blue outline, and the `<title>` says how many objects the picture leaves out.
 
     A `ShowPopupWindow` is not drawn. `hmi.save_preview` draws each popup in its place, with the screen
     below it.
 
     Other marks:
 
+    - An object with a value has the magenta outline if pycmore does not know how C-more shows that value, or if
+      nobody knows the data type of the tag and the picture depends on it. It also has one if its look depends
+      on several tags, such as that of `visible=`, and *values* has only some of them. The `<title>` says why.
     - A slider, a bar or a gauge has the magenta outline too if its numbers depend on the data type
       of its tag, or if the numbers of its scale reach outside it. The `<title>` says which.
     - A `RawObject` is an outline with its type and name. A group does not show its children.
@@ -326,8 +388,8 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     - The preview breaks a long text where C-more does, at a space or in a word that is too wide.
       A label stays on its lines. A red dashed rectangle marks a text or a label that C-more does
       not show whole, and a word that it breaks. The picture shows all of it.
-    - The picture shows one state and the first language, and only the last object of a `stack`. If C-more does
-      not show a text whole in another state or language, or in another object of the stack, the red dashed
+    - The picture shows one state and the first language, and not every object of a `stack`. If C-more does not
+      show a text whole in another state or language, or in another object of the stack, the red dashed
       rectangle is around the object. The `<title>` names the text, and the state or the language.
     - The functions of `pycmore.ea9.build` give a warning about a text for each object that has a red
       rectangle here, and for no other object.
@@ -338,13 +400,13 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     - The red rectangle also marks a number that is too wide or too tall. C-more 9.03 breaks such a
       number into two lines, and the second line can be cut off.
 
-    A picture is inside the SVG as a PNG. A `MultiStateBitmap` shows the picture of its lowest value,
-    also if *state* is ``on``. C-more's editor shows the picture of the value 0, or nothing if there
+    A picture is inside the SVG as a PNG. Without a value, a `MultiStateBitmap` shows the picture of its
+    lowest value, also if *state* is ``on``. C-more's editor shows the picture of the value 0, or nothing if there
     is none.
 
     These have no mark:
 
-    - A thumbwheel without a number of wheels shows 5. For a tag of the type BCD_int_16, C-more
+    - A thumbwheel without a value and without a number of wheels shows 5. For a tag of the type BCD_int_16, C-more
       shows 4. The `<title>` says so.
     - The picture shows the first of the nine languages of a text. The `<title>` says so if
       another language has a text of its own. A text that the editor puts there itself, such as
@@ -361,7 +423,7 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     - A screen list shows "Screen 3" in place of the name of screen 3. All its buttons look as if
       another screen is open.
     - A switch is a simple drawing of the picture that C-more shows. It points at the same text.
-    - A number shows digits, such as 1234, and not the value of a tag. If `total_digits` is None and
+    - Without a value in *values*, a number shows digits, such as 1234. If `total_digits` is None and
       the call knew the data type, the number has the most digits of that type. The call knows it from a
       `Tag` or from ``panel(tags=...)``. Otherwise the number has 4 digits, or `fractional_digits` if that
       is larger. The `<title>` then says so. How the editor writes a number with no digit before the point
@@ -393,6 +455,8 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
             for obj in screen.objects
         )
         screen = replace(screen, objects=tuple(objects))
+    if values:
+        screen = replace(screen, objects=tuple(_with_values(screen.objects, values)))
     panel = Box(0, 0, size.width, size.height)
     boxes = [
         _raw(obj.record)[0] if isinstance(obj, RawObject) else _box(obj) for obj in screen.objects
@@ -412,9 +476,12 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
     out.append(rect_element(panel, "#ffffff" if page is None else hex_color(page)))
     marks: list[str] = []
     taken: list[Box] = []  # The names on the marks.
+    asked = state
     for obj in screen.objects:
+        if isinstance(obj, StyledObject):
+            state, usual = obj.value_state(asked), replace(obj, seen={}) if obj.seen else obj
         if isinstance(obj, StyledObject) and obj.in_stack:
-            flaws = ["".join(flaw) for flaw in obj.text_flaws(state, micro=micro)]
+            flaws = ["".join(flaw) for flaw in usual.text_flaws(state, micro=micro)]
             if flaws and not _outside(box := _box(obj), size):
                 what = f"{type(obj).__name__} {obj.name}. {' '.join(flaws)}"
                 out.append(f"<g><title>{clean(what)}</title></g>")
@@ -431,6 +498,7 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
         box = _box(obj)
         what = f"{type(obj).__name__} {obj.name}"
         notes = []
+        obj, depends = _with_type(obj, state, micro)
         if condition := _condition(obj):
             notes.append(f"Shown while {condition}.")
         shown_while = len(notes)
@@ -439,12 +507,24 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
             notes.append(f"Not shown: {', '.join(differences)}.")
         if guess := obj.guess():
             notes.append(guess)
-        if _nothing_to_show(obj, face):
+        if depends:
+            notes.append(
+                "C-more shows this value differently for each data type. Pass panel(tags=...)."
+            )
+        needed = dict.fromkeys([*obj.look_tags(), *([obj.visibility.tag] if condition else [])])
+        missing = [repr(tag) for tag in needed if tag not in obj.seen]
+        if missing and len(missing) < len(needed):
+            notes.append(f"values= has no value for {word_list(missing)}.")
+        # With a value, C-more can show nothing too.
+        if _nothing_to_show(obj, face) and not any(tag in obj.seen for tag in obj.look_tags()):
             notes.append("Nothing to show.")
         outlined = len(notes) > shown_while
         if obj.above:
             notes.append(
-                f"This is a stack of {obj.above + 1} objects. The picture shows only the last one in "
+                f"The picture leaves out {obj.above} of the objects in this stack, because values= does not "
+                "say whether they show."
+                if values
+                else f"This is a stack of {obj.above + 1} objects. The picture shows only the last one in "
                 "your code."
             )
             marks.append(stroke_element(box, *_STACK))
@@ -453,7 +533,7 @@ def to_svg(screen: Screen, size: PanelSize, *, state: str = "off") -> str:
         if _languages_differ(obj, face):
             notes.append("The other languages differ from the first.")
         outside = _outside(box, size)
-        hidden = [start + flaw for start, flaw in obj.text_flaws(state, micro=micro) if start]
+        hidden = [start + flaw for start, flaw in usual.text_flaws(state, micro=micro) if start]
         notes += hidden
         title = f"{what}. {' '.join(notes)}" if notes else what
         out.append(f"<g><title>{clean(title)}</title>")

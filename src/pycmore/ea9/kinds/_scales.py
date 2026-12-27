@@ -871,7 +871,12 @@ class Scale(Pointed):
                 f"{_choices(*ways, 'pass a larger range')}{in_build('limits')}"
             )
 
-    # The preview shows the number in the middle of the range.
+    # Without a value, the preview shows the number in the middle of the range.
+
+    def value_at(self) -> float:
+        """Return where the number is on the scale, from 0 to 1. A number outside the range is at its end."""
+        value, (low, high) = self.value_number(), self.limits() or (0, 100)
+        return 0.5 if value is None else min(1.0, max(0.0, (float(value) - low) / (high - low)))
 
     def draw_digits(
         self, canvas: Canvas, box: Box, *, fill: bool = True, padded: bool = True
@@ -888,10 +893,14 @@ class Scale(Pointed):
         add_text(canvas, Lines((text,), display.font or DEFAULT_FONT), box, display.text_color or 0)
 
     def _digits_text(self) -> str:
-        """Return the number in the middle of the range, with the zeros or spaces of the digits."""
+        """Return the number of the digits, with the zeros or spaces of those that it does not use."""
         display = self.display
         low, high = self.limits() or (0, 100)
         places = display.fractional_digits or 0
+        tag = self.known_tags.get(self.tag or "")
+        text = self.value_text(tag, display.total_digits, places, display.justify)
+        if text is not None:
+            return text
         middle = low + (high - low) / 2
         if self._looks_whole():
             middle = int(middle) / 10**places
@@ -925,7 +934,7 @@ class Scale(Pointed):
         return tag.data_type if tag is not None and tag.data_type in TYPE_DIGITS else None
 
     def guess(self) -> str | None:
-        notes = []
+        notes = [note] if (note := super().guess()) else []
         point = self.display.fractional_digits and self.from_call is None
         if self._shows_digits() and point and not self._known_type():
             notes.append(

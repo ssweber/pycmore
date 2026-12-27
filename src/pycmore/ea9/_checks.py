@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from ._micro_alarms import MicroAlarm
     from .objects import Screen
 
+LARGEST_FLOAT = 3.4028234663852886e38  # Of 32 bits.
 # `same_plc` compares the devices.
 _FIELDS = tuple(item.name for item in fields(Tag) if item.name != "device")
 
@@ -44,6 +45,28 @@ def _address(tag: Tag) -> tuple[str, str, int, bool] | None:
     """
     found = place(tag)
     return found and (found.device, found.bank, found.number, found.whole)
+
+
+def held_problem(value: Any, types: Collection[str], length: int | None = None) -> str | None:
+    """Return why no tag of *types* can have *value*, or None. A tag for a text holds *length* characters."""
+    if isinstance(value, str):
+        if TagDataType.ASCII_STRING not in types:
+            return "It is a text, and only an Ascii_String tag holds one."
+        long = length is not None and len(value) > length
+        return f"It has {len(value)} characters, and the tag holds {length}." if long else None
+    if not isinstance(value, bool | int | float) or value != value:
+        return "Pass True, False, a number or a text."
+    if isinstance(value, bool) and TagDataType.DISCRETE not in types:
+        return f"{value} is only for a Discrete tag. Pass a number or a text that fits the tag."
+    ranges = [WHOLE_NUMBERS[each] for each in types if each in WHOLE_NUMBERS]
+    if any(value % 1 == 0 and low <= value <= high for low, high in ranges):
+        return None
+    if TagDataType.FLOATING_PT_32 in types:
+        return None if abs(value) <= LARGEST_FLOAT else "The number is too large for the tag."
+    if not ranges:
+        return "The tag holds a text. Pass a text."
+    low, high = min(each[0] for each in ranges), max(each[1] for each in ranges)
+    return f"Pass a whole number, {low} to {high}."
 
 
 def same_address(one: Tag | None, two: Tag | None) -> bool:

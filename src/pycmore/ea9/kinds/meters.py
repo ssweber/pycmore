@@ -376,8 +376,8 @@ class BarMeter(Scale):
         fill = WHITE if self.bar_color is None else self.bar_color
         if (parts := self.straight(box)) is not None:
             self.draw_track(canvas, parts, track)
-            half = _half(parts.bar, parts.lying, self._forward())
-            canvas.out.append(rect_element(half, hex_color(fill)))
+            part = _part(parts.bar, parts.lying, self._forward(), self.value_at())
+            canvas.out.append(rect_element(part, hex_color(fill)))
             return
         dial = self._ring(box)
         color = hex_color(self.divisions.color or 0)
@@ -390,7 +390,7 @@ class BarMeter(Scale):
         outer = max(1.0, dial.radius - _RING_GAP)
         depth = outer * (1 - self._hole())
         canvas.out.append(dial.arc(0, 1, outer, depth, hex_color(track)))
-        canvas.out.append(dial.arc(0, 0.5, outer, depth, hex_color(fill)))
+        canvas.out.append(dial.arc(0, self.value_at(), outer, depth, hex_color(fill)))
         dial.draw_ticks(canvas, dial.radius, dial.radius + 4)
         if self._shows_digits():
             back = WHITE if self.display.back_color is None else self.display.back_color
@@ -404,13 +404,11 @@ class BarMeter(Scale):
             self.draw_digits(canvas, replace(digits, y=middle), fill=False, padded=False)
 
 
-def _half(box: Box, lying: bool, forward: bool) -> Box:
-    """Return the half of *box* from the lowest number to the middle."""
-    if lying:
-        half = box.width // 2
-        return box.inset(0, 0, box.width - half, 0) if forward else box.inset(half, 0, 0, 0)
-    half = box.height // 2
-    return box.inset(0, 0, 0, box.height - half) if forward else box.inset(0, half, 0, 0)
+def _part(box: Box, lying: bool, forward: bool, at: float) -> Box:
+    """Return the part of *box* from the lowest number to *at*, from 0 to 1."""
+    size = box.width if lying else box.height
+    before, after = (0, size - int(size * at)) if forward else (int(size * (1 - at)), 0)
+    return box.inset(before, 0, after, 0) if lying else box.inset(0, before, 0, after)
 
 
 @dataclass(frozen=True)
@@ -637,6 +635,7 @@ class AnalogMeter(Scale):
         *("movement", "needle_style", "needle_color", "start_angle", "sweep", "normal_color"),
         *(f"{band}.{name}" for band in _BANDS for name in ("enabled", "color", "source", "value")),
     }
+    PLAIN: ClassVar[Mapping[str, object]] = {"back_effect": 0}
     IN_TAG: ClassVar[Mapping[str, str]] = {
         **Scale.IN_TAG,
         **{f"{band}.value": "tag" for band in _BANDS},
@@ -756,18 +755,18 @@ class AnalogMeter(Scale):
 
     def draw_inside(self, canvas: Canvas, box: Box) -> None:
         dial = self._arc(box)
-        middle = _NORMAL_COLOR
+        middle, at = _NORMAL_COLOR, self.value_at()
         for first, last, color in self._parts():
             if last > first:
                 depth = dial.radius * _BAND
                 canvas.out.append(dial.arc(first, last, dial.radius, depth, hex_color(color)))
-            if first <= 0.5 <= last:
+            if first <= at <= last:
                 middle = color
         dial.draw_ticks(canvas, dial.radius * (1 - _BAND), dial.radius)
         needle = hex_color(0 if self.needle_color is None else self.needle_color)
-        tip = dial.point(0.5, dial.radius * _NEEDLE)
+        tip = dial.point(at, dial.radius * _NEEDLE)
         half = 4 if self.needle_style == NeedleStyle.NEEDLE else 0.7
-        x, y = _on_circle(dial.start + (-dial.sweep if dial.backward else dial.sweep) / 2 + 90)
+        x, y = _on_circle(dial.start + (-dial.sweep if dial.backward else dial.sweep) * at + 90)
         sides = [(dial.x + side * x * half, dial.y + side * y * half) for side in (-1, 1)]
         canvas.out.append(dial.polygon([tip, *sides], needle))
         canvas.out.append(f'<circle cx="{dial.x:.1f}" cy="{dial.y:.1f}" r="8" fill="{needle}"/>')

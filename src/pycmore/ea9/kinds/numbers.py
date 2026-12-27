@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Mapping, Sequence
+import re
+import struct
+from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
 from fractions import Fraction
@@ -13,6 +15,7 @@ from ...tags import Tag, TagDataType
 from .. import _blocks
 from .._arguments import in_build
 from .._calls import Call, Common, adds, wrong
+from .._checks import LARGEST_FLOAT
 from .._draw import (
     DEFAULT_FONT,
     WHITE,
@@ -53,6 +56,7 @@ from .._schema import (
     PASSWORD,
     VISIBILITY,
     WHOLE_NUMBERS,
+    Alignment,
     Condition,
     Int,
     Justify,
@@ -250,6 +254,48 @@ LIMITS_IN_TAG = {"range.minimum": "tag", "range.maximum": "tag"}
 LIMITS_ARGUMENT = dict.fromkeys(LIMITS_IN_TAG, "limits")
 
 
+def number_text(
+    value: Fraction,
+    data_type: str,
+    total: int,
+    places: int,
+    justify: Justify | None,
+    *,
+    micro: bool,
+    commas: bool = False,
+    ends: tuple[str, str] = ("", ""),
+) -> str:
+    """Return *value* as the simulators of C-more 9.03 and C-more Micro 4.51 showed it, between the *ends*.
+
+    If a number has more than *total* digits, a CM5 shows ``####`` or, for a Floating_PT_32 tag, an exponent. It
+    also shows an exponent if a number that is not 0 has only zeros in its *places*. A C-more Micro shows the
+    last digits, and 0 for a Floating_PT_32 tag with 10,000,000 or more. It has no spaces for unused digits.
+    """
+    whole, sign, number = data_type in WHOLE_NUMBERS, "-" if value < 0 else "", abs(value)
+    if not whole:
+        number = min(number, Fraction(LARGEST_FLOAT))
+        number = Fraction(struct.unpack("<f", struct.pack("<f", number))[0])
+    digits = str(math.floor(number * (1 if whole else 10**places) + Fraction(1, 2)))
+    if micro:
+        if not whole and number >= 10**7:
+            sign, digits = "", "0"
+        digits = digits[-total:]
+    elif whole and len(digits) > total:
+        return "#" * total
+    elif digits == "0":
+        sign = "" if whole else sign
+    if micro or whole or (len(digits) <= total and not 0 < number < Fraction(1, 10**places)):
+        digits = digits.zfill(total if justify == Justify.LEADING_ZEROS else places + 1)
+        free = 0 if micro else total - len(digits)
+        text, part = digits[: len(digits) - places], digits[len(digits) - places :]
+        text = re.sub(r"(?<=\d)(?=(\d{3})+$)", ",", text) if commas else text
+        text = f"{text}.{part}" if part else text
+    else:  # C-more counts none of these digits.
+        text, free = f"{float(number):.{places}e}", total
+    text = f"{ends[0]}{sign}{text}{ends[1]}"
+    return text + " " * free if justify == Justify.TRAILING_SPACES else " " * free + text
+
+
 @dataclass(frozen=True)
 class Pointed(StyledObject):
     """An object that puts a point between the digits of a tag that holds whole numbers.
@@ -373,6 +419,35 @@ class Pointed(StyledObject):
         # With scaling, C-more compares the scaled number.
         if not get_field(self, "scaling.enabled"):
             yield from super().tag_numbers()
+
+    def value_given(self) -> float | None:
+        """Return the value of `seen` for the tag that the object shows, or None."""
+        return self.seen.get(self.shown_tag() or get_field(self, "tag"))
+
+    def value_number(self) -> Fraction | None:
+        """Return the number that the object shows for `value_given`, after its scaling, or None."""
+        value, ends = self.value_given(), get_field(self, "scaling")
+        # In the simulator of a C-more Micro, scaling changed nothing.
+        if value is None or self.micro or not ends.enabled or ends.plc1 == ends.plc2:
+            return None if value is None else Fraction(value)
+        numbers = (ends.plc1, ends.plc2, ends.display1, ends.display2)
+        plc1, plc2, first, last = (Fraction(each or 0) for each in numbers)
+        return first + (Fraction(value) - plc1) * (last - first) / (plc2 - plc1)
+
+    def value_text(
+        self, tag: Tag | None, total: int | None, places: int, justify: Justify | None, **more: Any
+    ) -> str | None:
+        """Return the text of `number_text` for `value_given`, or None. *more* goes to `number_text`."""
+        number = self.value_number()
+        if number is None or tag is None:
+            return None
+        total = total or TYPE_DIGITS[TagDataType(tag.data_type)]
+        return number_text(number, tag.data_type, total, places, justify, micro=self.micro, **more)
+
+    def guess(self) -> str | None:
+        if abs(self.value_number() or 0) <= LARGEST_FLOAT:
+            return None
+        return "pycmore does not know how C-more shows this number, because scaling makes it too large."
 
     def said(self, value: float) -> str:
         """Return *value* for a message, as the operator sees it if `in_tag` moved its point."""
@@ -632,23 +707,36 @@ class _Number(Pointed):
             obj = replace(obj, total_digits=obj._most_digits(obj._number_tag(project)))
         return obj
 
+    def drawn_now(self, micro: bool) -> Set[str]:
+        return {"justify"} if micro or self.value_given() is not None else set()
+
     def face(self, state: str) -> Face:
         lines = Lines((self._digits(),), self.value.font or DEFAULT_FONT)
         advice = "pass a smaller digits= or a smaller font"
-        return Face(lines, self.value, empty=WHITE, sunken=not self.PRESSABLE, advice=advice)
+        # EA1-PGM puts the number at one side, and C-more 9.03 fills it with spaces.
+        side = Alignment.LEFT if self.justify == Justify.TRAILING_SPACES else Alignment.RIGHT
+        side = side if self.micro else None
+        return Face(lines, self.value, side, empty=WHITE, sunken=not self.PRESSABLE, advice=advice)
 
     def _digits(self) -> str:
-        """Return the digits that the preview shows: 12.34 for 4 digits, 2 after the point."""
-        total = self._shown_digits() or max(4, self.fractional_digits or 0)
+        """Return the value of `seen`, or digits for any number: 12.34 for 4 digits, 2 after the point."""
+        tag, total, places = self._tag_now(), self._shown_digits(), self.fractional_digits or 0
+        more = {"commas": self.comma_separator, "ends": (self.prefix or "", self.suffix or "")}
+        if (text := self.value_text(tag, total, places, self.justify, **more)) is not None:
+            return text
+        total = total or max(4, places)
         return self._written("".join(str((index + 1) % 10) for index in range(total)))
 
     def _shown_digits(self) -> int | None:
         """Return the digits that C-more shows, or None if the preview does not know the type of the tag."""
-        tag = self._number_tag(ProjectContents(self.known_tags, None))
-        return self.total_digits or self._most_digits(tag)
+        return self.total_digits or self._most_digits(self._tag_now())
+
+    def _tag_now(self) -> Tag | None:
+        """Return the tag whose number the object shows, or None if the panel does not know it."""
+        return self._number_tag(ProjectContents(self.known_tags, None))
 
     def remark(self) -> str | None:
-        if self._shown_digits() is not None:
+        if self._shown_digits() is not None or self.value_given() is not None:
             return None
         return (
             f"The picture has {max(4, self.fractional_digits or 0)} digits. C-more shows as many as a "

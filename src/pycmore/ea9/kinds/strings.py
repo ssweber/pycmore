@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 from ...tags import Tag, TagDataType
 from .._calls import COMPARISONS, Call, Common, When, adds, current_theme
 from .._draw import DEFAULT_FONT, WHITE, Face, Lines, between_sides, micro_text_edges, text_edges
-from .._object import Label, ProjectContents, StyledObject, ValueStyle, colored
+from .._object import Caption, Label, ProjectContents, StyledObject, ValueStyle, colored
 from .._records import Property
 from .._rect import Rect
 from .._schema import (
@@ -114,12 +114,22 @@ class _String(StyledObject):
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         return {"frame": theme.frame, **colored("value", theme.colors(role), theme.value_font)}
 
+    def guess(self) -> str | None:
+        text = self.seen.get(self.tag, "")
+        if text.isascii() and text.isprintable():
+            return None
+        return "pycmore does not know how C-more shows some characters of this text."
+
     def face(self, state: str) -> Face:
-        lines = Lines(("Text",), self.value.font or DEFAULT_FONT)
-        sunken = not self.PRESSABLE
-        return Face(
-            lines, self.value, self.alignment, empty=WHITE, sunken=sunken, example=lines.font
-        )
+        text, own, sunken = self.seen.get(self.tag), self.value, not self.PRESSABLE
+        if text and self.byte_swap:  # The last one of an odd number of characters is gone.
+            pairs = zip(text[::2], f"{text}\0"[1::2], strict=False)
+            text = "".join(b + a for a, b in pairs).partition("\0")[0]
+        lines = Lines(("Text" if text is None else text,), own.font or DEFAULT_FONT)
+        if text is not None:  # C-more breaks its lines as those of a `Caption`.
+            own = Caption(text, own.text_color, own.back_color)
+        example = lines.font if text is None else None
+        return Face(lines, own, self.alignment, empty=WHITE, sunken=sunken, example=example)
 
     def standard_height(self, height: int, project: ProjectContents) -> int:
         # `problems` refuses an object with no room for one line.

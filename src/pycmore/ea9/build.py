@@ -7,9 +7,11 @@ functions that add an object are in `kinds`.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import fields, replace
-from itertools import pairwise
+from html import escape
+from itertools import combinations, pairwise
 from pathlib import Path
 from typing import Any, NamedTuple, TypeVar
 
@@ -37,6 +39,7 @@ from ._calls import (
 from ._checks import (
     PanelTags,
     address_warnings,
+    held_problem,
     hides_stop,
     nearest,
     press_warnings,
@@ -225,6 +228,7 @@ class Panel(_blocks.PanelBlock):
         if kind is None and not self._lost(None):
             assert self._open is not None
             try:
+                self._move_back(self._open)
                 self._find_titles(self._open.problems)
                 if not self._open.problems:
                     self._add_windows(self._open.problems)
@@ -234,6 +238,22 @@ class Panel(_blocks.PanelBlock):
                 raise
         super().__exit__(kind, error, traceback)
         self._complete = kind is None
+
+    def _move_back(self, opened: _blocks._Open) -> None:
+        """Move Back to the right end of the title bars, unless a screen has Next there."""
+        blocks = [b for b in opened.opened if isinstance(b, _blocks.ScreenBlock) and b.closed]
+        nodes = [node for block in blocks for node in block.bar[1]]
+        leaves = [node for node in nodes if isinstance(node, _layout.Leaf)]
+        if len(leaves) == len(nodes) or any(leaf.kind == "the next= button" for leaf in leaves):
+            return
+        # Only the screens have added to these.
+        a, b = opened, self._context
+        for held in (a.layouts, a.screens, a.problems, b.screens, b.targets):
+            held.clear()
+        self._warnings[:] = [each for each in self._warnings if each.screen is None]
+        for block in blocks:
+            block.bar = block.bar[0], [n for n in block.bar[1] if isinstance(n, _layout.Leaf)]
+            block.lay_out()
 
     def _find_titles(self, problems: list[str]) -> None:
         """Set the number of each screen that a call named by its title, or add to *problems*."""
@@ -312,25 +332,98 @@ class Panel(_blocks.PanelBlock):
             )
         return self.screens
 
-    def save_preview(self, folder: str | Path, *, state: str = "off") -> list[Path]:
+    def save_preview(
+        self,
+        folder: str | Path,
+        *,
+        state: str = "off",
+        values: Mapping[str | Tag, float | str] | None = None,
+    ) -> list[Path]:
         """Save an SVG picture of each screen in *folder*, and return the paths.
 
         `panel` describes it.
         """
         screens = self._all_screens("save_preview()")
+        seen = self._checked_values(screens, values or {})
         pictures = {
             screen_file_name(screen.number, screen.title[:60], ".svg"): (
-                popup_svg(*below, screen, self.size, state)
+                popup_svg(*below, screen, self.size, state=state, values=seen)
                 if (below := screen_below(screens, screen.number))
-                else to_svg(screen, self.size, state=state)
+                else to_svg(screen, self.size, state=state, values=seen)
             )
             for screen in screens
         }
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
+        index = folder / "index.html"
+        if index.exists() and _GENERATOR.encode() not in index.read_bytes():
+            text = f"{index} is not from pycmore, so save_preview left it as it is. Pass another folder."
+            warnings.warn(text, stacklevel=2)
+        else:
+            page = [_PAGE_HEAD, *self._warned(None)]
+            for screen, picture in zip(screens, pictures.values(), strict=True):
+                title = f"{screen.number} {_layout.one_line(screen.title)}".strip()
+                page += [f"<h2>{escape(title)}</h2>", *self._warned(screen.number), picture]
+            index.write_text("\n".join(page), encoding="utf-8", newline="\n")
         for name, picture in pictures.items():
             (folder / name).write_text(picture, encoding="utf-8", newline="\n")
         return [folder / name for name in pictures]
+
+    def _warned(self, number: int | None) -> list[str]:
+        """Return the warnings about the screen *number* for the page, or those about no single screen."""
+        found = _layout.merged([each for each in self._warnings if each.screen == number])
+        return [f"<p>Warning: {escape(text)}</p>" for _, text in found]
+
+    def _checked_values(
+        self, screens: Iterable[Screen], values: Mapping[str | Tag, float | str]
+    ) -> dict[str, float | str]:
+        """Return *values* by the names of the tags, or raise `ValueError` with everything that is wrong."""
+        if not isinstance(values, Mapping):
+            raise ValueError(f"values is {shown(values)}. Pass a dict with the value of each tag.")
+        # A C-more Micro has one tag for all capitals of a name.
+        fold = str.upper if self.size.micro else str
+        used: dict[str, list[tuple[str, frozenset[str], str]]] = {}
+        for obj in (o for s in screens for o in s.objects if isinstance(o, StyledObject)):
+            for path, name, types in obj.used_tags():
+                use = name, types.types, f"{path} of {type(obj).__name__} {obj.name}"
+                used.setdefault(fold(name), []).append(use)
+        names = {name for uses in used.values() for name, _, _ in uses}
+        found, problems = {}, []
+        for key, value in values.items():
+            name, value = key.tag_name if isinstance(key, Tag) else str(key), plain(value)
+            if isinstance(value, float) and abs(value) < 2**53 and value % 1 == 0:
+                value = int(value)
+            uses = used.get(fold(name), [])
+            if not uses:
+                more = "".join(f" Did you mean {each!r}?" for each in nearest(name, names)[:1])
+                problems.append(f"values has {name!r}. No object uses that tag.{more}")
+                continue
+            if uses[0][0] in found and found[uses[0][0]] != value:
+                problems.append(f"values has two values for {name!r}. Pass one.")
+            tag = next((self.tags[each] for each, *_ in uses if each in self.tags), None)
+            if two := next((p for p in combinations(uses, 2) if not p[0][1] & p[1][1]), None):
+                both = f"{two[0][2]} and {two[1][2]}. Use another tag for one of them."
+                problems.append(f"values has {name!r}, and no type of tag fits both {both}")
+                continue
+            types = {tag.data_type} if tag else frozenset.intersection(*(each[1] for each in uses))
+            if problem := held_problem(value, types, tag.data_count if tag else None):
+                problems.append(f"values has {shown(value)} for {name!r}. {problem}")
+            found |= {each: value for each, *_ in uses}
+        if problems:
+            raise ValueError("\n".join(dict.fromkeys(problems)))
+        return found
+
+
+_GENERATOR = '<meta name="generator" content="pycmore save_preview">'
+"""The mark of an ``index.html`` that `Panel.save_preview` may replace."""
+_PAGE_HEAD = f"""<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+{_GENERATOR}
+<meta name="viewport" content="width=device-width">
+<title>Screens</title>
+<style>body {{ font-family: sans-serif }} body > svg {{ max-width: 100%; height: auto }}
+p {{ overflow-wrap: anywhere }}</style>"""
 
 
 def _number(to: Any, screens: list[tuple[Any, ...]], several: bool) -> Any:
@@ -406,14 +499,20 @@ def panel(
 
     After the block, `hmi` has these:
 
-    - `hmi.save_preview(folder, state="off")` saves a picture of each screen in *folder* and returns the
-      paths. It makes the folder if it is missing, and replaces a file that has the same name. The names
-      are like ``1 - Conveyor.svg``, with at most 60 characters of the title. With ``state="on"``, the
-      lamps and the buttons look as they do while their tags are on. A picture is a drawing by pycmore, and
-      C-more draws some pixels differently. If a setting can change the look and pycmore does not draw it,
-      the object has a dashed magenta outline. Point at the object in a browser to read which setting that
-      is. A text that is too long for its object has a dashed red outline. A `stack` has a dotted
-      blue outline. The picture shows only its last object.
+    - `hmi.save_preview(folder, state="off", values=None)` saves a picture of each screen in *folder* and
+      returns the paths. ``index.html`` there has all pictures and the warnings on one page. `save_preview`
+      makes the folder if it is missing. It replaces files with the same names, but leaves an ``index.html``
+      that pycmore did not write. The names are like ``1 - Conveyor.svg``, with at most 60 characters of the
+      title. With ``state="on"``, the lamps and the buttons look as they do while their tags are on.
+      *values* is a dict from a tag, or its name, to the number or the text in it, so 725 shows as 72.5 with
+      ``decimals=1``. The objects then show these values, and an object whose ``visible=`` is false is not
+      in the picture. If pycmore does not know how C-more shows a value, the object has a dashed magenta
+      outline. So has an object with a value for only some of the tags that decide its look, such as a
+      valve. A `text_lookup` and a `trend` with a value always have one. An `alarm_list` shows example
+      alarms. A tag for one bit of a word needs its own value. A picture is a drawing by pycmore, and C-more draws some pixels differently. If a setting
+      can change the look and pycmore does not draw it, the object has a dashed magenta outline too. Point
+      at the object in a browser to read why. A text that is too long for its object has a dashed red
+      outline. A `stack` has a dotted blue outline if the picture shows only its last object.
     - `hmi.warnings` is a tuple with the text of each `LayoutWarning`.
     - `hmi.screens`, `hmi.tags` and `hmi.size` are what `write_ea9` and `write_micro` read.
     - `hmi.theme_file` is the path of the file that pycmore read the theme from, or None.
@@ -528,9 +627,9 @@ def screen(
     *theme* replace those of the panel for this screen.
 
     *back* and *next* are the numbers or the titles of other screens. The title bar then has a
-    `screen_button` with the text "Back" or "Next" at its right end. If you pass only one of them, the place
-    of the other button stays empty, so that no button moves when the operator changes screens. For a button
-    with another text, use `title_bar`.
+    `screen_button` with the text "Back" or "Next" at its right end. If a screen of the panel has *next*, the
+    place of Next stays empty on the others, so that Back does not move when the operator changes screens. For
+    a button with another text, use `title_bar`.
 
     A title, as in ``back="Overview"``, finds a screen of the same `panel` block, also a later one. These
     rules hold for every argument that accepts a title:

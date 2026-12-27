@@ -1028,7 +1028,12 @@ class LineTrendGraph(StyledObject):
         sizes = range(height, _LARGEST)
         return next((h for h in sizes if self._room(_HALF_SCREEN, h).missing == missing), height)
 
+    def look_tags(self) -> tuple[str, ...]:
+        return tuple(tag for tag in self.tags or () if tag is not None)
+
     def guess(self) -> str | None:
+        if any(tag in self.seen for tag in self.look_tags()):
+            return "The lines are examples. They do not show the values of the tags."
         if self.sample_by == SampleBy.TAG and self.times is not False:
             return "The times depend on trigger_tag."
         types = self._types(ProjectContents(self.known_tags, None))

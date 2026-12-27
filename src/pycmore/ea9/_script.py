@@ -741,9 +741,21 @@ class Page:
 class _Writer:
     """Writes the code for the screens of *project*."""
 
-    def __init__(self, project: ScreenProject, exact: Collection[int], script: Path) -> None:
+    def __init__(
+        self,
+        project: ScreenProject,
+        exact: Collection[int],
+        script: Path,
+        *,
+        has_next: bool = False,
+    ) -> None:
         from .. import screens  # It imports this module.
 
+        self.given = project, exact, script
+        #: Whether a page has ``next=``. Then Back stands beside the place of Next on every screen of the panel.
+        self.has_next = has_next
+        #: Whether `run` made a page with only ``back=`` before it knew of a page with ``next=``.
+        self.back_at_edge = False
         #: The condition of each text display that had a trigger, by the ID of its object.
         self.triggers: dict[int, When] = {}
         #: What the script says of an object whose states changed, by the ID of the object.
@@ -976,6 +988,13 @@ class _Writer:
             for p in self.pages
             if p.number not in given and code(self.targets.get(p.old.number)) in whole
         ]
+        if self.has_next and len(given) < len(self.pages):
+            used = {str(x) for page in self.pages for x in (page.number, page.title)}
+            free = next(str(n) for n in range(LAST_SCREEN, 0, -1) if str(n) not in used)
+            blocks.append(with_block(call("screen", [free, code(free), f"next={free}"]), []))
+        elif not self.has_next:
+            alone = ("back" in p.options and "next" not in p.options for p, _ in pages)
+            self.back_at_edge = self.back_at_edge or any(alone)
         blocks += given.values()
         self.ran = flat(with_block("panel(size, look, tags=tags) as hmi", blocks))
         names: dict[str, Any] = {
@@ -1583,9 +1602,12 @@ class _Writer:
 
     def script(self) -> Script:
         """Return the whole script."""
-        project = self.project
         for page in self.pages:
             self.fill(page)
+            self.has_next = self.has_next or "next" in page.options
+        if self.has_next and self.back_at_edge:
+            return _Writer(*self.given, has_next=True).script()
+        project = self.project
         self.check()
         items = [item for page in self.pages for item in page.items]
         shown = any(item.made and item.function == "text_lookup" for item in items)
