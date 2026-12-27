@@ -65,7 +65,7 @@ def test_the_script_makes_the_screens() -> None:
         "Wrote AGENTS.pycmore.md for AI agents.\n",
     )
     runpy.run_path("line3.py")
-    assert [s.title for s in read_micro("line3 new.mgp").screens] == ["Main"]
+    assert [s.title for s in read_micro("line3 tidy.mgp").screens] == ["Main"]
 
 
 def _write_ea9_project() -> None:
@@ -79,7 +79,7 @@ def test_an_ea9_project() -> None:
     code, out = run("line4.eap9", "line4.py")
     assert (code, out.splitlines()[0]) == (EXIT_OK, "Wrote line4.py with 1 screen of line4.eap9.")
     runpy.run_path("line4.py")
-    new, old = read_ea9("line4 new.eap9"), read_ea9("line4.eap9")
+    new, old = read_ea9("line4 tidy.eap9"), read_ea9("line4.eap9")
     assert [(s.number, s.title) for s in new.screens] == [(4, "Pump room")]
     assert (new.tags, new.panel) == (old.tags, old.panel)
 
@@ -90,7 +90,7 @@ def test_the_contents_and_not_the_ending_choose_the_reader() -> None:
     assert run("odd.mgp", "odd.py")[0] == EXIT_OK
     assert "write_ea9(" in Path("odd.py").read_text("utf-8")
     runpy.run_path("odd.py")
-    assert read_ea9("odd new.eap9").tags == read_ea9("odd.mgp").tags
+    assert read_ea9("odd tidy.eap9").tags == read_ea9("odd.mgp").tags
 
 
 def test_an_ea9_project_that_write_ea9_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -212,7 +212,8 @@ def test_a_script_for_a_font_that_pycmore_cannot_write_runs(exact: tuple[str, ..
     assert run("line4.eap9", "line4.py", *exact)[0] == EXIT_OK
     assert "\n- Classic\n" in Path("line4.py").read_text("utf-8")
     runpy.run_path("line4.py")
-    assert [s.number for s in read_ea9("line4 new.eap9").screens] == [4, 5]
+    word = "new" if exact == ("--exact",) else "tidy"
+    assert [s.number for s in read_ea9(f"line4 {word}.eap9").screens] == [4, 5]
 
 
 def test_a_project_without_screens(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -281,7 +282,7 @@ def test_the_pictures_are_saved_beside_the_script() -> None:
     ]
     # The script reads them, and makes the same pictures again.
     runpy.run_path("new/line3.py")
-    old, new = read_micro("line3.mgp").screens[0], read_micro("line3 new.mgp").screens[0]
+    old, new = read_micro("line3.mgp").screens[0], read_micro("line3 tidy.mgp").screens[0]
     assert screen_pictures(new) == screen_pictures(old)
     assert len(screen_pictures(new)) == 2
 
@@ -303,7 +304,7 @@ def test_the_pictures_of_an_ea9_project() -> None:
     for name in ("red.png", "blue.png"):
         Path(name).unlink()
     runpy.run_path("line4.py")
-    old, new = read_ea9("line4.eap9").screens[0], read_ea9("line4 new.eap9").screens[0]
+    old, new = read_ea9("line4.eap9").screens[0], read_ea9("line4 tidy.eap9").screens[0]
     assert [type(o) for o in new.objects] == [type(o) for o in old.objects]
     assert screen_pictures(new)[:2] == screen_pictures(old)
     assert len(screen_pictures(new)) == 3

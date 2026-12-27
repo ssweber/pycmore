@@ -472,6 +472,18 @@ def test_read_project_goes_by_the_contents(tmp_path: Path) -> None:
 
 
 @windows
+@pytest.mark.parametrize("name", ["many.mgp", "many.eap9"])
+def test_read_project_reads_a_project_with_many_screens(tmp_path: Path, name: str) -> None:
+    # The header has an entry for each screen, so the first section starts later.
+    micro = name.endswith(".mgp")
+    size = PANEL_EA3_4IN if micro else PANEL_7IN
+    screens = [Screen(number, f"Page {number}", panel=size) for number in range(1, 301)]
+    write: Any = write_micro if micro else write_ea9
+    write(tmp_path / name, screens)
+    assert len(read_project(tmp_path / name).screens) == 300
+
+
+@windows
 @pytest.mark.parametrize("name", ["Arial", "Verdana", "Kino MT"])
 def test_the_character_set_that_an_import_gives_a_font_is_no_loss(
     tmp_path: Path, name: str

@@ -8,6 +8,7 @@ from dataclasses import KW_ONLY, dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import IntEnum
 from fractions import Fraction
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 
 from ...tags import TagDataType
@@ -47,7 +48,7 @@ from .._object import (
     with_fields,
 )
 from .._palette import contrast
-from .._panels import PANEL_7IN, PANEL_EA3_4IN
+from .._panels import PANEL_7IN, PANEL_EA3_4IN, PanelSize
 from .._records import Property
 from .._rect import Rect
 from .._schema import (
@@ -785,43 +786,13 @@ class LineTrendGraph(StyledObject):
 
     def way_to_fit(self, *, micro: bool) -> str | None:
         """Return the change after which a C-more Micro shows all of the graph and its names, or None if it does."""
-        rect = self.rect
-        if micro and not self.micro:
-            return replace(self, micro=True).way_to_fit(micro=True)
-        ways = [*dict.fromkeys(self._misfits(rect.width, rect.height))] if micro else []
-        if not ways:
+        if not micro:
             return None
-
-        def fits(width: int, height: int) -> bool:
-            return next(self._misfits(width, height, careful=True), None) is None
-
+        if not self.micro:
+            return replace(self, micro=True).way_to_fit(micro=True)
         panel = PANEL_EA3_4IN if self.from_call is None else self.from_call[1].panel
-        top = TITLE_HEIGHT if rect.y >= TITLE_HEIGHT else 0
-        widest, highest = panel.width - 2 * _LEAST_PADDING, panel.height - top - 2 * _LEAST_PADDING
-        high = next((h for h in range(rect.height + 1, highest + 1) if fits(rect.width, h)), None)
-        wide = next((w for w in range(rect.width + 1, widest + 1) if fits(w, rect.height)), None)
-        # One change is enough for one thing that does not fit.
-        others = ways if len(ways) == 1 and ways != [_NO_SCALE] else []
-        sizes = [
-            (rect.y + (high or 0) <= panel.height - _LEAST_PADDING, high, "high"),
-            (rect.x + (wide or 0) <= panel.width - _LEAST_PADDING, wide, "wide"),
-        ]
-        found = [(here, size, side) for here, size, side in sizes if size is not None]
-        for here, size, side in sorted(found, key=lambda each: not each[0]):
-            move = "" if here else ", and make room for that on the screen"
-            return _choices(f"make it {size} pixels {side}{move}", *others)[:-1]
-        if (
-            high := next((h for h in range(rect.height, highest + 1) if fits(widest, h)), None)
-        ) and (wide := next((w for w in range(rect.width, widest + 1) if fits(w, high)), None)):
-            return _choices(f"make it {wide} x {high} pixels", *others)[:-1]
-        widest, highest = max(widest, rect.width), max(highest, rect.height)
-        ways = [*dict.fromkeys(self._misfits(widest, highest))]
-        if _NO_SCALE in ways:
-            ways = [each for each in ways if each != _NO_SCALE] or ["leave out some lines"]
-        choice = _choices(*ways, "use a larger panel")[:-1]
-        if (widest, highest) == (rect.width, rect.height):
-            return choice
-        return f"Make it {widest} x {highest} pixels, and {choice[0].lower()}{choice[1:]}"
+        types = self._types(ProjectContents(self.known_tags, None))
+        return _way_to_fit(self, panel, tuple(types))
 
     def _shown_names(self) -> tuple[str | tuple[str, ...], ...]:
         """Return the name of each line in every language, or nothing if they do not show."""
@@ -1272,6 +1243,49 @@ class LineTrendGraph(StyledObject):
             text = Box(x + 26, y, width - 26, room.row)
             named = replace(lines, lines=(name,))
             add_text(canvas, named, text, number[0] or 0, Alignment.LEFT, checked=True)
+
+
+@lru_cache(maxsize=256)
+def _way_to_fit(graph: LineTrendGraph, panel: PanelSize, types: tuple[str, ...]) -> str | None:
+    """Return what `LineTrendGraph.way_to_fit` returns on *panel*.
+
+    That tries many sizes, and a layout can ask again for the same graph. *types* are the data types of its tags. The
+    result depends on them, and they are no part of `graph`.
+    """
+    rect = graph.rect
+    ways = [*dict.fromkeys(graph._misfits(rect.width, rect.height))]
+    if not ways:
+        return None
+
+    def fits(width: int, height: int) -> bool:
+        return next(graph._misfits(width, height, careful=True), None) is None
+
+    top = TITLE_HEIGHT if rect.y >= TITLE_HEIGHT else 0
+    widest, highest = panel.width - 2 * _LEAST_PADDING, panel.height - top - 2 * _LEAST_PADDING
+    high = next((h for h in range(rect.height + 1, highest + 1) if fits(rect.width, h)), None)
+    wide = next((w for w in range(rect.width + 1, widest + 1) if fits(w, rect.height)), None)
+    # One change is enough for one thing that does not fit.
+    others = ways if len(ways) == 1 and ways != [_NO_SCALE] else []
+    sizes = [
+        (rect.y + (high or 0) <= panel.height - _LEAST_PADDING, high, "high"),
+        (rect.x + (wide or 0) <= panel.width - _LEAST_PADDING, wide, "wide"),
+    ]
+    found = [(here, size, side) for here, size, side in sizes if size is not None]
+    for here, size, side in sorted(found, key=lambda each: not each[0]):
+        move = "" if here else ", and make room for that on the screen"
+        return _choices(f"make it {size} pixels {side}{move}", *others)[:-1]
+    if (high := next((h for h in range(rect.height, highest + 1) if fits(widest, h)), None)) and (
+        wide := next((w for w in range(rect.width, widest + 1) if fits(w, high)), None)
+    ):
+        return _choices(f"make it {wide} x {high} pixels", *others)[:-1]
+    widest, highest = max(widest, rect.width), max(highest, rect.height)
+    ways = [*dict.fromkeys(graph._misfits(widest, highest))]
+    if _NO_SCALE in ways:
+        ways = [each for each in ways if each != _NO_SCALE] or ["leave out some lines"]
+    choice = _choices(*ways, "use a larger panel")[:-1]
+    if (widest, highest) == (rect.width, rect.height):
+        return choice
+    return f"Make it {widest} x {highest} pixels, and {choice[0].lower()}{choice[1:]}"
 
 
 def _is_cut(name: Any, *, careful: bool = False) -> bool:

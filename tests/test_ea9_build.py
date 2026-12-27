@@ -1340,6 +1340,7 @@ _ARGUMENTS = {
     "numeric_display": {
         "label": (None, _LONG),
         "tag": (5, ""),
+        "limits": (5, (5, 5)),
         "digits": (1.5, 12),
         "decimals": ("1", -1),
         "suffix": (5, "x" * 9),

@@ -52,7 +52,7 @@ def test_the_editor_and_c_more_open_the_project_of_a_script(
     old, _ = simulator_project.write(tmp_path)
     assert main(["write-script", old.name, "old.py"]) == EXIT_OK
     runpy.run_path("old.py")
-    new = tmp_path / f"{old.stem} new.eap9"
+    new = tmp_path / f"{old.stem} tidy.eap9"
     result = cr.open_project(new, tmp_path / "ea9", save_as="saved.eap9", editor=cd.EA9)
     assert result["status"] == "ok", result["error"]
     screens = {(s.number, s.title): len(s.objects) for s in read_ea9(new).screens}

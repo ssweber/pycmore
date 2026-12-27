@@ -34,6 +34,7 @@ from pycmore.ea9._object import (
     get_field,
     with_fields,
 )
+from pycmore.ea9._palette import hue
 from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment, Condition, Justify
@@ -148,8 +149,8 @@ def run(code: str, folder: Path) -> ScreenProject:
             runpy.run_path("made.py")
     finally:
         os.chdir(before)
-    [new] = folder.glob("* new.mgp")
-    return read_micro(new)
+    name = re.findall(r'write_micro\("([^"]+)"', code)[-1]
+    return read_micro(folder / name)
 
 
 def look(obj: StyledObject) -> dict:
@@ -203,13 +204,14 @@ The places and the sizes of the objects differ from the old ones, because rows a
 them. The colors, the fonts, the frames, the alignments and the places of the labels are those of
 the standard theme of pycmore. For the old ones, pass --exact to pycmore write-script.
 
-pycmore guessed these roles from the texts and the colors:
+pycmore guessed these roles from the texts, the tags, the colors and the places:
 
 - button "Start": start
 - button "Stop": stop
 
 These objects had a color that the theme leaves out:
 
+- button "Start": another color when on
 - button "Reset": yellow
 """
 
@@ -231,10 +233,10 @@ tags = [
 
 with panel(PANEL_EA3_4IN, tags=tags) as hmi:
     with screen(102, "Main", title_bar=False):
-        with row(grow=1):
-            button("Start", tag="A", role="start", width=100)
-            button("Stop", tag="B", role="stop", width=100)
-            button("Reset", tag="C", width=100)
+        with row():
+            button("Start", tag="A", role="start", grow=1)
+            button("Stop", tag="B", role="stop", grow=1)
+            button("Reset", tag="C", grow=1)
         with row():
             numeric_display("Low", tag="N", digits=2, grow=1)
             numeric_display("Level", tag="M", digits=2, style=Style(font=Font("Arial", 40)), grow=1)
@@ -243,13 +245,13 @@ with panel(PANEL_EA3_4IN, tags=tags) as hmi:
         # The old screen has no objects.
         pass
 
-hmi.save_preview("preview")
+hmi.save_preview("preview tidy")
 
 # workspace= names the project that you import the screens into. For
 # another one, pass its .mgp file or the folder that pycmore pull wrote.
 # If you change this script for a CM5, use write_ea9 and pass the folder
 # of pycmore pull for the CM5 project.
-write_micro("small new.mgp", hmi, workspace="small.mgp")
+write_micro("small tidy.mgp", hmi, workspace="small.mgp")
 '''
 
 
@@ -1580,7 +1582,7 @@ def test_the_script_says_first_that_write_micro_refuses_it(
     code = script.text.replace(', workspace="old.mgp"', "")
     with pytest.raises(ValueError, match=re.escape(problem)):
         execute(code, project, {})
-    assert (tmp_path / "preview" / "101 - Page 1.svg").exists()
+    assert (tmp_path / "preview tidy" / "101 - Page 1.svg").exists()
 
 
 @windows
@@ -1825,7 +1827,7 @@ def test_exact_keeps_the_colors_of_a_button_that_opens_its_own_screen() -> None:
 
 
 def test_the_top_lists_each_strong_color_that_is_gone() -> None:
-    red, blue = 16, next(n for n in range(128) if _script._hue(n) == "blue")
+    red, blue = 16, next(n for n in range(128) if hue(n) == "blue")
 
     def light(name: str, x: int, on: int | None, off: int | None) -> IndicatorLight:
         faces = [Caption(text=name, font=Font("Arial", 9), back_color=color) for color in (on, off)]
@@ -2329,6 +2331,19 @@ def test_the_new_project_has_the_alarms(tmp_path: Path) -> None:
     assert run(script.text, tmp_path).alarms == good
 
 
+def _places(screen: Screen, exact: bool) -> list[tuple[str, Rect | tuple[int, int]]]:
+    """Return the name and the place of each object. Without *exact*, one below the title bar has no size.
+
+    The script gives those objects ``grow=1``, so they become larger.
+    """
+    objects = _styled(screen)
+    bar = next(obj.rect for obj in objects if obj.name == "ST_TitleBar")
+    whole = [exact or obj.rect.y < bar.bottom for obj in objects]
+    return [
+        (o.name, o.rect if w else (o.rect.x, o.rect.y)) for o, w in zip(objects, whole, strict=True)
+    ]
+
+
 @pytest.mark.parametrize("exact", [False, True])
 @pytest.mark.parametrize("next_too", [False, True])
 def test_back_keeps_its_place_in_a_project_with_and_without_next(
@@ -2343,7 +2358,7 @@ def test_back_keeps_its_place_in_a_project_with_and_without_next(
     code = format_script(project, exact=exact)
     assert 'with screen(102, "Page 2", back="Main"):' in code
     for new, old in zip(screens_of(code, project), hmi.screens, strict=True):
-        assert [o.rect for o in _styled(new)] == [o.rect for o in _styled(old)]
+        assert _places(new, exact) == _places(old, exact)
 
 
 @pytest.mark.parametrize("exact", [False, True])
@@ -2377,4 +2392,4 @@ def test_the_title_bars_stay_what_they_are(
         ]
         assert [name for name in ("back", "next") if f"{name}=" in line] == [*options]
     for new, old in zip(screens_of(script.text, project), hmi.screens, strict=True):
-        assert [o.rect for o in _styled(new)] == [o.rect for o in _styled(old)]
+        assert _places(new, exact) == _places(old, exact)

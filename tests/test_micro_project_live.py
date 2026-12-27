@@ -14,8 +14,8 @@ passes every other test.
 
 from __future__ import annotations
 
+import ast
 import json
-import re
 import runpy
 import subprocess
 import sys
@@ -162,6 +162,27 @@ def test_an_import_leaves_the_alarms_behind(tmp_path: Path) -> None:
         assert project.alarms == alarms
 
 
+class _Edit(ast.NodeTransformer):
+    """Change texts of a script, and take out the call for the object *gone*, wherever the lines of the script end."""
+
+    def __init__(self, changes: dict[str, str], gone: str) -> None:
+        self.changes, self.gone = changes, gone
+        self.found: set[object] = set()
+
+    def visit_Constant(self, node: ast.Constant) -> ast.Constant:
+        if not isinstance(node.value, str) or node.value not in self.changes:
+            return node
+        self.found.add(node.value)
+        return ast.Constant(self.changes[node.value])
+
+    def visit_Expr(self, node: ast.Expr) -> ast.AST | None:
+        match node.value:
+            case ast.Call(args=[ast.Constant(value=self.gone), *_]):
+                self.found.add(self.gone)
+                return None
+        return self.generic_visit(node)
+
+
 def test_an_old_project_gets_its_screens_back_from_a_script(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -191,20 +212,15 @@ def test_an_old_project_gets_its_screens_back_from_a_script(
 
     script = made_script(read_micro("old.mgp"))
     assert (script.missing, script.problems) == (0, ())
-    code = script.text
-    # Somebody changes a text, and writes the names of the tags in small letters.
-    code = code.replace('button("Start"', 'button("Run"')
-    code, count = re.subn(
-        r'(tag=|visible=|values=\{)"(\w+)"', lambda m: f'{m[1]}"{m[2].capitalize()}"', code
-    )
-    assert count == 7
-    code = "\n".join(line for line in code.splitlines() if "Horn" not in line)
-    small = "[replace(t, tag_name=t.tag_name.capitalize()) for t in read_micro('old.mgp').tags.values()]"
-    code = code.replace('read_micro("old.mgp").tags', small)
-    Path("new.py").write_text(f"from dataclasses import replace\n{code}", encoding="utf-8")
+    # Somebody changes a text, takes out the button Horn, and writes the names of the tags in small letters.
+    changes = {"Start": "Run", **{tag.tag_name: tag.tag_name.capitalize() for tag in tags}}
+    edit = _Edit(changes, "Horn")
+    code = ast.unparse(edit.visit(ast.parse(script.text)))
+    assert edit.found == {*changes, "Horn"}
+    Path("new.py").write_text(code, encoding="utf-8")
     runpy.run_path("new.py")
 
-    old, new = tmp_path / "old.mgp", tmp_path / "old new.mgp"
+    old, new = tmp_path / "old.mgp", tmp_path / "old tidy.mgp"
     out = tmp_path / "out"
     imported = _imported(old, new, out)
     # The project gets only the screens. No tag has a second copy, such as LEVEL(1). EA1-PGM does not add the uses

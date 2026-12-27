@@ -28,6 +28,7 @@ from .._draw import (
     text_edges,
     text_lines,
 )
+from .._fonts import Font, font_code
 from .._object import (
     Label,
     ProjectContents,
@@ -69,7 +70,7 @@ from .._schema import (
     rows,
     tag_row,
 )
-from .._sizes import TOUCH
+from .._sizes import SMALLEST, TOUCH
 from .._values import shown
 
 if TYPE_CHECKING:
@@ -149,6 +150,8 @@ class EntryStyle(IntEnum):
     NO_KEYPAD = 1
 
 
+_FONT_SIZES = (72, 48, 36, 28, 26, 24, 22, 20, 18, 16, 14, 12)
+"""The sizes that a list of fonts shows on Windows, from 12 points up."""
 ENTRY_STYLE = rows(("object_style", 0x2674, choice(EntryStyle)))
 FOCUS_NEEDS_NO_KEYPAD = (
     "C-more has an object focus only for an entry with the style for an external input device, such "
@@ -556,9 +559,8 @@ class _Number(Pointed):
             elif "\t" in text:
                 yield f"has a tab in its {name}. C-more 9.03 shows it as a space. Use a space."
         tag, total = self._number_tag(project), self.total_digits
-        limits = getattr(self, "range", None)
         # `limits=` says what the tag holds, and `_limits_problem` compares it with the digits.
-        if tag is None or total is None or (limits and limits.enabled) or not self.shows_number():
+        if tag is None or total is None or self._has_limits() or not self.shows_number():
             return
         whole = _is_whole(tag)
         places = self.fractional_digits or 0
@@ -581,15 +583,26 @@ class _Number(Pointed):
             if "total_digits" in (self.given or ())
             else f"digits={most}"
         )
+        highest = f"{'9' * (total - places) or 0}{'.' * bool(places)}{'9' * places}"
+        signed = tag.data_type in SIGNED or self.scaling.enabled
         yield few_digits(
             what,
             total,
             most,
-            f"{'9' * (total - places) or 0}{'.' * bool(places)}{'9' * places}",
+            highest,
             f"the operator {sees}",
-            more if limits is None else f"{more} or limits=",
-            signed=tag.data_type in SIGNED or self.scaling.enabled,
+            f"{more} or limits=" if isinstance(self, NumericEntry) else more,
+            signed=signed,
+            # `limits=` counts the 0 before the point, so it refuses the highest number without a digit there.
+            # If a tag sets the point, nobody knows here which numbers fit.
+            promise=isinstance(self, NumericDisplay)
+            and total > places
+            and not self.use_decimal_point_tag,
         )
+
+    def _has_limits(self) -> bool:
+        """Return whether the caller said which numbers the tag can have."""
+        raise NotImplementedError
 
     def _digits_of_type(self, data_type: str) -> int | None:
         most = _FORMAT_DIGITS.get((data_type, self._shown_as()), TYPE_DIGITS.get(data_type))
@@ -665,10 +678,31 @@ class _Number(Pointed):
                 if _blocks.is_micro()
                 else f"{fix}, or give its label fewer lines"
             )
+        elif font := self.lower_font(rect.height):
+            fix += (
+                f", or use a smaller font. {font_code(font)} fits. Pass it as the value_font of the theme, or for this object "
+                f"as style=Style(font=...)"
+            )
         return (
             f"Its {'label and its ' if label else ''}frame leave{'' if label else 's'} "
             f"{max(0, rect.height - edges)} pixels of height for the number, which needs {needed}. {fix}."
         )
+
+    def lower_font(self, height: int) -> Font | None:
+        """Return the largest standard size of the font with which the number fits in *height*, or None.
+
+        No size is below `SMALLEST`.
+        """
+        font = self.value.font or DEFAULT_FONT
+        if font.name.startswith("KOYO"):  # Each of them has only one size.
+            return None
+        for size in _FONT_SIZES:
+            if SMALLEST <= size < font.size:
+                smaller = replace(font, size=size)
+                edges, needed = with_fields(self, {"value.font": smaller})._heights(height)
+                if edges + needed <= height:
+                    return smaller
+        return None
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         if reason := _too_many_digits(self._scaled_digits(), self.fractional_digits or 0):
@@ -837,6 +871,9 @@ class NumericEntry(_Number):
     notification: Notification = field(default_factory=Notification)
     password: bool = False
 
+    def _has_limits(self) -> bool:
+        return self.range.enabled
+
     def ignored(self) -> dict[str, str]:
         if self.object_style != EntryStyle.NO_KEYPAD:
             return {"focus": FOCUS_NEEDS_NO_KEYPAD}
@@ -888,11 +925,7 @@ class NumericEntry(_Number):
         own = self.known_tag(project, "tag") or tag
         places = 0 if _is_whole(own) and not self.scaling.enabled else self.fractional_digits or 0
         if (needed := _digits_of(limits, places)) > most:
-            yield (
-                f"The limits need {needed} digits. The tag {tag.tag_name!r} is of the type "
-                f"{tag.data_type}, and its number has at most {most} digits. In pycmore.screens, lower "
-                "decimals or limits."
-            )
+            yield _limits_too_long(needed, tag, most)
 
     def fitted(self, project: ProjectContents) -> Self:
         obj = super().fitted(project)
@@ -923,6 +956,22 @@ class NumericDisplay(_Number):
     ROLES: ClassVar[tuple[str, ...]] = ("reading",)
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(_NO_LOOK)
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"NUMERIC DISPLAY"})
+
+    _: KW_ONLY
+    promised_limits: tuple[float, float] | None = field(default=None, compare=False, repr=False)
+    """The lowest and the highest number that the PLC sends, as the caller promised. No file has them."""
+
+    def _has_limits(self) -> bool:
+        return self.promised_limits is not None
+
+    def problems(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().problems(project)
+        most = self._most_digits(tag := self._number_tag(project))
+        limits = self.promised_limits
+        if limits is None or self.total_digits is not None or tag is None or most is None:
+            return
+        if (needed := _digits_of(limits, self.fractional_digits or 0)) > most:
+            yield _limits_too_long(needed, tag, most)
 
 
 def is_number(value: object) -> bool:
@@ -1010,20 +1059,30 @@ _MOST_DIGITS = f"The most is {MAX_DIGITS}."
 
 
 def few_digits(
-    what: str, count: int, most: int, highest: str, then: str, more: str, *, signed: bool = False
+    what: str,
+    count: int,
+    most: int,
+    highest: str,
+    then: str,
+    more: str,
+    *,
+    signed: bool = False,
+    promise: bool = False,
 ) -> str:
     """Return the warning that an object shows *count* digits of a tag whose number can have *most*.
 
     *what* names the value whose digits count, such as "its tag". Leave out the name of a tag that the warning
     names at its start. Then the objects of one line of code share the warning. *highest* is the highest number
     that it shows. *then* says what happens above it, and *more* what to pass.
-    With *signed*, the lowest number is the same one with a minus sign, which C-more does not count.
+    With *signed*, the lowest number is the same one with a minus sign, which C-more does not count. With *promise*,
+    the function has a ``limits=`` for the numbers that the PLC sends.
     """
     limit = f"bove {highest}{f' or below -{highest}' if signed else ''}"
-    return (
-        f"shows {count} of the {most} digits that {what} can have. A{limit}, {then}. "
-        f"Pass {more}, or make sure that the PLC never has a number a{limit}."
-    )
+    sure = f"or make sure that the PLC never has a number a{limit}."
+    if promise:
+        lowest = f"-{highest}" if signed else "0"
+        sure = f"or, if the PLC never has a number a{limit}, pass limits=({lowest}, {highest}) too."
+    return f"shows {count} of the {most} digits that {what} can have. A{limit}, {then}. Pass {more}, {sure}"
 
 
 def range_of_settings(call: Call) -> Sequence[float] | None:
@@ -1076,8 +1135,15 @@ def _too_many_digits(needed: int, places: int) -> str | None:
     return f"With decimals={places}, the number needs {needed} digits. {_MOST_DIGITS}"
 
 
+def _limits_too_long(needed: int, tag: Tag, most: int) -> str:
+    return (
+        f"The limits need {needed} digits. The tag {tag.tag_name!r} is of the type {tag.data_type}, and its number "
+        f"has at most {most} digits. In pycmore.screens, lower decimals or limits."
+    )
+
+
 def _set_digits(call: Call, limits: object, digits: object, decimals: object) -> None:
-    """Set the digits of a number, and the limits of an entry.
+    """Set the digits of a number, and its limits.
 
     Without *digits*, the data type of the tag decides, and only `StyledObject.fitted` knows it for
     certain. *limits* do not count, because the PLC can write a number outside them. A range in ``settings=``
@@ -1096,7 +1162,9 @@ def _set_digits(call: Call, limits: object, digits: object, decimals: object) ->
         call.wrong("decimals", decimals, f"It must be at most digits, which is {digits}.")
         return
     bounds = None
-    if limits is not None:
+    if limits is not None and call.cls is NumericDisplay:
+        bounds = {"promised_limits": (limits[0], limits[1])}
+    elif limits is not None:
         bounds = {
             "range.enabled": True,
             "range.minimum": limits[0],
@@ -1180,6 +1248,7 @@ def numeric_display(
     label: str,
     *,
     tag: object,
+    limits: tuple[float, float] | None = None,
     digits: int | None = None,
     decimals: int | None = None,
     suffix: str | None = None,
@@ -1198,6 +1267,10 @@ def numeric_display(
     C-more's simulator, 12345 with 4 digits showed as ``####``, and as ``1e+04`` for a Floating_PT_32 tag. The
     help of the EA9 editor says that C-more leaves out the first digits, which would show 2345.
 
+    *limits* is your promise that the PLC sends no number outside these two, as in ``digits=3, limits=(0, 999)``.
+    They are the numbers that the operator sees. pycmore then gives no warning about fewer digits, and *digits* must
+    be enough for both numbers. Nothing checks the promise, and C-more does not get it.
+
     A Floating_PT_32 tag can hold a number with more than 7 digits before the point. The editor allows at
     most 7 digits for this type, and a 32-bit float is exact to about 7 digits.
 
@@ -1211,7 +1284,7 @@ def numeric_display(
     that. With *grow*, the object never gets narrower than its longest number.
     """
     call = Call("numeric_display", label, common)
-    _set_digits(call, None, digits, decimals)
+    _set_digits(call, limits, digits, decimals)
     call.label(label)
     _set_suffix(call, suffix)
     call.tag(tag)

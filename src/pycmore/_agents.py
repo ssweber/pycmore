@@ -313,7 +313,7 @@ the tags or messages of the project that they have open, run `pycmore pull plant
 1. Read the comment at the top of the script. It says what differs from the old project, and lists each
    password, interlock and press delay that the new screens do not have. Tell the user about these.
 2. Run the script with Python, in the folder where the user ran `write-script`. It saves one SVG file for
-   each screen in `preview`, and writes `<old name> new.eap9` or `<old name> new.mgp` next to the old
+   each screen in `preview tidy`, and writes `<old name> tidy.eap9` or `<old name> tidy.mgp` next to the old
    project. The old project stays as it is.
 3. Open the previews in a browser and look at them. A red dashed outline marks a text that does not fit.
    Python also prints a `LayoutWarning` for it, which says what helps.
@@ -332,6 +332,7 @@ password, a run deletes their work. Give the file another name in the `write_ea9
 end of the script.
 
 `pycmore write-script old.eap9 new.py --exact` writes a script that keeps the old places, colors and fonts.
+That script uses the folder `preview` and the name `<old name> new.eap9` or `<old name> new.mgp`.
 Give it a new name. `--force` replaces a script, and your changes with it.
 
 {_HELP}
@@ -343,7 +344,7 @@ pycmore does not import screens. The user does that. For an `.eap9` file, follow
 does this in C-more Micro:
 
 1. They make a copy of the old project and open the copy.
-2. They choose File > Import > Project Data and open `<old name> new.mgp`. They tick Screen Data and Tag Name
+2. They choose File > Import > Project Data and open `<old name> tidy.mgp`. They tick Screen Data and Tag Name
    Database, select all screens and press OK.
 3. They set the passwords again. Until then, anyone at the panel can use the new screens. A password does not
    replace an interlock or a press delay.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from difflib import get_close_matches
@@ -81,6 +82,23 @@ def replacement(name: str, accepted: Collection[str]) -> str:
     if name not in MEANT:
         return next(iter(get_close_matches(name, accepted, n=1, cutoff=0.75)), "")
     return next((code for code in MEANT[name] if code.partition("=")[0] in accepted), "")
+
+
+OFF_NAMES = ("off", "off_text", "text_off")
+"""What somebody may call the text that an object shows while its tag is off."""
+
+
+def off_problem(function: str, name: str, off: object, text: object) -> str:
+    """Return the problem about ``off=`` for a *function* such as `button`, which has only ``on=``.
+
+    *name* is the argument that the caller used for the text *off*, and *text* is the first argument.
+    """
+    first = json.dumps(off if isinstance(off, str) else "Off", ensure_ascii=False)
+    on = json.dumps(text if isinstance(text, str) else "On", ensure_ascii=False)
+    return (
+        f"{name}= is not an argument of {function}. The first argument is the text while the tag is off, and "
+        f"on= is the text while it is on. Write {function}({first}, on={on}, ...)."
+    )
 
 
 def unknown_problems(

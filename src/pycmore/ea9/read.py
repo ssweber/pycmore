@@ -209,17 +209,18 @@ def _is_micro(path: Path) -> bool:
     Raises:
         ValueError: The file is not a project that pycmore can read.
     """
+    # The header starts with the offset of the first section, and the version is a word of that section. The header
+    # has an entry for each screen, so it has no fixed length.
     with path.open("rb") as file:
-        start = file.read(0x200)
+        file.seek(int.from_bytes(file.read(4), "little"))
+        first = file.read(12)
     if path.suffix.lower() == ".cmpv":
         raise ValueError(
             f"pycmore cannot read {path}: C-more 9.03 encrypts the screens of a .cmpv file. If you still have the "
             ".eap9 file or the .mgp file that the project came from, pass that one."
         )
-    # The header starts with the offset of the first section, and the version is a word of that section.
-    at = int.from_bytes(start[:4], "little")
-    version = int.from_bytes(start[at + 10 : at + 12], "little")
-    if start[at : at + 8] != b"EA-PRJ  ":
+    version = int.from_bytes(first[10:12], "little")
+    if not first.startswith(b"EA-PRJ  "):
         raise ValueError(
             f"pycmore cannot read {path}: It is not a project of the EA9 editor or of C-more Micro. Pass an "
             f"{EA9.suffix} file or an {MICRO.suffix} file."

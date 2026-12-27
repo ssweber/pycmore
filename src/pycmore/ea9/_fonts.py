@@ -242,6 +242,12 @@ def stored_font(name: str, size: int, bold: bool = False, italic: bool = False) 
     return font
 
 
+def font_code(font: Font) -> str:
+    """Return the Python code for *font*, for a message."""
+    styles = "".join(f", {name}=True" for name in ("bold", "italic") if getattr(font, name))
+    return f'Font("{font.name}", {font.size}{styles})'
+
+
 # The characters that the fonts of C-more 9.03 have, from the font files that it ships. Each number is that of a
 # character in hexadecimal. `devtools/font_characters.py` compares these tables with the files, and prints what
 # differs. Most fonts have `_COMMON`, which is Western and Central European, Greek and Cyrillic. The other groups

@@ -36,6 +36,11 @@ class Rect:
         """The first row below the rectangle."""
         return self.y + self.height
 
+    def overlaps(self, other: Rect) -> bool:
+        """Return whether the two rectangles have a pixel in common."""
+        across = self.x < other.right and other.x < self.right
+        return across and self.y < other.bottom and other.y < self.bottom
+
 
 #: The rectangle of an object that the layout could not place. No object of a panel can start at -1.
 #: It is large, so that every look fits in it.

@@ -454,9 +454,9 @@ class Layout:
     #: Its objects, also those in the title bar.
     leaves: tuple[Leaf, ...]
     warned: tuple[Warned, ...]
-    #: Builds the screen again with ``grow=1`` on each object whose `id` it gets. It returns what `panel` builds,
-    #: the problems and the warnings.
-    again: Callable[[Container[int]], tuple[Any, list[str], list[Warned]]]
+    #: Changes the tree of the screen, and that of its title bar, with the function that it gets. Then it builds the
+    #: screen again. It returns what `panel` builds, the problems and the warnings.
+    again: Callable[[Callable[[Box], Box]], tuple[Any, list[str], list[Warned]]]
 
 
 _Call = tuple[str, int, str]
@@ -545,7 +545,7 @@ def _with_growing(
         changed = {id(leaf) for leaf in layout.leaves if _call(leaf) in growing}
         if not all(leaf in crowded for leaf in changed):
             return {}
-        built, problems, warned = layout.again(changed)
+        built, problems, warned = layout.again(partial(with_grow, growing=changed))
         known = {
             (each.source, each.name, each.text)
             for each in layout.warned
@@ -1598,6 +1598,12 @@ class _Solver:
             f" The {('widest', 'highest')[axis]} object is {_words(largest)} with {shown(most)}."
         )
         text = _needs(axis, has, items, total, gap * (len(specs) - 1), padding, example)
+        if axis and box.rows is None:
+            # Each row has the same height, so the number of rows that fit does not depend on which ones stay.
+            fits = (has - padding + gap) // (share + gap)
+            if 0 < fits < len(specs):
+                rows = f"{fits} of its {len(specs)} rows fit{'s' * (fits == 1)}"
+                text += f" Only {rows}. You can put the others on another screen."
         self.warn(box, text + ("" if axis else _narrower([largest])), full=True)
         return True
 

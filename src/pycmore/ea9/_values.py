@@ -10,7 +10,16 @@ from .. import _common
 from .._common import character_problem, word_list
 from ..tags import Tag
 
-__all__ = ["character_problem", "cut", "is_whole", "plain", "plain_keys", "shown", "word_list"]
+__all__ = [
+    "character_problem",
+    "cut",
+    "first_text",
+    "is_whole",
+    "plain",
+    "plain_keys",
+    "shown",
+    "word_list",
+]
 
 
 def shown(value: object) -> str:
@@ -28,6 +37,11 @@ def shown(value: object) -> str:
         return f"{{{', '.join(f'{shown(key)}: {shown(item)}' for key, item in value.items())}}}"
     # Its other fields would hide the mistake, because an error shows only the start of a long value.
     return _common.shown(value.tag_name if isinstance(value, Tag) else value)
+
+
+def first_text(value: Any) -> str:
+    """Return the text of a field in the first language, or "" if it has none."""
+    return (value[0] if isinstance(value, tuple) else value) or ""
 
 
 def cut(text: str, most: int = 40) -> str:

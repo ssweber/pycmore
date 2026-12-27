@@ -408,7 +408,7 @@ With `--json`, the command prints these fields:
 
 `pycmore write-script OLD NEW.py` reads the project `OLD` and writes the script `NEW.py`. `OLD` is an `.eap9` file of the EA9 editor 6.52 or 6.80, or an `.mgp` file of C-more Micro. pycmore looks at the contents of the file, not at its ending. It needs Windows, and no C-more. [Start from an old project](screens.md#start-from-an-old-project) says what the script has.
 
-- `--exact` keeps the old places, sizes, colors, fonts and frames of all screens. `--exact Main 5` keeps only those of the screens that you name, by the title or by the number in the old project. Put it after the two files.
+- `--exact` keeps the old places, sizes, colors, fonts and frames of all screens. The script then saves its previews in another folder and gives its project another name. So a tidy and an exact script can be in one folder. `--exact Main 5` keeps only those of the screens that you name, by the title or by the number in the old project. Put it after the two files.
 - If `NEW.py` exists, the command writes nothing, because the file can have your changes. `--force` replaces it.
 - The command saves the pictures of the project beside `NEW.py`, as `NEW_picture_1.png` and so on. It never replaces a file for them, also not with `--force`. If you run the command again, it uses the files that it saved before.
 - The command names the old file first. In Python, `write_script` takes the new file first.

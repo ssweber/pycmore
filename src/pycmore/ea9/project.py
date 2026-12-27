@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import errno
 import gzip
+import json
 import os
 import struct
 import sys
@@ -146,6 +147,21 @@ _SOUND = 0x23BD  # SOUNDLIBRARY. Some types have a field for it.
 _MOST_BYTES = 3894
 # For a screen that does not say its panel, so nobody knows where the right and the lower edge are.
 _ANY_PANEL = PanelSize(0x7FFF, 0x7FFF)
+
+
+def file_path(function: str, path: object, screens: object, suffix: str) -> Path:
+    """Return *path* as a `Path`. *function* got it before *screens*, and its files end in *suffix*.
+
+    Raises:
+        TypeError: *path* is not a path, for example because the caller passed the screens first.
+    """
+    if isinstance(path, str | os.PathLike):
+        return Path(path)
+    name = os.fspath(screens) if isinstance(screens, str | os.PathLike) else f"line{suffix}"
+    raise TypeError(
+        f"The first argument of {function} is not a path. Pass the path of the file first and then the screens, as in "
+        f"{function}({json.dumps(str(name), ensure_ascii=False)}, hmi)."
+    )
 
 
 def panel_contents(
@@ -302,7 +318,8 @@ def write_ea9(
     not write. If it raises, it writes no file, and the old file stays as it was.
 
     Raises:
-        TypeError: An item of *screens* is not a `Screen`, or an item of *tags* is not a `Tag`.
+        TypeError: *path* is not a path, an item of *screens* is not a `Screen`, or an item of *tags* is not a
+            `Tag`.
         ValueError: The project is not valid. Each line of the message names one problem, with
             its screen and object, its tag or its PLC. Or *workspace* is no `.eap9` file and no folder
             that this version of `pycmore pull` wrote for a CM5 or an EA9 project.
@@ -310,7 +327,7 @@ def write_ea9(
             them, or it does not hold them as they were passed.
         OSError: The file cannot be written.
     """
-    path = Path(path)
+    path = file_path("write_ea9", path, screens, ".eap9")
     if path.suffix.lower() != ".eap9":
         raise ValueError(f"{path.name!r} does not end in .eap9. C-more opens no other name.")
     target = None if workspace is None else target_project(workspace, path, micro=False)

@@ -928,7 +928,8 @@ def test_a_screen_with_room_for_one_item_says_so() -> None:
 
     (warning,) = (text for text in said(fill)[1] if "the screen needs" in text)
     assert warning.endswith(
-        " Only the first of its 2 items fits. You can put the others on another screen."
+        " Only the first of its 2 items fits. You can put the others on another screen. Or lower each "
+        "height= above 352 to 352 (button), and they fit."
     )
 
 

@@ -6,12 +6,14 @@ import inspect
 import re
 from collections.abc import Callable, Generator, Iterable, Iterator
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from functools import partial
 from itertools import product
 from typing import Any, NamedTuple
 
 import pytest
 
+from pycmore.ea9 import _advice
 from pycmore.ea9._arguments import MEANT
 from pycmore.ea9._calls import KINDS, Common
 from pycmore.ea9._schema import Frame
@@ -19,7 +21,11 @@ from pycmore.ea9.build import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from pycmore.screens import (
     PANEL_4IN,
     PANEL_7IN,
+    PANEL_15IN,
+    PANEL_EA9_6IN,
+    PLANT_LIGHT,
     Font,
+    Style,
     bar,
     box,
     button,
@@ -256,6 +262,8 @@ def _advised(function: str, advice: str) -> Iterator[tuple[str, list[dict[str, A
         if name == "role":
             values = [role for cls in kind.classes for role in cls.ROLES]
         yield name, [{name: value} for value in values]
+    elif found := re.search(rf'Write {function}\("(.*)", on="(.*)", \.\.\.\)\.$', advice):
+        yield "on", [{"text": found[1], "on": found[2]}]
     else:
         assert advice.startswith(("Only ", f"{function} accepts ")), advice
 
@@ -815,7 +823,7 @@ def test_who_follows_the_advice_to_grow_gets_no_warning(size: str) -> None:
     advised = 0
     for each in product(FULL.values(), range(2, 9), (row, column)):
         found = warned(partial(_several, *each), size=PANELS[size])
-        if any("grow=1" in text for text in found):
+        if any("Or pass grow=1 to " in text for text in found):
             advised += 1
             assert warned(partial(_several, *each, grow=1), size=PANELS[size]) == []
     assert advised
@@ -840,7 +848,7 @@ def test_no_advice_to_grow_if_the_text_is_too_large_for_a_micro(
     add: Callable[..., object], count: int, inside: Any
 ) -> None:
     (found,) = warned(partial(_several, add, count, inside), size=PANEL_EA3_6IN)
-    assert "Remove " in found and "grow" not in found
+    assert "Remove " in found and "Or pass grow=1 to " not in found
     errors, found = said(partial(_several, add, count, inside, grow=1), PANEL_EA3_6IN)[0]
     assert errors or found
 
@@ -1082,3 +1090,215 @@ def test_no_error_advises_at_where_it_is_an_error(block: Any) -> None:
         assert re.search(r"\bat\b", outside.partition(": ")[2].partition(": ")[2])
         problem = said(partial(fill, call, block))[0].errors[0]
         assert not re.search(r"\bat\b", problem.partition(": ")[2].partition(": ")[2]), problem
+
+
+# The texts of a button
+
+
+def test_a_button_with_off_says_that_the_first_argument_is_that_text() -> None:
+    problem = error(lambda: any_("button")("Auto", tag="Bit", on="Auto", off="Manual"))
+    assert problem.endswith(
+        "off= is not an argument of button. The first argument is the text while the tag is off, and on= is the "
+        'text while it is on. Write button("Manual", on="Auto", ...).'
+    )
+    assert said(lambda: button("Manual", tag="Bit", on="Auto"))[0].errors == ()
+    # The text that is missing is the one in the advice.
+    (problem,) = said(lambda: any_("button")(tag="Bit", on="Auto", off="Manual"))[0].errors
+    assert 'Write button("Manual", on="Auto", ...).' in problem
+    (problem,) = said(lambda: any_("button")("Hand", tag="Bit", off="Off"))[0].errors
+    assert 'Write button("Off", on="Hand", ...).' in problem
+
+
+# A container that is not high enough
+
+
+def _loops(rows: int, *, headings: bool = True, entry: bool = True, **options: Any) -> None:
+    """Add a table with an actual value and a setpoint in each row."""
+    actual, setpoint = ("", "") if headings else ("Actual", "Setpoint")
+    if headings:
+        with row():
+            for heading in ("Loop", "Actual", "Setpoint"):
+                text(heading)
+    with grid(3):
+        for n in range(rows):
+            text(f"Loop {n}")
+            numeric_display(actual, tag="A", **options)
+            if entry:
+                numeric_entry(setpoint, tag="A", limits=(0, 100), **options)
+            else:
+                numeric_display(setpoint, tag="A", **options)
+
+
+def _readings(rows: int, **options: Any) -> None:
+    with grid(3):
+        for n in range(3 * rows):
+            numeric_display(f"Tank {n}", tag="A", **options)
+
+
+@pytest.mark.parametrize("size", [PANEL_EA3_4IN, PANEL_4IN])
+def test_labels_in_place_of_headings_make_room_for_a_row(size: PanelSize) -> None:
+    (warning,) = warned(partial(_loops, 3), size=size)
+    assert " needs 196 pixels of height and has 164. " in warning
+    assert warning.endswith(
+        "Remove 32 pixels. Only 2 of its 3 rows fit. You can put the others on another screen. Or remove the "
+        "headings above it and pass each heading as the label of its objects, and they fit."
+    )
+    assert warned(partial(_loops, 3, headings=False), size=size) == []
+    assert warned(partial(_loops, 2), size=size) == []
+
+
+@pytest.mark.parametrize("size", PANELS)
+def test_who_follows_the_advice_for_a_full_grid_gets_no_warning(size: str) -> None:
+    seen = set()
+    for rows, entry, headings, height in product(
+        range(2, 10), (True, False), (True, False), (None, 60, 90)
+    ):
+        options = {} if height is None else {"height": height}
+        table = partial(_loops, entry=entry, **options)
+        found = warned(partial(table, rows, headings=headings), size=PANELS[size])
+        for full in [each for each in found if " grid " in each]:
+            if found := re.search(r"Only (\d+) of its \d+ rows? fits?\.", full):
+                seen.add("rows")
+                fewer = partial(table, int(found[1]), headings=headings)
+                assert not any(" of height" in t for t in warned(fewer, size=PANELS[size]))
+            if "remove the headings" in full:
+                seen.add("headings")
+                assert warned(partial(table, rows, headings=False), size=PANELS[size]) == []
+            if found := re.search(r"pass height=(\d+)", full):
+                seen.add("height")
+                lower = partial(_loops, rows, headings=headings, entry=entry, height=int(found[1]))
+                assert warned(lower, size=PANELS[size]) == []
+    assert "rows" in seen
+
+
+@pytest.mark.parametrize("size", [PANEL_EA3_4IN, PANEL_4IN, PANEL_EA3_6IN, PANEL_7IN])
+def test_a_smaller_font_and_grow_make_room_for_a_row(size: PanelSize) -> None:
+    advised = 0
+    for rows in range(3, 10):
+        for warning in warned(partial(_readings, rows), size=size):
+            if found := re.search(
+                r'style=Style\(font=Font\("Arial", (\d+), bold=True\)\)', warning
+            ):
+                advised += 1
+                style = Style(font=Font("Arial", int(found[1]), bold=True))
+                assert warned(partial(_readings, rows, grow=1, style=style), size=size) == []
+                assert said(partial(_readings, rows, grow=1), size)[0].errors
+    assert advised
+
+
+def test_a_smaller_height_makes_room_only_above_the_size_of_a_finger() -> None:
+    def fill(add: Any, height: int) -> None:
+        with grid(3):
+            for _ in range(9):
+                add("Go", height=height)
+
+    reading, press = partial(numeric_display, tag="A"), partial(button, tag="Bit")
+    (warning,) = warned(partial(fill, reading, 70), size=PANEL_EA3_4IN)
+    assert warning.endswith("Or pass height=60 to each numeric_display in it, and they fit.")
+    assert warned(partial(fill, reading, 60), size=PANEL_EA3_4IN) == []
+
+    def four(height: int) -> None:
+        with grid(3):
+            for _ in range(12):
+                press("Go", height=height)
+
+    assert not any("pass height=" in each for each in warned(partial(four, 70), size=PANEL_EA3_4IN))
+
+
+@pytest.mark.parametrize("size", [PANEL_EA3_4IN, PANEL_4IN, PANEL_EA9_6IN, PANEL_7IN])
+@pytest.mark.parametrize("others", [1, 2])
+def test_a_smaller_height_is_only_for_the_objects_that_are_higher(
+    size: PanelSize, others: int
+) -> None:
+    def fill(height: int) -> None:
+        button("Big", tag="Bit", height=height)
+        for n in range(others):
+            button(f"S{n}", tag="Bit")
+
+    advised = set()
+    for height in range(60, size.height, 10):
+        for warning in warned(partial(fill, height), size=size):
+            if found := re.search(
+                r"Or lower each height= above (\d+) to \1 \(button\), and", warning
+            ):
+                advised.add(int(found[1]))
+                assert warned(partial(fill, int(found[1])), size=size) == []
+    # On the panel of 6 inches, two buttons leave 28 pixels for the third one.
+    assert len(advised) == (0 if size is PANEL_EA9_6IN and others == 2 else 1)
+
+
+def test_labels_in_place_of_headings_leave_room_for_a_finger() -> None:
+    def fill(height: int, *, labels: bool) -> None:
+        names = ("A", "B", "C")
+        if not labels:
+            with row():
+                for name in names:
+                    text(name)
+        with grid(3):
+            for n in range(9):
+                label = names[n % 3] if labels else ""
+                if n == 1:
+                    button("Go", tag="Bit", height=height, label=label or None)
+                else:
+                    numeric_display(label, tag="A")
+
+    # The label takes 21 pixels of the button.
+    for height in range(50, 90, 5):
+        advised = any(
+            "Or remove the headings" in each
+            for each in warned(partial(fill, height, labels=False), size=PANEL_EA3_4IN)
+        )
+        assert not advised or warned(partial(fill, height, labels=True), size=PANEL_EA3_4IN) == []
+
+
+def test_the_advice_joins_the_names_of_three_functions() -> None:
+    def fill(height: int) -> None:
+        button("A", tag="Bit", height=height)
+        lamp("B", tag="Bit", height=height)
+        numeric_display("C", tag="A", height=height)
+
+    (warning,) = warned(partial(fill, 90), size=PANEL_EA3_4IN)
+    assert "to each button, lamp and numeric_display in it, and they fit." in warning
+
+
+def test_the_search_for_a_height_builds_the_screen_a_few_times(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fill() -> None:
+        with grid(5):
+            for _ in range(40):
+                button("Go", tag="Bit", height=200)
+
+    built, result = [], _advice._result  # noqa: SLF001
+    monkeypatch.setattr(_advice, "_result", lambda *args: built.append(1) or result(*args))
+    (warning,) = warned(fill, size=PANEL_15IN)
+    assert "Or pass height=" in warning
+    assert len(built) < 30
+
+
+def test_an_advice_keeps_the_letters_italic() -> None:
+    style = Style(font=Font("Arial", 40, bold=True, italic=True))
+    errors = said(partial(numeric_display, "", tag="A", height=40, style=style), PANEL_7IN)[
+        0
+    ].errors
+    assert re.search(r'Font\("Arial", \d+, bold=True, italic=True\) fits', errors[0])
+
+
+@pytest.mark.parametrize("size", [PANEL_EA3_4IN, PANEL_4IN, PANEL_7IN])
+@pytest.mark.parametrize("label", ["", "Tank"])
+def test_a_smaller_font_for_a_number_that_is_too_high_fits(size: PanelSize, label: str) -> None:
+    fonts = set()
+    for height in range(20, 80):
+        fill = partial(numeric_display, label, tag="A", height=height)
+        errors = said(fill, size)[0].errors
+        if not errors:
+            continue
+        assert "Make it at least " in errors[0]
+        if found := re.search(r'Font\("Arial", (\d+), bold=True\) fits\.', errors[0]):
+            fonts.add(int(found[1]))
+            font = Font("Arial", int(found[1]), bold=True)
+            assert said(partial(fill, style=Style(font=font)), size)[0].errors == ()
+            whole = replace(PLANT_LIGHT, value_font=font)
+            with panel(size, tags=TAGS, theme=whole), screen(1, "Test"):
+                fill()
+    assert fonts and min(fonts) >= 12

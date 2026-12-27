@@ -32,7 +32,7 @@ import inspect
 import sys
 import warnings
 from collections import Counter
-from collections.abc import Callable, Collection, Container, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from types import FrameType
@@ -58,7 +58,6 @@ from ._layout import (
     name_of,
     one_line,
     window_size,
-    with_grow,
 )
 from ._panels import PANEL_7IN, PanelSize
 from ._rect import Rect
@@ -124,6 +123,11 @@ class _Open:
 
 
 _STACK: ContextVar[tuple[_Open, ...]] = ContextVar("pycmore_layout", default=())
+gives_advice: ContextVar[bool] = ContextVar("pycmore_gives_advice", default=True)
+"""Whether a panel builds its screens again to find a change after which everything fits.
+
+`pycmore.ea9._script` turns this off, because it builds each screen several times and only counts the warnings.
+"""
 
 
 def line_of(frame: FrameType) -> str:
@@ -427,11 +431,17 @@ class PanelBlock(_Block):
             problems = [*self._lost(ended), *found]
             if ended:
                 problems += ended.problems
-            if not problems:
+            if not problems and gives_advice.get():
                 # `advise_grow` builds screens again, and that asks for the size and the theme of the open panel.
                 token = _STACK.set((self._open,))
                 try:
                     self._warnings[:] = advise_grow(self._open.layouts, self._warnings, self._more)
+                    # This module needs `_calls`, which imports this one.
+                    from ._advice import advise_smaller
+
+                    self._warnings[:] = advise_smaller(
+                        self._open.layouts, self._warnings, self._more
+                    )
                 finally:
                     _STACK.reset(token)
             try:
@@ -586,20 +596,20 @@ class ScreenBlock(_Block):
             top = 0
         before = tuple(problems)
 
-        def again(growing: Container[int]) -> tuple[Any, list[str], list[Warned]]:
+        def again(change: Callable[[Box], Box]) -> tuple[Any, list[str], list[Warned]]:
             placed, found, warned = arrange(
-                with_grow(box, growing),
+                change(box),
                 Rect(0, top, size.width, size.height - top),
                 touch=size.touch,
                 reserved=self.reserved,
                 micro=size.micro,
                 finished=finished,
-                bar=(with_grow(bar, growing), Rect(0, 0, size.width, top)) if top else None,
+                bar=(change(bar), Rect(0, 0, size.width, top)) if top else None,
             )
             problems = [*before, *found]
             return self.build(placed, size, problems, warned), problems, warned
 
-        built, problems, warned = again(())
+        built, problems, warned = again(lambda tree: tree)
         objects = (*(leaves(bar) if top else ()), *leaves(box))
         self._panel.layouts.append(Layout(self.number, objects, tuple(warned), again))
         title = f' "{one_line(self.title)}"' if self.title else ""

@@ -6,6 +6,7 @@ widths can be one pixel too large, if a comment does not say more.
 
 from __future__ import annotations
 
+import re
 import warnings
 from collections.abc import Callable
 from dataclasses import replace
@@ -202,14 +203,14 @@ def test_a_number_that_the_frame_3d2_cuts_off_is_an_error() -> None:
     (problem,) = size_errors(numeric_display, Frame.THREE_D_2, BOLD_22, height=76)
 
     assert "leave 21 pixels of height for the number, which needs 27." in problem
-    thinner = ", or choose a frame that takes less room, such as 'simple'."
-    assert problem.endswith(f"Make it at least 82 pixels high{thinner}")
+    thinner = ", or choose a frame that takes less room, such as 'simple'"
+    assert f"Make it at least 82 pixels high{thinner}, or use a smaller font." in problem
 
     (wide,) = size_errors(numeric_display, Frame.THREE_D_2, BOLD_22, height=90, width=60)
-    assert wide.endswith(f" pixels wide{thinner}")
+    assert wide.endswith(f" pixels wide{thinner}.")
     # The frame `simple` hardly takes any room.
     (problem,) = size_errors(numeric_display, Frame.SIMPLE, BOLD_22, height=40)
-    assert problem.endswith(" pixels high.")
+    assert re.search(r"Make it at least \d+ pixels high, or use a smaller font\.", problem)
 
 
 @pytest.mark.parametrize(

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import colorsys
+
 # Red, green and blue of each color, in the order of the color numbers 0 to 127.
 PALETTE: tuple[str, ...] = tuple(
     (
@@ -38,3 +40,15 @@ def contrast(first: int, second: int) -> float:
     """Return the contrast ratio of two color numbers, from 1 to 21."""
     low, high = sorted((_luminance(first), _luminance(second)))
     return (high + 0.05) / (low + 0.05)
+
+
+def hue(color: int | None) -> str | None:
+    """Return the name of a strong color of the palette, or None for a gray or a pale one, and for no color."""
+    if color is None or color >= len(PALETTE):
+        return None
+    red, green, blue = (int(PALETTE[color][at : at + 2], 16) / 255 for at in (0, 2, 4))
+    angle, saturation, _ = colorsys.rgb_to_hsv(red, green, blue)
+    if saturation < 0.5:
+        return None
+    ends = ((0.04, "red"), (0.19, "yellow"), (0.45, "green"), (0.75, "blue"), (0.94, "purple"))
+    return next((name for end, name in ends if angle < end), "red")

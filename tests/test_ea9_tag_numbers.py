@@ -6,6 +6,7 @@ show what C-more does with such a number.
 
 from __future__ import annotations
 
+import ast
 import re
 import warnings
 from collections.abc import Callable
@@ -869,8 +870,67 @@ def test_too_few_digits_for_the_type_warn(
     more = f"digits={most}" if options == "digits" else f'"total_digits": {most} in settings'
     if add is numeric_entry:
         more += " or limits="
-    assert warning.endswith(f"Pass {more}, or make sure that the PLC never has a number a{above}.")
+    if add is numeric_entry or digits == decimals:
+        assert warning.endswith(
+            f"Pass {more}, or make sure that the PLC never has a number a{above}."
+        )
+    else:
+        start, _, promise = warning.rpartition(" pass limits=")
+        assert start.endswith(f"Pass {more}, or, if the PLC never has a number a{above},")
+        limits = ast.literal_eval(promise.removesuffix(" too."))
+        assert (
+            said(partial(add, "N", tag=tag, decimals=decimals, limits=limits, **call(digits))) == ()
+        )
     assert said(partial(add, "N", tag=tag, decimals=decimals, **call(most))) == ()
+
+
+@pytest.mark.parametrize(
+    ("options", "problem"),
+    [
+        ({"digits": 3, "limits": (0, 999)}, None),
+        ({"digits": 3, "limits": (-999, 999)}, None),
+        ({"digits": 3, "limits": (0, 99.9), "decimals": 1}, None),
+        ({"limits": (0, 999)}, None),
+        ({"digits": 3, "limits": (0, 1000)}, "digits is 3. The limits need 4 digits."),
+        ({"digits": 3, "limits": (-1000, 0)}, "digits is 3. The limits need 4 digits."),
+        (
+            {"digits": 3, "limits": (0, 100), "decimals": 1},
+            "digits is 3. The limits need 4 digits.",
+        ),
+        ({"limits": (0, 1000), "decimals": 2}, "The limits need 6 digits. The tag 'Level'"),
+        ({"limits": (9, 1)}, "Pass (lowest, highest), two numbers with the lowest first."),
+        ({"limits": 9}, "Pass (lowest, highest), two numbers with the lowest first."),
+    ],
+)
+def test_the_limits_of_a_display_are_a_promise(
+    options: dict[str, Any], problem: str | None
+) -> None:
+    def fill() -> None:
+        with panel(PANEL_10IN, tags=TAGS), screen(1, "Test"):
+            numeric_display("N", tag="Level", **options)
+
+    problems, found = report(fill)
+    assert found == ()
+    if problem is None:
+        assert problems == ()
+    else:
+        assert problem in "".join(problems)
+
+
+def test_no_limits_are_offered_if_a_tag_sets_the_point() -> None:
+    settings = {"use_decimal_point_tag": True, "decimal_point_tag": "Word"}
+    call = partial(numeric_display, "N", tag="Level", digits=3, decimals=1, settings=settings)
+    (warning,) = said(call)
+    assert "make sure that the PLC never has a number" in warning and "limits=" not in warning
+
+
+def test_c_more_does_not_get_the_limits_of_a_display() -> None:
+    def written(**options: Any) -> tuple[object, ...]:
+        with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Test"):
+            numeric_display("N", tag="Level", digits=5, **options)
+        return hmi.screens[0].objects
+
+    assert written() == written(limits=(0, 99999))
 
 
 def written_later(call: Fill) -> tuple[str, ...]:

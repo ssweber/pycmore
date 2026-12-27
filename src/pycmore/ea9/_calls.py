@@ -21,7 +21,7 @@ from typing import Any, Generic, NamedTuple, TypedDict, TypeVar, cast
 
 from ..tags import Tag
 from . import _blocks
-from ._arguments import Faults, replacement, unknown_problems
+from ._arguments import OFF_NAMES, Faults, off_problem, replacement, unknown_problems
 from ._checks import PanelTags, comparison_problems, tag_problems, with_bit_values
 from ._draw import drawn_frame, frame_growth
 from ._fonts import Font, panel_fonts
@@ -254,8 +254,15 @@ def _without_faults(
     if not (missing or unknown or twice or extra):
         return args, options
     faults, accepted = Faults(), _accepted(function, {*given, *options})
-    codes = {name: replacement(name, accepted) for name in unknown}
+    # A button has on= and no off=, because its first argument is that text.
+    takes_off = "on" in own and "off" not in own
+    offs = [name for name in unknown if takes_off and name in OFF_NAMES]
+    on = options.get("on", given.get("text"))
+    faults.problems += [off_problem(function, name, options[name], on) for name in offs]
+    codes = {name: replacement(name, accepted) for name in unknown if name not in offs}
     advised = {code.partition("=")[0] for code in codes.values() if code}
+    if offs:
+        advised.add("text")
     arguments = {name: kind.arguments for name, kind in KINDS.items()}
     faults.problems += unknown_problems(function, codes, arguments, _listing(function))
     for name in twice:
@@ -932,10 +939,7 @@ class Call:
             bar = SMALL_LABEL_BAR if _blocks.is_small() or in_title_bar else LABEL_BAR
             height = max(height - bar, rows * TOUCH)
         checked_inside = styled.PRESSABLE and styled.PRESSED_INSIDE
-        # The sides of a frame are thinner on a C-more Micro. A type such as a picture has no frame to replace.
-        frame = drawn_frame(styled.shown_frame(), micro=_blocks.is_micro())
-        framed = styled if frame == styled.shown_frame() else replace(styled, frame=frame)
-        pressed = partial(_pressed, framed)
+        pressed = inside_of(styled)
         if height is not None:
             height = styled.standard_height(height, project)
             if self._no_label and checked_inside and not in_title_bar:
@@ -1291,6 +1295,14 @@ def _pressed(obj: StyledObject, width: int, height: int) -> tuple[int, int]:
     """Return the size that *obj* leaves for its buttons if it is *width* x *height* pixels."""
     box = obj.pressed_box(Rect(0, 0, width, height))
     return box.width, box.height
+
+
+def inside_of(styled: StyledObject) -> Callable[[int, int], tuple[int, int]]:
+    """Return the function that `Leaf.inside` describes, for the object *styled* on the open panel."""
+    # The sides of a frame are thinner on a C-more Micro. A type such as a picture has no frame to replace.
+    frame = drawn_frame(styled.shown_frame(), micro=_blocks.is_micro())
+    framed = styled if frame == styled.shown_frame() else replace(styled, frame=frame)
+    return partial(_pressed, framed)
 
 
 def _fault(

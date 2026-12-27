@@ -119,6 +119,7 @@ from .project import (
     checked,
     devices_and_tag_names,
     extra_refusals,
+    file_path,
     panel_contents,
 )
 from .project import _base as ea9_base
@@ -944,8 +945,8 @@ def write_micro(
     file, and the old file stays as it was.
 
     Raises:
-        TypeError: An item of *screens* is not a `Screen`, an item of *tags* is not a `Tag`, an item of
-            *messages* is not a `MicroMessage`, or an item of *alarms* is not a `MicroAlarm`.
+        TypeError: *path* is not a path, an item of *screens* is not a `Screen`, an item of *tags* is not a `Tag`, an
+            item of *messages* is not a `MicroMessage`, or an item of *alarms* is not a `MicroAlarm`.
         ValueError: A screen has no panel, the screens are for different panels or
             for a panel that pycmore does not write for, or the project is not valid. Each line of the
             message names one problem, with its screen and object, its tag or its PLC. Or *workspace* is no `.mgp`
@@ -954,7 +955,7 @@ def write_micro(
             it does not hold them as they were passed.
         OSError: The file cannot be written.
     """
-    path = Path(path)
+    path = file_path("write_micro", path, screens, ".mgp")
     if path.suffix.lower() != ".mgp":
         raise ValueError(f"{path.name!r} does not end in .mgp. EA1-PGM opens no other name.")
     alarms = all_alarms(alarms)

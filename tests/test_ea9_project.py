@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from pycmore import screens
 from pycmore.ea9 import project
 from pycmore.ea9._blocks import LayoutWarning
 from pycmore.ea9._container import V6_52, V6_80, Container, parse_container, version_text
@@ -74,6 +75,7 @@ from pycmore.ea9.objects import (
 from pycmore.ea9.project import write_ea9
 from pycmore.live._jet import JetDatabase, JetError
 from pycmore.live._project import CLICK_PROTOCOL, DATA_TYPES
+from pycmore.screens import panel, write_micro
 from pycmore.tags import INTERNAL_DEVICE, Cells, Device, Tag, TagDataType
 
 from .ea9_bytes import build
@@ -1006,6 +1008,21 @@ def test_an_item_of_another_type_is_refused(tmp_path: Path, screens: Any, tags: 
 def test_another_file_name_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="does not end in .eap9"):
         write_ea9(tmp_path / "a.cmpv", _screens(NOTE), [])
+
+
+@pytest.mark.parametrize(("write", "suffix"), [(write_ea9, "eap9"), (write_micro, "mgp")])
+def test_the_screens_before_the_path_say_the_right_order(write: Any, suffix: str) -> None:
+    with panel(PANEL_7IN) as hmi, screens.screen(1, "Main"):
+        pass
+    for second in (f"drinks.{suffix}", Path(f"drinks.{suffix}")):
+        with pytest.raises(TypeError) as caught:
+            write(hmi, second)
+        assert str(caught.value) == (
+            f"The first argument of {write.__name__} is not a path. Pass the path of the file first and then the "
+            f'screens, as in {write.__name__}("drinks.{suffix}", hmi).'
+        )
+    with pytest.raises(TypeError, match=rf'as in {write.__name__}\("line\.{suffix}", hmi\)\.$'):
+        write(hmi.screens, [])
 
 
 def test_a_tag_with_too_many_uses_is_refused(

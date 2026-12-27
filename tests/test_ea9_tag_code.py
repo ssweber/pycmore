@@ -191,7 +191,7 @@ def test_the_new_file_has_the_plcs_of_the_old_project(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", LayoutWarning)
         exec(script.text, {})
-    new = read(f"old new{suffix}")
+    new = read(f"old tidy{suffix}")
     assert new.tags == {name: tag for name, tag in old.tags.items() if name != "SPARE"}
     assert _numbers(new) == _numbers(old) and len(_numbers(old)) == 3
     assert {tag._origin.cells for tag in new.tags.values() if tag._origin} <= {
@@ -207,7 +207,7 @@ def test_the_new_file_has_the_plcs_of_the_old_project(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", LayoutWarning)
         exec(code, {})
-    assert read(f"old new{suffix}").tags == old.tags
+    assert read(f"old tidy{suffix}").tags == old.tags
 
 
 def _numbers(project: ScreenProject) -> dict[str, int]:
