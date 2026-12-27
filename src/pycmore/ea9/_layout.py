@@ -693,11 +693,14 @@ def _split(found: _Found) -> list[_Found]:
     ]
 
 
-def _overlap_advice(lower: _Found, upper: _Found, first: Node, *, covers: bool) -> str:
+def _overlap_advice(
+    lower: _Found, upper: _Found, first: Node, *, covers: bool, stack: _Found | None = None
+) -> str:
     """Return what to do about two objects that overlap.
 
     The advice never leads to a shape or a group over a control. *first* is the object that the
     message names first. *covers* says that *upper* is a shape or a group that hides *lower*.
+    *stack* is the stack of the shape: that of *upper* with *covers*, and otherwise that of *lower*.
     """
     shape = upper if covers else lower
     # A text from `Leaf.areas` must not lie behind another object. So the advice to put it there would only
@@ -705,11 +708,28 @@ def _overlap_advice(lower: _Found, upper: _Found, first: Node, *, covers: bool) 
     if shape.part != "panel" and _is_shape(shape) and not getattr(shape.node, "areas", None):
         assert isinstance(shape.node, Leaf)
         kind = shape.node.kind
-        steps = [] if _is_background(shape) else [f"place the {kind} itself with at="]
-        if covers:
-            steps.append(f"call {kind}() first")
-        if covers and upper.tops != lower.tops:
-            steps.append("remove on_top=True")
+        if stack is not None:
+            assert isinstance(stack.node, Box)
+            if stack.node.children[-1] is not shape.node:
+                # Outside the stack, the shape would lie behind objects that it must cover.
+                return "Move one of them."
+            # In a stack, at= is an error. The shape was the lowest object of the stack, so it must stay
+            # behind the others.
+            steps = [
+                f"take the {kind} out of its stack",
+                "place it with at=",
+                f"call {kind}() first",
+            ]
+            # An on_top=True of the stack itself does not count for a shape outside it.
+            tops = stack.tops[:-1] if stack.node.options.on_top is True else stack.tops
+            if covers and tops > lower.tops:
+                steps.append("remove on_top=True")
+        else:
+            steps = [] if _is_background(shape) else [f"place the {kind} itself with at="]
+            if covers:
+                steps.append(f"call {kind}() first")
+            if covers and upper.tops != lower.tops:
+                steps.append("remove on_top=True")
         *some, last = steps
         listed = f"{', '.join(some)} and {last}" if some else last
         return f"Move one of them. Or {listed}, so that the {kind} lies behind."
@@ -1692,10 +1712,12 @@ class _Solver:
             first, second = later.node, earlier.node
             if first.options.at is None and second.options.at is not None:
                 first, second = second, first
+            position = self.stacks.get(id((upper if covers else lower).node))
+            stack = None if position is None else self.found[position]
             self.overlap(
                 first,
                 f"overlaps {name_of(second)} by {size}. "
-                f"{_overlap_advice(lower, upper, first, covers=covers)}",
+                f"{_overlap_advice(lower, upper, first, covers=covers, stack=stack)}",
             )
         for group in joined(shared):
             found = sorted((leaves[each][0] for each in group), key=lambda each: places[id(each)])

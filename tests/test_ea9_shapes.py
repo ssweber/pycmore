@@ -33,6 +33,7 @@ from pycmore.ea9.build import (
     panel,
     row,
     screen,
+    stack,
     text,
     when,
 )
@@ -45,7 +46,7 @@ from pycmore.ea9.kinds.shapes import (
     Rectangle,
     RectangleStyle,
 )
-from pycmore.ea9.objects import Caption, Screen, StaticText, Visibility
+from pycmore.ea9.objects import Caption, PushButton, Screen, StaticText, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import Colors
@@ -543,6 +544,66 @@ def test_no_shape_covers_a_control(first: Any, second: Any, advice: str) -> None
 
     (problem,) = warnings_of(fill)
     assert problem.endswith(f" pixels. {advice}")
+
+
+def _go() -> None:
+    button("Go", tag="Go", at=(20, 20, 100, 80))
+
+
+def _stacked_box(**options: Any) -> None:
+    with stack(at=(0, 0, 200, 200), **options):
+        box()
+
+
+def _stacked_box_in_a_column_on_top() -> None:
+    with column(at=(0, 0, 200, 200), on_top=True), stack(grow=1):
+        box()
+
+
+OUT = "take the box out of its stack, place it with at="
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "advice"),
+    [
+        (_stacked_box, _go, f"{OUT} and call box() first"),
+        (_go, _stacked_box, f"{OUT} and call box() first"),
+        (_go, lambda: _stacked_box(on_top=True), f"{OUT} and call box() first"),
+        (
+            _go,
+            _stacked_box_in_a_column_on_top,
+            f"{OUT}, call box() first and remove on_top=True",
+        ),
+    ],
+)
+def test_the_advice_for_a_shape_in_a_stack_works(first: Any, second: Any, advice: str) -> None:
+    """A stack refuses ``at=`` for its objects, so the shape must leave it."""
+
+    def fill() -> None:
+        first()
+        second()
+
+    def followed() -> None:
+        box(at=(0, 0, 200, 200))
+        _go()
+
+    (problem,) = warnings_of(fill)
+    assert problem.endswith(f"Move one of them. Or {advice}, so that the box lies behind.")
+    assert warnings_of(followed) == ()
+    assert [type(obj) for obj in shapes(followed)] == [Rectangle, PushButton]
+
+
+def test_a_shape_above_another_object_of_its_stack_stays_there() -> None:
+    """Outside the stack, the circle would lie behind the lamp that it covers."""
+
+    def fill() -> None:
+        with stack(at=(0, 0, 200, 200)):
+            circle(visible="Fault")
+            lamp("Run", tag="Run")
+        button("Go", tag="Go", at=(20, 20, 100, 80))
+
+    (problem,) = (found for found in warnings_of(fill) if "overlaps circle" in found)
+    assert problem.endswith(" pixels. Move one of them.")
 
 
 def test_a_shape_that_leaves_its_group_with_on_top_covers_nothing() -> None:
