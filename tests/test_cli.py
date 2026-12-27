@@ -154,7 +154,7 @@ def test_read_project_shows_user_tags_in_export_order_and_skips_what_it_cannot_w
         "Speed SP",
         "Bit of word",
     ]
-    assert p.tags["Bit of word"].address == "DS9/3"
+    assert p.tags["Bit of word"].address == "DS9/03"
     assert p.tags["Ctr Done"] == Tag("Ctr Done", TagDataType.DISCRETE, "CT5", Device("click"))
     assert p.tags["Recipe Name"] == Tag("Recipe Name", TagDataType.ASCII_STRING, data_count=12)
     assert "SYS Run" not in p.tags
@@ -587,11 +587,12 @@ def test_an_address_with_a_line_break_is_not_a_click_address() -> None:
     assert check_address(tag) == ("the address 'C1\\n' is not a CLICK address such as C100 or DS5")
 
 
-@pytest.mark.parametrize("address", ["DS9/3", "T4.2", "T4.2/12"])
+@pytest.mark.parametrize("address", ["DS9/03", "T4.2", "T4.2/12"])
 def test_a_tag_on_a_bit_can_only_change_in_cmore(address: str) -> None:
     tag = Tag("Bit of word", TagDataType.DISCRETE, address, Device("click"))
     assert check_address(tag) == (
-        f"{address} is a bit or a part of an address. pycmore cannot write a tag there. Change the tag in C-more"
+        f"{address} is a bit or a part of an address. pycmore cannot write a tag there. If the project has the tag, "
+        "write its address as pycmore pull shows it. Otherwise add or change the tag in C-more"
     )
 
 
@@ -1571,6 +1572,36 @@ def test_push_refuses_invalid_records_and_writes_nothing(run: Run) -> None:
     code, result = run("push", str(run.workspace))
     assert (code, result["error"]["code"]) == (EXIT_REFUSED, "invalid")
     assert run.db.writes == []
+
+
+def test_diff_shows_the_other_changes_beside_a_record_that_push_refuses(run: Run) -> None:
+    run("pull", str(run.workspace))
+    bad = Tag("Bad", TagDataType.DISCRETE, "Q1", Device("click"))
+    run.edit(tags=[bad, SYNC_TAGS[0]])
+    code, result = run("diff", str(run.workspace))
+    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "invalid")
+    assert [each["key"] for each in result["changes"]] == ["Bad", SYNC_TAGS[0].tag_name]
+    assert result["counts"]["tags"]["add"] == 2
+    assert [each.split(":")[0] for each in result["error"]["details"]] == ["Tag 'Bad'"]
+    assert (result["changed_in_cmore"], result["push_refusal"]) == ([], None)
+    assert result["push_counts_uses"] is False
+
+
+def test_diff_says_that_the_project_changed_also_beside_an_invalid_record(run: Run) -> None:
+    ws = str(run.workspace)
+    run("pull", ws)
+    run.edit(tags=[Tag("Bad", TagDataType.DISCRETE, "Q1", Device("click"))])
+    _changed_in_cmore(run)
+    code, result = run("diff", ws)
+    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "invalid")
+    assert result["changed_in_cmore"] == ["messages"]
+    assert result["push_refusal"]["code"] == "changed_since_pull"
+    out = io.StringIO()
+    env = Env(system=lambda: run.system, database=run.db, out=out, step_times=FAST)
+    assert main(["diff", ws], env) == EXIT_REFUSED
+    parts = ("+ tag Bad", "messages changed since the pull", "Tag 'Bad'")
+    places = [out.getvalue().index(part) for part in parts]
+    assert places == sorted(places)
 
 
 def test_push_names_the_field_and_the_range_of_a_message_that_cmore_refuses(run: Run) -> None:

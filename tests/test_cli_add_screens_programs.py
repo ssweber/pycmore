@@ -28,6 +28,7 @@ from pycmore.live._win32 import Control
 from pycmore.live._workspace import read_workspace
 from pycmore.tags import CLICK_PROTOCOL, Device, Tag, TagDataType, read_tags_csv, write_tags_csv
 from tests.live_fakes import _message, _tag
+from tests.plc_addresses import ADDRESSES
 from tests.test_cli_add_screens import DRINKS, picture, write_screens
 from tests.test_cli_programs import Program, ProgramSystem
 
@@ -44,6 +45,8 @@ def plc_row(number: int, name: str, protocol: int, ip: str = "", **more: Any) ->
 DEVICES = [plc_row(1, "<INTERNAL>", 0), plc_row(2, "DEV001", CLICK_PROTOCOL)]
 WITH_PACK = [*DEVICES, plc_row(3, "PACK", PACK, "192.0.2.10")]
 COUNT = _tag(20, 3, "COUNT", 1, "S16", "000001")
+# A driver for which pycmore has no rules, so `push` cannot add its tags.
+WITH_LOGIX = [*DEVICES, plc_row(3, "PACK", 409, "192.0.2.10")]
 RUN_ROW = _tag(1, 2, "RUN CMD", 0, "C", "1")
 
 
@@ -161,6 +164,14 @@ def pack(request: pytest.FixtureRequest, tmp_path: Path) -> Bench:
     return Bench(tmp_path, request.param, change)
 
 
+@pytest.fixture
+def logix(pack: Bench) -> Bench:
+    """The project of `pack`, in which `PACK` is a PLC that pycmore has no rules for."""
+    pack.db.tables["Device"] = [dict(row) for row in WITH_LOGIX]
+    pack.pull()
+    return pack
+
+
 def test_a_tag_and_the_next_steps(bench: Bench) -> None:
     result, _ = bench.add(File([RUN_ROW, _tag(2, 2, "NEW", 0, "C", "9")]))
     assert result["counts"]["tags"] == {"add": 1, "waiting": 0, "unchanged": 1, "conflicts": 0}
@@ -246,14 +257,62 @@ def test_a_tag_of_another_plc_that_the_project_has(pack: Bench) -> None:
     assert result["counts"]["tags"] == {"add": 1, "waiting": 0, "unchanged": 1, "conflicts": 0}
 
 
-def test_a_tag_of_another_plc_that_the_project_lacks(pack: Bench) -> None:
+def test_push_adds_a_tag_of_a_productivity(pack: Bench) -> None:
     new = _tag(21, 3, "TOTAL", 1, "S16", "000002")
+    assert pack.add(File([COUNT, new], WITH_PACK))[0]["written"]
+    pack.push()
+    assert pack.add(File([COUNT, new], WITH_PACK))[0]["ready"]
+
+
+@pytest.mark.parametrize("protocol", ADDRESSES)
+def test_add_screens_can_run_again_before_and_after_a_push(pack: Bench, protocol: int) -> None:
+    """The tags are in the cells that C-more stores, with a bit or a part."""
+    devices = [*DEVICES, plc_row(3, "PACK", protocol, "192.0.2.10")]
+    pack.db.tables["Device"] = [dict(row) for row in devices]
+    pack.db.tables["Tag"] = [row for row in pack.db.tables["Tag"] if row["DeviceID"] != 3]
+    pack.pull()
+    ours = [
+        _tag(
+            20 + n,
+            3,
+            f"T{n}",
+            list(T).index(row.data_type),
+            row.cells.memory,
+            row.cells.address,
+            count=2 if row.data_type == T.ASCII_STRING else 1,
+            Bit=row.cells.bit,
+            Flag=row.cells.flag,
+        )
+        for n, row in enumerate(ADDRESSES[protocol])
+    ]
+    counts = {"add": 0, "waiting": 0, "unchanged": 0, "conflicts": 0}
+    for step in ("add", "waiting", "unchanged"):
+        result, text = pack.add(File(ours, devices))
+        assert result["counts"]["tags"] == {**counts, step: len(ours)}, text
+        if step == "waiting":
+            pack.push()
+
+
+def test_a_tag_in_cells_that_push_does_not_write(pack: Bench) -> None:
+    """The text of these cells is `O0:0/03`. `push` would store `:0`, and the import would add a second tag."""
+    devices = [*DEVICES, plc_row(3, "PACK", 407, "192.0.2.10")]
+    pack.db.tables["Device"] = [dict(row) for row in devices]
+    pack.db.tables["Tag"] = [row for row in pack.db.tables["Tag"] if row["DeviceID"] != 3]
+    pack.pull()
+    result, _ = pack.add(File([_tag(20, 3, "OUT", 0, "O", "0:0", Bit=3)], devices))
+    (conflict,) = result["conflicts"]
+    assert conflict["reason"].endswith("pycmore cannot store its address as your file does")
+
+
+def test_a_tag_of_another_plc_that_the_project_lacks(logix: Bench) -> None:
+    pack, new = logix, _tag(21, 3, "TOTAL", 1, "S16", "000002")
     before = pack.tags_file.read_bytes()
-    result, _ = pack.add(File([COUNT, new], WITH_PACK))
+    result, _ = pack.add(File([COUNT, new], WITH_LOGIX))
     (conflict,) = result["conflicts"]
     assert conflict["code"] == "missing"
-    assert conflict["reason"].startswith(
-        "the project lacks it, and pycmore cannot add it: pycmore can add or change only a tag of a CLICK here"
+    assert conflict["reason"] == (
+        "the project lacks it, and pycmore cannot add or change a tag of the PLC 'PACK', because it does not know "
+        "the addresses of the protocol 409"
     )
     assert conflict["choices"] == [
         "Add the tag of your file in the Tag Name Database of C-more, with the device PACK. Then run "
@@ -262,21 +321,23 @@ def test_a_tag_of_another_plc_that_the_project_lacks(pack: Bench) -> None:
     assert pack.tags_file.read_bytes() == before
     pack.db.tables["Tag"].append({**new, "TagID": new["TagID"] + pack.editor.user_tag_ids.start})
     pack.pull()
-    assert pack.add(File([COUNT, new], WITH_PACK))[0]["ready"]
+    assert pack.add(File([COUNT, new], WITH_LOGIX))[0]["ready"]
 
 
-def test_a_tag_of_another_plc_with_another_address(pack: Bench) -> None:
-    result, text = pack.add(File([{**COUNT, "Address": "000009"}], WITH_PACK))
+def test_a_tag_of_another_plc_with_another_address(logix: Bench) -> None:
+    pack = logix
+    result, text = pack.add(File([{**COUNT, "Address": "000009"}], WITH_LOGIX))
     (conflict,) = result["conflicts"]
     assert (conflict["fields"], conflict["second_name"]) == (["address"], "COUNT(1)")
     keep, change, both = conflict["choices"]
     assert keep == (
         "Keep the project's tag: in your code, set address='S16000001'. "
-        f"Then write the {pack.editor.screens_suffix} file again."
+        f"Pass workspace={str(pack.workspace)!r} to {pack.editor.writer} and write the "
+        f"{pack.editor.screens_suffix} file again."
     )
     assert change.startswith("Change the project's tag: in C-more, give the tag the values of")
     assert both.startswith(
-        "Keep both tags: add your tag on the Productivity PACK in C-more, under a name that"
+        "Keep both tags: add your tag on the PLC PACK in C-more, under a name that"
     )
     assert "Nobody has tested" not in text
 
@@ -364,15 +425,10 @@ def test_a_click_with_the_number_of_another_plc(tmp_path: Path) -> None:
 
 
 def test_serial_clicks(bench: Bench) -> None:
-    """`push` adds the tag of a serial CLICK only in C-more Micro."""
     serial = [DEVICES[0], plc_row(2, "DEV001", 107, Port=1)]
     bench.db.tables["Device"] = serial
     bench.pull()
     result, _ = bench.add(File([RUN_ROW, _tag(2, 2, "NEW", 0, "C", "9")], serial))
-    if bench.editor == EA9:
-        (conflict,) = result["conflicts"]
-        assert conflict["choices"][0].startswith("Add the tag of your file in the Tag Name Data")
-        return
     assert result["written"]
     bench.push()
     assert bench.add(File([RUN_ROW, _tag(2, 2, "NEW", 0, "C", "9")], serial))[0]["ready"]
@@ -559,10 +615,11 @@ def test_a_screen_number_that_the_project_uses_is_the_first_step(bench: Bench) -
     assert result["notes"] == [note] and note in text
 
 
-def test_a_tag_that_only_an_import_can_add(pack: Bench) -> None:
+def test_a_tag_that_only_an_import_can_add(logix: Bench) -> None:
     """The heading says that pycmore cannot add the tags, and the text names both ways."""
     new = [_tag(20 + n, 3, f"N{n}", 1, "S16", f"00000{n}") for n in (4, 5, 6)]
-    result, text = pack.add(File([COUNT, *new], WITH_PACK))
+    pack = logix
+    result, text = pack.add(File([COUNT, *new], WITH_LOGIX))
     name = pack.file.name
     assert text.startswith(f"pycmore cannot add 3 tags of {name}, so pycmore wrote nothing.")
     assert "go wrong" not in text
@@ -573,7 +630,7 @@ def test_a_tag_that_only_an_import_can_add(pack: Bench) -> None:
     assert f"{way} your file names:\n    1. Save the project in C-more.\n    2. " in text
     # If something else goes wrong, an import is no way out.
     bad = {**COUNT, "Address": "000009"}
-    text = pack.add(File([bad, *new], WITH_PACK))[1]
+    text = pack.add(File([bad, *new], WITH_LOGIX))[1]
     assert f"1 tag of {name} would go wrong in an import and pycmore cannot add 3 tags of" in text
     assert way not in text
 

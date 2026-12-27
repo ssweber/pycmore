@@ -21,7 +21,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import NamedTuple
 
-from ._common import first_five, shown
+from ._common import first_five, shown, too_long
 from .tags import PRODUCTIVITY_KINDS, Cells, Device, Place, Tag, TagDataType
 
 T = TagDataType
@@ -134,6 +134,8 @@ def parse_address(text: str) -> Address:
         ValueError: C-more does not accept the address, or it is a bit that the address does not have. The message
             says why and does not end in a period.
     """
+    if why := too_long(text):
+        raise ValueError(why)
     spelled = text.strip().upper()
     if (match := _START.fullmatch(spelled)) is None:
         raise ValueError(f"{text!r} is not an address of a Productivity. {_type_advice(spelled)}")
@@ -233,7 +235,9 @@ def check_address(tag: Tag) -> str | None:
     try:
         found = parse_address(tag.address.replace("\t", ""))
     except ValueError as err:
-        return str(err)
+        # The messages have the dash of the Productivity Suite, and an import of C-more refuses it. A text in quotes
+        # is the user's.
+        return re.sub("('.*')|(?<=[A-Z0-9])-(?=[0-9])", lambda match: match[1] or "", str(err))
     if not _STORED.fullmatch(tag.address):
         return f"C-more does not read the address {tag.address!r}. Write {found}"
     memory = MEMORY[found.memory]
@@ -246,6 +250,17 @@ def check_address(tag: Tag) -> str | None:
         )
         return f"{what} is {' or '.join(types)}, not {TagDataType(tag.data_type).value}"
     return None
+
+
+def spelled(tag: Tag) -> str:
+    """Return the address of *tag* with two digits for the bit, as C-more exports it.
+
+    The other digits stay as they are, because C-more compares them as text.
+    """
+    if _stored(tag) is None or not (match := _STORED.fullmatch(tag.address)):
+        return tag.address
+    memory, address, bit = match.groups()
+    return f"{memory}{address}" + ("" if bit is None else f"/{int(bit):02}")
 
 
 def address_cells(tag: Tag) -> Cells:

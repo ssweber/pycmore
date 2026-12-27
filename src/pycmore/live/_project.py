@@ -7,10 +7,11 @@ tests/test_cli_live.py checks this. It compares every row of the device, tag, me
 event tables after a push with the rows after C-more 9.03 imports the same records. The rows
 are these:
 
-- An added tag gets the next `TagID` after the largest. Its `Ref` is 0, and its `Bit` and
-  `Flag` are 255. The statements split a CLICK address into its letters (`MemoryType`) and
-  the rest (`Address`), as the user wrote it. `X001` becomes `X` and `001`. `X1` becomes
-  `X` and `1`. An update keeps `TagID`, `Ref`, `Bit` and `Flag`.
+- An added tag gets the next `TagID` after the largest. Its `Ref` is 0. The statements split
+  a CLICK address into its letters (`MemoryType`) and the rest (`Address`), as the user wrote
+  it. `X001` becomes `X` and `001`. `X1` becomes `X` and `1`. `Bit` and `Flag` are 255.
+  `pycmore._addresses` has the rules for the other PLCs. An update keeps `TagID` and `Ref`, and
+  all four columns if the address and the PLC stay the same.
 - An added message fills `String1` to `String9`, with "" for an empty text, and leaves
   `String10` to `String32` null. Its `TextFontID` and `LogWriteTo` are 0.
 - An added event is one row each in `Alarm`, `AlarmEventTag` and `AlarmActionAlarm`.
@@ -40,6 +41,8 @@ finds no difference.
 
 tests/test_cli_micro_live.py compares the rows with those that EA1-PGM 4.51 imports. It names the
 differences: the import writes null for an empty text, and it can skip TagIDs.
+
+tests/test_plcs_live.py compares the rows of the tags of each kind of PLC, in the three programs.
 """
 
 from __future__ import annotations
@@ -47,12 +50,13 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
-from .._addresses import address_cells, check_address
+from .._addresses import PROTOCOLS, address_cells, address_text, check_address, spelled
 from .._common import LANGUAGE_COUNT, OPT_OUT, shown
+from .._plcs import digits_problem, micro_problem, modbus_by_number, to_check
 from ..colors import Color
 from ..events import (
     AlarmAction,
@@ -69,6 +73,7 @@ from ..tags import (
     ETHERNET_KINDS,
     FIRST_STATION,
     INTERNAL_DEVICE,
+    PRODUCTIVITY_KINDS,
     SERIAL_CLICK_PROTOCOL,
     SERIAL_KINDS,
     Cells,
@@ -101,8 +106,6 @@ NEW_ADDRESS: Mapping[str, str | int] = {
     "StationNumber": FIRST_STATION,
     "Addr": FIRST_STATION,
 }
-#: `Tag.Bit` and `Tag.Flag` of every tag that C-more's import wrote.
-NO_BIT = 255
 # The largest number that `DataCount`, `ArrayStart`, `ArrayEnd` and `Ref` of a tag can hold.
 MAX_SMALL_INT = 0x7FFF
 #: The section of the guide for an added event whose number is taken.
@@ -501,21 +504,6 @@ def cells_from_row(row: Mapping[str, Any]) -> Cells:
     )
 
 
-def address_text(cells: Cells) -> str:
-    """Return the address of *cells* in one text.
-
-    C-more exports a bit in another form for each driver, such as `V2010/03(03)` or `V10/03`. Its import
-    also takes `V2010/3` and `V10/3`, the form that this function writes. The number of a flag stands for a
-    part of a timer or counter, such as `DN`. No test has shown whether an import takes that number.
-    """
-    text = cells.memory + cells.address
-    if cells.flag != NO_BIT:
-        text += f".{cells.flag}"
-    if cells.bit != NO_BIT:
-        text += f"/{cells.bit}"
-    return text
-
-
 def tag_from_row(
     row: Mapping[str, Any], devices: Mapping[int, DeviceRow]
 ) -> tuple[Tag | None, str]:
@@ -535,7 +523,7 @@ def tag_from_row(
     tag = Tag(
         tag_name=name,
         data_type=DATA_TYPES[int(row["DataType"])],
-        address="" if plc is None else address_text(cells_from_row(row)),
+        address="" if plc is None else address_text(plc.protocol, cells_from_row(row)),
         device=plc,
         data_count=int(row["DataCount"]),
         retentive=bool(row["Retentive"]),
@@ -923,7 +911,9 @@ def _check_text(owner: str, texts: Iterable[str], problems: list[str]) -> None:
 
 
 def tag_problems(
-    tag: Tag, devices: Mapping[str, DeviceRow], protocols: Sequence[int] = (CLICK_PROTOCOL,)
+    tag: Tag,
+    devices: Mapping[str, DeviceRow],
+    protocols: Collection[int] = PROTOCOLS,
 ) -> list[str]:
     """Return each reason why a project with *devices* cannot hold *tag*.
 
@@ -947,9 +937,8 @@ def tag_problems(
         return problems
     if device.protocol not in protocols:
         problems.append(
-            f"{owner}: pycmore can add or change only a tag of a CLICK here "
-            f"(protocol {' or '.join(map(str, protocols))}), not one of protocol {device.protocol}. Change it in "
-            "C-more, then pull."
+            f"{owner}: pycmore cannot add or change a tag of the PLC {device.name!r}, because it does not know "
+            f"the addresses of the protocol {device.protocol}. Change the tag in C-more, then pull."
         )
     elif protocol_id(tag) == device.protocol and (why := check_address(tag)):
         problems.append(f"{owner}: {why}.")
@@ -1007,6 +996,12 @@ def _limit_problems(tag: Tag, limits: Limits, product: str, *, added: bool) -> l
             f"{owner}: data_count is {shown(tag.data_count)}. A string has at most {limits.string} "
             f"characters in {product}."
         )
+    elif tag.data_type == TagDataType.ASCII_STRING and tag.data_count % 2 and tag.device:
+        if tag.device.kind in PRODUCTIVITY_KINDS:  # `row_problems` refuses it for the other tags.
+            problems.append(
+                f"{owner}: data_count is {tag.data_count}. The import of {product} makes it an even number. "
+                f"Write {tag.data_count + 1}."
+            )
     return problems
 
 
@@ -1031,6 +1026,7 @@ def _check_tags(project: Project, tags: dict[str, Tag], problems: list[str]) -> 
                 "it, or use the name that the project holds."
             )
         folded.setdefault(name.casefold(), name)
+    by_number = modbus_by_number(project.tags.values())
     for name, tag in tags.items():
         owner = f"Tag {name!r}"
         row = project.tag_rows.get(name)
@@ -1040,10 +1036,17 @@ def _check_tags(project: Project, tags: dict[str, Tag], problems: list[str]) -> 
         if name in project.skipped["tags"]:
             problems.append(f"{owner}: pycmore cannot change it, because {row and row.reason}.")
             continue
-        problems += tag_problems(tag, project.devices, editor.click_protocols)
-        if editor.limits is not None:
-            problems += _limit_problems(tag, editor.limits, editor.product, added=row is None)
         old = project.tags.get(name)
+        if why := digits_problem(old, tag, by_number):
+            problems.append(f"{owner}: {why}.")
+            continue
+        checked = to_check(tag, by_number)
+        found = tag_problems(checked, project.devices)
+        problems += found
+        if editor.limits is not None:
+            if not found and (why := micro_problem(checked)):
+                problems.append(f"{owner}: {why}.")
+            problems += _limit_problems(tag, editor.limits, editor.product, added=row is None)
         if old is not None and old.data_type != tag.data_type and row is not None:
             users = [
                 n
@@ -1384,6 +1387,22 @@ def _by_key(
     )
 
 
+def as_stored(old: Tag | None, tag: Tag) -> Tag:
+    """Return *tag*. If its address is only another spelling of the one of *old*, it gets the spelling of *old*.
+
+    So `V10/3` is no change of `V10/03`. Without *old*, a bit gets the spelling of C-more's export. An address that
+    pycmore does not accept stays as it is.
+    """
+    text = spelled(tag)
+    if old is not None and old.device == tag.device and spelled(old) == text:
+        text = old.address
+    return tag if text == tag.address else replace(tag, address=text)
+
+
+def _as_stored(project: Project, tags: dict[str, Tag]) -> dict[str, Tag]:
+    return {name: as_stored(project.tags.get(name), tag) for name, tag in tags.items()}
+
+
 def compare(
     project: Project,
     tags: Sequence[Tag] | dict[str, Tag] = (),
@@ -1401,6 +1420,7 @@ def compare(
     tags_in, messages_in, events_in = _by_key(tags, messages, events, problems)
     if problems:
         raise PlanError(problems)
+    tags_in = _as_stored(project, tags_in)
     result = Plan(tags=tags_in, messages=messages_in, events=events_in, editor=project.editor)
     held: dict[str, dict[Any, Any]] = {
         "tags": project.tags,
@@ -1448,6 +1468,7 @@ def plan(
     """
     problems: list[str] = []
     tags_in, messages_in, events_in = _by_key(tags, messages, events, problems)
+    tags_in = _as_stored(project, tags_in)
     # Only the records that the push changes are checked. A record that the project holds
     # as it is stays as C-more keeps it, even if pycmore would not write it.
     _check_tags(project, {n: t for n, t in tags_in.items() if project.tags.get(n) != t}, problems)
@@ -1485,8 +1506,11 @@ def plan(
             tag_ids[name] = next_tag
             result.rows.append(insert_tag(next_tag, device_id, tag))
         else:
-            where = {"TagID": _p("Integer", project.tag_rows[name].tag_id)}
-            result.rows.append(update("Tag", _tag_params(device_id, tag), where))
+            row = project.tag_rows[name]
+            same = (old.address, old.device) == (tag.address, tag.device)
+            cells = cells_from_row(row.columns) if same else None
+            where = {"TagID": _p("Integer", row.tag_id)}
+            result.rows.append(update("Tag", _tag_params(device_id, tag, cells), where))
 
     for number, message in messages_in.items():
         old_message = project.messages.get(number)

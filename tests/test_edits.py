@@ -140,6 +140,43 @@ def test_pull_makes_no_backup_when_nothing_would_be_lost(run: Edits) -> None:
     assert not (run.workspace / ".pycmore" / "edits").exists()
 
 
+@pytest.mark.parametrize(
+    ("protocol", "cells", "pulled", "typed"),
+    [
+        (2510, ("V", "10"), "V10/03", "V10/3"),
+        # A project can have the output file of a MicroLogix with its number.
+        (407, ("O", "0:0"), "O0:0/03", "O:0/03"),
+    ],
+)
+def test_another_spelling_of_an_address_is_no_edit(
+    tmp_path: Path, protocol: int, cells: tuple[str, str], pulled: str, typed: str
+) -> None:
+    run = Run(tmp_path)
+    ws = str(run.workspace)
+    run.db.tables["Device"].append(
+        {**run.db.tables["Device"][1], "DeviceID": 9, "DeviceName": "OTHER", "Protocol": protocol}
+    )
+    run.db.tables["Tag"].append(_tag(10040, 9, "One bit", 0, *cells, Bit=3))
+    assert run("pull", ws)[0] == EXIT_OK
+    path = run.workspace / "tags.csv"
+    before = path.read_bytes()
+    path.write_bytes(before.replace(f'"{pulled}"'.encode(), f'"{typed}"'.encode()))
+    assert path.read_bytes() != before
+    assert workspace.edited_files(run.workspace) == []
+    assert run("diff", ws)[1]["changes"] == []
+    assert run("pull", ws)[1]["edits_backup"] is None
+    assert path.read_bytes() == before
+
+
+def test_a_tag_that_is_gone_or_changed_is_an_edit(run: Edits) -> None:
+    path = run.workspace / "tags.csv"
+    pulled = path.read_bytes()
+    lines = pulled.splitlines(keepends=True)
+    for edited in (b"".join(lines[:-1]), pulled.replace(b"DS9/03", b"DS9/04"), pulled + lines[-1]):
+        path.write_bytes(edited)
+        assert workspace.edited_files(run.workspace) == ["tags.csv"]
+
+
 def test_pull_backs_up_the_pushed_records_that_the_project_lost(run: Edits) -> None:
     run.edit(tags=SYNC_TAGS[:1], messages=[Message(8, ("Edited",))], events=[SYNC_EVENT])
     run.push()

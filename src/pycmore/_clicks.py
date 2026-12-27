@@ -16,6 +16,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+from ._common import too_long
 from .tags import CLICK_KINDS, Cells, Device, Place, Tag, TagDataType
 
 if TYPE_CHECKING:
@@ -67,7 +68,7 @@ _PLACE = re.compile("([A-Z]+)([0-9]{1,9})", re.IGNORECASE)
 # Addressing"). A CLICK lets other devices write to a few of the SC and SD addresses. No one has tested
 # whether C-more can. `write_ea9` refuses each tag in XD, SC and SD anyway.
 _READ_ONLY = ("X", "XD", "SC", "SD")
-# What `pycmore pull` writes for a tag on a bit, such as DS9/3, or on a part of an address, such as T4.2.
+# What `pycmore pull` writes for a tag on a bit, such as DS9/03, or on a part of an address, such as T4.2.
 _BIT_ADDRESS = re.compile(r"[A-Z]+[0-9]+([./][0-9]+)+")
 
 #: System nicknames that CLICK wrote in an export and that pyclickplc 0.13.1 does not list.
@@ -99,8 +100,8 @@ def check_address(tag: Tag) -> str | None:
     """Return why C-more's CLICK driver would not take the address of *tag*, or None."""
     if _BIT_ADDRESS.fullmatch(tag.address):
         return (
-            f"{tag.address} is a bit or a part of an address. pycmore cannot write a tag there. Change the tag "
-            "in C-more"
+            f"{tag.address} is a bit or a part of an address. pycmore cannot write a tag there. If the project has "
+            "the tag, write its address as pycmore pull shows it. Otherwise add or change the tag in C-more"
         )
     match = CLICK_ADDRESS.match(tag.address)
     if match is None:
@@ -160,6 +161,8 @@ def click_tag(
         raise ImportError(f"Device.tag needs pyclickplc. Install pycmore[click]. {err}") from err
     if not isinstance(address, str):
         raise TypeError(f"Tag {name!r}: address is {address!r}. Pass a string, such as 'C1'.")
+    if why := too_long(address):
+        raise ValueError(f"Tag {name!r}: {why}.")
     try:
         bank, number = parse_address(address)
     except ValueError as error:

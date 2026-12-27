@@ -15,7 +15,6 @@ from pathlib import Path, PureWindowsPath
 from ..colors import Color
 from ..ea9._palette import PALETTE
 from ..ea9._panels import EA9_PANELS
-from ..tags import CLICK_PROTOCOL, SERIAL_CLICK_PROTOCOL
 
 EA_PGM = Path(r"C:\Program Files (x86)\AutomationDirect\C-more HMI Ver9.03\EA-PGM.exe")
 
@@ -107,8 +106,6 @@ class Editor:
     # The numbers of the user's tags. The system tags have the other numbers. In the fixture project of
     # C-more 9.03, the system tags have 1 to 655. In EA9 and C-more Micro, they start at 30001.
     user_tag_ids: range = range(10001, 2**31)
-    # The protocols of the PLCs whose tags `push` writes.
-    click_protocols: tuple[int, ...] = (CLICK_PROTOCOL,)
     # The limits of its tags and messages, or None if they are those of C-more 9.03.
     limits: Limits | None = None
     # The `text_size` of a message in `messages.json` that has none.
@@ -266,7 +263,6 @@ MICRO = Editor(
     auto_save=AutoSave("Project Option", ".bak"),
     counted_uses="screens and alarms",
     user_tag_ids=range(1, 30001),
-    click_protocols=(CLICK_PROTOCOL, SERIAL_CLICK_PROTOCOL),
     limits=MICRO_LIMITS,
     message_size=3,  # 8x16, the default of `MicroMessage` too.
     missing_kinds={

@@ -270,7 +270,7 @@ class Device:
             raise ValueError(
                 f"tag works only for a CLICK and a Productivity, and {self} is a PLC with another driver. Take its "
                 'tags from your project, with read_tags_csv("plant/tags.csv") or read_micro("old.mgp").tags. To add '
-                "a tag, add it in C-more first."
+                "a tag, write it into tags.csv and push it, or add it in C-more and pull again."
             )
         from ._clicks import click_tag
 
@@ -843,6 +843,8 @@ def write_tags_csv(
 #: and it does not double a quote inside it. Its Retentive is True or False.
 _MICRO_ROW = re.compile(r'(\d+,[^",]*,")(.*)("(?:,[^",]*){2},(?:True|False)(?:,[^",]*){3})')
 _MICRO_RETENTIVE = {"False": False, "True": True}
+#: The driver for Modbus TCP. C-more Micro exports the character ' before its addresses. The project does not have it.
+MODBUS_TCP = 211
 
 
 def _csv_lines(text: str) -> tuple[list[str], set[int]]:
@@ -901,6 +903,9 @@ def _parse_row(row: list[str], where: str, is_micro: bool) -> Tag:
         if number not in (0, 1):
             raise ValueError(f"{where}: Retentive {row[5]!r} is not 0 or 1.")
         retentive = bool(number)
+    address = row[6]
+    if is_micro and numbers["ProtocolID"] == MODBUS_TCP:
+        address = address.removeprefix("'")
     try:
         return Tag(
             device=_csv_device(row[1], numbers["ProtocolID"]),
@@ -908,7 +913,7 @@ def _parse_row(row: list[str], where: str, is_micro: bool) -> Tag:
             data_type=row[3],
             data_count=numbers["DataCount"],
             retentive=retentive,
-            address=row[6],
+            address=address,
             array_start=numbers["ArrayStart"],
             array_end=numbers["ArrayEnd"],
         )

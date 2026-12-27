@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from ._editors import EDITORS, Editor
-from ._project import KINDS, Project
+from ._project import KINDS, Project, as_stored
 from ._workspace import FILES, WorkspaceError, file_hashes, read_base, read_file, replace_files
 
 EDITS_FOLDER = Path(".pycmore") / "edits"
@@ -191,7 +191,9 @@ def _keep(folder: Path, held_for: Callable[[Editor], Held], now: datetime) -> Ba
         records, unreadable = _read(folder, editor)
         for kind, found in records.items():
             for record in found:
-                if held[kind].get(_key(kind, record)) != record:
+                there = held[kind].get(_key(kind, record))
+                # Another spelling of an address is no change, as in `diff`.
+                if there != (as_stored(there, record) if kind == "tags" else record):
                     lost[kind][str(_key(kind, record))] = None
     only_here = {kind: list(keys) for kind, keys in lost.items() if keys}
     if not only_here and not unreadable:

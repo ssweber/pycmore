@@ -16,6 +16,7 @@ from typing import Any
 from zlib import crc32
 
 from .._addresses import place as place_in
+from .._addresses import spelled
 from .._clicks import CLICK_ADDRESS, CLICK_BANKS
 from .._common import first_five
 from ..live._editors import MICRO
@@ -509,7 +510,8 @@ def _same_tag(tag: Tag, stored: Tag) -> bool:
     An import compares the text of the address. So a tag gets the cells of the project, also if that has `C7` and
     *tag* has `C000007`.
     """
-    if (one := place_in(tag)) and one == place_in(stored):
+    one = place_in(tag)
+    if (one and one == place_in(stored)) or spelled(tag) == spelled(stored):
         tag = replace(tag, address=stored.address)
     return same_row(tag, stored)
 

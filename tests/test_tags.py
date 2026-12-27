@@ -285,3 +285,12 @@ def test_read_says_when_a_line_is_blank(tmp_path: Path) -> None:
     path.write_bytes((head + "\r\n").encode())
     with pytest.raises(ValueError, match=r"line 2: the line is blank"):
         read_tags_csv(path)
+
+
+def test_read_removes_the_mark_that_c_more_micro_puts_before_a_modbus_address(
+    tmp_path: Path,
+) -> None:
+    header = ",".join(TAG_COLUMNS)
+    path = tmp_path / "tags.CSV"
+    path.write_bytes(f'{header}\r\n211,DEV001,"BIT",Discrete,1,False,\'40001/03,0,0\r\n'.encode())
+    assert read_tags_csv(path)["BIT"].address == "40001/03"

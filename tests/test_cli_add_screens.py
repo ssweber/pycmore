@@ -471,19 +471,10 @@ def test_a_file_with_the_click_of_the_workspace_has_no_conflict(
     assert result["ready"], result
     assert result["counts"]["tags"]["unchanged"] == 1
     assert result["notes"] == []
-    # A missing tag goes to that CLICK. A push cannot add one on the serial port.
+    # A missing tag goes to that CLICK.
     new = replace(tag, tag_name="Pump1_Cmd", address="C150")
-    result = bench.add_json([tag, new], click=mixer)
-    if protocol == 113:
-        assert read_tags_csv(bench.tags_file)["Pump1_Cmd"] == new
-        return
-    (conflict,) = result["conflicts"]
-    assert conflict["code"] == "missing"
-    assert conflict["reason"].startswith("the project lacks it, and pycmore cannot add it: ")
-    assert conflict["choices"] == [
-        "Add the tag of your file in the Tag Name Database of C-more, with the device Mixer. Then "
-        f"run pycmore pull {bench.workspace}."
-    ]
+    bench.add_json([tag, new], click=mixer)
+    assert read_tags_csv(bench.tags_file)["Pump1_Cmd"] == new
 
 
 @pytest.fixture
@@ -1667,9 +1658,9 @@ def test_the_plc_comes_before_the_values_of_the_tag(other_plc: Bench) -> None:
 
 def test_a_tag_to_add_in_c_more_needs_force_if_an_edit_waits(bench: Bench) -> None:
     """`pull` refuses to replace the edit, so the choice names the option."""
-    bench.db.tables["Device"][1]["Protocol"] = 107
+    bench.db.tables["Device"][1]["Protocol"] = 409  # pycmore has no rules for its addresses.
     assert bench.run("pull", bench.workspace)[0] == EXIT_OK
-    tag, serial = replace(NEW, device=Device("click serial")), Click(protocol=107)
+    tag, serial = replace(NEW, device=Device(409, "DEV001")), Click(protocol=409)
     text = (
         "Add the tag of your file in the Tag Name Database of C-more, with the device DEV001. "
         f"Then run pycmore pull {bench.workspace}"
@@ -1679,10 +1670,12 @@ def test_a_tag_to_add_in_c_more_needs_force_if_an_edit_waits(bench: Bench) -> No
     assert bench.add_json([tag], click=serial)["conflicts"][0]["choices"] == [
         f"{text} --force. That replaces all your edits, and keeps a copy of them."
     ]
-    bench.db.tables["Tag"].append(_tag(10020, 2, "New", 0, "C", "500"))
+    # `write_screens` writes empty cells for a PLC without rules.
+    bench.db.tables["Tag"].append(_tag(10020, 2, "New", 0))
     assert bench.run("pull", bench.workspace)[0] == EXIT_REFUSED
     assert bench.run("pull", bench.workspace, "--force")[0] == EXIT_OK
-    assert bench.add_json([tag], click=serial)["ready"]
+    result = bench.add_json([tag], click=serial)
+    assert result["ready"], result["conflicts"]
 
 
 def pumps(bench: Bench, number: int) -> list[Tag]:

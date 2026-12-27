@@ -24,7 +24,7 @@ import os
 import re
 import shutil
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -36,7 +36,7 @@ from ..events import AlarmAction, Event, TagTrigger
 from ..messages import Message
 from ..tags import Tag, csv_fields, device_name, project_csv, read_tags_csv
 from ._editors import CM5, EDITORS, Editor
-from ._project import KINDS, ROW_COLUMNS, Project, color_text
+from ._project import KINDS, ROW_COLUMNS, Project, as_stored, color_text
 
 TAGS_FILE = "tags.csv"
 MESSAGES_FILE = "messages.json"
@@ -386,13 +386,33 @@ def write_base(folder: Path, project_name: str, project: Project, files: dict[st
 
 def edited_files(folder: Path) -> list[str]:
     """Return the workspace files in *folder* that differ from the pull, or that exist with
-    no snapshot."""
+    no snapshot.
+
+    `tags.csv` does not differ if it has the same tags in the same order, as `diff` compares them. So `V10/3` is no edit of `V10/03`.
+    """
     try:
         base = read_base(folder)
     except WorkspaceError:
         return [name for name in FILES.values() if (folder / name).exists()]
     now = file_hashes(folder)
-    return [name for name in FILES.values() if now.get(name) != base.files.get(name)]
+    edited = [name for name in FILES.values() if now.get(name) != base.files.get(name)]
+    if TAGS_FILE in edited and _is_as_pulled(folder, base):
+        edited.remove(TAGS_FILE)
+    return edited
+
+
+def _is_as_pulled(folder: Path, base: Base) -> bool:
+    """Return whether `tags.csv` in *folder* has the tags of the pull, if each address has the spelling of the project."""
+    pulled = base.project_tags or {}
+    try:
+        tags = []
+        for name, tag in read_tags_csv(folder / TAGS_FILE).items():
+            device, address = pulled.get(name, ("", ""))
+            old = replace(tag, address=address) if device == device_name(tag) else None
+            tags.append(as_stored(old, tag))
+        return _sha(project_csv(tags).encode("cp1252")) == base.files.get(TAGS_FILE)
+    except (OSError, ValueError):
+        return False
 
 
 class FileChanged(Exception):

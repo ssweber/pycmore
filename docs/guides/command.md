@@ -83,7 +83,7 @@ plant/
 
 Edit the first three files, and leave `.pycmore` alone. pycmore keeps its records and its backups there. The next three files are for [an AI agent](#work-with-an-ai-agent). Use one folder for each project.
 
-`tags.csv` has the format of C-more's own tag export, so you can also open it in a spreadsheet. [Tags](../formats/tags.md#columns) describes the columns. Save it in Windows-1252, as it was.
+`tags.csv` has the format of C-more's own tag export, so you can also open it in a spreadsheet. [Tags](../formats/tags.md#columns) describes the columns. Save it in Windows-1252, as it was. If you have a Modbus device, import the file into the spreadsheet with the column `Address` as text. If you just open it, the spreadsheet removes the zeros at the start of an address such as `00012`. Then it is another address.
 
 `messages.json` and `events.json` hold one JSON object for each record, in the order of the project:
 

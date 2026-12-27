@@ -49,9 +49,11 @@ Edit the first three files. The next three are for [an AI agent](command.md#work
 
 Keep the encoding of each file when you save it. `tags.csv` is in Windows-1252, as C-more's export is. `messages.json` and `events.json` are in UTF-8 without a byte-order mark. pycmore refuses a file that starts with a byte-order mark and says which encoding to save it in. If your editor saves `tags.csv` as UTF-8 without one, pycmore cannot tell, and a letter such as `ü` in a tag name becomes other characters.
 
-`tags.csv` is in the format of C-more's Tag Name Database export. `pull` writes the same bytes that C-more's export writes for the project, without the tags that it leaves out. Only the address of a tag on a bit of a word, or on a part of a timer or counter, can look different: `DS9/3` is bit 3 of `DS9`. You can open the file in a spreadsheet or import it in C-more.
+`tags.csv` is in the format of C-more's Tag Name Database export. `pull` writes the rows of C-more's export, without the tags that it leaves out. Two forms of an address differ. [Where the export and the import differ](../formats/tags.md#where-the-export-and-the-import-differ) says which. You can open the file in a spreadsheet or import it in C-more. [Tags](../formats/tags.md#columns) describes the columns.
 
-Do not import the file in C-more if it has a tag on a part of a timer or counter. `pull` writes such an address in a form of its own. For `T0.Done` of a Do-more, it writes `T.Done0`. For a MicroLogix, it writes a number for the part, such as `T4:0.2`. C-more makes an internal tag from an address that it cannot read, and warns only in the import log. [Tags](../formats/tags.md#columns) describes the columns.
+A spreadsheet removes the zeros at the start of a Modbus address. `00012` becomes `12`. C-more may import such a short number as another address, so pycmore refuses it in `push`. `012345` becomes `12345`, which is a discrete input and not the coil 12345. `push` refuses `12345` if a Modbus tag of the project has `012345`. It cannot see the lost zero if no tag of the project has `012345` yet. So import `tags.csv` into the spreadsheet with the column `Address` as text, and do not just open it.
+
+A tag can use one bit of a word or a part of a timer, such as `V10/03` or `T0.Done`. pycmore knows these addresses for a DirectLOGIC, a Do-more, a Modbus device, a MicroLogix, a Siemens S7 and a Productivity. [Bits and parts of an address](../formats/tags.md#bits-and-parts-of-an-address) has the drivers and the forms. For any other PLC, do not import the file in C-more if it has such a tag. `pull` writes a part as a number there, and nobody has tested whether C-more reads it. C-more makes an internal tag from an address that it cannot read, and warns only in the import log.
 
 In `messages.json` and `events.json`, pycmore leaves out empty texts at the end of a list of texts. A color is `"#RRGGBB"`, or `"#AARRGGBB"` when it is not opaque. EA9 and C-more Micro store a color as a number of a palette. `pull` writes the color that has this number.
 
@@ -128,6 +130,8 @@ If the project holds a record that the workspace does not, `diff` lists it after
 
 If the project changed since the pull, or pycmore cannot use the backup folder, the last line of `diff` says that `push` will refuse, and why. `diff` still exits with 0. `--json` gives the reason in `push_refusal`, which is `null` if `diff` found none. If your edits change the data type of a tag, the last line says so. `push` then has C-more count the uses of the tags first, and refuses if the project uses such a tag. `push_counts_uses` in `--json` is `true` then. `diff` does not check whether C-more is busy. `pycmore push DIR --dry-run` makes the checks that `push` makes before it writes, and fails with the same error and exit code. It makes no backup, so it cannot see that you may not write to the backup folder or that the disk is full. It also cannot see that the database will refuse the write. If a data type changes, it cannot see a use of the tag that C-more has not counted yet.
 
+If a record is not valid, `diff` lists every change, then the reasons, and exits with 1. `--json` has the reasons in `error.details`.
+
 ## What `push` does
 
 1. It refuses if the open project has another file name than the project that you pulled. Pull this project into another folder. It also refuses while C-more is busy. Close the dialog in C-more and run `push` again.
@@ -156,7 +160,8 @@ After a push, the workspace matches the project. You can edit it and push again 
 Tags:
 
 - The device must be one of the project's devices, with the same protocol id. An internal tag has no address.
-- `push` adds and changes only tags of a CLICK and internal tags. A CLICK tag's address must be in one of the banks X, Y, C, T, CT, DS, DD, DH, DF, TD, CTD and TXT, within CLICK's range, and the bank must hold the tag's data type. A tag on any other driver is refused.
+- `push` adds and changes internal tags and the tags of these PLCs: a CLICK, a Productivity, and the five kinds of PLC in [Bits and parts of an address](../formats/tags.md#bits-and-parts-of-an-address). It refuses a tag on any other driver.
+- The address of a CLICK tag must be in one of the banks X, Y, C, T, CT, DS, DD, DH, DF, TD, CTD and TXT, within CLICK's range, and the bank must hold the tag's data type. For the other PLCs, C-more's dialog "Tag Name - Add" must offer the address with the data type.
 - pycmore refuses to change the data type of a tag that the project uses. A tag counts as used if an event's trigger names it, or if C-more has counted a use of it in the project. C-more does not count when you import a screen. So if a data type changes, `push` opens the Tag Name Database before the write and closes it with OK. C-more then counts the uses again. After this step, C-more 9.03 and EA9 can ask you to save the project, also if `push` then refuses.
 - The name of an added tag must differ from the name of every other tag in more than case. That includes the system tags and the other tags of the push.
 
@@ -181,7 +186,8 @@ In C-more Micro, `push` writes tags and messages. The rules above hold, and thes
 |---|---|
 | Name of an added tag | In capitals, at most 40 characters |
 | `Ascii_String` tag | At most 40 characters |
-| PLC tag | On a CLICK, on Ethernet (protocol 113) or on the serial port (protocol 107) |
+| `Ascii_String` tag of a Productivity | An even number of characters. The import of C-more Micro changes an odd one. |
+| Modbus address | The number has four digits, or five above 9999: `40010` and not `400010` |
 | Message number | 1 to 255 |
 | Message text | At most 128 printable ASCII characters. The fonts have no `é` and no `°`. |
 | `texts` | One text. The project has one language. |
@@ -276,7 +282,7 @@ An import brings every tag of the file, also a tag that no screen uses. It uses 
 - A tag with the name of a system tag.
 - A tag on a PLC that the import cannot use. C-more compares the number that it gives each device, not the name. If you pass `workspace` to `write_ea9` or `write_micro`, the file has the PLCs of your project with their numbers. Without `workspace`, `DEV001` has the number 2 in the file, and a CLICK with another name has a number that follows from the name. Your project has that number only if it got the CLICK from an earlier import.
 - A tag of a PLC that your project does not have. [The PLC of a tag](#the-plc-of-a-tag) has the rule.
-- A tag that the project lacks and that `push` cannot add. Add it in C-more, then pull. This is so for every PLC that is not a CLICK. For a CLICK on the serial port, `push` adds tags only in C-more Micro. If the file has no other problem, you can also import it without `add-screens`. The import adds these tags on the PLC that your file names.
+- A tag that the project lacks and that `push` cannot add, such as one of a PLC for which pycmore has [no rules](../limits.md). Add it in C-more, then pull. If the file has no other problem, you can also import it without `add-screens`. The import adds these tags on the PLC that your file names.
 
 It also refuses these tags, because nobody has tested what C-more does with them:
 

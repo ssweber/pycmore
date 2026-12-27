@@ -15,7 +15,7 @@ import pytest
 from pycmore.ea9._devices import ProjectDevices
 from pycmore.live._add_screens import Check, _cells, _find_plc, choice
 from pycmore.live._project import DeviceRow, TagRow
-from pycmore.tags import INTERNAL_DEVICE, KINDS, Device, Origin, Tag, TagDataType, family
+from pycmore.tags import INTERNAL_DEVICE, KINDS, Cells, Device, Origin, Tag, TagDataType, family
 from tests.test_cli_add_screens import (
     BITS,
     FOLDER,
@@ -269,14 +269,19 @@ def test_a_plc_name_in_another_case_is_refused(protocol: int) -> None:
 
 
 def test_the_choices_do_not_ask_for_a_tag_that_is_there() -> None:
-    """`push` cannot add a tag of a Productivity. So the user adds it first, unless the project has the name."""
-    pack, mill = (
-        device_row(name, n, 212, f"192.0.2.{n}0") for name, n in (("PACK", 1), ("MILL", 2))
+    """`push` cannot add a tag on a bit of a CLICK word. So the user adds it first, unless the project has the name."""
+    pack, mill, old = (
+        device_row(name, n, 113, f"192.0.2.{at}")
+        for name, n, at in (("PACK", 1, 10), ("MILL", 2, 20), ("PACK", 1, 20))
     )
-    code = of(device_row("PACK", 1, 212, "192.0.2.20"))
+    tag = bit(old.device(), "RUN")
+    tag = replace(tag, address="DS9/03")
+    rows = {row.name: row for row in (INTERNAL, old)}
+    origin = Origin(tag, Cells("DS", "9", 3), ProjectDevices("old.eap9", False, rows))
+    code = Code(replace(tag, _origin=origin))
     first = "If the project does not have this tag on that PLC, first add it there"
     assert first in texts(compare(project(pack, mill), code))[1][0]
-    assert first not in texts(compare(project(pack, mill, tags=(code.tag,)), code))[1][0]
+    assert first not in texts(compare(project(pack, mill, tags=(tag,)), code))[1][0]
 
 
 @pytest.mark.parametrize("protocol", list(KINDS.values()))

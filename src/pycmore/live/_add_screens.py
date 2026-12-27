@@ -24,7 +24,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from .._addresses import address_cells, place
+from .._addresses import PROTOCOLS, address_cells, check_address, place
 from ..events import TagTrigger
 from ..messages import Message
 from ..tags import (
@@ -37,6 +37,7 @@ from ..tags import (
     TagDataType,
     device_name,
     family,
+    protocol_id,
 )
 from ..tags import place as place_in_words
 from ._cmore import Target, TargetError, below, canvas, mdi_windows
@@ -335,10 +336,14 @@ def describe(tag: Tag) -> str:
 
 
 def _cells(tag: Tag, row: Mapping[str, Any] | None = None) -> Cells:
-    """Return how the project stores the address of *tag*: as in *row*, its row, or as pycmore writes it."""
+    """Return how the project stores the address of *tag*: as in *row*, its row, or as `push` writes it.
+
+    For an address that `push` does not write, the cells have only its text."""
     if row:
         return cells_from_row(row)
-    return Cells("", tag.address) if place(tag) is None else address_cells(tag)
+    if tag.is_internal or protocol_id(tag) in PROTOCOLS and check_address(tag) is None:
+        return address_cells(tag)
+    return Cells("", tag.address)
 
 
 def _spot(tag: Tag) -> tuple[object, ...]:
@@ -822,8 +827,16 @@ def check_tags(
         elif problems := _push_problems(project, mine):
             # C-more itself has no such tag, whatever its PLC is.
             wrong = row_problems(mine) or _limits(mine, editor)
-            reason = f"the project lacks it, and pycmore cannot add it: {problems[0]}"
+            # The choice says what to do.
+            why = problems[0].removesuffix(". Change the tag in C-more, then pull")
+            if not why.startswith("pycmore cannot add"):
+                why = f"pycmore cannot add it: {why}"
+            reason = f"the project lacks it, and {why}"
             conflict("missing", reason, "correct_code" if wrong else "add_in_cmore")
+        elif not mine.is_internal and own_cells != _cells(mine):
+            # `push` would add the tag in other cells, and the import would then add a second one.
+            reason = "the project lacks it, and pycmore cannot store its address as your file does"
+            conflict("missing", reason, "add_in_cmore")
         else:
             result.add.append(mine)
     # An import adds a tag on the PLC that has the name in the file. It does not see the edits of tags.csv.

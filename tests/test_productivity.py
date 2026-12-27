@@ -32,7 +32,7 @@ from pycmore.ea9._devices import ProjectDevices, plan_file
 from pycmore.ea9._source import read_source
 from pycmore.ea9._tag_code import tag_code
 from pycmore.ea9.project import read_devices
-from pycmore.live._project import DeviceRow, tag_problems
+from pycmore.live._project import DeviceRow
 from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
@@ -631,7 +631,7 @@ def test_a_tag_needs_no_project() -> None:
     assert [(plc.name, plc.protocol) for plc in found.plcs] == [("PACK", 212)]
     wrong = Tag("Go", T.DISCRETE, "DI0.1.16.1", PACK)
     (problem,) = _plan(wrong).problems
-    assert problem == "Tag 'Go': DI-0.1.16.1 has the slot 16. C-more accepts 0 to 15."
+    assert problem == "Tag 'Go': DI0.1.16.1 has the slot 16. C-more accepts 0 to 15."
     # An import compares the text, so a tag of C-more's CSV keeps its digits.
     assert address_cells(Tag("Go", T.DISCRETE, "C7", PACK)) == Cells("C", "7")
 
@@ -644,13 +644,6 @@ def test_the_project_decides_the_spelling_of_an_address() -> None:
     assert found.cells == {"Go": Cells("C", "7")}
     other = _plan(PACK.tag("Go", "C-8"), there=_project(Go=(stored, Cells("C", "7"))))
     assert (other.problems, other.cells) == ((), {})
-
-
-def test_push_still_refuses_a_change() -> None:
-    devices = {"PACK": DeviceRow(4, "PACK", 212)}
-    (problem,) = tag_problems(replace(WORD, device=Device("productivity", "PACK")), devices)
-    assert "can add or change only a tag of a CLICK here" in problem
-    assert problem.endswith("Change it in C-more, then pull.")
 
 
 #: What each program gives a new Productivity, where it differs from a new CLICK with the same connection.
@@ -814,9 +807,7 @@ def test_a_script_makes_the_tags_of_an_old_project() -> None:
     tags += [PACK.tag("Text", "STR-1", data_count=17), PACK.tag("Cell", "AR1F32-4(3)")]
     known = {}
     for tag in tags:
-        # `read_ea9` returns a bit as /0 and not as /00.
-        read = replace(tag, address=tag.address.replace("/00", "/0"))
-        known[tag.tag_name] = replace(read, _origin=Origin(read, address_cells(tag), there))
+        known[tag.tag_name] = replace(tag, _origin=Origin(tag, address_cells(tag), there))
     short = Tag("Short", T.DISCRETE, "C7", PACK)
     known["Short"] = replace(short, _origin=Origin(short, Cells("C", "7"), there))
     made = tag_code(known, known, "OLD", ())

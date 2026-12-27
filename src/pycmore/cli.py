@@ -138,6 +138,8 @@ class Failure(Exception):
         self.message = message
         self.details = list(details)
         self.data = data or {}
+        #: Lines to print before the message.
+        self.first: list[str] = []
 
 
 @dataclass
@@ -310,6 +312,14 @@ def _changes_json(changes: Sequence[Change]) -> list[dict[str, Any]]:
         }
         for c in changes
     ]
+
+
+def _plan_json(plan: Plan) -> dict[str, Any]:
+    return {
+        "counts": _counts(plan),
+        "changes": _changes_json(plan.changes),
+        "not_deleted": plan.not_deleted,
+    }
 
 
 def _counts(plan: Plan) -> dict[str, dict[str, int]]:
@@ -875,7 +885,7 @@ def _prepare(
     """Read the workspace and the project, and plan the write. Return the kinds that changed
     in the project since the pull, too. With *idle*, refuse if C-more is busy before the
     read, so that the plan rests on rows that no open dialog of C-more is changing."""
-    from .live._project import PlanError, plan
+    from .live._project import PlanError, compare, plan
     from .live._workspace import changed_kinds
 
     folder = Path(args.dir)
@@ -895,23 +905,35 @@ def _prepare(
     try:
         result = plan(project, records.tags, records.messages, records.events)
     except PlanError as err:
-        raise Failure(
+        failure = Failure(
             EXIT_REFUSED,
             "invalid",
             "The workspace holds records that pycmore cannot write, so pycmore wrote nothing. "
             "Fix the records below.",
             err.problems,
-        ) from err
+        )
+        if args.command == "diff":
+            # One record that is not valid must not hide the other changes.
+            with contextlib.suppress(PlanError):
+                found = compare(project, records.tags, records.messages, records.events)
+                changed = changed_kinds(base, project)
+                failure.data, failure.first = _diff_report(env, args, target, found, changed)
+        raise failure from err
     return target, project, result, changed_kinds(base, project)
 
 
 def cmd_diff(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     target, _, result, changed = _prepare(env, args)
+    return _diff_report(env, args, target, result, changed)
+
+
+def _diff_report(
+    env: Env, args: argparse.Namespace, target: Target, result: Plan, changed: list[str]
+) -> tuple[dict[str, Any], list[str]]:
+    """Return what `diff` says about *result*. *changed* lists the kinds that changed in C-more since the pull."""
     data = {
         "target": _target_json(target),
-        "counts": _counts(result),
-        "changes": _changes_json(result.changes),
-        "not_deleted": result.not_deleted,
+        **_plan_json(result),
         "changed_in_cmore": changed,
         "push_refusal": None,
         "push_counts_uses": _changes_a_type(result),
@@ -2639,7 +2661,7 @@ def main(argv: Sequence[str] | None = None, env: Env | None = None) -> int:
             "error": {"code": failure.code, "message": failure.message, "details": failure.details},
             **failure.data,
         }
-        lines = [failure.message] + [f"  {d}" for d in failure.details]
+        lines = [*failure.first, failure.message, *(f"  {d}" for d in failure.details)]
     if args.command in ("push", "undo"):
         # A refusal before the write sets no value.
         result.setdefault("written", False)

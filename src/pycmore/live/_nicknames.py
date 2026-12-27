@@ -27,7 +27,7 @@ from .._clicks import (
 )
 from ..events import TagTrigger
 from ..tags import CLICK_PROTOCOL, Device, Tag, TagDataType, device_name, tag_text_problem
-from ._project import Change, capitals, field_changes
+from ._project import CLICK_PROTOCOLS, Change, capitals, field_changes
 from ._workspace import TAGS_FILE, Base, Records
 
 if TYPE_CHECKING:
@@ -366,7 +366,7 @@ def merge(
             "older pycmore wrote it. Push your edits or discard them, then pull the project "
             "again.",
         )
-    device = choose_device(records.tags, base.devices, device, base.editor.click_protocols)
+    device = choose_device(records.tags, base.devices, device, CLICK_PROTOCOLS)
     plc = Device(base.devices[device], device)
     result = Merge(device)
     tags = {tag.tag_name: tag for tag in records.tags}

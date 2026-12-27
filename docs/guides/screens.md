@@ -131,7 +131,7 @@ with panel(PANEL_7IN, tags=tags) as hmi:
 - **A string** needs `data_count`, its Number of Characters in the Suite.
 - **A C-more Micro** has only strings with an even number of characters up to 40, and names of up to 40 characters. If a tag does not fit and nothing uses it, `write_micro` leaves it out, and a warning lists it. If an object or an alarm uses it, `write_micro` raises `ValueError`. Change the string in the Suite, or change the tag: `dataclasses.replace(tag, data_count=40)`.
 - **A button or an entry field** cannot write to `DI`, `MST`, `AIS32`, `AIF32`, `SBR`, `SWR` and `SSTR`. pycmore raises `ValueError` if one does.
-- **To import the screens,** pass your project as `workspace`, and import the file in C-more. If your project lacks one of these tags, `add-screens` refuses the file, because `push` cannot add it. Add the tag in C-more and pull. Or import without `add-screens`: the import adds the tag.
+- **To import the screens,** pass your project as `workspace`. Then run `add-screens` and `push` as for a CLICK. `push` adds the tags that your project lacks.
 
 `Device("productivity serial", "PACK", station=3)` is a Productivity on the serial port. We have not tested whether C-more uses this `station`, so check it in C-more after the import.
 
@@ -162,9 +162,9 @@ with panel(PANEL_7IN, tags=tags) as hmi:
 ```
 
 - **The names of the tags must differ**, because an object names only its tag. If two CLICKs run the same program, give each one a prefix: `press.read_nicknames("nicknames.csv", prefix="Press_")`.
-- **`"click serial"`** is a CLICK on the serial port, and `station` is its number there. Set the baud rate and the port in C-more. `pycmore push` can add a tag of such a CLICK only in C-more Micro. In the other programs, add it yourself, and pull again before you run `add-screens`.
-- **A Productivity** can be beside a CLICK, also on one screen. [A Productivity](#a-productivity) shows how to make its tags. `add-screens` accepts such a tag if your project has it.
-- **For another kind of PLC**, add the tags in C-more first. Then take them from your project, with `read_tags_csv("plant/tags.csv")` or `read_micro("old.mgp").tags`. pycmore copies these tags, but it cannot make one.
+- **`"click serial"`** is a CLICK on the serial port, and `station` is its number there. Set the baud rate and the port in C-more.
+- **A Productivity** can be beside a CLICK, also on one screen. [A Productivity](#a-productivity) shows how to make its tags.
+- **For another kind of PLC**, `Device.tag` cannot make a tag. Take the tags from your project, with `read_tags_csv("plant/tags.csv")` or `read_micro("old.mgp").tags`. To add one, write it into `tags.csv` and run `pycmore push`. This works for the PLCs in [Bits and parts of an address](../formats/tags.md#bits-and-parts-of-an-address). For any other PLC, add the tag in C-more and pull again.
 - **If you import the screens into your project**, pass `workspace=`. [The numbers of the PLCs](#the-numbers-of-the-plcs) says why.
 
 C-more 9.03, the EA9 editor and C-more Micro imported such files on our computers. We have not tested several PLCs on a panel, and we have not tested `station` with a CLICK.

@@ -148,9 +148,6 @@ def _made(tag: Tag) -> _Made | None:
                 new = plc.tag(tag.tag_name, tag.address, *more, **count)
             except ValueError:
                 continue
-            if tag._origin and address_cells(new) == tag._origin.cells:
-                # C-more writes a bit as /03, and `read_ea9` returns /3. An import compares only the cells.
-                new = replace(new, address=tag.address)
             tries.append((new, (*map(code, (tag.address, *more)), *named(count))))
     for new, arguments in tries:
         names = [f.name for f in fields(Tag) if f.name not in ("tag_name", "data_type", "address")]

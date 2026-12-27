@@ -111,6 +111,17 @@ def shown(value: object) -> str:
         return "<a number with over 4300 digits>"
 
 
+#: No address of a PLC has more characters. Python cannot read a number of more than 4300 digits.
+_LONGEST_ADDRESS = 64
+
+
+def too_long(address: str) -> str | None:
+    """Return why *address* is too long for an address of a PLC, or None."""
+    if len(address) <= _LONGEST_ADDRESS:
+        return None
+    return f"the address has {len(address)} characters, and the longest address of a PLC has fewer than {_LONGEST_ADDRESS}"
+
+
 def check_int(owner: str, name: str, value: object) -> None:
     """Raise `TypeError` if *value* is not an `int`. A `bool` is not one."""
     if isinstance(value, bool) or not isinstance(value, int):

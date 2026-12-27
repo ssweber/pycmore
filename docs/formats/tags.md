@@ -32,7 +32,7 @@ write_tags_csv("tags.csv", tags)  # returns 20, the number of tags written
 | `DataType` | `data_type`, a `TagDataType` | `Discrete`, `Signed_int_16`, `Signed_int_32`, `Unsigned_int_16`, `Unsigned_int_32`, `BCD_int_16`, `BCD_int_32`, `Floating_PT_32`, `Ascii_String` |
 | `DataCount` | `data_count` | 1, or the number of characters of an `Ascii_String` tag |
 | `Retentive` | `retentive` | 0 or 1. The Tag Add dialog offers it only for an internal tag |
-| `Address` | `address` | `X001`, `DS7`, `TXT16`. Empty for an internal tag |
+| `Address` | `address` | `X001`, `DS7`, `TXT16`. Empty for an internal tag. See also [Bits and parts of an address](#bits-and-parts-of-an-address) |
 | `ArrayStart` | `array_start` | 0, except for one tag of a [Productivity](#tags-of-a-productivity), which has 5 |
 | `ArrayEnd` | `array_end` | 0, except for that tag, which has 9 |
 
@@ -132,6 +132,58 @@ The Productivity Suite writes `<project>_Basic.csv` next to the project at each 
 - The Suite adds more than 100 tags of the types `SBR`, `SBRW`, `SWR`, `SWRW` and `SSTR`. C-more imports them. `Device.read_tags` leaves them out unless you pass `system_tags=True`.
 - C-more makes an internal tag of a row whose address it refuses. `Device.read_tags` leaves the row out, and one warning lists the line, the name and the address of each such row.
 - We do not know how the Suite writes an element with two indexes. C-more drops a row with `AR2F32-000005(1,2)` without quotes, and gives no message. `Device.read_tags` reads it as `AR2F32-000005(1)(2)`.
+
+## Bits and parts of an address
+
+A tag can use one bit of a word, or a part of a timer or a counter. `Tag.address` and `tags.csv` have the text that you see in C-more's Tag Name Database. C-more's export has the same text, with the two exceptions below. A project does not store the text. It stores the address in four cells: `MemoryType`, `Address`, `Bit` and `Flag`. A `Bit` or a `Flag` of 255 means that the address has none.
+
+C-more 9.03, the EA9 editor 6.80 and C-more Micro 4.51 showed the same texts and stored the same cells for these PLCs. C-more Micro does not have the driver for the S7. No PLC and no panel was connected.
+
+| PLC | `ProtocolID` | What the tag uses | Text | Cells |
+| --- | --- | --- | --- | --- |
+| DirectLOGIC, ECOM or K-Sequence | 111 or 100 | Bit 3 of a word | `V2010/03(03)` | `V`, `2010`, 3, 255 |
+| | | Bit 8 of a word | `V2010/08(10)` | `V`, `2010`, 8, 255 |
+| | | Timer or counter bit | `T5`, `CT3` | `T`, `5`, 255, 255 |
+| Do-more, built-in memory | 2510 | Bit of a word | `V10/03` | `V`, `10`, 3, 255 |
+| | | Bit of a word of the DirectLOGIC memory | `DLV2000/08(10)` | `DLV`, `2000`, 8, 255 |
+| | | Part of a timer, a counter or a clock | `T0.Done`, `T0.Acc` | `T.Done`, `0`, 255, 255 |
+| Modbus TCP | 211 | Bit of a register | `40001/03` | `4`, `0001`, 3, 255 |
+| MicroLogix, EtherNet/IP | 407 | Bit of a word | `N7:0/03` | `N`, `7:0`, 3, 255 |
+| | | Part of a timer, a counter or a control block | `T4:0.DN` | `T`, `4:0`, 255, 2 |
+| | | Bit of the word in such a part | `T4:0.ACC/03` | `T`, `4:0`, 3, 13 |
+| Siemens S7, Ethernet | 903 | Bit of a byte | `M10/03` | `M`, `10`, 3, 255 |
+| | | Bit of a byte in data block 1 | `DB.DBX1.0/03` | `DB.DBX`, `1.0`, 3, 255 |
+| Productivity | 212 or 201 | Bit of a number | `S16000001/03` | `S16`, `000001`, 3, 255 |
+
+A Do-more has no tag on a bit of a part, such as `T0.Acc/3`. The import makes an internal tag of it. An S7 and a Modbus device have no parts.
+
+The fixtures are `plcs_tags.CSV`, which C-more 9.03 exported, and `plcs_cells.json`, the cells in its project. Both are in `tests/fixtures/cmore/v9.03/plcs/`.
+
+### Where the export and the import differ
+
+If you import C-more's export again, C-more adds no tag and changes no cell, except in the first of these cases:
+
+- **A bit of a part in a MicroLogix.** C-more shows and exports `T4:0/03.ACC`. Its import reads that text as bit 3 of `T4:0` and drops the part. `tags.csv` has `T4:0.ACC/03`, which the import reads correctly. `push` refuses `T4:0/03.ACC`. The dialog "Tag Name - Add" does not offer such a bit, so only an import can have made the tag.
+- **A Modbus address in C-more Micro.** The export has the character `'` before it: `'40001/03`. The Tag Name Database shows `40001/03`, and `tags.csv` has that text. The import accepts both. `read_tags_csv` removes the `'`.
+
+### What `push` accepts
+
+`push` stores the same cells as C-more's own import of `tags.csv`. The import accepts more than the dialog "Tag Name - Add" offers. For example, it accepts `V10/16` for a word with 16 bits. If the import cannot read an address, it makes an internal tag and warns only in its log. `push` accepts only an address and a data type that the dialog offers. The one exception is the bit of a part in a MicroLogix. `push` also accepts only a spelling that C-more was seen to read. It refuses any other one, and the message says why. These rules hold for every PLC in the table except a Productivity:
+
+- **The letters** are as in the table. `v10` and `T0.DONE` are refused.
+- **The bit** can have one digit. `V10/3` is the same address as `V10/03`, and `push` writes no change for it.
+- **The bits of a DirectLOGIC** have two numbers. The first is decimal, and the one in brackets is octal. The import reads a single number as octal, so `V2010/10` is bit 8. `push` accepts a single number only from 0 to 7. For the others, write both, such as `V2010/08(10)`.
+- **The other digits stay as they are.** C-more stores them as text, so `V10` and `V010` are two addresses. An address can have zeros at the start, but not more digits than the highest address: `V02010` and not `V002010`.
+- **A Modbus address** has 5 or 6 digits. This is a rule of pycmore. C-more 9.03 also imports `0001` and `4000003`, and stores them with these digits. But a spreadsheet removes the zeros at the start of an address, and `12` can then be `00012` or `10002`. So `push` refuses another number of digits, unless a tag of the same PLC in the project already has that address.
+- **A MicroLogix** has only one file of each of the types S, O and I. Write their addresses as `S:1`, `O:0` and `I1:0`. `push` also reads `O0:0` as `O:0`, as C-more's import does. It refuses `S2:1` and `I:0`, and names the right form. Only the files T, C and R have parts.
+- **A string of a MicroLogix** in an `ST` file has up to 82 characters. C-more imported 82 and refused 84.
+- **C-more Micro** stores a Modbus number with four digits, or five above 9999. `push` refuses `400010` there and tells you to write `40010`.
+
+A bit of a CLICK is not in the table, because the dialog offers none. An import can make such a tag. C-more exports it as `DS9/03`, and `pull` writes the same text. `push` refuses to add or change it.
+
+For any other PLC, nobody has tested these texts. `pull` writes a bit as `/3` and a flag as its number, such as `.2`. `push` refuses to add or change such a tag.
+
+`plcs_spellings.json` in the folder of the fixtures has the cells that C-more 9.03 stored for about 2900 spellings of addresses.
 
 ## The CSV of C-more Micro
 
