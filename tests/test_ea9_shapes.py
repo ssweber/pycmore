@@ -1237,3 +1237,49 @@ def test_a_triangle_is_not_a_surface_for_a_text() -> None:
 def test_a_circle_that_is_no_ellipse_keeps_its_proportions() -> None:
     assert 'rx="14.5" ry="14.5"' in _svg(Circle("C", Rect(10, 20, 30, 40)))
     assert 'rx="14.5" ry="19.5"' in _svg(Circle("C", Rect(10, 20, 30, 40), ellipse=True))
+
+
+@pytest.mark.parametrize(
+    ("shape", "reach"),
+    [
+        (Line("L", Rect(0, 0, 400, 1), angle=90), "(200, -200) to (200, 200)"),
+        (Line("L", Rect(0, 10, 1, 200), angle=90), "(-100, 110) to (100, 110)"),
+        (Rectangle("R", Rect(0, 0, 100, 100), angle=45), "(-21, -21) to (121, 121)"),
+        (Circle("C", Rect(0, 0, 400, 10), ellipse=True, angle=90), "(195, -195) to (205, 205)"),
+        (Line("L", Rect(760, 100, 1, 200), angle=90), "(660, 200) to (860, 200)"),
+        (Line("L", Rect(100, 460, 200, 1), angle=90), "(200, 360) to (200, 560)"),
+    ],
+)
+def test_a_shape_that_is_turned_past_the_edge_gives_a_warning(shape: Any, reach: str) -> None:
+    """C-more's simulator did not show the part past the edge."""
+
+    (warning,) = shape.warnings_left(CONTENTS)
+    assert f"so it reaches from {reach}." in warning
+    assert not list(shape.problems(CONTENTS))
+    assert replace(shape, angle=360).warnings_left(CONTENTS) == []
+    assert shape.warnings_left(replace(CONTENTS, micro=True)) == []  # It does not turn a shape.
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        Rectangle("R", Rect(20, 20, 100, 100), angle=45),
+        Line("L", Rect(0, 0, 101, 3), angle=1),
+        Line("L", Rect(0, 0, 400, 1), angle=90, fixed=True),
+        Circle("C", Rect(0, 0, 100, 100), angle=45),
+        Circle("C", Rect(0, 0, 400, 10), angle=90),
+        # An object without an angle may reach past the right edge too.
+        Rectangle("R", Rect(700, 100, 200, 200), angle=180),
+    ],
+)
+def test_a_shape_that_the_panel_shows_gives_no_warning(shape: Any) -> None:
+    assert shape.warnings_left(CONTENTS) == []
+
+
+def test_the_preview_turns_a_line_and_an_ellipse() -> None:
+    line = Line("L", Rect(100, 100, 41, 1), angle=90, line_color=0)
+    ellipse = Circle("C", Rect(100, 100, 41, 21), angle=30, ellipse=True)
+    svg = to_svg(Screen(1, "A", (line, ellipse)), PANEL_7IN)
+    assert 'transform="rotate(90 120.5 100.5)"' in svg
+    assert 'transform="rotate(30 120.5 110.5)"' in svg
+    assert "angle" not in svg

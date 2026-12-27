@@ -12,6 +12,7 @@ import os
 import re
 import struct
 import sys
+import warnings
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -19,11 +20,13 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import project
+from pycmore.ea9._blocks import LayoutWarning
 from pycmore.ea9._container import V6_52, V6_80, Container, parse_container, version_text
 from pycmore.ea9._convert import screen_from_record, screen_to_record
 from pycmore.ea9._devices import FilePlan, plan_file
 from pycmore.ea9._fonts import Font, _font_map, _read_list, add_fonts
 from pycmore.ea9._object import ProjectContents
+from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_12IN, PANEL_EA9_15IN, PanelSize
 from pycmore.ea9._records import (
     Kind,
     ObjectRecord,
@@ -225,6 +228,63 @@ def test_a_project_without_tags_reads_back(tmp_path: Path) -> None:
     base = parse_container(BASE)
     assert file.sections[1:] == base.sections[1:]
     assert os.listdir(tmp_path) == ["a.eap9"]
+
+
+def many_fonts(name: Any, most: int, screens: int, panel: PanelSize | None) -> list[Screen]:
+    fonts = [Font(name, size, bold, italic) for size in range(8, 60) for bold in (False, True)
+             for italic in (False, True)][:most]  # fmt: skip
+    notes = [
+        replace(NOTE, name=f"T{n}", content=Caption(text="a", font=font))
+        for n, font in enumerate(fonts)
+    ]
+    return [
+        Screen(n, "S", tuple(notes) if n == 1 else (NOTE,), panel=panel)
+        for n in range(1, screens + 1)
+    ]
+
+
+@pytest.mark.parametrize(("name", "most"), [("Arial", 190), ("Times New Roman", 88)])
+def test_a_project_with_the_most_fonts_gives_no_message(
+    name: Any, most: int, tmp_path: Path
+) -> None:
+    """C-more 9.03 opened a project with 3894 bytes in the first section."""
+    path = tmp_path / "a.eap9"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        write_ea9(path, many_fonts(name, most, 1, PANEL_12IN), [])
+    section = parse_container(path.read_bytes()).sections[0]
+    assert section is not None and 3600 < len(section) <= 3894
+
+
+TOO_MANY = [("Times New Roman", 100, 1), ("Arial", 190, 150)]
+
+
+@pytest.mark.parametrize(("name", "most", "screens"), TOO_MANY)
+@pytest.mark.parametrize("panel", [PANEL_4IN, PANEL_12IN, PANEL_12IN.portrait])
+def test_too_many_fonts_are_an_error_for_a_cm5_panel(
+    panel: PanelSize, name: Any, most: int, screens: int, tmp_path: Path
+) -> None:
+    """C-more 9.03 refused projects with 3912 bytes and more in the first section."""
+    path = tmp_path / "a.eap9"
+    with pytest.raises(
+        ValueError, match=rf"\d+ fonts and {screens} screens, and C-more 9.03 cannot"
+    ):
+        write_ea9(path, many_fonts(name, most, screens, panel), [])
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(("name", "most", "screens"), TOO_MANY)
+@pytest.mark.parametrize("panel", [None, PANEL_EA9_15IN, PANEL_EA9_15IN.portrait, PANEL_7IN])
+def test_too_many_fonts_are_a_warning_if_the_panel_can_be_an_ea9(
+    panel: PanelSize | None, name: Any, most: int, screens: int, tmp_path: Path
+) -> None:
+    """The EA9 editor 6.80 opened a project that C-more 9.03 refused. A CM5 panel of 7 inches has the size of an EA9."""
+    path = tmp_path / "a.eap9"
+    text = rf"\d+ fonts and {screens} screens, and C-more 9.03 cannot"
+    with pytest.warns(LayoutWarning, match=text) as given:
+        write_ea9(path, many_fonts(name, most, screens, panel), [])
+    assert [each.filename for each in given] == [__file__]
+    assert path.exists()
 
 
 def test_the_first_section_changes_only_in_its_two_lists(tmp_path: Path) -> None:

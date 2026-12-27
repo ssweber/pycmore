@@ -10,6 +10,7 @@ import re
 import warnings
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
 import pytest
@@ -624,3 +625,38 @@ def test_limits_that_no_type_can_hold_are_an_error() -> None:
     (problem,) = problems(lambda: numeric_entry("N", tag="N", limits=(0, 5_000_000_000)))
 
     assert "the numbers are wrong for every type" in problem and "at most 7 digits" in problem
+
+
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["CM5", "Micro"])
+@pytest.mark.parametrize("part", ["prefix", "suffix"])
+def test_a_line_break_or_a_tab_next_to_a_number_gives_a_warning(part: str, size: PanelSize) -> None:
+    """In C-more's simulator, a line break put the number on two lines, and a tab was a space."""
+
+    def fill(text: str, add: Any) -> None:
+        with panel(size, tags=[Tag("Speed", TagDataType.SIGNED_INT_16)]), screen(1, "One"):
+            add("N", tag="Speed", width=300, settings={part: text})
+
+    for add in (numeric_display, numeric_entry):
+        for ending, what in (
+            ("a\nb", "a line break"),
+            ("a\r\nb", "a line break"),
+            ("a\tb", "a tab"),
+        ):
+            errors, (warning,) = report(partial(fill, ending, add))
+            assert not errors
+            assert f"has {what} in its {part}. " in warning
+        assert report(partial(fill, "a b", add)) == ((), ())
+
+
+def test_more_decimals_than_a_scale_can_have_is_an_error() -> None:
+    def fill(places: int) -> None:
+        with (
+            panel(PANEL_7IN, tags=[Tag("Level", TagDataType.FLOATING_PT_32)]),
+            screen(1, title_bar=False),
+        ):
+            for add in (gauge, bar, slider):
+                add("L", tag="Level", limits=(0, 1), settings={"display.fractional_digits": places})
+
+    found = report(lambda: fill(8)).errors
+    assert len(found) == 3
+    assert all("display.fractional_digits is 8. Pass at most 7." in each for each in found)

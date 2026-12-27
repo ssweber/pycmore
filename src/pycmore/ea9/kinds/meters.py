@@ -17,9 +17,9 @@ from .._draw import (
     Box,
     Canvas,
     Lines,
+    decimal,
     hex_color,
     rect_element,
-    stroke_element,
 )
 from .._object import ProjectContents, with_fields
 from .._palette import contrast
@@ -322,6 +322,11 @@ class BarMeter(Scale):
             values["sweep"] = 360
         return with_fields(obj, values)
 
+    def _digits_text(self) -> str:
+        text = super()._digits_text()
+        # In C-more's simulator, only the box of a bar that grows to the left was as narrow as its number.
+        return text.strip() if self.object_style == BarStyle.LEFT and not self.micro else text
+
     def straight(self, box: Box) -> Track | None:
         style = BarStyle.UP if self.object_style is None else self.object_style
         if style > BarStyle.LEFT:
@@ -401,7 +406,7 @@ class BarMeter(Scale):
                 )
             digits = self.digits_box(box, 0)
             middle = round(dial.y) - digits.height // 2
-            self.draw_digits(canvas, replace(digits, y=middle), fill=False, padded=False)
+            self.draw_number(canvas, replace(digits, y=middle), self._digits_text().strip())
 
 
 def _part(box: Box, lying: bool, forward: bool, at: float) -> Box:
@@ -427,28 +432,41 @@ class _Dial:
     start: float
     sweep: float
     backward: bool = False
+    unit: float | None = None
+    """The radius of the disc at the center of a gauge of C-more 9.03. Its other parts depend on it too."""
 
     @property
-    def mark(self) -> int:
+    def mark(self) -> float:
         """How far the mark of a large division reaches out of the arc."""
+        if self.unit is not None:
+            return self.unit
         return _MICRO_DIAL_MARK if self.scale.micro else _DIAL_MARK
 
     @property
     def radius(self) -> float:
         return max(1.0, min(self.free))
 
-    def room(self, needs: Iterable[tuple[float, str]]) -> Room:
+    @property
+    def depth(self) -> float:
+        """The thickness of the arc of a gauge."""
+        return self.radius * _BAND if self.unit is None else min(1.5 * self.unit, self.radius)
+
+    def room(self, needs: Iterable[tuple[float | tuple[float, float], str]]) -> Room:
         """Return what is left for the radius.
 
-        *needs* has each radius that a part of the object needs, and why it needs it.
+        *needs* has each radius that a part of the object needs, and why it needs it. A pair is the radius for
+        the width of the object and the one for its height.
         """
         width, height = (max(0, int(radius)) for radius in self.free)
-        numbers = least_size(_LEAST, self.numbers)
-        least, why = max([(_LEAST, ""), (numbers, NO_OVERLAP), *needs], key=lambda need: need[0])
-        least = _NO_RADIUS if least >= _NO_RADIUS else math.ceil(least)
-        why = "" if least == _LEAST else why
+        wanted = [(_LEAST, ""), (least_size(_LEAST, self.numbers), NO_OVERLAP), *needs]
+        both = [(each if isinstance(each, tuple) else (each, each), why) for each, why in wanted]
+        across, down = (
+            _NO_RADIUS if least >= _NO_RADIUS else math.ceil(least)
+            for least in (max(each[side] for each, _ in both) for side in (0, 1))
+        )
+        why = max(both, key=lambda need: max(need[0]))[1] if max(across, down) > _LEAST else ""
         part = "radius of its arc"
-        return Room(part, (width, height), (least, least), together=True, why=why)
+        return Room(part, (width, height), (across, down), together=True, why=why)
 
     def point(self, at: float, radius: float) -> tuple[float, float]:
         """Return the point at *at*, from 0 to 1 along the arc, on a circle with *radius*."""
@@ -509,19 +527,73 @@ class _Dial:
 
 _DIAL_MARK = 8
 _MICRO_DIAL_MARK = 4
+_LEAST_UNIT = 2.5  # The `unit` of a gauge that has just room for an arc with the radius `_LEAST`.
 _NO_RADIUS = 4000  # A radius that no panel has room for.
 
 
+def _lowest(start: float, end: float) -> float:
+    """Return how far an arc reaches below its center, as a part of its radius, or 0."""
+    first, last = min(start, end), max(start, end)
+    angles = [start, end, *(n * 90 for n in range(-9, 9) if first < n * 90 < last)]
+    return max(0.0, *(_on_circle(angle)[1] for angle in angles))
+
+
+def _gauge_dial(
+    scale: Scale,
+    box: Box,
+    start: float,
+    sweep: float,
+    *,
+    backward: bool,
+    middle: bool,
+    apart: bool = False,
+) -> _Dial:
+    """Return the arc of the gauge *scale* in *box*. With *middle*, its center is in the middle of the box.
+
+    The sizes come from pictures of 92 gauges in C-more's simulator. The radius was at most 4 pixels from this
+    one, and the center at most 6.
+
+    With *apart*, for the check of the size, the room in the width does not depend on the height, and the room
+    in the height does not depend on the width. Neither is then larger than without it.
+    """
+    box = box.inset(-5, -5, -5, -5)  # C-more uses the space around the box of a scale too.
+    units = box.width / 24, box.height / 24
+    if not apart:
+        units = min(units), min(units)
+    side, top, bottom = units[0], units[1] + 1, 11
+    if scale.divisions.shown is not False and (widest := scale.widest_number()):
+        high = Lines(("",), scale.tick_font()).line_height + 1
+        side, top, bottom = side + widest - 1, units[1] + high, max(bottom, high)
+    across, radius = box.width / 2 - side, box.height - bottom - top
+    below = _lowest(start, start - sweep if backward else start + sweep)
+    # The center is as far above the lower edge as the lowest part of the arc needs, but not above the middle.
+    wanted = bottom + below * ((radius if apart else min(across, radius)) + units[1])
+    if below and not apart:
+        wanted += below * max(0, box.height - box.width) / 2
+    half = box.height / 2
+    up = half if middle else min(wanted, half)
+    down = box.height - up - top
+    if wanted > half and sweep < 360 and not middle:
+        down = max(down - (wanted - half), min(down, half - units[1] - bottom))
+    return _Dial(
+        scale,
+        box.x + box.width / 2,
+        box.bottom - up,
+        (across, down),
+        start,
+        sweep,
+        backward,
+        _LEAST_UNIT if apart else units[0],
+    )
+
+
 def _dial(scale: Scale, box: Box, start: float, sweep: float, *, backward: bool = False) -> _Dial:
-    """Return the arc of *scale* in *box*, with room for the numbers around it.
+    """Return the arc of the ring *scale* in *box*, with room for the numbers around it.
 
     The sizes are those of pictures of C-more. The center is in the middle of the box, or near its
     lower edge if no part of the arc is below the center.
     """
-    ends = [start, start - sweep if backward else start + sweep]
-    first, last = min(ends), max(ends)
-    angles = [*ends, *(n * 90 for n in range(-9, 9) if first < n * 90 < last)]
-    below = any(_on_circle(angle)[1] > 1e-9 for angle in angles)
+    below = _lowest(start, start - sweep if backward else start + sweep) > 1e-9
     # At the sides, C-more uses the free space around *box* too.
     side, top = -5.5, 4
     if scale.divisions.shown is not False:
@@ -632,7 +704,8 @@ class AnalogMeter(Scale):
     )
     ROLES: ClassVar[tuple[str, ...]] = ("reading",)
     DRAWN: ClassVar[frozenset[str]] = Scale.DRAWN - _NOT_IN_A_GAUGE | {
-        *("movement", "needle_style", "needle_color", "start_angle", "sweep", "normal_color"),
+        *("object_style", "movement", "needle_style", "needle_color", "normal_color"),
+        *("start_angle", "sweep"),
         *(f"{band}.{name}" for band in _BANDS for name in ("enabled", "color", "source", "value")),
     }
     PLAIN: ClassVar[Mapping[str, object]] = {"back_effect": 0}
@@ -734,13 +807,15 @@ class AnalogMeter(Scale):
                 color = normal if band.color is None else band.color
                 yield (0, at, color) if name.startswith("low") else (at, 1, color)
 
-    def _arc(self, box: Box) -> _Dial:
+    def _arc(self, box: Box, *, apart: bool = False) -> _Dial:
         start = 270 if self.start_angle is None else self.start_angle
         sweep = 180 if self.sweep is None else self.sweep
         backward = self.movement == Movement.COUNTER_CLOCKWISE
         if self.micro:
             return _micro_dial(self, box, start, sweep, backward=backward)
-        return _dial(self, box, start, sweep, backward=backward)
+        middle = self.object_style not in (None, GaugeStyle.STYLE_1, GaugeStyle.STYLE_5)
+        options = {"backward": backward, "middle": middle, "apart": apart}
+        return _gauge_dial(self, box, start, sweep, **options)
 
     def room(self, box: Box, widest: Widest | None) -> Sequence[Room]:
         needs = []
@@ -749,33 +824,38 @@ class AnalogMeter(Scale):
             # of the needle. They hide most of it when it points at an upper corner of their box.
             width, height = widest.box[0], widest.box[1] + _DIGITS_UP
             corner = math.hypot(width / 2, height)
-            least = max(corner / (1 - _BAND), (corner + _LEAST_TIP) / _NEEDLE)
-            needs.append((least, f"so that {widest} fit inside it"))
-        return (self._arc(box).room(needs),)
+            tip, why = (corner + _LEAST_TIP) / _NEEDLE, f"so that {widest} fit inside it"
+            if self.micro:
+                needs.append((max(corner / (1 - _BAND), tip), why))
+            else:
+                # The arc is thicker in a larger gauge.
+                sides = [max(corner + side / 16, tip) for side in (box.width + 10, box.height + 10)]
+                needs.append(((sides[0], sides[1]), why))
+        return (self._arc(box, apart=True).room(needs),)
 
     def draw_inside(self, canvas: Canvas, box: Box) -> None:
         dial = self._arc(box)
         middle, at = _NORMAL_COLOR, self.value_at()
         for first, last, color in self._parts():
             if last > first:
-                depth = dial.radius * _BAND
-                canvas.out.append(dial.arc(first, last, dial.radius, depth, hex_color(color)))
+                canvas.out.append(dial.arc(first, last, dial.radius, dial.depth, hex_color(color)))
             if first <= at <= last:
                 middle = color
-        dial.draw_ticks(canvas, dial.radius * (1 - _BAND), dial.radius)
+        dial.draw_ticks(canvas, dial.radius - dial.depth, dial.radius)
         needle = hex_color(0 if self.needle_color is None else self.needle_color)
         tip = dial.point(at, dial.radius * _NEEDLE)
-        half = 4 if self.needle_style == NeedleStyle.NEEDLE else 0.7
+        hub = 8 if dial.unit is None else dial.unit
+        half = hub * (0.5 if dial.unit is None else 0.4)
+        half = half if self.needle_style == NeedleStyle.NEEDLE else 0.7
         x, y = _on_circle(dial.start + (-dial.sweep if dial.backward else dial.sweep) * at + 90)
         sides = [(dial.x + side * x * half, dial.y + side * y * half) for side in (-1, 1)]
         canvas.out.append(dial.polygon([tip, *sides], needle))
-        canvas.out.append(f'<circle cx="{dial.x:.1f}" cy="{dial.y:.1f}" r="8" fill="{needle}"/>')
+        canvas.out.append(
+            f'<circle cx="{dial.x:.1f}" cy="{dial.y:.1f}" r="{decimal(hub)}" fill="{needle}"/>'
+        )
         if self._shows_digits():
             # C-more draws the digits on top of the needle.
-            digits = self.digits_box(box, round(dial.y) - _DIGITS_UP)
-            canvas.out.append(rect_element(digits, hex_color(middle)))
-            self.draw_digits(canvas, digits, fill=False)
-            canvas.out.append(stroke_element(digits, "#000000"))
+            self.draw_digits(canvas, self.digits_box(box, round(dial.y) - _DIGITS_UP), middle)
 
 
 @adds(BarMeter, size=(320, 160), small=(228, 128), prefix="BM")

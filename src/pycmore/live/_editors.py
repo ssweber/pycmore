@@ -104,7 +104,8 @@ class Editor:
     # What it counts in `Tag.Ref`.
     counted_uses: str = "screens, events and messages"
     # The numbers of the user's tags. The system tags have the other numbers. In the fixture project of
-    # C-more 9.03, the system tags have 1 to 655. In a converted EA9 project, they went up to 1997. In EA9 and C-more Micro, they start at 30001.
+    # C-more 9.03, the system tags have 1 to 655. In a converted EA9 project, they went up to 1997. In EA9
+    # and C-more Micro, they start at 30001.
     user_tag_ids: range = range(10001, 2**31)
     # The limits of its tags and messages, or None if they are those of C-more 9.03.
     limits: Limits | None = None

@@ -742,7 +742,8 @@ def _overlap_advice(
     """Return what to do about two objects that overlap.
 
     The advice never leads to a shape or a group over a control. *first* is the object that the message names
-    first. *rising* has each of the two for which `_can_rise` returns True. *stack* is the stack of the shape: that of *upper* if it hides *lower*, and otherwise that of *lower*.
+    first. *rising* has each of the two for which `_can_rise` returns True. *stack* is the stack of the shape:
+    that of *upper* if it hides *lower*, and otherwise that of *lower*.
     """
     covers = _hides(upper, lower)
     shape, other = (upper, lower) if covers else (lower, upper)

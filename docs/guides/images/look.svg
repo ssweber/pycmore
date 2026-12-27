@@ -70,31 +70,33 @@
 <rect x="16.5" y="188.5" width="767" height="275" fill="none" stroke="#6b696b"/>
 <rect x="16" y="463" width="768" height="1" fill="#8e8c8e"/>
 <text x="400" y="202.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.42" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
-<polygon points="191.0,448.0 191.8,429.8 194.2,411.7 198.1,393.9 203.6,376.5 210.6,359.7 219.0,343.5 228.8,328.1 239.9,313.7 252.2,300.2 265.7,287.9 280.1,276.8 295.5,267.0 311.7,258.6 328.5,251.6 345.9,246.1 363.7,242.2 381.8,239.8 400.0,239.0 418.2,239.8 436.3,242.2 454.1,246.1 471.5,251.6 488.3,258.6 504.5,267.0 519.9,276.8 534.3,287.9 547.8,300.2 560.1,313.7 571.2,328.1 581.0,343.5 589.4,359.7 596.4,376.5 601.9,393.9 605.8,411.7 608.2,429.8 609.0,448.0 582.9,448.0 582.2,432.1 580.1,416.2 576.6,400.7 571.8,385.5 565.7,370.7 558.4,356.6 549.8,343.1 540.1,330.5 529.3,318.7 517.5,307.9 504.9,298.2 491.4,289.6 477.3,282.3 462.5,276.2 447.3,271.4 431.8,267.9 415.9,265.8 400.0,265.1 384.1,265.8 368.2,267.9 352.7,271.4 337.5,276.2 322.7,282.3 308.6,289.6 295.1,298.2 282.5,307.9 270.7,318.7 259.9,330.5 250.2,343.1 241.6,356.6 234.3,370.7 228.2,385.5 223.4,400.7 219.9,416.2 217.8,432.1 217.1,448.0" fill="#848284"/>
-<line x1="217.1" y1="448.0" x2="183.0" y2="448.0" stroke="#212021"/>
-<line x1="223.4" y1="400.7" x2="198.1" y2="393.9" stroke="#212021"/>
-<line x1="241.6" y1="356.6" x2="212.1" y2="339.5" stroke="#212021"/>
-<line x1="270.7" y1="318.7" x2="252.2" y2="300.2" stroke="#212021"/>
-<line x1="308.6" y1="289.6" x2="291.5" y2="260.1" stroke="#212021"/>
-<line x1="352.7" y1="271.4" x2="345.9" y2="246.1" stroke="#212021"/>
-<line x1="400.0" y1="265.1" x2="400.0" y2="231.0" stroke="#212021"/>
-<line x1="447.3" y1="271.4" x2="454.1" y2="246.1" stroke="#212021"/>
-<line x1="491.4" y1="289.6" x2="508.5" y2="260.1" stroke="#212021"/>
-<line x1="529.3" y1="318.7" x2="547.8" y2="300.2" stroke="#212021"/>
-<line x1="558.4" y1="356.6" x2="587.9" y2="339.5" stroke="#212021"/>
-<line x1="576.6" y1="400.7" x2="601.9" y2="393.9" stroke="#212021"/>
-<line x1="582.9" y1="448.0" x2="617.0" y2="448.0" stroke="#212021"/>
-<text x="179.5" y="452.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="6.67" lengthAdjust="spacingAndGlyphs">0</text>
-<text x="203.5" y="340.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">300</text>
-<text x="286.5" y="258.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">600</text>
-<text x="399.5" y="228.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">900</text>
-<text x="515.5" y="258.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="26.69" lengthAdjust="spacingAndGlyphs">1200</text>
-<text x="599.5" y="340.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="26.69" lengthAdjust="spacingAndGlyphs">1500</text>
-<text x="630.5" y="452.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="26.69" lengthAdjust="spacingAndGlyphs">1800</text>
-<polygon points="400.0,249.5 396.0,448.0 404.0,448.0" fill="#212021"/>
-<circle cx="400.0" cy="448.0" r="8" fill="#212021"/>
+<polygon points="185.6,448.0 186.4,429.3 188.9,410.8 192.9,392.5 198.6,374.7 205.7,357.4 214.3,340.8 224.4,325.0 235.8,310.2 248.4,296.4 262.2,283.8 277.0,272.4 292.8,262.3 309.4,253.7 326.7,246.6 344.5,240.9 362.8,236.9 381.3,234.4 400.0,233.6 418.7,234.4 437.2,236.9 455.5,240.9 473.3,246.6 490.6,253.7 507.2,262.3 523.0,272.4 537.8,283.8 551.6,296.4 564.2,310.2 575.6,325.0 585.7,340.8 594.3,357.4 601.4,374.7 607.1,392.5 611.1,410.8 613.6,429.3 614.4,448.0 598.4,448.0 597.7,430.7 595.4,413.5 591.7,396.6 586.5,380.1 579.8,364.1 571.9,348.8 562.6,334.2 552.0,320.4 540.3,307.7 527.6,296.0 513.8,285.4 499.2,276.1 483.9,268.2 467.9,261.5 451.4,256.3 434.5,252.6 417.3,250.3 400.0,249.6 382.7,250.3 365.5,252.6 348.6,256.3 332.1,261.5 316.1,268.2 300.8,276.1 286.2,285.4 272.4,296.0 259.7,307.7 248.0,320.4 237.4,334.2 228.1,348.8 220.2,364.1 213.5,380.1 208.3,396.6 204.6,413.5 202.3,430.7 201.6,448.0" fill="#848284"/>
+<line x1="201.6" y1="448.0" x2="175.0" y2="448.0" stroke="#212021"/>
+<line x1="208.3" y1="396.6" x2="192.9" y2="392.5" stroke="#212021"/>
+<line x1="228.1" y1="348.8" x2="205.1" y2="335.5" stroke="#212021"/>
+<line x1="259.7" y1="307.7" x2="248.4" y2="296.4" stroke="#212021"/>
+<line x1="300.8" y1="276.1" x2="287.5" y2="253.1" stroke="#212021"/>
+<line x1="348.6" y1="256.3" x2="344.5" y2="240.9" stroke="#212021"/>
+<line x1="400.0" y1="249.6" x2="400.0" y2="223.0" stroke="#212021"/>
+<line x1="451.4" y1="256.3" x2="455.5" y2="240.9" stroke="#212021"/>
+<line x1="499.2" y1="276.1" x2="512.5" y2="253.1" stroke="#212021"/>
+<line x1="540.3" y1="307.7" x2="551.6" y2="296.4" stroke="#212021"/>
+<line x1="571.9" y1="348.8" x2="594.9" y2="335.5" stroke="#212021"/>
+<line x1="591.7" y1="396.6" x2="607.1" y2="392.5" stroke="#212021"/>
+<line x1="598.4" y1="448.0" x2="625.0" y2="448.0" stroke="#212021"/>
+<text x="171.5" y="452.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="6.67" lengthAdjust="spacingAndGlyphs">0</text>
+<text x="196.5" y="336.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">300</text>
+<text x="282.5" y="251.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">600</text>
+<text x="399.5" y="220.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">900</text>
+<text x="519.5" y="251.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="26.69" lengthAdjust="spacingAndGlyphs">1200</text>
+<text x="606.5" y="336.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="26.69" lengthAdjust="spacingAndGlyphs">1500</text>
+<text x="638.5" y="452.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="26.69" lengthAdjust="spacingAndGlyphs">1800</text>
+<polygon points="400.0,244.3 395.8,448.0 404.2,448.0" fill="#212021"/>
+<circle cx="400.0" cy="448.0" r="10.62" fill="#212021"/>
+<g class="digits">
 <rect x="354" y="384" width="92" height="52" fill="#848284"/>
 <text x="400" y="424.04" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="39" font-weight="bold" fill="#000000" textLength="86.72" lengthAdjust="spacingAndGlyphs">  900</text>
 <rect x="354.5" y="384.5" width="91" height="51" fill="none" stroke="#000000"/>
+</g>
 </g>
 </svg>

@@ -291,11 +291,19 @@ def _with_values(objects: Iterable[Any], values: Mapping[str, Any]) -> list[Any]
     return found
 
 
+_DIGITS = re.compile('<g class="digits">(.*?)</g>', re.DOTALL)
+
+
+def _number_only(digits: re.Match[str]) -> str:
+    """Return the text of *digits*, a match of `_DIGITS`, without its box."""
+    return re.sub("<[^>]*>", "", digits[1])
+
+
 def _with_type(obj: StyledObject, state: str, micro: bool) -> tuple[StyledObject, bool]:
     """Return *obj* with a type for each tag that has a value and that nobody knows.
 
     Return also whether the picture is another one with another type that can have the value. Other spaces before
-    a number do not count.
+    a number do not count, and neither does the box that they make wider.
     """
     depends = False
     for _, name, types in obj.used_tags():
@@ -306,7 +314,8 @@ def _with_type(obj: StyledObject, state: str, micro: bool) -> tuple[StyledObject
             if held_problem(value, {kind}) is None:
                 tried = replace(obj, known_tags={**obj.known_tags, name: Tag(name, kind)})
                 tried.draw(canvas := Canvas(micro=micro), state)
-                text = re.sub(r' textLength="[^"]*"|(?<=>) +', "", "".join(canvas.out))
+                text = _DIGITS.sub(_number_only, "".join(canvas.out))
+                text = re.sub(r' textLength="[^"]*"|(?<=>) +', "", text)
                 pictures.setdefault(text, tried)
         obj, depends = next(iter(pictures.values()), obj), depends or len(pictures) > 1
     return obj, depends

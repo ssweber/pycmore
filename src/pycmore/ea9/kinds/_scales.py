@@ -552,7 +552,11 @@ class Scale(Pointed):
                 places = _tick_places(low, high, major)
                 needed.append(_MOST_DECIMALS if places is None else places)
             given = [max(needed)]
-        values |= {path: given[0] for path in paths if get_field(self, path) is None}
+        if self.divisions.decimals is None:
+            # `_shown_problems` refuses more digits after the point than a division can have.
+            values["divisions.decimals"] = min(given[0], _MOST_DECIMALS)
+        if self.display.fractional_digits is None:
+            values["display.fractional_digits"] = given[0]
         return with_fields(self, values)
 
     def _fraction(self, total: int | None) -> int:
@@ -702,6 +706,11 @@ class Scale(Pointed):
         ticks, digits = obj._shows_tick_numbers(), obj._shows_digits()
         places = {obj.divisions.decimals, obj.display.fractional_digits}
         whole = tag.data_type in WHOLE_NUMBERS
+        given = self.display.fractional_digits or 0
+        if (ticks or digits) and not whole and given > _MOST_DECIMALS:
+            path = self._said("display.fractional_digits")
+            yield f"{path} is {given}. Pass at most {_MOST_DECIMALS}."
+            return
         if (ticks or digits) and not whole and len(places) > 1:
             yield (
                 f"divisions.decimals is {obj.divisions.decimals}, and display.fractional_digits is "
@@ -878,18 +887,23 @@ class Scale(Pointed):
         value, (low, high) = self.value_number(), self.limits() or (0, 100)
         return 0.5 if value is None else min(1.0, max(0.0, (float(value) - low) / (high - low)))
 
-    def draw_digits(
-        self, canvas: Canvas, box: Box, *, fill: bool = True, padded: bool = True
-    ) -> None:
-        """Draw the number in the middle of *box*. With *fill*, draw its background too.
+    def draw_digits(self, canvas: Canvas, box: Box, back: int | None = None) -> None:
+        """Draw the number in *box*, which gets a black border and the color *back* or that of the display.
 
-        Without *padded*, leave out the spaces of the digits that the number does not use.
+        `_with_type` in `svg.py` ignores the size of the box.
         """
         display = self.display
-        back = WHITE if display.back_color is None else display.back_color
-        if fill and back != NO_FILL:
+        if back is None:
+            back = WHITE if display.back_color is None else display.back_color
+        canvas.out.append('<g class="digits">')
+        if back != NO_FILL:
             canvas.out.append(rect_element(box, hex_color(back)))
-        text = self._digits_text() if padded else self._digits_text().strip()
+        self.draw_number(canvas, box, self._digits_text())
+        canvas.out.extend((stroke_element(box, "#000000"), "</g>"))
+
+    def draw_number(self, canvas: Canvas, box: Box, text: str) -> None:
+        """Draw the number *text* in the middle of *box*, without its border."""
+        display = self.display
         add_text(canvas, Lines((text,), display.font or DEFAULT_FONT), box, display.text_color or 0)
 
     def _digits_text(self) -> str:
@@ -1257,7 +1271,6 @@ class Scale(Pointed):
         """Draw the digits, the divisions and the bar of *track*, which gets *color*."""
         if track.digits is not None:
             self.draw_digits(canvas, track.digits)
-            canvas.out.append(stroke_element(track.digits, "#000000"))
         canvas.out.append(rect_element(track.bar, hex_color(color)))
         canvas.out.append(stroke_element(track.bar, "#808080"))
         self.draw_numbers(canvas, track.numbers)

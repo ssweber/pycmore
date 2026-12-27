@@ -17,9 +17,9 @@ object instead of text. The exit codes are:
   put C-more back as it was. `screenshot` also exits with
   3 if you stop it with Ctrl+C. `push` and `undo` exit with 3 if C-more could not count the uses
   of the tags, or if they stopped for another reason before they wrote anything. They also exit
-  with 3 if you stop them with Ctrl+C before the write. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a
-  project with the name of the `.cmpv` file open, if you stop it with Ctrl+C, or if the conversion
-  failed for another reason.
+  with 3 if you stop them with Ctrl+C before the write. `convert-screens` exits with 3 if there is
+  no C-more 9.03, if a C-more has a project with the name of the `.cmpv` file open, if you stop it
+  with Ctrl+C, or if the conversion failed for another reason.
 - 4: pycmore wrote to the project, or cannot tell whether it did, and a step failed. The
   output says which step, and names the backup.
 - 5: pycmore could not read the database, or the database refused the write and rolled it

@@ -54,6 +54,7 @@ S32, FLOAT = TagDataType.SIGNED_INT_32, TagDataType.FLOATING_PT_32
 BCD, STRING = TagDataType.BCD_INT_16, TagDataType.ASCII_STRING
 ZEROS, LEFT = {"justify": "leading_zeros"}, {"justify": "trailing_spaces"}
 COMMAS = {"comma_separator": True}
+ZEROS_IN_DIGITS = {"divisions.decimals": 0, "display.justify": "leading_zeros"}
 SCALED = {
     "scaling.enabled": True,
     "scaling.plc1": 0,
@@ -258,6 +259,27 @@ def test_the_digits_of_a_gauge_have_the_color_of_the_zone_of_the_number(tmp_path
     colors = [re.findall(r'<rect [^>]*fill="(#\w+)"/>', svg)[-1] for svg in pictures]
     zone = re.findall(r'<polygon [^>]*fill="(#\w+)"', pictures[0])
     assert colors[0] != colors[1] and colors[1] in zone
+
+
+def test_the_box_of_a_bar_to_the_left_is_as_narrow_as_its_number(tmp_path: Path) -> None:
+    """In C-more's simulator, the box of a bar to the right had room for every digit."""
+
+    def width(look: Any, value: int) -> int:
+        hmi = made(lambda: bar("", tag="N", limits=(0, 100), look=look), Tag("N", S16))
+        svg = seen(hmi, tmp_path, {"N": value})
+        return int(re.findall(r'<g class="digits">.*?width="(\d+)"', svg, re.DOTALL)[0])
+
+    assert width("left", 1) < width("left", 37) < width("right", 1) <= width("right", 37)
+
+
+@pytest.mark.parametrize("add", [gauge, bar, slider])
+def test_a_number_without_a_known_type_gets_no_mark_for_its_box(add: Any, tmp_path: Path) -> None:
+    hmi = made(lambda: add("", tag="N", limits=(0, 100), settings={"divisions.decimals": 0}))
+    svg = seen(hmi, tmp_path, {"N": 37})
+    assert "37" in [each.strip() for each in texts(svg)]
+    assert "#ff00ff" not in svg
+    zeros = made(lambda: add("", tag="N", limits=(0, 100), settings=ZEROS_IN_DIGITS))
+    assert "#ff00ff" in seen(zeros, tmp_path, {"N": 37})  # Each type has another number of zeros.
 
 
 def test_the_handle_of_a_slider_stops_at_the_ends(tmp_path: Path) -> None:

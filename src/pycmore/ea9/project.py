@@ -68,7 +68,7 @@ from ._images import Picture, add_pictures
 from ._micro import WRITTEN_TYPES
 from ._micro_alarms import MicroAlarm, alarm_uses, tags_with
 from ._object import ProjectContents, StyledObject
-from ._panels import PANEL_7IN
+from ._panels import CM5_PANELS, EA9_PANELS, PANEL_7IN, PanelSize
 from ._records import Kind, Property, ScreenRecord, format_screen, parse_screen
 from ._schema import (
     LAST_SCREEN,
@@ -139,6 +139,13 @@ _OTHER_PROJECT_IDS = {
 }
 _PASSWORDS = (0x141B, 0x141C)  # PASSWORD and PASSWORDMASTER
 _SOUND = 0x23BD  # SOUNDLIBRARY. Some types have a field for it.
+
+
+# The bytes of the first section, which has the fonts and the list of the screens. C-more 9.03 opened the converted
+# file of a project with this many, and refused one with 3912. The EA9 editor 6.80 opened the file with 3912.
+_MOST_BYTES = 3894
+# For a screen that does not say its panel, so nobody knows where the right and the lower edge are.
+_ANY_PANEL = PanelSize(0x7FFF, 0x7FFF)
 
 
 def panel_contents(
@@ -286,6 +293,11 @@ def write_ea9(
     panel asks for a password without a password group, which pycmore cannot set. Set the password in
     C-more after the import.
 
+    C-more 9.03 cannot open a file with too many fonts, and each size and each style of a text counts as one. In a
+    project with few screens, 90 to 190 are possible, and a font with a long name leaves room for fewer. If the
+    panel is only a CM5 panel, more are an error. Otherwise you get a warning, because the EA9 editor can open such
+    a file.
+
     This function replaces a file that is already at *path* without asking, also one that pycmore did
     not write. If it raises, it writes no file, and the old file stays as it was.
 
@@ -308,7 +320,35 @@ def write_ea9(
     records = plan.tags
     system = _system_tags() if records and sys.platform == "win32" else {}
     fitted = checked(whole, records, lambda each, _: _check(each, plan, system), plan.notes)
-    _replace_file(path, format_container(_build(_base(), fitted, plan)))
+    built = _build(_base(), fitted, plan)
+    if problem := _too_many_fonts(built):
+        if any(_only_cm5(screen.panel) for screen in fitted):
+            raise ValueError(problem)
+        text = f"{problem} The EA9 editor 6.80 opened a file with 176 fonts."
+        warnings.warn(text, LayoutWarning, stacklevel=2)
+    _replace_file(path, format_container(built))
+
+
+def _too_many_fonts(project: Container) -> str | None:
+    """Return why C-more 9.03 cannot open *project*, or None if it can."""
+    section = project.sections[0]
+    assert section is not None  # The base has it.
+    if len(section) <= _MOST_BYTES:
+        return None
+    return (
+        f"The project has {len(_read_list(section)[0])} fonts and {len(project.screens)} screens, and C-more 9.03 "
+        "cannot open a file with so many. Each size and each style of a text counts as a font. Use fewer sizes "
+        "and styles of text, or fewer screens."
+    )
+
+
+def _only_cm5(panel: PanelSize | None) -> bool:
+    """Return whether *panel* is a CM5 panel. It is False for 7 and 10 inches, which EA9 panels have too."""
+    if panel is None:
+        return False
+    long, short = max(panel.width, panel.height), min(panel.width, panel.height)
+    landscape = replace(panel, width=long, height=short)
+    return landscape in CM5_PANELS and landscape not in EA9_PANELS.values()
 
 
 def checked(
@@ -334,10 +374,11 @@ def checked(
     addresses = [text for text in address_warnings(screens, tags) if text not in given]
     for text in (*notes, *numbers, *addresses, *more):
         warnings.warn(text, LayoutWarning, stacklevel=3)
-    contents = ProjectContents(tags, {screen.number for screen in screens}, micro=micro)
+    numbered = {screen.number for screen in screens}
     fitted: tuple[Screen, ...] = ()
     for screen in screens:  # In Python 3.11, a comprehension is one more frame for `stacklevel`.
-        fitted += (_fitted(screen, contents),)
+        panel = screen.panel or _ANY_PANEL
+        fitted += (_fitted(screen, ProjectContents(tags, numbered, micro, panel)),)
     if fitted != screens:
         check(fitted, True)
     return fitted

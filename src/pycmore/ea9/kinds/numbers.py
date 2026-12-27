@@ -549,6 +549,12 @@ class _Number(Pointed):
 
     def number_warnings(self, project: ProjectContents) -> Iterator[str]:
         yield from super().number_warnings(project)
+        for name in ("prefix", "suffix"):
+            text = getattr(self, name) or ""
+            if "\r" in text or "\n" in text:
+                yield f"has a line break in its {name}. C-more then shows the number on two lines. Use a space."
+            elif "\t" in text:
+                yield f"has a tab in its {name}. C-more 9.03 shows it as a space. Use a space."
         tag, total = self._number_tag(project), self.total_digits
         limits = getattr(self, "range", None)
         # `limits=` says what the tag holds, and `_limits_problem` compares it with the digits.

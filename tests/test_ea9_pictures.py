@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import random
 import re
+import warnings
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from enum import IntEnum
@@ -15,7 +16,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import project
-from pycmore.ea9._blocks import LayoutError
+from pycmore.ea9._blocks import LayoutError, LayoutWarning
 from pycmore.ea9._draw import picture_room
 from pycmore.ea9._images import Picture, PictureFile, decode_file, decode_picture, parse_images
 from pycmore.ea9._object import Label
@@ -435,6 +436,23 @@ def test_an_alignment_works_only_for_a_picture_with_its_own_size(draw: Draw) -> 
     assert added(lambda: picture(file, grow=1, settings=settings)).alignment == Alignment.TOP_LEFT
 
 
+def test_write_ea9_accepts_an_alignment_that_has_no_effect(
+    draw: Draw, tmp_path: Path, without_jet: None
+) -> None:
+    """The panel has given a warning."""
+    file = draw("pump.png", 40, 20, RED)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", LayoutWarning)
+        with panel(PANEL_4IN) as hmi, screen(1, "Main", title_bar=False):
+            picture(file, width=90, height=90, settings={"alignment": "top_left"})
+    write_ea9(tmp_path / "p.eap9", hmi.screens, [])
+    (written,) = parse_project((tmp_path / "p.eap9").read_bytes()).screens
+    (record,) = [obj for obj in written.objects if obj.type_name == "StaticBitmap"]
+    ids = {prop.path: prop.id for prop in StaticBitmap.SETTINGS}
+    values = {item.id: item.value for item in record.properties}
+    assert values[ids["stretch"]] and ids["alignment"] in values
+
+
 @pytest.mark.parametrize("arguments", [("on", "off"), ("states",)])
 def test_a_frame_needs_room_for_the_picture(draw: Draw, arguments: tuple[str, ...]) -> None:
     small, large = draw("small.png", 20, 40, RED), draw("large.png", 21, 40, RED)
@@ -786,10 +804,6 @@ def problem_of(tmp_path: Path, obj: Any, *tags: Tag) -> str:
         (
             replace(STATIC, keep_ratio=True),
             "keep_ratio is True. It has no effect, because the picture is not stretched. Set stretch",
-        ),
-        (
-            replace(STATIC, stretch=True, alignment=Alignment.TOP_CENTER),
-            "It has no effect, because C-more puts a picture that it stretches in the middle. Remove",
         ),
         (
             replace(STATIC, transparent_color=(1, 2, 3)),

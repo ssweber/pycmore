@@ -233,6 +233,14 @@ ALIKE = {
         frozenset(("SLIDE_ACROSS", "LEVER_ACROSS")),
         frozenset(("SLIDE_UP", "LEVER_UP")),
     },
+    # In C-more's simulator, only the place of the center differed.
+    ("AnalogMeter", "object_style"): {
+        frozenset(("STYLE_1", "STYLE_5")),
+        *(
+            frozenset(pair)
+            for pair in combinations([f"STYLE_{number}" for number in (2, 3, 4, 6, 7, 8)], 2)
+        ),
+    },
     # It says what a press does.
     ("Thumbwheel", "object_style"): {frozenset(("POPUP", "DIRECT"))},
     # The value is not below 0, so it has the same digits in each.
@@ -408,8 +416,14 @@ def test_a_tag_that_nobody_knows_gives_the_picture_of_every_type_or_a_mark(
     size: Any, tmp_path: Path
 ) -> None:
     def picture_of(obj: StyledObject, values: dict[str, Any]) -> str:
-        """Return the picture without the spaces before a number."""
-        return re.sub(r' textLength="[^"]*"|(?<=>) +', "", _picture(obj, size, values))
+        """Return the picture without the spaces before a number and without the box around them."""
+        svg = re.sub(
+            r'<g class="digits">(.*?)</g>',
+            lambda digits: re.sub("<[^>]*>", "", digits[1]).strip(),
+            _picture(obj, size, values),
+            flags=re.DOTALL,
+        )
+        return re.sub(r' textLength="[^"]*"|(?<=>) +', "", svg)
 
     marked, clear = set(), set()
     for call, obj in _objects(tmp_path, size).items():

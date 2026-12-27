@@ -13,6 +13,8 @@ from .._arguments import in_build
 from .._calls import Call, Common, adds
 from .._draw import (
     DEFAULT_FONT,
+    FRAME_3D,
+    FRAME_DOUBLE,
     LIGHT_GRAY,
     WHITE,
     Box,
@@ -21,6 +23,7 @@ from .._draw import (
     Lines,
     add_text,
     between_sides,
+    box_inside,
     draw_control,
     hex_color,
     rect_element,
@@ -192,6 +195,7 @@ _FORMATS = {
 
 # What C-more Micro 4.51 shows on an `up_down` with one button and no text.
 _NO_TEXT = "Up Button"
+_BUTTON_GRAY = 12  # The color of the two buttons in C-more's simulator.
 
 
 def _format_problem(data_type: NumberFormat | None, tag: Tag | None) -> str | None:
@@ -215,7 +219,7 @@ class IncDecValue(StyledObject):
     None, `write_ea9` writes `write_tag` for both. If `data_type` is None, `write_ea9` writes the
     one that fits the tag.
 
-    With two buttons, C-more draws black triangles on light gray. Of `content`, only `back_effect`
+    With two buttons, C-more draws black triangles on gray. Of `content`, only `back_effect`
     and `back_blink` then have an effect.
 
     With a `rollover` of False, C-more turns both of its rollover options off. With True, it turns
@@ -331,7 +335,7 @@ class IncDecValue(StyledObject):
     def ignored(self) -> dict[str, str]:
         if self.object_style != UpDownStyle.UP_DOWN:
             return {}
-        reason = "C-more draws two buttons with black triangles on light gray."
+        reason = "C-more draws two buttons with black triangles on gray."
         names = ("text", "text_color", "back_color", "font", "alignment", "text_blink")
         return super().ignored() | {f"content.{name}": reason for name in names}
 
@@ -339,21 +343,25 @@ class IncDecValue(StyledObject):
         return between_sides(super().pressed_box(rect), self.shown_frame())
 
     def draw(self, canvas: Canvas, state: str) -> None:
-        content = self.content
+        content, frame, label = self.content, self.shown_frame(), self.shown_label()
         single = self.object_style != UpDownStyle.UP_DOWN
         if not single:
-            back = WHITE if canvas.micro else LIGHT_GRAY
+            back = WHITE if canvas.micro else _BUTTON_GRAY
             content = replace(content, text_color=0, back_color=back)
         text = content.text or (_NO_TEXT if canvas.micro else None)
-        lines = text_lines(text if single else None, content.font)
-        face = Face(lines, content, content.alignment)
-        box = draw_control(canvas, self.rect, self.shown_frame(), self.shown_label(), face)
+        face = Face(text_lines(text if single else None, content.font), content, content.alignment)
+        box = draw_control(canvas, self.rect, frame, label, face)
         if single:
             return
+        if not canvas.micro and frame not in (FRAME_3D, FRAME_DOUBLE):
+            box = box_inside(self.rect, frame, label)  # The buttons share the frame of the object.
         half = box.width // 2
-        canvas.out.append(rect_element(Box(box.x + half, box.y, 1, box.height), "#808080"))
+        if canvas.micro:
+            canvas.out.append(rect_element(Box(box.x + half, box.y, 1, box.height), "#808080"))
         for x, sign in ((box.x, -1), (box.x + half, 1)):
             button = Box(x, box.y, half, box.height)
+            if not canvas.micro and min(half, box.height) > 0:
+                draw_control(canvas, Rect(x, box.y, half, box.height), frame, None, face)
             canvas.out.append(_triangle(button, sign, 0, 0.3, wide=canvas.micro))
 
 

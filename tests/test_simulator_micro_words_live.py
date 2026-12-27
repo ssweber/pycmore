@@ -36,7 +36,14 @@ from tests.simulator_micro_project import (  # noqa: E402
     VALUES_OF_A_RECIPE,
     WHOLE,
 )
-from tests.test_simulator_micro_live import MICRO, MOVED, _ink, _object, simulator  # noqa: E402
+from tests.test_simulator_micro_live import (  # noqa: E402
+    MICRO,
+    MOVED,
+    _ink,
+    _object,
+    _same_text,
+    simulator,
+)
 
 pytestmark = pytest.mark.cmore
 
@@ -135,9 +142,8 @@ def test_a_press_writes_each_value_to_its_own_tag(sim: cs.Simulator) -> None:
     def shows_the_ratio() -> bool:
         """Return whether the display of the Floating_PT_32 tag shows 1.25, as the text beside it does."""
         picture = sim.settle()
-        same, own = (_ink(picture, _object(sim, RECIPES, name)) for name in ("Same", "ND_Ratio"))
-        # C-more 9.03 draws a digit at a fraction of a pixel.
-        return len(same ^ own) <= (0 if sim.program is T4CL else len(same) / 3)
+        same, own = (_object(sim, RECIPES, name) for name in ("Same", "ND_Ratio"))
+        return _same_text(sim, picture, same, own)
 
     loaded = {name: int(value) for name, (_, value) in VALUES_OF_A_RECIPE.items()}
     zeros = dict.fromkeys(loaded, 0)

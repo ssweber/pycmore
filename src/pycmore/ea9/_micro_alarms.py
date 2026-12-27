@@ -58,8 +58,8 @@ class MicroAlarm:
     90.0.
 
     `backlight` is a color for the screen: ``"blue"``, ``"red"``, ``"purple"``, ``"green"``, ``"cyan"``,
-    ``"yellow"``, ``"off"`` for a black screen, or ``"normal"`` for the usual color. With two of them, such as ``("red", "normal")``, the
-    screen blinks between both.
+    ``"yellow"``, ``"off"`` for a black screen, or ``"normal"`` for the usual color. With two of them, such as
+    ``("red", "normal")``, the screen blinks between both.
 
     `led` is the function key whose LED blinks, ``"F1"`` to ``"F5"``. The simulator of an EA3-T6CL showed it. The
     one of an EA3-T4CL has no function keys, and nobody has tested `led` for that panel. With `beep`, the panel

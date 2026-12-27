@@ -33,9 +33,11 @@
 <rect x="28.5" y="131.5" width="175" height="320" fill="none" stroke="#737173"/>
 <rect x="28" y="451" width="176" height="1" fill="#9a979a"/>
 <text x="116" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="57.45" lengthAdjust="spacingAndGlyphs">Level, %</text>
+<g class="digits">
 <rect x="94" y="416" width="44" height="30" fill="#e7e3e7"/>
 <text x="116" y="438.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="38.86" lengthAdjust="spacingAndGlyphs">   50</text>
 <rect x="94.5" y="416.5" width="43" height="29" fill="none" stroke="#000000"/>
+</g>
 <rect x="67" y="164" width="131" height="244" fill="#e7e3e7"/>
 <rect x="67.5" y="164.5" width="130" height="243" fill="none" stroke="#808080"/>
 <text x="44.5" y="411.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="6.67" lengthAdjust="spacingAndGlyphs">0</text>
@@ -116,9 +118,11 @@
 <rect x="420.5" y="131.5" width="175" height="320" fill="none" stroke="#737173"/>
 <rect x="420" y="451" width="176" height="1" fill="#9a979a"/>
 <text x="508" y="145.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="57.45" lengthAdjust="spacingAndGlyphs">Level, %</text>
+<g class="digits">
 <rect x="486" y="416" width="44" height="30" fill="#e7e3e7"/>
 <text x="508" y="438.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="38.86" lengthAdjust="spacingAndGlyphs">   50</text>
 <rect x="486.5" y="416.5" width="43" height="29" fill="none" stroke="#000000"/>
+</g>
 <rect x="459" y="164" width="131" height="244" fill="#e7e3e7"/>
 <rect x="459.5" y="164.5" width="130" height="243" fill="none" stroke="#808080"/>
 <text x="436.5" y="411.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="6.67" lengthAdjust="spacingAndGlyphs">0</text>

@@ -772,3 +772,28 @@ def test_the_example_of_the_title_bar() -> None:
                 pass
     buttons = [o for o in hmi.screens[0].objects if isinstance(o, ChangeScreen)]
     assert [(o.name, o.screen) for o in buttons] == [("SB_Menu", 1), ("SB_Back", 2)]
+
+
+def test_pages_without_a_loop() -> None:
+    def fill() -> None:
+        lamp("Run", tag="Run")
+
+    def build() -> None:
+        with panel(PANEL_4IN):
+            pages("Pumps", PUMPS, per_screen=4, start=10)
+            with screen(1, "Main"):
+                fill()
+
+    (problem,) = report(build).errors
+    line = build.__code__.co_firstlineno + 2
+    assert problem == (
+        f"pages() at {__file__}:{line} is not in a loop, so it adds no screen. Write "
+        '"for part in pages(...):".'
+    )
+
+
+def test_pages_of_no_items_adds_no_screen() -> None:
+    with panel(PANEL_4IN) as hmi:
+        for _ in pages("Pumps", [], per_screen=4, start=10):
+            text("A")
+    assert hmi.screens == ()

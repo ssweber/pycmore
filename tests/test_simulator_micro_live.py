@@ -167,6 +167,31 @@ def _ink(picture: cs.Picture, obj: StyledObject) -> set[cs.Point]:
     return {(x - left, y - top) for x, y in dark}
 
 
+def _same_text(
+    sim: cs.Simulator, picture: cs.Picture, first: StyledObject, second: StyledObject
+) -> bool:
+    """Return whether *first* and *second* show the same text in *picture*.
+
+    C-more 9.03 draws a digit at a fraction of a pixel, so a point counts as the same if the other text has
+    one at most one pixel away. In pictures of 1.25, no point was left then. In Arial Bold of 18 points, each
+    wrong digit that we tried left at least 1 point. In a smaller font some left none, so that is an error.
+    """
+    one, other = (_ink(picture, obj) for obj in (first, second))
+    if sim.program is T4CL:
+        return one == other
+    for obj in (first, second):
+        face = obj.face("on")
+        assert face is not None and face.lines.font.size >= 18, (
+            f"The font of {obj.name} is too small."
+        )
+    near = [(x, y) for x in (-1, 0, 1) for y in (-1, 0, 1)]
+    return all(
+        any((x + dx, y + dy) in there for dx, dy in near)
+        for here, there in ((one, other), (other, one))
+        for x, y in here
+    )
+
+
 @pytest.mark.parametrize("number", VALUES, ids=lambda number: number.name)
 def test_the_limits_and_the_decimals_are_what_the_operator_sees(
     sim: cs.Simulator, number: Number
@@ -180,14 +205,10 @@ def test_the_limits_and_the_decimals_are_what_the_operator_sees(
     for typed in number.refused:
         assert not sim.type(name, typed), typed
         assert held is None or sim.value(name) == held
-    # The display shows the last number that the operator could enter, with its point. C-more 9.03 draws a
-    # digit at a fraction of a pixel, so up to a quarter of the points differ. A point in another place
-    # changes more than four fifths of them.
+    # The display shows the last number that the operator could enter, with its point.
     sim.open(SHOWN)
-    picture = sim.picture()
-    same = _ink(picture, _object(sim, SHOWN, f"Same {name}"))
-    other = same ^ _ink(picture, _object(sim, SHOWN, f"ND_{name}"))
-    assert len(other) <= (0 if sim.program is T4CL else len(same) / 3)
+    same, own = (_object(sim, SHOWN, f"{kind}{name}") for kind in ("Same ", "ND_"))
+    assert _same_text(sim, sim.picture(), same, own)
 
 
 def test_each_action_of_a_button_changes_its_tag(sim: cs.Simulator) -> None:

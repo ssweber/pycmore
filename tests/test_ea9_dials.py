@@ -46,6 +46,7 @@ from pycmore.ea9.kinds.meters import (
     BarMeter,
     BarStyle,
     Bipolar,
+    GaugeStyle,
     Movement,
     NeedleStyle,
 )
@@ -1281,7 +1282,8 @@ def test_the_standard_size_leaves_room_for_the_scale(
     assert obj.room_problem(obj.rect, None) is None
 
 
-@pytest.mark.parametrize(("function", "least"), [(slider, 113), (bar, 106), (gauge, 127)])
+# In C-more's simulator, no part of a gauge with its least size covered another.
+@pytest.mark.parametrize(("function", "least"), [(slider, 113), (bar, 106), (gauge, 115)])
 def test_objects_with_a_scale_grow_in_a_row_that_is_high_enough(function: Any, least: int) -> None:
     def add(height: int, **size: int) -> None:
         with panel(PANEL_7IN), screen(1, "Test"), row(height=height):
@@ -1625,11 +1627,72 @@ def test_the_preview_draws_an_arc_at_the_place_of_c_more() -> None:
     assert dial.radius == pytest.approx(60, abs=1)
 
 
+@pytest.mark.parametrize(
+    ("size", "angles", "font", "up", "radius"),
+    [
+        ((118, 132), (270, 180), 12, 19, 28),
+        ((236, 128), (270, 180), None, 11, 91),
+        ((236, 128), (270, 180), 18, 27, 49),
+        ((440, 260), (270, 180), 12, 19, 185),
+        ((158, 132), (255, 210), None, 31, 74),
+        ((158, 132), (240, 240), None, 49, 57),
+        ((158, 132), (270, 210), None, 49, 57),
+        ((158, 132), (225, 270), None, 55, 41),
+        ((158, 132), (0, 360), None, 55, 50),
+        ((158, 132), (90, 180), None, 55, 41),
+        ((440, 260), (225, 270), 12, 119, 92),
+        ((170, 262), (225, 270), None, 95, 78),
+        ((236, 200), (260, 200), 12, 34, 85),
+    ],
+)
+def test_the_preview_draws_a_gauge_at_the_size_of_c_more(
+    size: tuple[int, int], angles: tuple[int, int], font: int | None, up: int, radius: int
+) -> None:
+    """*up* is how far the center is above the lower edge, in pictures of C-more's simulator."""
+    settings: dict[str, Any] = {
+        "start_angle": angles[0],
+        "sweep": angles[1],
+        "display.shown": False,
+        "divisions.tick_numbers": font is not None,
+        "divisions.font": Font("Arial", font or 12),
+    }
+    at = (0, 0, *size)
+    obj = built(lambda: gauge("G", tag="S", limits=(0, 100), at=at, settings=settings))
+    dial = obj._arc(obj._inside(Canvas(), obj.rect))
+    assert (obj.rect.bottom - dial.y, dial.radius) == pytest.approx((up, radius), abs=4)
+
+
+def test_the_look_of_a_gauge_decides_where_its_center_is() -> None:
+    """C-more's simulator had the center of the looks 2 to 4 and 6 to 8 in the middle of the gauge."""
+
+    def center(look: GaugeStyle) -> float:
+        obj = built(
+            lambda: gauge(
+                "", tag="S", limits=(0, 100), at=(0, 0, 200, 200), settings={"look": look}
+            )
+        )
+        assert "Not shown" not in _svg(obj)
+        return obj._arc(obj._inside(Canvas(), obj.rect)).y
+
+    low = {GaugeStyle.STYLE_1, GaugeStyle.STYLE_5}
+    assert {look for look in GaugeStyle if center(look) > 150} == low
+    assert {center(look) for look in GaugeStyle if look not in low} == {100}
+
+
+@pytest.mark.parametrize("frame", ["none", "simple", "raised", "double"])
+def test_an_up_down_has_two_gray_buttons(frame: str) -> None:
+    """C-more's simulator drew a frame around each of them."""
+    picture = _svg(built(lambda: up_down("S", tag="S", step=1, settings={"frame": frame})))
+    gray = re.findall(rf'<rect [^>]*width="(\d+)"[^>]*fill="{hex_color(12)}"', picture)
+    assert len(gray) >= 2 and gray[-1] == gray[-2]
+    assert picture.count("<polygon") >= 2
+
+
 def test_the_preview_draws_the_digits_over_the_needle() -> None:
     picture = _svg(built(lambda: gauge("G", tag="S", limits=(0, 200))))
 
     # C-more hides the needle behind the digits.
-    assert picture.rindex(">100</text>") > picture.index('r="8"') > picture.rindex("<line")
+    assert picture.rindex(">100</text>") > picture.index("<circle") > picture.rindex("<line")
 
 
 def test_the_error_about_the_buttons_of_a_slider_names_the_least_width() -> None:

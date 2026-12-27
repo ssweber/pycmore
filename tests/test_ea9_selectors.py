@@ -11,6 +11,7 @@ import pytest
 
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._panels import PANEL_7IN
+from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment, Condition, LabelPosition, Press, SoundType
 from pycmore.ea9.build import selector
 from pycmore.ea9.kinds import RadioButton, SelectorStyle, TagOption, TriStateSwitch
@@ -552,3 +553,12 @@ def test_write_ea9_refuses_a_selector_with_off_that_is_not_complete(
 
     with pytest.raises(ValueError, match=re.escape(reason)):
         write_ea9(tmp_path / "a.eap9", [Screen(1, "Test", (replace(obj, **changes),))], tags)
+
+
+def test_a_word_selector_without_a_value_for_its_first_tag() -> None:
+    """`write_ea9` refuses the second tag, but a preview has no error."""
+    obj = RadioButton(
+        "R", Rect(0, 0, 90, 90), tags=("N", "M"), button_count=2, tag_option=TagOption.WORD_TAG
+    )
+    assert replace(obj, seen={"M": 2}).lit("on") == {1}
+    assert replace(obj, seen={"N": 2}).lit("on") == {2}

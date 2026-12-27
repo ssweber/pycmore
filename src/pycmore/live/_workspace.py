@@ -419,7 +419,8 @@ def edited_files(folder: Path) -> list[str]:
     """Return the workspace files in *folder* that differ from the pull, or that exist with
     no snapshot.
 
-    `tags.csv` does not differ if it has the same tags in the same order, as `diff` compares them. So `V10/3` is no edit of `V10/03`.
+    `tags.csv` does not differ if it has the same tags in the same order, as `diff` compares them. So `V10/3` is
+    no edit of `V10/03`.
     """
     try:
         base = read_base(folder)
@@ -455,9 +456,9 @@ def replace_files(
 ) -> None:
     """Write *contents*, the bytes of each file by name, to the workspace *folder*.
 
-    If one file cannot be replaced, put back the ones that were, unless another program has written them since. *read* holds the hash of each file
-    when the caller read it, as `file_hashes` returns it. Files that are not in *read* are not
-    compared.
+    If one file cannot be replaced, put back the ones that were, unless another program has written them
+    since. *read* holds the hash of each file when the caller read it, as `file_hashes` returns it. Files
+    that are not in *read* are not compared.
 
     Raises:
         FileChanged: A file is not as the caller read it. Nothing was replaced.

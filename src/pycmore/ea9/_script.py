@@ -2291,8 +2291,8 @@ def write_script(
     Raises:
         ValueError: *project* has no path, because no reader returned it. Or it has no screens, or it
             is for a panel that pycmore does not write for, or it has too many screens for new numbers.
-            Or *project* has parts of two old projects. Or *exact* names no screen of *project*, or a title that several screens have. Or a lamp
-            has a drawing of C-more Micro, and `pycmore.toml` sets a folder without that program.
+            Or *project* has parts of two old projects. Or *exact* names no screen of *project*, or a title that
+            several screens have. Or a lamp has a drawing of C-more Micro, and `pycmore.toml` sets a folder without that program.
         OSError: A file cannot be written.
     """
     script = made_script(project, exact=exact, target=path)

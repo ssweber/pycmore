@@ -681,7 +681,8 @@ class StyledObject:
 
         That is the number of digits after the point, or the name of the tag that sets it. It is None if only the
         limits of the object say where the point is, as for a bar without any numbers.
-        `pycmore.ea9._tag_numbers` warns if two objects differ. Yield nothing for a number that C-more scales, or shows as octal or hex.
+        `pycmore.ea9._tag_numbers` warns if two objects differ. Yield nothing for a number that C-more scales,
+        or shows as octal or hex.
         """
         yield from ()
 

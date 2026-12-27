@@ -382,7 +382,8 @@ class Project:
     queries behind the hashes, with the hash of each result as read. `event_ids` holds the
     `EventID` of each row of `AlarmEventTag`, and `action_ids` the `ActionID` of each row of
     `AlarmActionAlarm`. `unmatched_rows` names each of these two tables whose rows are not
-    the ones that `Alarm` lists. `uses` is a guard for the tags with their `Ref`. `editor` is the program that the database belongs to.
+    the ones that `Alarm` lists. `uses` is a guard for the tags with their `Ref`. `editor` is the program that
+    the database belongs to.
     """
 
     devices: dict[str, DeviceRow]

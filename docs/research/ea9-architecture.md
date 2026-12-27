@@ -244,6 +244,12 @@ not have, the error gives the line of the call and lists the fonts that work. py
 with any font, but `write_ea9` and `write_micro` refuse a screen with a font that the panel does not
 have.
 
+C-more 9.03 opens a file only if its first section, which lists the fonts and the screens, has at most about 3900
+bytes. We opened projects with 128 to 268 fonts on 2026-12-27. C-more opened the one with 175 fonts, whose section
+has 3894 bytes. It refused the one with 176 fonts and 3912 bytes, and one with 168 fonts on 104 screens and 3944
+bytes. The EA9 editor 6.80 opened the file with 176 fonts, and its copy kept them all. We tried no larger file there.
+So `write_ea9` refuses such a file for a panel that only CM5 has, and gives a warning for every other panel.
+
 `Lines` in `_draw.py` calculates the size, the width and the line height of a text for the layout, the
 preview and the length check of a `text_display`.
 

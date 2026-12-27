@@ -290,6 +290,11 @@ class _Room:
         return not self.missing and not self.cut
 
 
+def _half_number(font: Lines) -> int:
+    """Return how far a number of the scale can stand above the chart."""
+    return font.size * 2 // 3 + 1
+
+
 def _axis(
     name: str, first: int, major: int, minor: int, title: int, color: int
 ) -> tuple[Prop, ...]:
@@ -954,7 +959,7 @@ class LineTrendGraph(StyledObject):
             cut = needed > width / columns
         row = max(25, font.label_height + 5)
         # Next to the lines are half a number of the scale, and the times or the text of the cursor.
-        above = below = font.size * 2 // 3 + 1
+        above = below = _half_number(font)
         if times:
             above = 2 * font.label_height + 2 if high else above
             below = 3 * font.size + 3
@@ -1177,16 +1182,16 @@ class LineTrendGraph(StyledObject):
                     when.strftime(_DATES[obj.date_format or TrendDate.DD_MMM_YY]).upper(),
                 )
                 add_text(canvas, replace(lines, lines=texts), strip, color, side, checked=True)
-        for flaw in filter(None, (obj._flaw(), *obj._title_flaws(plot, inside.height))):
+        for flaw in filter(None, (obj._flaw(), *obj._title_flaws(plot, room))):
             canvas.flag(flaw, box.x, box.y, box.width, box.height)
 
-    def _title_flaws(self, plot: Box, height: int) -> Iterator[str | None]:
-        """Yield what is wrong with the title of each axis, if the chart is in *plot*.
-
-        *height* is that of the graph without its legend and its buttons.
-        """
-        # In C-more, the chart was up to 10 pixels narrower than *plot*, and up to 39 pixels higher. So each axis
-        # has the most pixels that it can have, and the least.
+    def _title_flaws(self, plot: Box, room: _Room) -> Iterator[str | None]:
+        """Yield what is wrong with the title of each axis, if the chart is in *plot*."""
+        # In C-more, the chart was up to 10 pixels narrower than *plot*. In C-more's simulator, it was up to 4 pixels
+        # higher, and higher by the space for the text of the cursor while no cursor shows. So each axis has the
+        # most pixels that it can have, and the least.
+        number = _half_number(Lines(("",), self.number_font or DEFAULT_FONT))
+        height = plot.height + room.above - number + 4
         for name, side, (most, sure), size in (
             ("x_axis", "wide", (plot.width, plot.width - 10), self.rect.width),
             ("y_axis", "high", (height, plot.height), self.rect.height),

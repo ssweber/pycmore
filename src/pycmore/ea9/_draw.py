@@ -696,8 +696,9 @@ class Canvas:
     `micro` is True for a picture of a C-more Micro. `flaws` says what is wrong with each text that has a red
     mark. The warnings are the same sentences. `way` is what they tell the user to do. If it is None,
     that is a larger object or a shorter text. In `way`, ``{more}`` stands for the pixels of width that are
-    missing. `circle_way` is the same for a text in a circle, but not for the label of its object. If `strict`, a text also counts as wrong if only its estimated width is too large, or if the descent of
-    its last line is cut. `move_screens` chooses a font with that.
+    missing. `circle_way` is the same for a text in a circle, but not for the label of its object. If `strict`,
+    a text also counts as wrong if only its estimated width is too large, or if the descent of its last line is
+    cut. `move_screens` chooses a font with that.
     """
 
     out: list[str] = field(default_factory=list)

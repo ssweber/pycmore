@@ -509,10 +509,11 @@ def panel(
       in the picture. If pycmore does not know how C-more shows a value, the object has a dashed magenta
       outline. So has an object with a value for only some of the tags that decide its look, such as a
       valve. A `text_lookup` and a `trend` with a value always have one. An `alarm_list` shows example
-      alarms. A tag for one bit of a word needs its own value. A picture is a drawing by pycmore, and C-more draws some pixels differently. If a setting
-      can change the look and pycmore does not draw it, the object has a dashed magenta outline too. Point
-      at the object in a browser to read why. A text that is too long for its object has a dashed red
-      outline. A `stack` has a dotted blue outline if the picture shows only its last object.
+      alarms. A tag for one bit of a word needs its own value. A picture is a drawing by pycmore, and C-more
+      draws some pixels differently. If a setting can change the look and pycmore does not draw it, the
+      object has a dashed magenta outline too. Point at the object in a browser to read why. A text that is
+      too long for its object has a dashed red outline. A `stack` has a dotted blue outline if the
+      picture shows only its last object.
     - `hmi.warnings` is a tuple with the text of each `LayoutWarning`.
     - `hmi.screens`, `hmi.tags` and `hmi.size` are what `write_ea9` and `write_micro` read.
     - `hmi.theme_file` is the path of the file that pycmore read the theme from, or None.
@@ -693,6 +694,22 @@ def pages(
         raise LayoutError([f"pages() at {source}: {problem}" for problem in problems])
     rest = list(items)
     parts = [rest[n : n + per_screen] for n in range(0, len(rest), per_screen)]
+    call = _blocks.Loop("pages", source)
+    return _page_loop(call, title, parts, start, back, next, gap, padding)
+
+
+def _page_loop(
+    call: _blocks.Loop,
+    title: str,
+    parts: list[list[_Item]],
+    start: int,
+    back: int | str | None,
+    next: int | str | None,
+    gap: int | None,
+    padding: int | tuple[int, int] | None,
+) -> Iterator[list[_Item]]:
+    """Open a screen for each of *parts*. This is a generator, so nothing here runs without a loop."""
+    call.begin()
     last = start + len(parts) - 1
     panel_context().pages.append((start, last, title, plain(next)))
     for number, part in enumerate(parts, start):

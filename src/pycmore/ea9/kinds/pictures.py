@@ -600,6 +600,11 @@ class _OnePicture(_Bitmap):
             )
         return reasons
 
+    def ignored_problems(self) -> Iterator[str]:
+        # An old project can have an alignment without an effect, and `size_warning` reports that of a call.
+        obj = replace(self, alignment=None) if self.stretch else self
+        yield from super(_OnePicture, obj).ignored_problems()
+
     def images(self) -> tuple[Image, ...]:
         return (self._image(),)
 

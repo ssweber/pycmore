@@ -163,7 +163,9 @@ class _Buttons(StyledObject):
         if not any(tag in self.seen for tag in tags):
             return lit
         if getattr(self, "tag_option", TagOption.DISCRETE_TAGS) != TagOption.DISCRETE_TAGS:
-            return {n + 1 for n in range(_MOST_BITS) if self.seen[tags[0]] >> n & 1}
+            # C-more uses only the first tag. `write_ea9` refuses more.
+            word = self.seen.get(tags[0])
+            return lit if word is None else {n + 1 for n in range(_MOST_BITS) if word >> n & 1}
         return {n for n, tag in enumerate(tags, 1) if self.seen.get(tag, n in lit)}
 
     def guess(self) -> str | None:

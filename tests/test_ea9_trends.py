@@ -853,3 +853,25 @@ def test_the_title_of_an_axis_that_is_too_long() -> None:
 def test_a_title_of_an_axis_with_characters_that_the_font_lacks() -> None:
     (warning,) = said("A", tag="Level", limits=(0, 100), settings={"x_axis.title": "水"}).warnings
     assert "C-more shows an empty box in place of '水'" in warning
+
+
+@pytest.mark.parametrize(
+    ("size", "title", "times"),
+    [
+        ((266, 200), "Temperature in tank two", True),
+        ((236, 230), "Temperature in tank two m", True),
+        ((470, 260), "Temperature in the second tank of m", True),
+        ((236, 196), "Temperature in tank two", False),
+    ],
+)
+def test_the_title_of_the_left_axis_that_c_more_cut(
+    size: tuple[int, int], title: str, times: bool
+) -> None:
+    """C-more's simulator broke each of these titles into two lines."""
+    settings = {"y_axis.title": title, "times": times}
+    options: dict[str, Any] = {"tag": "Level", "limits": (0, 100), "size": PANEL_4IN}
+    (problem,) = said("T", at=(0, 0, *size), settings=settings, **options).warnings
+    assert "C-more cuts off the title" in problem
+    (high,) = re.findall(r"Make it at least (\d+) pixels high", problem)
+    options["size"] = PANEL_7IN
+    assert not said("T", at=(0, 0, size[0], int(high)), settings=settings, **options).warnings

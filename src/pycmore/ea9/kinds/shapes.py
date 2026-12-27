@@ -6,6 +6,7 @@ C-more uses the condition of `visible=` and the colors of a bit only if `advance
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, replace
 from enum import IntEnum
@@ -57,6 +58,7 @@ __all__ = [
 ]
 
 _STATES = ("run", "warning", "fault")
+_TOLERANCE = 1  # A turned shape may reach this many pixels past the edge of the panel.
 # C-more uses these for a color that is not in the file.
 _BLACK, _RED = 0, 16
 
@@ -185,6 +187,38 @@ class _Shape(StyledObject):
         if self.tag is not None and self.fill is False:
             yield f"tag is {self.tag!r} and fill is False. Set fill to True, or remove the tag."
 
+    def warnings_left(self, project: ProjectContents) -> list[str]:
+        found = super().warnings_left(project)
+        if turned := self._turned(project):
+            left, top, right, bottom = turned
+            # Like an object without an angle, the rectangle itself may reach past the right or the lower edge.
+            across = max(project.panel.width, self.rect.right) + _TOLERANCE
+            down = max(project.panel.height, self.rect.bottom) + _TOLERANCE
+            if min(left, top) < -_TOLERANCE or right > across or bottom > down:
+                found.append(
+                    f"has the angle {self.angle}. C-more turns it around its middle, so it reaches from "
+                    f"({round(left)}, {round(top)}) to ({round(right)}, {round(bottom)}). The panel does "
+                    "not show the part past its edge. Move the shape, or change the angle."
+                )
+        return found
+
+    def _corners(self) -> tuple[tuple[float, float], ...]:
+        """Return the corners as parts of the width and of the height, or () if no angle changes the shape."""
+        return ()
+
+    def _turned(self, project: ProjectContents) -> tuple[float, float, float, float] | None:
+        """Return the left, top, right and bottom of the shape after its turn, or None without a turn."""
+        rect, corners = self.rect, self._corners()
+        # A C-more Micro does not turn a shape.
+        if not (self.angle or 0) % 360 or not self.placed or project.micro or not corners:
+            return None
+        turn = math.radians(self.angle or 0)
+        cos, sin = math.cos(turn), math.sin(turn)
+        points = [((x - 0.5) * rect.width, (y - 0.5) * rect.height) for x, y in corners]
+        across = [rect.x + rect.width / 2 + x * cos - y * sin for x, y in points]
+        down = [rect.y + rect.height / 2 + x * sin + y * cos for x, y in points]
+        return min(across), min(down), max(across), max(down)
+
     def fitted(self, project: ProjectContents) -> Self:
         if self.tag is not None:
             return replace(self, advanced=True)
@@ -198,6 +232,13 @@ class _Shape(StyledObject):
         """Return the color of the area, or of a line with a tag."""
         color = self.off_color if self.tag is not None and state == "off" else self.on_color
         return _RED if color is None else color
+
+    def _turn(self, canvas: Canvas) -> str:
+        """Return the attribute that turns the drawing around its middle, or nothing."""
+        if canvas.micro or not (self.angle or 0) % 360:
+            return ""
+        x, y = self.rect.x + self.rect.width / 2, self.rect.y + self.rect.height / 2
+        return f' transform="rotate({self.angle} {decimal(x)} {decimal(y)})"'
 
     def _stroke(self, color: int) -> str:
         width = self.line_width or 1
@@ -348,7 +389,10 @@ class Rectangle(_Area):
             "for width= and height=."
         )
 
-    def _corners(self) -> tuple[tuple[float, float], ...] | None:
+    def _corners(self) -> tuple[tuple[float, float], ...]:
+        return self._slanted() or _POLYGONS[4]
+
+    def _slanted(self) -> tuple[tuple[float, float], ...] | None:
         """Return the corners as parts of the width and of the height, or None for a rectangle."""
         style = RectangleStyle(self.object_style or RectangleStyle.RECTANGLE)
         if style is RectangleStyle.POLYGON:
@@ -365,10 +409,8 @@ class Rectangle(_Area):
         x, y = rect.x + inset, rect.y + inset
         width, height = max(0, rect.width - 2 * inset), max(0, rect.height - 2 * inset)
         paint = self._paint(state)
-        if (self.angle or 0) % 360:
-            middle = f"{decimal(rect.x + rect.width / 2)} {decimal(rect.y + rect.height / 2)}"
-            paint += f' transform="rotate({self.angle} {middle})"'
-        if (corners := self._corners()) is not None:
+        paint += self._turn(canvas)
+        if (corners := self._slanted()) is not None:
             points = " ".join(
                 f"{decimal(x + across * width)},{decimal(y + down * height)}"
                 for across, down in corners
@@ -399,13 +441,18 @@ class Circle(_Area):
         *VISIBILITY,
         *END,
     )
-    DRAWN: ClassVar[frozenset[str]] = _Shape.DRAWN | {"ellipse"}
+    DRAWN: ClassVar[frozenset[str]] = _Shape.DRAWN | {"ellipse", "angle"}
 
     _: KW_ONLY
     ellipse: bool | None = None
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         return {"ellipse": True, **super().look(theme, role)}
+
+    def _corners(self) -> tuple[tuple[float, float], ...]:
+        # A circle stays the same. For an ellipse, 72 points of its edge are enough.
+        around = [math.radians(5 * n) for n in range(72)] if self.ellipse else []
+        return tuple((0.5 + math.cos(a) / 2, 0.5 + math.sin(a) / 2) for a in around)
 
     def _holds(self, rect: Rect) -> bool:
         own = self.rect
@@ -426,7 +473,7 @@ class Circle(_Area):
         canvas.out.append(
             f'<ellipse cx="{decimal(rect.x + rect.width / 2)}" '
             f'cy="{decimal(rect.y + rect.height / 2)}" rx="{decimal(max(0, across / 2 - inset))}" '
-            f'ry="{decimal(max(0, down / 2 - inset))}" {self._paint(state)}/>'
+            f'ry="{decimal(max(0, down / 2 - inset))}" {self._paint(state)}{self._turn(canvas)}/>'
         )
 
 
@@ -452,7 +499,7 @@ class Line(_Shape):
         *END,
         *rows(("turn", 0x2452, choice(LineStart))),
     )
-    DRAWN: ClassVar[frozenset[str]] = _Shape.DRAWN | {"turn"}
+    DRAWN: ClassVar[frozenset[str]] = _Shape.DRAWN | {"turn", "angle"}
 
     _: KW_ONLY
     ends: LineEnds | None = None
@@ -480,6 +527,13 @@ class Line(_Shape):
         # With `advanced`, C-more takes the color from a bit unless the file has a fill of False.
         return replace(obj, fill=False) if obj.tag is None and obj.advanced else obj
 
+    def _corners(self) -> tuple[tuple[float, float], ...]:
+        if self.fixed:
+            return ()  # C-more removes its angle.
+        if self.turn in (LineStart.TOP_RIGHT, LineStart.BOTTOM_LEFT):
+            return (1, 0), (0, 1)
+        return (0, 0), (1, 1)
+
     def draw(self, canvas: Canvas, state: str) -> None:
         rect = self.rect
         color = _RED if self.line_color is None else self.line_color
@@ -491,7 +545,7 @@ class Line(_Shape):
             y, bottom = bottom, y
         canvas.out.append(
             f'<line x1="{decimal(x)}" y1="{decimal(y)}" x2="{decimal(right)}" '
-            f'y2="{decimal(bottom)}" {self._stroke(color)}/>'
+            f'y2="{decimal(bottom)}" {self._stroke(color)}{self._turn(canvas)}/>'
         )
 
 

@@ -294,6 +294,10 @@ class _Block:
         else:
             self._fault = ""
 
+    def _never_used(self) -> str:
+        """Return the problem of a call that no `with` statement has used."""
+        return f'{self._name}() at {self._source} was never opened. Write "with {self._name}():".'
+
     def _lost(self, error: LayoutError | None) -> list[str]:
         """Return a problem for each call and block in this one that can lose objects.
 
@@ -301,10 +305,7 @@ class _Block:
         over `pages` that it was raised in. That is no problem then.
         """
         assert self._open is not None
-        problems = [
-            f'{call._name}() at {call._source} was never opened. Write "with {call._name}():".'
-            for call in self._open.unopened
-        ]
+        problems = [call._never_used() for call in self._open.unopened]
         for block in self._open.opened:
             if block._fault == "" or (block._fault is None and error):
                 continue
@@ -321,6 +322,20 @@ class _Block:
                 "statement, and run a generator that has a with block to its end."
             )
         return problems
+
+
+class Loop(_Block):
+    """A call that a `for` statement must use, such as `pages`. The panel reports one without a loop."""
+
+    def begin(self) -> None:
+        """Note that the loop has started."""
+        self._claim()
+
+    def _never_used(self) -> str:
+        return (
+            f"{self._name}() at {self._source} is not in a loop, so it adds no screen. Write "
+            f'"for part in {self._name}(...):".'
+        )
 
 
 class PanelBlock(_Block):

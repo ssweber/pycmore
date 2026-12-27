@@ -6,6 +6,7 @@ saved it. The editor leaves out each setting that has its default, so the tests 
 
 from __future__ import annotations
 
+import re
 import struct
 import sys
 import warnings
@@ -22,12 +23,24 @@ from pycmore.ea9._container import EA9, MICRO, format_container, parse_container
 from pycmore.ea9._convert import screen_pictures
 from pycmore.ea9._ea9_defaults import _OPERATE, _default, ea9_defaults, without_calculated
 from pycmore.ea9._fonts import Font
-from pycmore.ea9._images import read_images
+from pycmore.ea9._images import Picture, read_images
 from pycmore.ea9._object import StyledObject, get_field, with_fields
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
-from pycmore.ea9._schema import Each, Flag, One, OnOff
+from pycmore.ea9._rect import Rect
+from pycmore.ea9._schema import Alignment, Each, Flag, One, OnOff
 from pycmore.ea9._script import _TARGETS, made_script, panel_code
-from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.kinds import (
+    CLASSES,
+    AnalogMeter,
+    Circle,
+    DigitalDisplay,
+    Divisions,
+    Line,
+    NumericDisplay,
+    Range,
+    Rectangle,
+    StaticBitmap,
+)
 from pycmore.ea9.kinds.recipe_table_buttons import RecipeSheet
 from pycmore.ea9.move import move_screens
 from pycmore.ea9.objects import Screen
@@ -211,6 +224,45 @@ def test_read_ea9_reads_what_write_ea9_wrote(tmp_path: Path) -> None:
             kinds.add(type(obj).__name__)
             assert _as_written(found, obj) == obj
     assert kinds == ea9_fields.TYPES.keys()
+
+
+@windows
+def test_write_ea9_accepts_what_read_ea9_read(tmp_path: Path) -> None:
+    """An old project can have what C-more shows wrong, and pycmore writes it again as it is."""
+    file = Picture(2, 1, bytes(6))
+    objects = (
+        Rectangle("Turned", Rect(20, 20, 100, 100), angle=45),
+        Rectangle("Out", Rect(0, 200, 100, 100), angle=45),
+        Line("Up", Rect(0, 0, 400, 1), angle=90),
+        Circle("Ring", Rect(0, 0, 400, 10), ellipse=True, angle=90),
+        NumericDisplay(
+            "Break", Rect(200, 100, 200, 80), tag="Level", suffix="a\r\nb", prefix="c\td"
+        ),
+        StaticBitmap(
+            "Pump", Rect(400, 100, 80, 80), picture=file, stretch=True, alignment=Alignment.TOP_LEFT
+        ),
+        AnalogMeter(
+            "Dial",
+            Rect(400, 200, 300, 200),
+            tag="Level",
+            range=Range(minimum=0, maximum=1),
+            divisions=Divisions(shown=False),
+            display=DigitalDisplay(shown=False, fractional_digits=8),
+        ),
+    )
+    first, again = tmp_path / "a.eap9", tmp_path / "b.eap9"
+    tags = [Tag("Level", TagDataType.FLOATING_PT_32)]
+    with pytest.warns(LayoutWarning, match="The panel does not show the part past its edge"):
+        write_ea9(first, [Screen(1, "Old", objects)], tags)
+    old = read_ea9(first)
+    with pytest.warns(LayoutWarning) as caught:
+        write_ea9(again, old.screens, old.tags)
+    assert [re.findall(r"'(\w+)' has the angle", str(each.message)) for each in caught] == [
+        ["Out"],
+        ["Up"],
+        ["Ring"],
+    ]
+    assert read_ea9(again).screens == old.screens
 
 
 @windows
