@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import re
 import sys
 import warnings
@@ -23,6 +24,7 @@ from pycmore.ea9._draw import hex_color
 from pycmore.ea9._fonts import MICRO_FONTS, Font, _read_list
 from pycmore.ea9._images import Picture
 from pycmore.ea9._object import ProjectContents, StyledObject, Visibility
+from pycmore.ea9._overlaps import screen_warnings
 from pycmore.ea9._records import (
     ObjectRecord,
     ProjectRecord,
@@ -36,6 +38,7 @@ from pycmore.ea9.build import (
     PANEL_4IN,
     PANEL_7IN,
     PANEL_EA3_4IN,
+    PANEL_EA9_8IN,
     LayoutError,
     LayoutWarning,
     box,
@@ -54,6 +57,7 @@ from pycmore.ea9.build import (
     selector,
     switch,
     text,
+    when,
 )
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.pictures import AnimationBitmap, StaticBitmap
@@ -72,6 +76,7 @@ from pycmore.ea9.objects import (
     StaticText,
 )
 from pycmore.ea9.project import write_ea9
+from pycmore.ea9.read import read_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import CLASSIC, PLANT_DARK, PLANT_LIGHT
 from pycmore.live._jet import JetDatabase, JetError
@@ -735,15 +740,18 @@ def _problems(add: Callable[[], None], size: build.PanelSize = PANEL_EA3_4IN) ->
     return caught.value.problems
 
 
-def test_an_overlap_is_an_error_only_on_a_c_more_micro() -> None:
-    def add() -> None:
+def test_an_overlap_is_a_warning_on_each_panel() -> None:
+    def add(x: int) -> None:
         button("A", tag="BIT", at=(0, 0, 100, 80))
-        button("B", tag="BIT", at=(50, 0, 100, 80))
+        button("B", tag="BIT", at=(x, 0, 100, 80))
 
-    (problem,), no_warnings = report(lambda: _screen(add))
-    assert "overlaps" in problem and no_warnings == ()
-    no_errors, (warning,) = report(lambda: _screen(add, PANEL_4IN))
-    assert "overlaps" in warning and no_errors == ()
+    for size in (PANEL_EA3_4IN, PANEL_4IN):
+        errors, (warning,) = report(lambda size=size: _screen(lambda: add(50), size))
+        assert errors == () and 'button "A" (BIT) at ' in warning
+        assert "50 x 80 pixels" in warning and "A press there works only " in warning
+        # Two pixels of an edge hide nothing.
+        assert report(lambda size=size: _screen(lambda: add(98), size)) == ((), ())
+        assert len(report(lambda size=size: _screen(lambda: add(97), size))[1]) == 1
 
 
 @pytest.mark.parametrize(
@@ -779,33 +787,127 @@ def test_the_builder_names_a_type_that_is_missing(monkeypatch: pytest.MonkeyPatc
 # Objects that overlap
 
 
-def _named(objects: Any, tags: Any = ()) -> list[str]:
+def _places(*objects: Any) -> list[str]:
+    """Return the warnings of `write_micro` about the places of *objects*, without the name of the screen."""
     where = "Screen 1 'Main', "
-    return [each.removeprefix(where) for each in _refused(*objects, tags=tags)]
-
-
-def test_two_objects_that_overlap_are_refused() -> None:
-    lower, upper = StaticText("Under", RECT), ChangeScreen("Go", RECT, screen=1)
-    (problem,) = _named([lower, upper])
-    assert problem == (
-        "StaticText 'Under': it lies behind ChangeScreen 'Go'. On a C-more Micro, an object may cover "
-        "another one only if it has a visible= that the other one does not have, or if the other one has no "
-        "visible= and is a shape without a fill or a picture that does not change. Move one of them."
-    )
-    # A shape may not hide a control.
-    (problem,) = _named([upper, Rectangle("BX", RECT)])
-    assert problem.startswith("ChangeScreen 'Go': it lies behind Rectangle 'BX'.")
+    found = screen_warnings([micro_screen(1, "Main", objects)], micro=True)
+    return [each.removeprefix(where) for each in found]
 
 
 @windows
-def test_two_objects_that_never_show_together_may_overlap(tmp_path: Path) -> None:
+def test_write_micro_builds_objects_that_overlap(tmp_path: Path) -> None:
+    objects = StaticText("Under", RECT), CHANGE, Rectangle("BX", replace(RECT, y=40))
+    path = tmp_path / "project.mgp"
+    with pytest.warns(LayoutWarning) as caught:
+        write_micro(path, [micro_screen(1, "Main", objects)])
+    (text,) = [str(each.message) for each in caught]
+    assert text == (
+        "Screen 1 'Main', Rectangle 'BX' lies above ChangeScreen 'Go' and StaticText 'Under'. EA1-PGM warns that "
+        "objects that overlap may not work on the panel as expected, and the owner of an EA3-T6CL reported that an "
+        "object on top covered only a part of those below it. Move them apart, or let visible= show only one at a "
+        "time, as in a stack. Or put Rectangle 'BX' before the others in the screen, so that it lies behind. If they "
+        "must stay there, try them on the panel."
+    )
+    assert [obj.name for obj in read_micro(path).screens[0].objects] == [o.name for o in objects]
+
+
+def test_a_hand_made_box_with_a_condition_gets_no_advice_that_leads_to_the_next_warning() -> None:
+    cover = Rectangle("BX", RECT, visibility=Visibility(enabled=True, tag="BIT"))
+    for objects in (StaticText("Under", RECT), cover), (cover, StaticText("Under", RECT)):
+        (text,) = _places(*objects)
+        assert "before the others" not in text
+
+
+def _written(path: Path, *objects: Any) -> list[str]:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        write_ea9(path, [Screen(1, "Main", objects, panel=PANEL_4IN)], [Tag("BIT", T.DISCRETE)])
+    return [str(each.message) for each in caught]
+
+
+@windows
+def test_write_ea9_warns_about_objects_that_overlap(tmp_path: Path) -> None:
+    path = tmp_path / "project.eap9"
+    number, cover = StaticText("Level", RECT, content=Caption("Level")), Rectangle("BX", RECT)
+    (text,) = _written(path, number, CHANGE, cover)
+    assert text == (
+        "Screen 1 'Main', Rectangle 'BX' lies above ChangeScreen 'Go' and StaticText 'Level'. The upper one hides what "
+        "lies below it. Move them apart, or let visible= show only one at a time, as in a stack. Or put Rectangle 'BX' "
+        "before the others in the screen, so that it lies behind."
+    )
+    assert _written(path, cover, number) == []
+    # A frame and a line hide next to nothing.
+    outlines = (
+        replace(cover, fill=False),
+        Circle("CI", RECT, fill=False),
+        Line("LN", replace(RECT, height=1)),
+    )
+    for outline in outlines:
+        assert _written(path, CHANGE, outline) == []
+    (text,) = _written(path, replace(cover, name="State", tag="BIT"), cover)
+    assert "Rectangle 'BX' lies above Rectangle 'State'" in text
+    # The page and the title bar of a panel, also when they come from a file.
+    with panel(PANEL_4IN) as hmi, screen(1, "Main", back=1), group("Pump"):
+        build.text("Level")
+    write_ea9(path, hmi)
+    old = read_ea9(path)
+    assert all(
+        obj.added_by is None for obj in old.screens[0].objects if isinstance(obj, StyledObject)
+    )
+    assert _written(path, *old.screens[0].objects) == []
+
+
+def test_the_warning_says_how_much_two_objects_share_and_which_one_a_press_works() -> None:
+    second = ChangeScreen("Second", replace(RECT, x=70), screen=1)
+    (text,) = _places(CHANGE, second)
+    assert text.startswith(
+        "ChangeScreen 'Second' lies above ChangeScreen 'Go', and they share 40 x 60 pixels. A press there works "
+        "only the upper one. EA1-PGM warns "
+    )
+    assert "works only" not in _places(StaticText("Under", RECT), second)[0]
+
+
+def test_objects_behind_twenty_others_have_one_warning() -> None:
+    page = StaticText("Page", Rect(0, 0, 480, 272))
+    cells = [Rect(4 + 90 * (n % 5), 4 + 60 * (n // 5), 80, 50) for n in range(20)]
+    buttons = [ChangeScreen(f"Go {n}", cell, screen=1) for n, cell in enumerate(cells)]
+    (text,) = _places(page, *buttons)
+    assert text.startswith(
+        "StaticText 'Page' lies behind ChangeScreen 'Go 19', ChangeScreen 'Go 18', ChangeScreen 'Go 17' and 17 more."
+    )
+    # Two of the buttons overlap each other too. The warning names them, because a press works only one.
+    buttons[1] = replace(buttons[1], rect=replace(cells[0], x=20))
+    (text,) = _places(page, *buttons)
+    assert (
+        "A press where ChangeScreen 'Go 1' lies above ChangeScreen 'Go 0' works only the upper one."
+        in text
+    )
+
+
+def test_each_place_has_its_own_warning() -> None:
+    def three(x: int) -> list[Any]:
+        rects = (Rect(x + 60 * n, 20, 100, 60) for n in range(3))
+        return [ChangeScreen(f"Go {x} {n}", rect, screen=1) for n, rect in enumerate(rects)]
+
+    right, left = _places(*three(0), *three(240))
+    # The middle one lies between the two others.
+    for found, x in ((left, 0), (right, 240)):
+        assert found.startswith(
+            f"ChangeScreen 'Go {x} 1' overlaps ChangeScreen 'Go {x} 2' and ChangeScreen 'Go {x} 0'."
+        )
+        assert "The same is true of 1 more pair there." in found
+
+
+@windows
+def test_two_objects_that_never_show_together_have_no_warning(tmp_path: Path) -> None:
     later = replace(candidates.WHEN, condition=Condition.GREATER)
     first = replace(CHANGE, name="First", visibility=candidates.WHEN)
     second = replace(CHANGE, name="Second", visibility=later)
     tags = [Tag("DS SIGNED", T.SIGNED_INT_16)]
     _project(tmp_path, micro_screen(1, "Main", (first, second)), tags=tags)
-    (problem,) = _named([first, replace(second, visibility=candidates.WHEN)], tags)
-    assert problem.startswith("ChangeScreen 'First': it lies behind ChangeScreen 'Second'.")
+    (text,) = _places(first, replace(second, visibility=candidates.WHEN))
+    assert text.startswith("ChangeScreen 'Second' lies above ChangeScreen 'First'")
+    assert "More than one of them can show at a time." in text
 
 
 @windows
@@ -818,11 +920,11 @@ def test_objects_with_conditions_of_their_own_give_one_warning(tmp_path: Path) -
     with pytest.warns(LayoutWarning) as caught:
         write_micro(path, [micro_screen(1, "Main", tuple(objects))], tags)
     (text,) = [str(each.message) for each in caught]
-    assert text == (
+    assert text.startswith(
         "Screen 1 'Main', ChangeScreen 'Go E' lies above ChangeScreen 'Go D', ChangeScreen 'Go C', "
-        "ChangeScreen 'Go B' and 2 more. More than one of them can show at a time. EA1-PGM warns that "
-        "overlapping objects may not work on the panel as expected, so try them on the panel."
+        "ChangeScreen 'Go B' and 2 more. "
     )
+    assert "More than one of them can show at a time. EA1-PGM warns that " in text
     assert [obj.name for obj in read_micro(path).screens[0].objects] == [o.name for o in objects]
 
 
@@ -832,52 +934,51 @@ def test_objects_that_touch_do_not_overlap(tmp_path: Path) -> None:
     _project(tmp_path, micro_screen(1, "Main", tuple(objects)))
 
 
-def test_the_page_text_of_another_panel_is_refused() -> None:
-    with panel(PANEL_4IN) as hmi, screen(1, "Main"), build.grid(3):
-        for number in range(5):
-            screen_button(str(number), to=1, grow=1)
-    problem, strip = _named(hmi.screens[0].objects)
-    behind = (
-        "StaticText 'ST_Page': it lies behind StaticText 'ST_TitleBar', StaticText 'ST_Title' from "
-        "the title at "
-    )
-    assert behind in problem
-    assert "and 4 more." in problem
-    assert problem.endswith("build the screen with panel(PANEL_EA3_4IN).")
-    assert strip.startswith("StaticText 'ST_TitleBar': it lies behind StaticText 'ST_Title' from ")
+@pytest.mark.parametrize(("shared", "warns"), [(1, False), (2, False), (3, True), (10, True)])
+def test_the_edges_of_two_objects_may_overlap_by_two_pixels(shared: int, warns: bool) -> None:
+    label = StaticText("Label", replace(RECT, height=30))
+    for rect in (
+        replace(RECT, x=RECT.right - shared),
+        replace(RECT, y=label.rect.bottom - shared),
+    ):
+        assert len(_places(label, replace(CHANGE, rect=rect))) == warns
+    # A thin line shares few pixels too, but it crosses the button.
+    assert len(_places(CHANGE, Line("LN", Rect(0, 50, 200, 1)))) == 1
 
 
-def test_two_objects_that_overlap_past_the_edge_are_refused() -> None:
+def test_objects_that_overlap_past_the_edge_of_the_panel_have_a_warning() -> None:
     page = Rect(300, 0, 480, 272)
-    (problem,) = _named([StaticText("Under", page), StaticText("Over", replace(RECT, x=600))])
-    assert problem.startswith("StaticText 'Under': it lies behind StaticText 'Over'.")
-    # The text does not start at the corner, so it is not the page of another panel.
-    assert problem.endswith("Move one of them.")
+    (text,) = _places(StaticText("Under", page), StaticText("Over", replace(RECT, x=600)))
+    assert text.startswith("StaticText 'Over' lies above StaticText 'Under'")
 
 
+@pytest.mark.parametrize("fill", [None, True, False])
 @pytest.mark.parametrize("shape", [Rectangle, Circle, Line])
-def test_a_shape_may_lie_behind_other_objects(tmp_path: Path, shape: Any) -> None:
-    fill = {} if shape is Line else {"fill": False}
-    objects = (shape("X", RECT, **fill), Circle("CI", RECT, fill=False), CHANGE)
+def test_a_shape_that_never_changes_may_lie_behind(tmp_path: Path, shape: Any, fill: Any) -> None:
+    own = {} if shape is Line else {"fill": fill}
+    objects = (shape("X", RECT, **own), Circle("CI", RECT, **own), CHANGE)
     _project(tmp_path, micro_screen(1, "Main", objects))
 
 
 @pytest.mark.parametrize(
     ("shape", "advice"),
     [
-        (Rectangle("BX", RECT, fill=False, visibility=candidates.WHEN), "Move one of them."),
-        (Line("BX", RECT, visibility=candidates.WHEN), "Move one of them."),
-        (Rectangle("BX", RECT), "Move one of them, or set its fill to False."),
-        (Circle("BX", RECT, fill=True), "Move one of them, or set its fill to False."),
+        (Rectangle("BX", RECT), True),
+        (Circle("BX", RECT, fill=True), True),
+        (Line("BX", RECT), False),
     ],
-    ids=["condition", "line", "fill not set", "fill"],
+    ids=["fill not set", "fill", "line"],
 )
-def test_a_shape_with_a_condition_or_a_fill_may_not_lie_behind(shape: Any, advice: str) -> None:
-    (problem,) = _named([shape, CHANGE], [Tag("DS SIGNED", T.SIGNED_INT_16)])
-    assert problem.startswith(f"{type(shape).__name__} 'BX': it lies behind ChangeScreen 'Go'.")
-    assert problem.endswith(
-        f"is a shape without a fill or a picture that does not change. {advice}"
-    )
+def test_a_shape_that_can_appear_later_behind_others_has_a_warning(
+    shape: Any, advice: bool
+) -> None:
+    (text,) = _places(replace(shape, visibility=candidates.WHEN), CHANGE)
+    name = f"{type(shape).__name__} 'BX'"
+    assert text.startswith(f"ChangeScreen 'Go' lies above {name}")
+    fill = f"Or set the fill of {name} to False, so that it hides nothing."
+    assert (fill in text) == advice
+    if advice:
+        assert _places(replace(shape, visibility=candidates.WHEN, fill=False), CHANGE) == []
 
 
 def _picture_at_the_button(**options: Any) -> None:
@@ -885,15 +986,17 @@ def _picture_at_the_button(**options: Any) -> None:
     build.button("Go", tag="BIT", at=(20, 20, 60, 60))
 
 
-def test_only_a_picture_that_does_not_change_may_lie_behind() -> None:
+def test_only_a_picture_that_does_not_change_may_lie_behind_without_a_warning() -> None:
     _screen(lambda: _picture_at_the_button(file=FILES[0]))
     for options in (
         {"file": FILES[0], "visible": "BIT"},
         {"tag": "BIT", "on": FILES[0], "off": FILES[1]},
         {"tag": "W", "states": {0: FILES[0]}},
     ):
-        (problem,) = _problems(lambda options=options: _picture_at_the_button(**options))
-        assert "a picture that does not change" in problem
+        errors, (text,) = report(
+            lambda options=options: _screen(lambda: _picture_at_the_button(**options))
+        )
+        assert errors == () and 'button "Go" (BIT)' in text and " lies above picture" in text
 
 
 def test_a_micro_shows_at_most_17_pictures_in_one_object() -> None:
@@ -962,8 +1065,8 @@ def test_a_turned_line_covers_another_area(tmp_path: Path, angle: int | None, co
     # Turned by 90 degrees around its middle, it is 20 pixels wide and lies on the button.
     bar = Line("LN", Rect(10, 100, 300, 20), angle=angle)
     if covers:
-        (problem,) = _named([go, bar])
-        assert problem.startswith("ChangeScreen 'Go': it lies behind Line 'LN'.")
+        (text,) = _places(go, bar)
+        assert text.startswith("Line 'LN' lies above ChangeScreen 'Go'")
     else:
         _project(tmp_path, micro_screen(1, "Main", (go, bar)))
 
@@ -989,44 +1092,186 @@ def _in_a_group() -> None:
     "add",
     [
         lambda: (text("Under", at=AT), button("Go", tag="BIT", at=AT, on_top=True)),
-        lambda: (box(at=AT), button("Go", tag="BIT", at=AT)),
-        lambda: (box(visible="BIT", at=AT), button("Go", tag="BIT", at=AT, on_top=True)),
+        lambda: (box(visible="BIT", at=AT), button("Go", tag="BIT", at=AT)),
         _in_a_group,
     ],
-    ids=["on_top", "fill", "condition", "group"],
+    ids=["on_top", "condition", "group"],
 )
-def test_the_builder_refuses_what_overlaps(add: Callable[[], None]) -> None:
-    found = _problems(add)
-    assert found
-    for problem in found:
-        assert " overlaps " in problem
-        assert (
-            "On a C-more Micro, an object may cover another one only if it has a visible="
-            in problem
-        )
-        assert "on_top" not in problem
-    # The same code is right for the other panel.
-    with panel(PANEL_4IN), screen(1, "Main"):
+def test_the_builder_warns_about_what_overlaps(add: Callable[[], None]) -> None:
+    errors, (warning,) = report(lambda: _screen(add))
+    assert errors == () and 'button "Go" (BIT)' in warning and " lies above " in warning
+    assert "on_top" not in warning
+    # A CM5 draws such objects as the code says.
+    assert report(lambda: _screen(add, PANEL_4IN)) == ((), ())
+
+
+@pytest.mark.parametrize("size", [PANEL_EA3_4IN, PANEL_4IN], ids=["micro", "cm5"])
+def test_a_filled_box_may_lie_behind_the_objects_of_each_panel(size: Any) -> None:
+    def add() -> None:
+        box(at=AT, name="Back")
+        button("Go", tag="BIT", at=(10, 10, 80, 60))
+        text("Level", name="Level", at=(100, 10, 80, 30))
+
+    with panel(size, tags=[Tag("BIT", T.DISCRETE)]) as hmi, screen(1, "Main", title_bar=False):
         add()
+    assert hmi.warnings == ()
+    back, go, level = hmi.screens[0].objects[-3:]  # Before them, a CM5 has a text for the page.
+    assert isinstance(back, Rectangle) and (go.name, level.name) == ("PB_BIT", "Level")
+    # The text has the color of the box.
+    assert isinstance(level, StaticText) and level.content.back_color == back.on_color
 
 
-def test_the_error_says_how_to_remove_the_fill() -> None:
+def _five_buttons() -> None:
+    for n in range(5):
+        button(f"Go {n}", tag="BIT", at=(10 + 90 * n, 10, 80, 60), action="set_on")
+
+
+@pytest.mark.parametrize(
+    "cover", [box, lambda **options: build.picture(FILES[0], **options)], ids=["box", "picture"]
+)
+@pytest.mark.parametrize("visible", [None, "BIT"])
+def test_a_cover_that_follows_its_objects_has_one_warning(cover: Any, visible: str | None) -> None:
+    def add(size: Any) -> Any:
+        def fill() -> None:
+            _five_buttons()
+            cover(at=(0, 0, 470, 100), visible=visible)
+
+        return report(lambda: _screen(fill, size))
+
+    errors, (text,) = add(PANEL_EA3_4IN)
+    kind = "box" if cover is box else "picture"
+    assert errors == () and " and 2 more. " in text
+    advice = f"Or call {kind}() first, so that the {kind} lies behind."
+    # A picture with a condition would have a warning there too. For a box, the advice says how to avoid it.
+    assert (advice in text) == (kind == "box" or visible is None)
+    fill = 'Then also pass settings={"fill": False} to it, because it has a visible=.'
+    assert (fill in text) == (kind == "box" and visible is not None)
+    # A CM5 names each button, with the same advice.
+    errors, texts = add(PANEL_4IN)
+    assert errors == () and texts
+    assert all(f"Or call {kind}() first, so that the {kind} lies behind." in each for each in texts)
+
+
+def test_the_warning_says_how_to_remove_the_fill_of_a_box() -> None:
     def add(**settings: Any) -> None:
-        box(at=AT, settings=settings)
+        box(at=AT, visible="BIT", settings=settings)
         button("Go", tag="BIT", at=AT)
 
-    (problem,) = _problems(add)
-    assert problem.endswith('To remove the fill of the box, pass settings={"fill": False}.')
-    with panel(PANEL_EA3_4IN), screen(1, "Main"):
-        add(fill=False)
+    _, (text,) = report(lambda: _screen(add))
+    assert 'Or pass settings={"fill": False} to box ' in text
+    assert report(lambda: _screen(lambda: add(fill=False))) == ((), ())
 
-    def add_condition() -> None:
-        box(visible="BIT", at=AT)
-        button("Go", tag="BIT", at=AT)
 
-    # Also without its fill, a box with a condition may not lie behind.
-    (problem,) = _problems(add_condition)
-    assert "To remove the fill" not in problem
+@pytest.mark.parametrize("size", [PANEL_4IN, PANEL_EA9_8IN], ids=["cm5", "ea9"])
+def test_a_filled_box_on_a_box_that_shows_a_bit_has_a_warning(size: Any) -> None:
+    def add(over: Any = AT, **options: Any) -> Any:
+        return lambda: (box(tag="BIT", at=AT), box(at=over, **options))
+
+    errors, (text,) = report(lambda: _screen(add(), size))
+    assert errors == ()
+    assert "The other one shows a state, and this box covers half of it or more." in text
+    assert "Or call box() first, so that this one lies behind." in text
+    x, y, width, height = AT
+    fills: tuple[Any, ...] = (
+        lambda: (box(at=AT), box(tag="BIT", at=AT)),
+        add(settings={"fill": False}),
+        add((x, y, width // 3, height)),
+        add(on_top=True),
+    )
+    for fill in fills:
+        assert report(lambda fill=fill: _screen(fill, size)) == ((), ())
+
+
+@pytest.mark.parametrize("size", [PANEL_4IN, PANEL_EA9_8IN], ids=["cm5", "ea9"])
+@pytest.mark.parametrize(
+    "lower", [box, lambda **options: build.picture(FILES[0], **options)], ids=["box", "picture"]
+)
+def test_a_filled_box_on_a_shape_that_shows_a_bit_by_appearing_has_a_warning(
+    lower: Any, size: Any
+) -> None:
+    def add(**options: Any) -> Any:
+        return lambda: (lower(visible="BIT", at=AT), box(at=AT, **options))
+
+    errors, (text,) = report(lambda: _screen(add(), size))
+    assert errors == ()
+    assert "The other one shows a state, and this box covers half of it or more." in text
+    # With the same condition, the operator sees the state in the upper one.
+    for options in ({"visible": "BIT"}, {"visible": when("BIT", "==", 0)}, {"on_top": True}):
+        assert report(lambda options=options: _screen(add(**options), size)) == ((), ())
+
+
+OBJECTS: dict[str, Any] = {
+    "button": partial(button, "Go", tag="BIT", action="set_on"),
+    "lamp": partial(lamp, "Lit", tag="BIT"),
+    "text": partial(text, "Level"),
+    "box": box,
+    "box with a condition": partial(box, visible="BIT"),
+    "picture": lambda **options: build.picture(FILES[0], **options),
+    "picture with a condition": lambda **options: build.picture(FILES[0], visible="BIT", **options),
+}
+
+
+def _near_a_group(rng: random.Random, kind: str) -> tuple[str, bool]:
+    """Put an object and a group in random places, and follow each advice of the warning about them.
+
+    Return the warning, or "", and whether the object lies on the group.
+    """
+    at = (rng.randrange(0, 200), rng.randrange(0, 150), 120, 80)
+    place = (rng.randrange(0, 200), rng.randrange(0, 60), 220, 200)
+    first, on_top, rises = (rng.random() < 0.5 for _ in range(3))
+
+    def warned(at: Any, first: bool, on_top: bool = on_top, **options: Any) -> list[str]:
+        def the_group() -> None:
+            with group("Pump", at=place, on_top=rises):
+                lamp("Lamp", tag="BIT")
+                button("Press", tag="BIT", action="set_on")
+
+        def the_object() -> None:
+            OBJECTS[kind](at=at, on_top=on_top, name="Other", **options)
+
+        def add() -> None:
+            for each in (the_object, the_group) if first else (the_group, the_object):
+                each()
+
+        errors, found = report(lambda: _screen(add))
+        assert errors == ()
+        return [each for each in found if re.search(r"overlaps|lies |covers", each)]
+
+    found = warned(at, first)
+    assert len(found) <= 1, found
+    text = "".join(found)
+    if text:
+        assert "Move them apart." in text or "Move one of them." in text
+        beside = (place[0] + 220, at[1], *at[2:]) if place[0] < 140 else (0, at[1], place[0], 80)
+        assert min(beside[2:]) < 1 or warned(beside, first) == []
+    fill: dict[str, Any] = {"settings": {"fill": False}}
+    if "() first" in text:
+        with_fill = fill if "Then also pass" in text else {}
+        assert warned(at, True, on_top and "remove on_top" not in text, **with_fill) == [], text
+    if "Or pass settings=" in text:
+        assert warned(at, first, **fill) == [], text
+    x, y, width, height = at
+    apart = x + width <= place[0] or place[0] + 220 <= x or y + height <= place[1]
+    return text, not (apart or place[1] + 200 <= y)
+
+
+@pytest.mark.parametrize("kind", OBJECTS)
+def test_an_object_and_a_group_have_one_warning_and_its_advice_removes_it(kind: str) -> None:
+    rng = random.Random(kind)
+    found = [_near_a_group(rng, kind) for _ in range(25)]
+    assert any(text for text, _ in found)
+    assert not [text for text, on_it in found if text and not on_it]
+    if kind == "button":
+        # The place of the review.
+        def add() -> None:
+            button("A", tag="BIT", at=(10, 10, 100, 60))
+            with group("G", at=(4, 4, 200, 200)):
+                lamp("Lit", tag="BIT")
+
+        _, (text,) = report(lambda: _screen(add))
+        assert (
+            'group "G"' in text and 'lies above button "A"' in text and "of the label" not in text
+        )
 
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC])

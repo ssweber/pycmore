@@ -236,7 +236,12 @@ def many_fonts(name: Any, most: int, screens: int, panel: PanelSize | None) -> l
     fonts = [Font(name, size, bold, italic) for size in range(8, 60) for bold in (False, True)
              for italic in (False, True)][:most]  # fmt: skip
     notes = [
-        replace(NOTE, name=f"T{n}", content=Caption(text="a", font=font))
+        replace(
+            NOTE,
+            name=f"T{n}",
+            rect=Rect(40 * (n % 20), 40 * (n // 20), 36, 36),
+            content=Caption(text="a", font=font),
+        )
         for n, font in enumerate(fonts)
     ]
     return [

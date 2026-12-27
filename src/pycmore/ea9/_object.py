@@ -274,6 +274,12 @@ class StyledObject:
     """True if an object that is placed with ``at=`` may lie behind the objects that follow it."""
     PRESSED_INSIDE: ClassVar[bool] = True
     """False if the check for a finger counts the label and the frame around it too."""
+    MICRO_LABEL_PRESSED: ClassVar[bool] = True
+    """True if a press on the label works the object on a C-more Micro.
+
+    In the simulator it did for a PushButton, an IndicatorButton, an IncDecValue and both entries, and not for a
+    RadioButton. Nobody has tried the other types.
+    """
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {}
     """The editor's names of settings with no field, by property ID, that `SETTING_NAMES` lacks."""
     MICRO_ONLY: ClassVar[Mapping[int, str]] = {}
@@ -824,6 +830,17 @@ class StyledObject:
         That is *rect* without the label and the frame around it.
         """
         return box_inside(rect, self.shown_frame(), self.shown_label())
+
+    def area_to_press(self, *, micro: bool = False) -> tuple[int, int, int, int] | None:
+        """Return the edges of what an operator can press, as `Rect.edges`, or None if a press does nothing."""
+        # `PRESSABLE` is False for a slider, but the operator changes its tag.
+        if not (self.PRESSABLE or self.press_effect()):
+            return None
+        # In the simulator of C-more 9.03 too, a press on the label of an entry opens the keypad.
+        if not self.PRESSED_INSIDE or (micro and self.MICRO_LABEL_PRESSED):
+            return self.rect.edges
+        box = self.pressed_box(self.rect)
+        return box.x, box.y, box.right, box.bottom
 
     def standard_height(self, height: int, project: ProjectContents) -> int:
         """Return the standard height for the label of the object. *height* has room for one line.

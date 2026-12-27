@@ -512,8 +512,8 @@ def beside_a_number_with_decimals(add: Any) -> None:
 @pytest.mark.parametrize(
     ("fill", "faults"),
     [
-        (over_a_stop, 1),
-        (after_a_stop, 1),
+        (over_a_stop, 2),  # One is about the Stop, and one about the place.
+        (after_a_stop, 2),
         (under_a_stop, 0),
         (in_a_stack_over_a_stop, 1),
         (with_a_comparison(1.5), 1),
@@ -545,7 +545,8 @@ def test_a_lamp_gets_each_check_of_a_picture(
     ],
 )
 def test_a_fault_of_a_lamp_with_a_label_is_reported_once(said: Any, fill: Any) -> None:
-    (one,) = said(fill, label="Clamp")
+    one, *others = said(fill, label="Clamp")
+    assert len(others) == (fill is over_a_stop)
     assert "2 times" not in one
     assert one.count('it "Clamp"') == 1
 
@@ -571,8 +572,8 @@ def test_the_label_is_a_text_for_the_checks(said: Any) -> None:
     assert 'button "Stop"' in warning and "by 120 x 21 pixels" in warning
     assert said(lambda add: (add(at=PLACE), stop(at=(10, 31, 120, 60))), label="Clamp") == []
     # Without the advice to put the whole lamp behind the Stop.
-    (warning,) = said(over_a_stop, label="Clamp")
-    assert warning.endswith("Move one of them.")
+    (warning, about_stop) = said(over_a_stop, label="Clamp")
+    assert warning.endswith("Move one of them.") and "can lie above" in about_stop
 
 
 @pytest.mark.parametrize("way", ["lamp", "picture"])

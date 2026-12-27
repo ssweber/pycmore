@@ -622,6 +622,9 @@ def box(
     first and place it with ``at=``. A text or a label then gets the color of the box, if its whole
     object lies on the box. `group` does all this for you, with a label.
 
+    On a C-more Micro this worked in the simulator, and nobody has tried it on a panel. If yours shows the objects
+    on the box wrong, pass ``settings={"fill": False}``. Then the box is only a frame.
+
     With *tag*, a Discrete tag, it shows the bit. It has the color of *role* while the bit is on,
     and the color of a lamp that is off while the bit is off.
 

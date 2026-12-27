@@ -17,13 +17,19 @@ from pycmore.ea9._fonts import Font
 from pycmore.ea9._panels import PanelSize
 from pycmore.ea9._schema import Press
 from pycmore.ea9.build import (
+    PANEL_4IN,
     PANEL_7IN,
     PANEL_EA3_4IN,
+    PANEL_EA9_8IN,
     PLANT_LIGHT,
     box,
     button,
+    group,
     lamp,
+    line,
+    numeric_display,
     panel,
+    picture,
     picture_button,
     popup,
     recipe_button,
@@ -300,6 +306,46 @@ def test_a_stop_that_another_object_can_cover_gets_a_warning(
     assert HIDES in warning and advice in warning
 
 
+COVERS = {
+    "box": box,
+    "picture": partial(picture, FILE),
+    "button": partial(button, "Go", tag="Go", action="set_on"),
+    "lamp": partial(lamp, "Lit", tag="Fault"),
+    "text": partial(text, "Level"),
+    "number": partial(numeric_display, "Level", tag="Level", digits=3),
+}
+
+
+@pytest.mark.parametrize("among", [False, True], ids=["alone", "among others"])
+@pytest.mark.parametrize("visible", [None, "Fault"], ids=["always", "condition"])
+@pytest.mark.parametrize("cover", COVERS)
+@pytest.mark.parametrize(
+    "size", [PANEL_EA3_4IN, PANEL_4IN, PANEL_EA9_8IN], ids=["micro", "cm5", "ea9"]
+)
+def test_a_covered_stop_always_has_its_own_warning(
+    size: PanelSize, cover: str, visible: str | None, among: bool
+) -> None:
+    def fill() -> None:
+        for n in range(5 * among):
+            button(f"B{n}", tag=f"B{n}", action="set_on", at=(10 + 90 * n, 10, 80, 60))
+        button("Stop", **STOP_BIT, at=(10, 80, 80, 60))
+        COVERS[cover](at=(0, 0, 470, 160), visible=visible, on_top=cover not in ("box", "picture"))
+
+    (warning,) = [each for each in said(fill, size=size) if HIDES in each]
+    name = "numeric_display" if cover == "number" else cover
+    assert re.search(rf': {name}\b.* can lie above button "Stop" \(Stop\) at ', warning)
+
+
+def test_a_group_above_a_stop_has_the_warning_too() -> None:
+    def fill() -> None:
+        button("Stop", **STOP_BIT, at=(10, 40, 80, 60))
+        with group("Pump", at=(0, 0, 300, 200)):
+            lamp("Lit", tag="Fault")
+
+    (warning,) = [each for each in said(fill) if HIDES in each]
+    assert 'group "Pump"' in warning
+
+
 def test_the_warning_about_a_covered_stop_names_every_cover() -> None:
     lamps = [partial(lamp, name, tag=name, visible=name) for name in ("Fault", "Manual")]
     (warning,) = said(stacked(*lamps, ALWAYS))
@@ -323,6 +369,11 @@ def test_the_warning_about_a_covered_stop_names_every_cover() -> None:
         both(
             partial(ALWAYS, at=(10, 10, 160, 80)),
             partial(box, at=(0, 0, 200, 100), on_top=True, settings={"fill": False}, visible="Fault"),
+        ),
+        # A line is at most 4 pixels wide.
+        both(
+            partial(ALWAYS, at=(10, 10, 160, 80)),
+            partial(line, at=(0, 50, 200, 1), on_top=True, visible="Fault"),
         ),
         # Without the role, pycmore does not know that it is a Stop.
         stacked(RESET, partial(button, "Stop", tag="Stop")),

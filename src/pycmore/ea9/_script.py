@@ -69,6 +69,7 @@ from ._object import (
     reason_for,
     with_fields,
 )
+from ._overlaps import pairs_of
 from ._palette import hue
 from ._panels import (
     CM5_PANELS,
@@ -746,6 +747,15 @@ class Page:
         head = call("screen", [str(self.number), code(self.title), *named(self.options), *theme])
         said = [comment(each) for each in dict.fromkeys(self.said)]
         return with_block(head, [*said, body])
+
+    def made_by_screen(self) -> set[int]:
+        """Return the `id` of each old object that `screen` makes itself: the title bar and the color of the page."""
+        return {id(obj) for obj in (*self.bar.values(), self.area)}
+
+    def drawn(self) -> dict[int, StyledObject]:
+        """Return the other old objects, by their places in the order of drawing."""
+        bar = self.made_by_screen()
+        return {n: obj for n, obj in enumerate(_styled(self.old)) if id(obj) not in bar}
 
     def objects(self, new: Screen) -> list[StyledObject]:
         """Return the objects of the screen *new* without the text that `screen` adds to color the page."""
@@ -1655,7 +1665,7 @@ class _Writer:
         if not self.project.panel.micro:
             page.area = _page_area(page.old)
         self.describe(page)
-        bar = {id(obj) for obj in (*page.bar.values(), page.area)}
+        bar = page.made_by_screen()
         for layer, obj in enumerate(page.old.objects):
             said, name = page.said, f"the old {obj.name!r}"
             if id(obj) not in bar:
@@ -1915,6 +1925,20 @@ class _Writer:
                     "The text at the top of an old screen is the title of the screen here."
                     + " Its button Back or Next is in the title bar." * buttons
                 )
+        shared = [
+            f"screen {page.number} {code(page.title)}"
+            for page in self.pages
+            if any(pairs_of(page.drawn(), micro=self.project.panel.micro))
+        ]
+        if shared:
+            apart = (
+                " Where only their edges overlapped, rows and columns can put them side by side."
+            )
+            say(
+                "On these screens of the old project, objects lie on each other. The one on top is on top here too."
+                + apart * (not self.exact),
+                shared,
+            )
         if lost:
             say(f'Objects that this script cannot make: {lost}. Search for "Missing:".')
         if self.protected:

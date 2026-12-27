@@ -1056,10 +1056,11 @@ def test_an_object_that_extends_past_its_group_can_overlap_another_one(size, sid
 
     errors, warned = report(lambda: one_screen(fill, size=size, title_bar=False))
 
-    # A C-more Micro refuses an overlap. The lamp does not touch the panel of the group.
-    (found,) = [text for text in (*errors, *warned) if "overlaps" in text]
-    assert found in (errors if size.micro else warned)
-    assert 'lamp "Two" (Bit)' in found and f'overlaps button "{covered}"' in found
+    # The lamp does not touch the panel of the group.
+    (found,) = [text for text in warned if "overlaps" in text or "lies above" in text]
+    assert errors == ()
+    assert 'lamp "Two" (Bit)' in found
+    assert f'{"lies above" if size.micro else "overlaps"} button "{covered}"' in found
 
 
 def test_a_text_in_a_row_that_is_too_long_has_the_width_of_its_text():

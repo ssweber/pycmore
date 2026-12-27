@@ -542,7 +542,8 @@ def test_no_shape_covers_a_control(first: Any, second: Any, advice: str) -> None
         first()
         second()
 
-    (problem,) = warnings_of(fill)
+    # `tests/test_ea9_presses.py` tests the second warning about a Stop.
+    (problem,) = [each for each in warnings_of(fill) if " overlaps " in each]
     assert problem.endswith(f" pixels. {advice}")
 
 

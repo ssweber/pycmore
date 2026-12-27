@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 import re
 from collections.abc import Callable
+from functools import partial
 from itertools import product
 from typing import Any
 
@@ -12,27 +13,40 @@ import pytest
 
 from pycmore.ea9._blocks import column, grid, row
 from pycmore.ea9._calls import COMPARISONS
-from pycmore.ea9._micro import overlaps
 from pycmore.ea9._object import COMPARE, Visibility
+from pycmore.ea9._overlaps import PASSES_PRESS, STOPS_PRESS, pairs_of
 from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN
 from pycmore.ea9._schema import Condition
 from pycmore.ea9.build import (
     alarm_list,
     box,
+    brightness,
     button,
+    clock,
     group,
     lamp,
+    language_button,
     numeric_display,
+    numeric_entry,
     panel,
+    recipe_button,
+    recipe_table_button,
     screen,
+    screen_list,
+    selector,
     slider,
     spacer,
     stack,
     switch,
+    system_button,
     text,
+    thumbwheel,
     title_bar,
+    up_down,
+    volume,
     when,
 )
+from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
@@ -325,7 +339,10 @@ def test_a_lamp_above_a_button_has_a_warning_unless_the_button_is_hidden() -> No
     errors, (warning,) = said(stacked(fill))
     assert errors == ()
     assert re.search(r'lamp "Fault" .* can lie above button "Mode" \(Manual\) at', warning)
-    assert "A touch may then press the object that the operator does not see." in warning
+    assert (
+        "A touch goes through it, so it may press the object that the operator does not see."
+        in warning
+    )
 
     def pair() -> None:
         lamp("Fault", tag="Fault", visible="Fault")
@@ -346,25 +363,71 @@ def test_a_lamp_above_a_slider_or_an_alarm_list_has_a_warning(lower: Callable[[]
 
     errors, warnings = said(stacked(fill))
     assert errors == ()
-    assert any("lamp" in each and "A touch may then press" in each for each in warnings)
+    assert any("lamp" in each and "A touch goes through it" in each for each in warnings)
 
 
-def test_a_control_does_not_cover_a_button_with_its_label() -> None:
-    def fill() -> None:
-        switch("Mode", tag="Manual", visible="Manual")
-        button("Start", tag="Run", action="set_on")
-
-    errors, (warning,) = said(stacked(fill))
-    assert errors == ()
-    assert re.search(
-        r'switch "Mode" .* can lie above button "Start" .* its label takes no touch', warning
+def above_a_button(upper: Callable[..., None]) -> Report:
+    """Return what `panel` says about a stack with *upper* above a button."""
+    return said(
+        stacked(
+            both(
+                lambda: upper(visible="Manual"),
+                lambda: button("Start", tag="Run", action="set_on"),
+            )
+        )
     )
 
-    def buttons() -> None:
-        button("Stop", tag="Run", role="stop", action="set_off", visible="Run")
-        button("Start", tag="Run", action="set_on")
 
-    assert said(stacked(buttons)) == ((), ())
+@pytest.mark.parametrize(
+    ("upper", "goes"),
+    [
+        (partial(up_down, "Up", tag="Step", step=1), "goes through its label"),
+        (partial(text, "Up"), "goes through it"),
+        # Nobody has tried these.
+        (partial(system_button, "Up", action="hour_up", label="Hour"), "may go through its label"),
+        (partial(clock, "Up", look="analog"), "may go through it"),
+    ],
+    ids=["up_down", "text", "hour", "analog clock"],
+)
+def test_a_touch_can_go_through_a_type_unless_a_trial_showed_that_it_does_not(
+    upper: Callable[..., None], goes: str
+) -> None:
+    errors, warned = above_a_button(upper)
+    assert errors == ()
+    (warning,) = [each for each in warned if "A touch" in each]
+    assert re.search(rf'can lie above button "Start" .* A touch {goes}, so it may press', warning)
+
+
+@pytest.mark.parametrize(
+    "upper",
+    [
+        partial(switch, "Up", tag="Manual"),
+        partial(button, "Up", label="Up", tag="Run", action="set_off"),
+        partial(button, "Up", label="Up", tag="Run", lamp="Fault", on="Lit", action="set_off"),
+        partial(selector, "Up", tags={"Manual": "A", "Run": "B"}),
+        partial(slider, "Up", tag="Step", limits=(0, 100)),
+        partial(numeric_entry, "Up", tag="Step"),
+        partial(thumbwheel, "Up", tag="Step"),
+        partial(volume, "Up"),
+        partial(brightness, "Up"),
+        partial(system_button, "Up", action="screen_off", label="Up"),
+        partial(screen_list, to=[1], label="Up"),
+        partial(language_button, "Up", language=1, label="Up"),
+        partial(recipe_button, "Up", values={"Run": True}, label="Up"),
+        partial(recipe_table_button, "Up", sheet="S", recipes={"A": {"Step": 1}}, label="Up"),
+    ],
+)
+def test_no_touch_goes_through_the_label_of_a_type_that_stopped_it_in_the_trial(
+    upper: Callable[..., None],
+) -> None:
+    errors, warned = above_a_button(upper)
+    assert errors == () and not [each for each in warned if "A touch" in each]
+
+
+def test_each_type_of_the_trial_is_a_type() -> None:
+    assert (PASSES_PRESS | STOPS_PRESS) <= CLASSES.keys()
+    assert not PASSES_PRESS & STOPS_PRESS
+    assert "IncDecHour" not in PASSES_PRESS | STOPS_PRESS  # A press sets the clock of the computer.
 
 
 def test_start_and_stop_with_a_condition_each_have_no_warning() -> None:
@@ -528,7 +591,8 @@ def test_panel_and_write_micro_compare_the_same_conditions(first: Any, second: A
         lamp("B", tag="Run", visible=second)
 
     assert said(stacked(fill), PANEL_EA3_4IN) == ((), ())
-    assert not list(overlaps(objects(stacked(fill), PANEL_EA3_4IN)))
+    found = objects(stacked(fill), PANEL_EA3_4IN)
+    assert not list(pairs_of(dict(enumerate(found)), micro=True))
 
 
 def test_a_micro_warns_once_about_objects_that_can_show_at_the_same_time() -> None:
@@ -549,19 +613,26 @@ def test_a_micro_warns_once_about_objects_that_can_show_at_the_same_time() -> No
 
 
 @pytest.mark.parametrize("visible", [None, "Fault"])
-def test_a_micro_refuses_an_object_that_always_covers_another_one(visible: str | None) -> None:
-    def fill(**options: Any) -> None:
-        lamp("Below", tag="Run", visible="Fault", **options)
-        lamp("Above", tag="Run", visible=visible, **options)
+def test_a_micro_warns_about_an_object_that_always_covers_another_one(visible: str | None) -> None:
+    def in_one_place() -> None:
+        lamp("Below", tag="Run", visible="Fault", at=(0, 0, 100, 60))
+        lamp("Above", tag="Run", visible=visible, at=(0, 0, 100, 60))
 
     def in_a_stack() -> None:
         lamp("Above", tag="Run", visible=visible)
         lamp("Below", tag="Run", visible="Fault")
 
-    (error,), _ = said(stacked(in_a_stack), PANEL_EA3_4IN)
-    assert 'It always covers lamp "Below" (Run) at ' in error
-    (error,), _ = said(lambda: fill(at=(0, 0, 100, 60)), PANEL_EA3_4IN)
-    assert "only if it has a visible= that the other one does not have" in error
+    for fill, advice in (
+        (stacked(in_a_stack), "Let visible= show only one of them at a time."),
+        (in_one_place, "Move them apart, or let visible= show only one at a time, as in a stack."),
+    ):
+        errors, (warning,) = said(fill, PANEL_EA3_4IN)
+        assert errors == () and advice in warning
+        assert re.search(r'lamp "Above".* lies above lamp "Below" \(Run\) at .*, and they', warning)
+        assert [obj.name for obj in objects(fill, PANEL_EA3_4IN)] == [
+            "IL_Run" if fill is in_one_place else "IL_Run_2",
+            "IL_Run_2" if fill is in_one_place else "IL_Run",
+        ]
 
 
 def test_a_micro_warns_about_a_stop_that_another_object_can_cover() -> None:

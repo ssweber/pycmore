@@ -17,7 +17,8 @@ from . import _layout
 from ._calls import PanelContext, wrong
 from ._checks import call_of, does_the_same, hides_stop
 from ._object import StyledObject, Visibility
-from ._rect import Rect
+from ._overlaps import is_outline
+from ._rect import Rect, shared_size
 from ._schema import ButtonAction, Press
 from ._values import shown
 from .kinds.buttons import PushButton
@@ -239,9 +240,6 @@ class _Windows:
         for number in self.screens:
             for stop in self._stops_on(number):
                 covers = self._stop_covers(number, stop, stop.visibility)
-                # The layout warns about each shape over a control, and about a group, outside a stack.
-                shapes = {each.added_by for each in covers if each.SHAPE and not each.in_stack}
-                covers = [each for each in covers if each.added_by not in shapes]
                 if not covers or (number, stop.name) in self.named or self._free_copy(number, stop):
                     continue
                 what = "popup" if number in self.windows else "screen"
@@ -313,14 +311,15 @@ class _Windows:
         """Yield each object on screen *number* that can lie above *obj* while the condition *while_* is true.
 
         That can be an object that covers only a part, or one that lets a touch through. The operator may
-        then not find *obj*. A window does not count, because `check` compares each window itself.
+        then not find *obj*. A line or a shape without a fill does not count. Neither does a window, because
+        `check` compares each window itself.
         """
         objects = self.screens[number].objects
         for other in objects[next(n for n, each in enumerate(objects) if each is obj) + 1 :]:
             if (
                 isinstance(other, StyledObject)
                 and not isinstance(other, ShowPopupWindow)
-                and getattr(other, "fill", None) is not False
+                and not is_outline(other)
                 and _overlap(other.rect, obj.rect)
                 and not other.visibility.never_with(while_)
             ):
@@ -442,7 +441,7 @@ def _uncover(covered: Iterable[_Covered], what: str) -> str:
 
 
 def _overlap(one: Rect, two: Rect) -> bool:
-    return one.x < two.right and two.x < one.right and one.y < two.bottom and two.y < one.bottom
+    return shared_size(one.edges, two.edges) is not None
 
 
 def add_windows(

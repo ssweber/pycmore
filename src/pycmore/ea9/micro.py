@@ -52,14 +52,12 @@ from ._ea9_defaults import without_calculated
 from ._fonts import MICRO_FONTS, _entry_font, _read_list
 from ._images import Picture, parse_images, read_images
 from ._micro import (
-    BEHIND,
     COLOR_PANELS,
     MAX_DYNAMIC,
     MAX_STATIC,
     MAX_STRING,
     MAX_TAG_NAME,
     MAX_USED_TAGS,
-    MAY_NOT_WORK,
     NOT_USED,
     PANEL_TYPE_AT,
     PANELS,
@@ -70,11 +68,8 @@ from ._micro import (
     ea9_record,
     function_keys,
     micro_record,
-    only_fill_hides,
     order_kept,
-    overlaps,
     refusals,
-    shared_places,
     title_problem,
     without_refused,
 )
@@ -95,13 +90,13 @@ from ._micro_messages import (
     read_messages,
 )
 from ._object import ProjectContents, StyledObject, Unread, get_field, held, with_fields
+from ._overlaps import screen_warnings
 from ._panels import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from ._program import PROGRAMS, Program
 from ._records import ObjectRecord, ProjectRecord, ScreenRecord, parse_project
-from ._rect import Rect
 from ._schema import FontRef, Names, PictureRef, TagRef, single
 from ._source import tag_database
-from ._values import character_problem, shown, some_of
+from ._values import character_problem, shown
 from .kinds import CLASSES
 from .kinds.recipe_table_buttons import CallRecipe, RecipeSheet
 from .objects import RawObject, Screen, ScreenObject
@@ -142,7 +137,6 @@ _NAMED_PANELS = {
     "PANEL_EA3_6IN": PANEL_EA3_6IN,
     "PANEL_EA3_6IN.portrait": PANEL_EA3_6IN.portrait,
 }
-_PAGES = {Rect(0, 0, size.width, size.height): name for name, size in _NAMED_PANELS.items()}
 
 
 # Why the reader makes a `RawObject` of a type that it knows.
@@ -327,7 +321,7 @@ def read_micro(path: str | Path) -> ScreenProject:
     `losses` also names what `write_micro` refuses of a single object. Examples are a font that C-more Micro
     does not ship, limits without a maximum, and an object that starts left of the panel or above it. It
     does not name what `write_micro` refuses of a tag or of a whole screen, such as two objects that
-    overlap or have the same name. `write_micro` then raises an error with the names.
+    have the same name. `write_micro` then raises an error with the names.
 
     Raises:
         ValueError: The file is not an `.mgp` project that pycmore can read. The message names the file.
@@ -908,10 +902,6 @@ def write_micro(
     - An object type, a setting, a value or a font that C-more Micro does not have.
     - A press delay or a release delay. EA1-PGM does not show them, so nobody knows what a
       panel does with them.
-    - An object that covers another one, unless it has a ``visible=`` that the other one does not have. EA1-PGM
-      warns that overlapping objects may not work on the panel. So you get a warning if both can show at the
-      same time. A shape without a fill, such as the frame of a `group`, and a `picture` of one file may lie
-      behind any object, if they have no ``visible=``.
     - A screen without a title, or with a title of more than 32 characters.
     - A tag that something in the file uses, if its name has more than 40 characters, or if it is a string with
       more than 40 characters or an odd number of them. If nothing uses such a tag, the file does not have it, and
@@ -923,6 +913,11 @@ def write_micro(
       characters than those of ASCII.
     - An alarm with a text of more than 21 characters, or with a tag that is not of the type Discrete,
       Unsigned_int_16 or BCD_int_16.
+
+    You get a warning if objects lie on each other and can show at the same time, because EA1-PGM warns that they
+    may not work on the panel as expected. Nobody has tried it on a panel. In the simulator of EA1-PGM, the upper
+    object stayed whole. There is no warning about a shape or a `picture` below other objects if it never changes, and
+    none if two objects share only 1 or 2 pixels of their edges.
 
     An object can extend past the right or the lower edge of the panel, and EA1-PGM 4.51 does not draw that
     part.
@@ -982,7 +977,7 @@ def write_micro(
         [*left_out, *plan.notes],
         micro=True,
         alarms=((call, *each) for call, each in comparisons(alarms, records)),
-        more=_place_warnings(whole),
+        more=screen_warnings(whole, micro=True),
     )
     size = whole[0].panel
     assert size is not None  # check_panels checked it.
@@ -1212,42 +1207,6 @@ def _micro_problems(screens: Iterable[Screen], fitted: bool) -> Iterator[str]:
         ):
             if counts[static] > most:
                 yield f"{where}: it has {counts[static]} {what}. The most in C-more Micro is {most}."
-        yield from _overlap_problems(where, screen)
-
-
-def _overlap_problems(where: str, screen: Screen) -> Iterator[str]:
-    """Yield a problem for each object of *screen* that lies behind others and may not.
-
-    An object of a type that C-more Micro does not have does not count, because the caller has to remove
-    it.
-    """
-    objects = [
-        obj
-        for obj in screen.objects
-        if isinstance(obj, StyledObject) and type(obj).__name__ in TYPES
-    ]
-    for lower, over in overlaps(objects):
-        # The names of a trend that is far too low lie on each other. `panel` already warned about its size.
-        above = [obj for obj in over if lower.whole is None or obj.whole != lower.whole]
-        if not above:
-            continue
-        listed = some_of([obj.described() for obj in above])
-        advice = "Move one of them."
-        if only_fill_hides(lower):
-            advice = "Move one of them, or set its fill to False."
-        if lower.rect in _PAGES:
-            advice = f"To color the page, build the screen with panel({_PAGES[lower.rect]})."
-        yield f"{where}, {lower.described()}: it lies behind {listed}. {BEHIND} {advice}"
-
-
-def _place_warnings(screens: Iterable[Screen]) -> Iterator[str]:
-    """Yield a warning for objects in one place, except those from a `panel` block, which has given it."""
-    for screen in screens:
-        objects = [obj for obj in screen.objects if isinstance(obj, StyledObject)]
-        for *lower, top in shared_places(objects):
-            if any(obj.added_by is None for obj in (*lower, top)):
-                names = some_of([obj.described() for obj in reversed(lower)])
-                yield f"Screen {screen.number} {screen.title!r}, {top.described()} lies above {names}. {MAY_NOT_WORK}"
 
 
 def _converted(screen: Screen, record: ScreenRecord, tags: Mapping[str, Tag]) -> ScreenRecord:

@@ -1052,24 +1052,31 @@ def test_who_follows_the_advice_about_an_overlap_gets_no_warning(second: Put) ->
                     assert [] not in map(_overlaps, _every_change(puts)), (puts, warning)
 
 
-def test_an_error_about_an_overlap_on_a_micro_says_which_objects_may_overlap() -> None:
+def test_who_follows_the_advice_about_a_place_on_a_micro_gets_no_warning() -> None:
     puts = [
         Put(kind, block, at=block == "screen")
         for kind in ("button", "lamp")
         for block in ("screen", "title_bar", "column", "stack")
     ]
     for first, second in product(puts, puts):
-        for problem in _overlaps([first, second], PANEL_EA3_6IN):
-            assert (
-                "may cover another one only if it has a visible= that the other one does not"
-                in problem
-            )
-            other = when("A", "==", 1)
-            one, two = (
-                [first._replace(visible=other), second],
-                [first, second._replace(visible=other)],
-            )
-            assert [] in (_overlaps(one, PANEL_EA3_6IN), _overlaps(two, PANEL_EA3_6IN))
+        if first.block == second.block == "title_bar":
+            continue  # The bar puts them side by side.
+        errors, warnings = said(lambda one=first, two=second: _add(one, two), PANEL_EA3_6IN)[0]
+        places = [each for each in warnings if "EA1-PGM warns that objects that overlap" in each]
+        assert errors == () and len(places) == 1, (first, second)
+        assert ("A press there works only the upper one." in places[0]) == (
+            first.kind == second.kind == "button"
+        )
+        one, two = (
+            put._replace(visible=when("A", "==", n)) for n, put in enumerate((first, second))
+        )
+        errors, warnings = said(lambda one=one, two=two: _add(one, two), PANEL_EA3_6IN)[0]
+        assert errors == () and not [each for each in warnings if "EA1-PGM" in each]
+
+
+def _add(*puts: Put) -> None:
+    for n, put in enumerate(puts):
+        put.add(f"Object {n}")
 
 
 @pytest.mark.parametrize("block", [title_bar, partial(stack, at=(0, 0, 200, 200))])

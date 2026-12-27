@@ -72,17 +72,18 @@ container.
 
 **on_top.** You can set ``on_top=True`` on an object and on a container. Two objects may
 overlap if one of them has an ``on_top=True``, its own or a container's, that the other does
-not have. A shape and a group cannot use it to lie over a control or a text. On a C-more Micro, an
-object may lie over a control or a text only if it has a ``visible=`` that the other does not have, and
-then it needs no ``on_top=True``. If both can show at the same time, you get a warning. C-more draws a
-later object above an earlier one, so ``on_top`` also changes the order of the objects of a screen:
+not have. A shape and a group cannot use it to lie over a control or a text. On a C-more Micro, you get
+a warning about each place where objects lie on each other, also with ``on_top=True``. The section "A C-more
+Micro" says when there is none. C-more draws a later object above an earlier one, so ``on_top`` also changes
+the order of the objects of a screen:
 
 - The objects with no ``on_top=True`` on them or around them come first.
 - Then each outermost object or container that has ``on_top=True`` follows, with everything in
   it. Inside such a container the same two rules apply again.
 
-In each group the order is that of the calls, except in a stack. Another overlap is an error on a C-more Micro, and a
-warning on every other panel.
+In each group the order is that of the calls, except in a stack. You get a warning about another overlap. If an operator
+can press both objects, the warning says that a press works only the upper one. Two objects may share 1 or 2 pixels of
+their edges, because nothing is lost there.
 
 **stack.** A stack gives all its objects the rectangle of the largest one. Its first object lies on top, and
 each one lies above those that follow it. A stack grows if one of its objects does.
@@ -90,12 +91,20 @@ A text or another object without a standard size gets the size of the others.
 
 **A shape behind objects.** A shape, such as a box, may lie behind other objects if you place the
 shape itself with ``at=`` and call it before them. A shape without ``at=`` may not. A shape
-may never lie over a control or a text, not even with ``on_top=True``. On a C-more Micro, a shape
-with a fill or a condition may not lie behind other objects.
+may never lie over a control or a text, not even with ``on_top=True``.
 
 A picture may lie behind other objects too. But you get a warning if a picture covers half or more of another
-one, and both show a tag. There is none if ``visible=`` never shows both at the same time, if they are in one
+one, and both show a tag. You also get one if a box with a fill covers half or more of a shape or a picture that has a
+tag or a ``visible=`` of its own. There is none if ``visible=`` never shows both at the same time, if they are in one
 stack, or if the upper one has ``on_top=True``. A lamp with a drawing counts as a picture.
+
+**A C-more Micro.** EA1-PGM warns that objects that overlap may not work on the panel as expected. So a
+warning names the objects of each place. There is no warning in these cases:
+
+- The conditions of the objects never show both.
+- The lower one is a shape or a picture without a condition or a tag, so it never changes. The samples of AutomationDirect
+  have such pictures and frames behind objects of many types.
+- The lower one is a shape without a fill. It hides nothing.
 
 **The title bar.** The title bar of a screen places its items from left to right, as a row does. The title
 comes first, then the objects of each `title_bar` block, and then the buttons that `screen` adds.
@@ -138,11 +147,20 @@ from itertools import accumulate
 from operator import is_
 from typing import Any, NamedTuple
 
-from ._micro import MAY_NOT_WORK, has_own_condition
+from ._object import StyledObject
+from ._overlaps import (
+    Pair,
+    has_fill,
+    hides_state,
+    may_cover_later,
+    pair_in,
+    place_warnings,
+    press_both,
+)
 from ._panels import PanelSize
-from ._rect import NO_PLACE, Rect
+from ._rect import NO_PLACE, Rect, shared_size
 from ._sizes import GAP, TOUCH, Size
-from ._values import cut, is_whole, joined, shown, some_of, word_list
+from ._values import cut, is_whole, shown, word_list
 
 # The largest coordinate that a screen holds.
 MAX_SIDE = 0x7FFF
@@ -275,8 +293,6 @@ class Leaf:
     it is None, the buttons have all of the object.
     `fault` gets a width, a height and the smallest size for a finger. It returns why the object cannot
     have that size, or None, and what is only ugly or hard to use at that size, or None.
-    `in_front` is for an error about an object above this one. It says why ``on_top=True`` does not
-    allow that, and is empty if it does.
     `refused` says that the panel does not have the kind, so the caller must remove the object.
     `arrange` then reports `problems` and calculates the layout without the object.
     `warnings` are about the arguments, like `problems`, but the object is built all the same.
@@ -303,7 +319,6 @@ class Leaf:
     shape: bool = False
     inside: Callable[[int, int], tuple[int, int]] | None = None
     fault: Callable[[int, int, int], tuple[str | None, str | None]] | None = None
-    in_front: str = ""
     refused: bool = False
     least: int = 1
     any_type: bool = False
@@ -631,12 +646,6 @@ def never_both(node: Node, other: Node) -> bool:
     return one is not None and two is not None and one.never_with(two)
 
 
-def _takes_turns(upper: Node, lower: Node) -> bool:
-    """Return True if *upper* has a condition of its own, so that it does not always hide *lower*."""
-    one, two = (each.condition if isinstance(each, Leaf) else None for each in (upper, lower))
-    return has_own_condition(one, two)
-
-
 def warning(node: Node, text: str, *, full: bool = False) -> Warned:
     """Return the warning that *node* and then *text* say. *full* says that it goes into `Warned.full`."""
     stop = isinstance(node, Leaf) and getattr(node.make, "role", None) == "stop"
@@ -655,13 +664,27 @@ def _topped(found: _Found, article: str = "the") -> str:
     return f"the stack of {name}" if "on_top" in found.refused else name
 
 
-def _state_advice(lower: _Found, upper: _Found, over: Sequence[int]) -> str | None:
+def _state_advice(lower: _Found, upper: _Found, over: tuple[float, float]) -> str | None:
     """Return what to do if *upper* hides the state that *lower* shows, or None if it does not.
 
-    Both must be pictures with a tag. *over* is the width and the height of the part that *upper* covers.
+    Both must be pictures with a tag, or *upper* is a filled box and *lower* a shape or a picture with a tag or a
+    condition.
+    *over* is the width and the height of the part that *upper* covers.
     """
     one, two = lower.node, upper.node
-    if not (isinstance(one, Leaf) and isinstance(two, Leaf) and one.tag and two.tag):
+    if not (isinstance(one, Leaf) and isinstance(two, Leaf)):
+        return None
+    if upper.part != "panel" and lower.tops == upper.tops and not never_both(one, two):
+        made = _made(lower), _made(upper)
+        if made[0] and made[1] and hides_state(made[0], made[1], over):
+            text = (
+                f"The other one shows a state, and this {two.kind} covers half of it or more. "
+                "Move one of them."
+            )
+            if upper.stack is not None or not _is_background(upper):
+                return text
+            return f"{text} Or call {two.kind}() first, so that this one lies behind."
+    if not (one.tag and two.tag):
         return None
     # A lamp is a shape only if it has a drawing.
     pictures = {one.kind, two.kind} <= {"picture", "lamp"} and _is_shape(lower) and _is_shape(upper)
@@ -692,19 +715,32 @@ def _hides(upper: _Found, lower: _Found) -> bool:
     return _is_shape(upper) and (lower.part == "panel" or not _is_shape(lower))
 
 
-def _overlap(one: _Found, other: _Found) -> list[int]:
-    """Return the width and the height of what the two share. One of them is 0 or less if they do not overlap."""
-    return [
-        min(one.area[0][axis] + one.area[1][axis], other.area[0][axis] + other.area[1][axis])
-        - max(one.area[0][axis], other.area[0][axis])
-        for axis in (0, 1)
-    ]
+def _overlap(one: _Found, other: _Found) -> tuple[float, float] | None:
+    """Return the width and the height of what the two share, as `shared_size`."""
+    return shared_size(_edges(one.area), _edges(other.area))
+
+
+def _edges(area: _Area) -> tuple[int, int, int, int]:
+    (x, y), (width, height) = area
+    return x, y, x + width, y + height
+
+
+def _made(found: _Found) -> StyledObject | None:
+    """Return the object of *found* in its place, or None if its call has a problem."""
+    node = found.node
+    if not isinstance(node, Leaf) or node.problems or min(found.area[1]) < 1:
+        return None
+    (x, y), (width, height) = found.area
+    made = node.make(Rect(x, y, width, height))
+    return made if isinstance(made, StyledObject) else None
 
 
 def _may_lie_over(parts: Iterable[_Found], others: Sequence[_Found]) -> bool:
     """Return True if no shape or group of *parts* would hide one of *others*."""
     return not any(
-        _hides(part, other) and min(_overlap(part, other)) > 0 for part in parts for other in others
+        _hides(part, other) and _overlap(part, other) is not None
+        for part in parts
+        for other in others
     )
 
 
@@ -787,8 +823,6 @@ def _overlap_advice(
                 steps.append("remove on_top=True")
         if steps:
             return f"Move one of them. Or {word_list(steps)}, so that the {kind} lies behind."
-    if isinstance(lower.node, Leaf) and lower.node.in_front and not _is_shape(lower):
-        return f"Move one of them. {lower.node.in_front}"
     # A group has no visible=, so nothing takes turns with it.
     if "panel" in (lower.part, upper.part) or not rising:
         return "Move one of them."
@@ -1717,45 +1751,28 @@ class _Solver:
             for before, (earlier, other) in enumerate(leaves[:index])
         )
         reported: set[tuple[int, int]] = set()
-        shared: list[tuple[int, int]] = []
-        # The panel of a group comes before its objects. So an object that overlaps the group has one
-        # problem, and not one for each object in the group.
-        for earlier, later, chain, other_chain, number, other_number in pairs:
-            over = _overlap(earlier, later)
-            if min(over) <= 0 or other_chain[-1] in later.groups:
-                continue
-            if self.micro and never_both(earlier.node, later.node):
-                continue
+        order = sorted(range(len(leaves)), key=lambda n: places[id(leaves[n][0])])
+        drawn = {index: n for n, index in enumerate(order)}
+        shared: dict[tuple[int, int], Pair] = {}
+        objects: dict[int, StyledObject] = {}
+        behind: dict[int, str] = {}
+        # The number in `drawn` of the panel of each group, by the position of the group in the tree.
+        groups: dict[int, int] = {}
+        for index, (found, chain) in enumerate(leaves if self.micro else ()):
+            if found.part == "panel" and (backdrop := _made(found)):
+                groups[chain[-1]] = drawn[index]
+                objects[drawn[index]] = backdrop
+
+        def standing_for(index: int, chain: tuple[int, ...], other: tuple[int, ...]) -> int:
+            """Return the number of a leaf, or that of the panel of a group with the leaf and without the other one."""
+            apart = next((a for a, b in zip(chain, other, strict=False) if a != b), None)
+            return drawn[index] if apart is None else groups.get(apart, drawn[index])
+
+        def advised(
+            earlier: _Found, later: _Found, chain: tuple[int, ...], other_chain: tuple[int, ...]
+        ) -> tuple[_Found, _Found, str]:
+            """Return the object that a message names first, the other one, and what to do about the two."""
             lower, upper = sorted((earlier, later), key=lambda found: places[id(found)])
-            if self.micro and not _is_shape(lower) and _takes_turns(upper.node, lower.node):
-                shared.append((number, other_number))
-                continue
-            if chain == other_chain:
-                continue
-            covers = _hides(upper, lower)
-            # On a C-more Micro, `on_top` does not allow an object above a control or a text.
-            hidden = self.micro and earlier.tops != later.tops and not _is_shape(lower)
-            allowed = earlier.tops != later.tops or _is_background(lower)
-            advice = _state_advice(lower, upper, over)
-            if allowed and not (covers or hidden or advice):
-                continue
-            if any((a, b) in reported for a in other_chain for b in chain):
-                continue
-            reported.add((other_chain[-1], chain[-1]))
-            size = f"{over[0]} x {over[1]} pixels"
-            if advice:
-                self.overlap(upper.node, f"overlaps {name_of(lower.node)} by {size}. {advice}")
-                continue
-            if "label" in (lower.part, upper.part):
-                label, other = (lower, upper) if lower.part == "label" else (upper, lower)
-                advice = "Move it below the label."
-                if other.node.options.at is not None:
-                    end = label.area[0][1] + label.area[1][1] - other.inside[0][1]
-                    advice = f"Use a y of {end} or more in at=."
-                self.overlap(
-                    other.node, f"covers {size} of the label of {name_of(label.node)}. {advice}"
-                )
-                continue
             # Name the object with `at` first, because the caller can move it.
             first, second, chains = later, earlier, (chain, other_chain)
             if first.node.options.at is None and second.node.options.at is not None:
@@ -1765,27 +1782,90 @@ class _Solver:
             rising = [first] if _can_rise(first, chains[0][-1], one, two) else []
             if _can_rise(second, chains[1][-1], two, one):
                 rising.append(second)
-            position = (upper if covers else lower).stack
+            position = (upper if _hides(upper, lower) else lower).stack
             stack = None if position is None else self.found[position]
-            self.overlap(
+            advice = _overlap_advice(lower, upper, first, rising, stack)
+            if self.micro and _hides(upper, lower) and (shape := _made(upper)):
+                # Behind the others too, a C-more Micro may have to draw this shape again.
+                if may_cover_later(shape) and advice.endswith("lies behind."):
+                    if not has_fill(shape):
+                        advice = "Move one of them."
+                    else:
+                        advice += ' Then also pass settings={"fill": False} to it, because it has a visible=.'
+            return first, second, advice
+
+        # The panel of a group comes before its objects. So an object that overlaps the group has one
+        # problem, and not one for each object in the group.
+        for earlier, later, chain, other_chain, number, other_number in pairs:
+            over = _overlap(earlier, later)
+            if over is None or other_chain[-1] in later.groups:
+                continue
+            if self.micro and never_both(earlier.node, later.node):
+                continue
+            lower, upper = sorted((earlier, later), key=lambda found: places[id(found)])
+            covers = _hides(upper, lower)
+            if any((a, b) in reported for a in other_chain for b in chain):
+                continue
+            made = _made(lower), _made(upper)
+            # The label of a group that has the other object too gets its own warning.
+            own_label = (
+                earlier.part == "label" and other_chain[:-1] == chain[: len(other_chain) - 1]
+            ) or (later.part == "label" and chain[:-1] == other_chain[: len(chain) - 1])
+            if self.micro and made[0] and made[1] and not own_label:
+                low, high = sorted((drawn[number], drawn[other_number]))
+                objects |= {low: made[0], high: made[1]}
+                if pair := pair_in(objects, low, high, over, micro=True):
+                    # A group and another object have one warning, so the panel stands for the objects in the group.
+                    one = standing_for(number, chain, other_chain)
+                    two = standing_for(other_number, other_chain, chain)
+                    if drawn[number] == high:
+                        one, two = two, one
+                    size = _overlap(leaves[order[one]][0], leaves[order[two]][0])
+                    if size is None:
+                        # An object extends past its group, and only that part lies there.
+                        one, two, size = pair[:3]
+                    if (one, two) not in shared or pair.pressed:
+                        shared[one, two] = Pair(one, two, size, pair.pressed)
+                    if covers and high == two and high not in behind:
+                        *_, advice = advised(earlier, later, chain, other_chain)
+                        behind[high] = advice.removeprefix("Move one of them.").strip()
+                    continue
+            if chain == other_chain:
+                continue
+            allowed = earlier.tops != later.tops or _is_background(lower)
+            advice = _state_advice(lower, upper, over)
+            if allowed and not (covers or advice):
+                continue
+            reported.add((other_chain[-1], chain[-1]))
+            size = f"{over[0]} x {over[1]} pixels"
+            if advice:
+                self.warn(upper.node, f"overlaps {name_of(lower.node)} by {size}. {advice}")
+                continue
+            if "label" in (lower.part, upper.part):
+                label, other = (lower, upper) if lower.part == "label" else (upper, lower)
+                advice = "Move it below the label."
+                if other.node.options.at is not None:
+                    end = label.area[0][1] + label.area[1][1] - other.inside[0][1]
+                    advice = f"Use a y of {end} or more in at=."
+                self.warn(
+                    other.node, f"covers {size} of the label of {name_of(label.node)}. {advice}"
+                )
+                continue
+            first, second, advice = advised(earlier, later, chain, other_chain)
+            pressed = ""
+            if made[0] and made[1] and press_both(made[0], made[1], micro=self.micro):
+                pressed = f"A press there works only {name_of(upper.node)}. "
+            self.warn(
                 first.node,
-                f"overlaps {name_of(second.node)} by {size}. "
-                f"{_overlap_advice(lower, upper, first, rising, stack)}",
+                f"overlaps {name_of(second.node)} by {size}. {pressed}{advice}",
             )
-        for group in joined(shared):
-            found = sorted((leaves[each][0] for each in group), key=lambda each: places[id(each)])
-            names = [name_of(each.node) for each in reversed(found[:-1])]
-            self.warn(found[-1].node, f"lies above {some_of(names)}. {MAY_NOT_WORK}")
 
-    def overlap(self, node: Node, text: str) -> None:
-        """Warn that *node* overlaps another object. On a C-more Micro, report it.
-
-        EA1-PGM says that such objects may not work on the panel.
-        """
-        if self.micro:
-            self.report(f"{name_of(node)} {text}")
-        else:
-            self.warn(node, text)
+        names = {n: name_of(leaves[order[n]][0].node) for n in objects}
+        stacked = [n for n, index in enumerate(order) if leaves[index][0].stack is not None]
+        for (most, *_), text in place_warnings(
+            shared.values(), objects, names, behind, stacked=stacked, groups=groups.values()
+        ):
+            self.warn(leaves[order[most]][0].node, text)
 
 
 WINDOW_EDGE = 1

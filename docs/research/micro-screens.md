@@ -85,37 +85,54 @@ AutomationDirect forum, a user of an EA3-T6CL wrote in the thread
 that an indicator on top covered only some of the objects below it. Another order of the objects had no
 effect on the panel. Nobody in the thread found the reason.
 
-So pycmore refuses an object that always covers another one, also with `on_top=True`. The error names both.
-For the same reason, the page color is the background of the screen, because a text over the whole page
-would overlap every object.
+Nobody has tried on a panel what the warning means. So `tests/test_simulator_micro_overlaps_live.py` puts objects
+on each other in the simulators of C-more Micro 4.51 (EA3-T4CL) and of C-more 9.03 (CM5-T4W). On 2026-12-27, both
+gave the results in this table, except for the label of a button. The pictures were taken when the panel had stopped
+changing, so they do not show whether something flickers.
 
-An object may cover another one if it has a condition that the other one does not have. People draw such screens in
-EA1-PGM: several buttons in one place, each with a bit of its own. If the conditions can show both at the same
-time, pycmore gives a warning that names the objects of that place and says what EA1-PGM says. For a Stop that
-another object can cover, there is a second warning, as on a CM5 panel.
+| Upper object | Lower object | What changed | What the simulator showed |
+|---|---|---|---|
+| number, entry, lamp, button, bar | filled box | the values, several times | all of them stay whole |
+| the same five | filled box with a condition | the box appears and disappears | all of them stay whole |
+| text | number, 1, 3 or 10 pixels under the text | the number | the text stays whole, and hides the lower edge of the number |
+| number | lamp | only the lamp | the number stays whole |
+| lamp | number or bar | only the lower one | the lamp stays whole |
+| lamp with a condition | bar | the lamp disappears and appears | the bar is whole again, and then the lamp |
+| button | button, half of it | a press on the shared half | only the upper one works |
+| lamp | button or entry | a press on the lamp | the lower one works |
+| label of an entry | button | a press on the label | the keypad of the entry opens |
+| label of a button | button | a press on the label | on the Micro the upper button works, on the CM5 none does |
 
-There is no warning if the conditions never show both. Such conditions compare the same tag, as in
-`when("State", "==", 1)` and `when("State", "==", 2)`. On 2026-12-23, EA1-PGM 4.51 opened and saved a
-project with such objects in one spot, and changed nothing. Nobody has tried that on a panel.
+On a C-more Micro, a press on the label also worked an `up_down` and a button with a lamp, but not a `selector`.
+On the CM5, the label of an `up_down` let the press through to a button below it.
 
-One more case is allowed. A shape without a fill or a condition may lie behind other objects. The samples
-of AutomationDirect do this:
+So pycmore builds objects that lie on each other, on each panel. An old project that runs on its panel often has such
+places. On a C-more Micro, `panel` and `write_micro` give one warning for each place. The warning names the objects, says
+what is known, and says which object a press works if an operator can press both. A `group` and an object outside it have
+one warning together, also if the object lies on several objects of the group. There is no warning in these cases:
 
-- On each of the four screens of "EA3-T4CL Example 3", rectangles lie behind the push buttons, screen
-  buttons, numeric entries, numeric displays, a bar graph and an analog meter.
-- "Example1", "Example2" and "Screen examples" have rectangles behind a bar graph, texts and switches.
+- **A shape or a picture that never changes lies behind the others**, also one with a fill. It has no condition and no
+  tag, so nothing makes the panel draw it again. The samples of AutomationDirect have rectangles without a fill
+  behind push buttons, entries, displays, bar graphs and an analog meter. They also have pictures behind texts, bar
+  graphs and buttons, and a picture hides as much as a filled box does. No sample has a filled box there. The
+  docstring of `box` says that nobody has tried one on a panel, and how to remove its fill.
+- **The lower one is a shape without a fill.** It hides nothing, also if it appears later.
+- **The conditions never show both.** Such conditions compare the same tag, as in `when("State", "==", 1)` and
+  `when("State", "==", 2)`. On 2026-12-23, EA1-PGM 4.51 opened and saved a project with such objects in one spot,
+  and changed nothing.
+- **Two objects share only 1 or 2 pixels of their edges.** The samples have more than 40 such places on their screens.
 
-None of these rectangles has a fill. No sample has a shape with a condition behind another object.
+A box with a condition behind other objects has a warning, because the panel must then draw it below objects that are
+already there. The simulator did it right.
 
-A picture that does not change may lie behind other objects too. In the samples, such pictures lie behind texts, push
-buttons, bar graphs and other types. No sample has a picture that changes behind another object.
+`write_ea9` warns about objects that no `panel` block made if the upper one hides something of the lower one. It gives no
+warning about a line or a shape without a fill that lies above another object. If the lower object is a shape or a
+picture, there is a warning only if a filled box covers half or more of it, and it shows a tag or has a condition.
 
-So `group` draws a frame without a fill on a C-more Micro, and its texts and labels have the colors of the
-page. A `box` or a `circle` has a fill, so it is an error behind an object that always shows. The error says how to
-remove the fill: `settings={"fill": False}`.
+For a Stop that another object can cover, there is a second warning, as on a CM5 panel.
 
-pycmore is stricter here than some samples. On screen 9 of "Example2" and of "Screen examples", texts lie
-behind bitmap buttons. On screen 5 of both, texts lie on switches. pycmore refuses such texts, because EA1-PGM warns about objects that overlap.
+The page color is the background of the screen. So pycmore needs no text over the whole page, as it does on a CM5.
+`group` draws a frame without a fill, as the samples do, and its texts and labels have the colors of the page.
 
 The comparison uses the rectangles of the objects. For a turned line, it uses the smallest upright
 rectangle around it.

@@ -1,7 +1,8 @@
 """The projects that `tests/test_simulator_micro_live.py`, `tests/test_simulator_micro_controls_live.py`,
 `tests/test_simulator_micro_words_live.py`, `tests/test_simulator_micro_alarms_live.py`,
 `tests/test_simulator_micro_dials_live.py`, `tests/test_simulator_micro_drawings_live.py`,
-`tests/test_simulator_micro_pictures_live.py`, `tests/test_simulator_micro_panel_live.py` and
+`tests/test_simulator_micro_pictures_live.py`, `tests/test_simulator_micro_panel_live.py`,
+`tests/test_simulator_micro_overlaps_live.py` and
 `tests/test_simulator_micro_trends_live.py` run.
 
 Together they have each function of `pycmore.screens` that a C-more Micro accepts. The Screen List of the simulator of
@@ -875,7 +876,7 @@ def write(folder: Path, size: Any = PANEL_EA3_4IN, make: Callable[[Any], Any] = 
     """Write a project for C-more Micro to *folder*, which it also stores as its own folder.
 
     *make* is `build`, `build_controls`, `build_values`, `build_words`, `build_texts`, `build_alarms`,
-    `build_dials`, `build_drawings`, `build_panel` or `build_trends`.
+    `build_dials`, `build_drawings`, `build_overlaps`, `build_panel` or `build_trends`.
     """
     path = folder / "simulator.mgp"
     write_micro(
@@ -1039,4 +1040,77 @@ def build_pictures(folder: Path, size: Any = PANEL_EA3_4IN) -> Any:
             states = {n: files[name] for n, name in enumerate(MANY)}
             picture(tag=MANY_STEP, states=states, at=(340, 8, 32, 20), name="Many")
             numeric_entry("", tag=MANY_STEP, at=(300, 190, 140, 70), name="Many Step")
+    return hmi
+
+
+ON_BOXES, ON_EACH_OTHER, PRESSED = "On boxes", "On each other", "Pressed"
+OVERLAP_TAGS = [
+    Tag("Level", _T.SIGNED_INT_16),
+    *(Tag(name, _T.DISCRETE) for name in ("Shown", "Run", "Fault", "Low", "High", "Under")),
+]
+EDGES = (1, 3, 10)
+"""By how many pixels a number and a text overlap."""
+
+
+def build_overlaps(size: Any = PANEL_EA3_4IN) -> Any:
+    """Return the `hmi` with objects that lie on each other. pycmore warns about most of these places."""
+    seen = when("Shown", "==", 1)
+    toggle: Any = {"action": "toggle"}
+    filled: Any = {"settings": {"on_color": 45}}
+    no_numbers: Any = {"settings": {"divisions.tick_numbers": False}}
+    with panel(size, PLANT_LIGHT, tags=OVERLAP_TAGS) as hmi:
+        with screen(2, ON_BOXES, title_bar=False):
+            numeric_entry("Level", tag="Level", at=(4, 4, 100, 60))
+            button("Show", tag="Shown", at=(110, 4, 90, 60), name="Show", **toggle)
+            for name, x, condition in (("Still", 4, None), ("Changes", 242, seen)):
+                box(at=(x, 70, 234, 198), visible=condition, name=name, **filled)
+                numeric_display("N", tag="Level", at=(x + 6, 76, 100, 60), name=f"{name} number")
+                numeric_entry("E", tag="Level", at=(x + 114, 76, 100, 60), name=f"{name} entry")
+                lamp("L", tag="Run", at=(x + 6, 142, 60, 60), name=f"{name} lamp")
+                button("B", tag="Run", at=(x + 6, 208, 60, 50), name=f"{name} button", **toggle)
+                bar(
+                    "B",
+                    tag="Level",
+                    limits=(0, 100),
+                    at=(x + 74, 142, 94, 116),
+                    name=f"{name} bar",
+                    **no_numbers,
+                )
+        with screen(3, ON_EACH_OTHER, title_bar=False):
+            numeric_entry("Level", tag="Level", at=(4, 4, 100, 60))
+            button("Run", tag="Run", at=(110, 4, 90, 60), name="Run", **toggle)
+            button("Fault", tag="Fault", at=(206, 4, 90, 60), name="Fault", **toggle)
+            for n, shared in enumerate(EDGES):
+                x = 4 + 110 * n
+                numeric_display("", tag="Level", at=(x, 70, 100, 36), name=f"Number {shared}")
+                text("Speed", at=(x, 106 - shared, 100, 24), name=f"Text {shared}")
+            lamp("Low", tag="Run", at=(4, 150, 140, 80), name="Low lamp")
+            numeric_display("", tag="Level", at=(50, 180, 86, 40), name="High number")
+            numeric_display("Low", tag="Level", at=(160, 150, 140, 80), name="Low number")
+            lamp("High", tag="Fault", at=(240, 160, 50, 50), name="High lamp")
+            bar(
+                "Low", tag="Level", limits=(0, 100), at=(320, 150, 140, 100), name="Low bar",
+                **no_numbers,
+            )  # fmt: skip
+            lamp("", tag="Fault", visible=when("Run", "==", 1), at=(350, 180, 60, 40), name="Seen")
+        with screen(4, PRESSED, title_bar=False):
+            with row(gap=2):
+                for tag in ("Low", "High", "Under"):
+                    marks(tag, 0, 1)
+            button("Low", tag="Low", at=(4, 40, 120, 70), name="Low", **toggle)
+            button("High", tag="High", at=(64, 40, 120, 70), name="High", **toggle)
+            button("Under", tag="Under", at=(200, 40, 130, 70), name="Under", **toggle)
+            lamp("Lamp", tag="Fault", at=(270, 50, 50, 50), name="Lamp")
+            button("Under 2", tag="Low", at=(4, 130, 120, 70), name="Under a label", **toggle)
+            numeric_entry("Label", tag="Level", at=(4, 180, 120, 70), name="Entry")
+            button("Under 3", tag="Under", at=(350, 40, 120, 60), name="Under a button", **toggle)
+            button("Up", label="Label", tag="High", at=(350, 80, 120, 90), name="Labeled", **toggle)
+            numeric_entry("Level", tag="Level", at=(200, 130, 130, 70), name="Covered entry")
+            lamp("Lamp 2", tag="Fault", at=(270, 140, 50, 50), name="Lamp 2")
+            button(
+                "Under 4", tag="Under", at=(350, 176, 120, 92), name="Under an up_down", **toggle
+            )
+            up_down("Step", tag="Level", step=1, at=(350, 176, 120, 92), name="Step")
+            button("Under 5", tag="Under", at=(200, 204, 130, 64), name="Under a number", **toggle)
+            numeric_display("Shown", tag="Level", at=(200, 204, 130, 64), name="Number")
     return hmi

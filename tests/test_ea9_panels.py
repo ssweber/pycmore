@@ -18,7 +18,7 @@ from pycmore.ea9._container import parse_container
 from pycmore.ea9._micro import PANEL_TYPE_AT
 from pycmore.ea9._panels import CM5_PANELS, EA9_MODELS, EA9_PANELS, PanelSize
 from pycmore.ea9._records import parse_screen
-from pycmore.ea9.micro import _overlap_problems, read_micro, write_micro
+from pycmore.ea9.micro import read_micro, write_micro
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.live._add_screens import fits_a_panel
@@ -177,13 +177,6 @@ def test_write_micro_needs_the_panel_of_each_screen(tmp_path: Path) -> None:
     with pytest.raises(TypeError, match="Screen 2: panel is 'EA3-T6CL'. Pass a PanelSize"):
         replace(unknown, panel="EA3-T6CL")
     write_micro(tmp_path / "a.mgp", [replace(unknown, panel=known.panel)])
-
-
-def test_a_page_with_a_text_names_the_constant_of_its_size() -> None:
-    with build.panel(PanelSize(240, 320, small=True)) as hmi, build.screen(1, "Main"):
-        build.text("Level")
-    problems = "\n".join(_overlap_problems("Screen 1", hmi.screens[0]))
-    assert "build the screen with panel(PANEL_EA3_6IN.portrait)" in problems
 
 
 @pytest.mark.parametrize(

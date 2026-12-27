@@ -144,6 +144,7 @@ class _Buttons(StyledObject):
     """What the two types have in common: buttons in a row or a column."""
 
     PRESSABLE: ClassVar[bool] = True
+    MICRO_LABEL_PRESSED: ClassVar[bool] = False
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
 
     def pressed_box(self, rect: Rect) -> Box:

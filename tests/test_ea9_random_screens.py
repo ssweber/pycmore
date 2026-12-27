@@ -106,8 +106,6 @@ class _Artist:
         self.random = random.Random(f"{seed} {number}")
         self.number, self.count, self.size = number, count, size
         self.objects: list[StyledObject] = []
-        #: The condition of each object that has another one in the file, by its position.
-        self.shows: dict[int, Visibility] = {}
 
     def chance(self, part: float) -> bool:
         return self.random.random() < part
@@ -270,7 +268,7 @@ class _Artist:
             self.objects.insert(self.random.choice([0, len(self.objects)]), frame)
         if not self.objects:
             self.text("Empty", Rect(50, 50, 100, 30))
-        return Screen(self.number, f"Screen {self.number}", tuple(self.writable()), panel=self.size)
+        return Screen(self.number, f"Screen {self.number}", tuple(self.objects), panel=self.size)
 
     def title_bar(self) -> None:
         """Add the title bar that `screen` makes, as in a project that pycmore wrote."""
@@ -285,25 +283,10 @@ class _Artist:
                     pass
         self.objects += [each for each in hmi.screens[0].objects if isinstance(each, StyledObject)]
 
-    def writable(self) -> Iterator[StyledObject]:
-        """Yield the objects. `write_micro` refuses an object that always covers another one, but C-more does not.
-
-        So such an object gets a condition for the file, and `protected` takes it away again.
-        """
-        for n, obj in enumerate(self.objects):
-            if self.size.micro and any(_touch(obj.rect, other.rect) for other in self.objects[:n]):
-                self.shows[n] = obj.visibility
-                shown = Visibility(True, "WORD_6", Condition.EQUAL, float(n))
-                obj = replace(obj, visibility=shown)
-            yield obj
-
     def protected(self, screen: Screen) -> Screen:
         """Return *screen*, as a reader returned it, with what pycmore reads and cannot write."""
-        hidden = {id(screen.objects[n]): shows for n, shows in self.shows.items()}
 
         def changed(obj: Any) -> Any:
-            if id(obj) in hidden:
-                obj = replace(obj, visibility=hidden[id(obj)])
             if isinstance(obj, PushButton | IndicatorButton) and self.chance(0.1):
                 obj = replace(obj, password=True)
             if isinstance(obj, ChangeScreen) and self.chance(0.1):
@@ -320,15 +303,6 @@ class _Artist:
 
 
 # The comparison
-
-
-def _touch(one: Rect, other: Rect) -> bool:
-    return (
-        one.x < other.right
-        and other.x < one.right
-        and one.y < other.bottom
-        and other.y < one.bottom
-    )
 
 
 def overlap(one: Rect, other: Rect) -> bool:

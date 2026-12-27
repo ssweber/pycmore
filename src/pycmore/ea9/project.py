@@ -69,6 +69,7 @@ from ._images import Picture, add_pictures
 from ._micro import WRITTEN_TYPES
 from ._micro_alarms import MicroAlarm, alarm_uses, tags_with
 from ._object import ProjectContents, StyledObject
+from ._overlaps import screen_warnings
 from ._panels import CM5_PANELS, EA9_PANELS, PANEL_7IN, PanelSize
 from ._records import Kind, Property, ScreenRecord, format_screen, parse_screen
 from ._schema import (
@@ -309,6 +310,11 @@ def write_ea9(
     panel asks for a password without a password group, which pycmore cannot set. Set the password in
     C-more after the import.
 
+    You get a warning if you made objects without a `panel` block, or read them from an old project, and they lie on
+    each other and can show at the same time. There is none about a shape or a `picture` below other objects, unless
+    it shows a tag and a filled box hides half of it or more. There is none if two objects share only 1 or 2
+    pixels of their edges. A `panel` block warns about its own objects.
+
     C-more 9.03 cannot open a file with too many fonts, and each size and each style of a text counts as one. In a
     project with few screens, 90 to 190 are possible, and a font with a long name leaves room for fewer. If the
     panel is only a CM5 panel, more are an error. Otherwise you get a warning, because the EA9 editor can open such
@@ -336,7 +342,13 @@ def write_ea9(
     plan = plan_file(found, _count_uses(whole), project)
     records = plan.tags
     system = _system_tags() if records and sys.platform == "win32" else {}
-    fitted = checked(whole, records, lambda each, _: _check(each, plan, system), plan.notes)
+    fitted = checked(
+        whole,
+        records,
+        lambda each, _: _check(each, plan, system),
+        plan.notes,
+        more=screen_warnings(whole, micro=False),
+    )
     built = _build(_base(), fitted, plan)
     if problem := _too_many_fonts(built):
         if any(_only_cm5(screen.panel) for screen in fitted):

@@ -319,14 +319,25 @@ def test_object_that_pycmore_cannot_read_is_a_comment(tmp_path: Path) -> None:
 
 
 @windows
-def test_object_that_always_covers_another_one_is_a_comment(tmp_path: Path) -> None:
+@pytest.mark.parametrize("exact", [True, False])
+def test_objects_that_overlap_stay_in_their_places(tmp_path: Path, exact: bool) -> None:
     project = small(tmp_path)
     one, two, *_ = project.screens[0].objects
     assert isinstance(two, PushButton) and isinstance(one, PushButton)
-    project = with_objects(project, one, replace(two, rect=one.rect))
-    code = format_script(project)
-    assert "# Missing: pycmore refuses this call: overlaps button" in code
-    assert len(run(code, tmp_path).screens[0].objects) == 1
+    back = Rectangle("Back", Rect(0, 0, 300, 200))
+    one = replace(one, rect=Rect(10, 10, 100, 80))
+    two = replace(two, rect=Rect(60, 40, 100, 80))
+    project = with_objects(project, back, one, two)
+    code = format_script(project, exact=exact)
+    assert "Missing:" not in code
+    top = " ".join(code.split('"""')[1].split())
+    assert "objects lie on each other. The one on top is on top here too." in top
+    assert '- screen 102 "Main"' in top  # Screen 2 of the old project.
+    after = [obj for obj in run(code, tmp_path).screens[0].objects if isinstance(obj, StyledObject)]
+    assert [obj.rect for obj in after] == [back.rect, one.rect, two.rect]
+    # A box that lies behind the others is no such place.
+    code = format_script(with_objects(project, back, one), exact=exact)
+    assert "Missing:" not in code and "lie on each other" not in code
 
 
 @windows

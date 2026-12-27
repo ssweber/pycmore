@@ -17,19 +17,18 @@ setting decides what a press does or when an object shows, find out first what i
 
 from __future__ import annotations
 
-import math
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..live._editors import MICRO_LIMITS
 from ..tags import Tag, TagDataType
 from ._fonts import Font, FontName, cell, koyo_font
-from ._object import StyledObject, Visibility, get_field, with_fields
+from ._object import StyledObject, get_field, with_fields
 from ._records import ObjectRecord, Property
 from ._schema import LABEL, Alignment, Choice, FillEffect, Frame, Justify, listed
-from ._values import cut, joined, shown, word_list
+from ._values import cut, shown, word_list
 
 MAX_TAG_NAME = MICRO_LIMITS.tag_name
 MAX_STRING = MICRO_LIMITS.string
@@ -139,7 +138,6 @@ def function_keys(
 # Maps the number of a value in EA9 to its number in EA1-PGM, by the ID of the setting. For None, pycmore
 # writes no property, and EA1-PGM uses its default. A value that is not here is refused.
 _FRAME = 0x21FB
-_FILL = 0x36BA
 # EA1-PGM draws the effects Mixed1 to Mixed5a as an empty box or as a solid color.
 _MIXED = {*range(112, 118), *range(128, 132)}
 _EFFECTS = {int(effect): int(effect) for effect in sorted(FillEffect) if effect not in _MIXED}
@@ -1034,100 +1032,6 @@ def title_problem(title: str) -> str | None:
     if title.strip() and length <= MAX_TITLE:
         return None
     return f"In C-more Micro, a screen needs a title of 1 to {MAX_TITLE} characters."
-
-
-BEHIND = (
-    "On a C-more Micro, an object may cover another one only if it has a visible= that the other one does not "
-    "have, or if the other one has no visible= and is a shape without a fill or a picture that does not change."
-)
-"""What `may_lie_behind` and `has_own_condition` allow, for an error."""
-MAY_NOT_WORK = (
-    "More than one of them can show at a time. EA1-PGM warns that overlapping objects may not work on the panel "
-    "as expected, so try them on the panel."
-)
-"""The end of a warning about objects in one place."""
-
-
-def has_own_condition(upper: Visibility | None, lower: Visibility | None) -> bool:
-    """Return True if an object with the condition *upper* does not always cover one with the condition *lower*."""
-    return upper is not None and upper.enabled and upper != lower
-
-
-def may_lie_behind(obj: StyledObject) -> bool:
-    """Return True if *obj* may lie behind other objects of a screen.
-
-    EA1-PGM warns that objects that overlap may not work on the panel. But the samples of
-    AutomationDirect have rectangles without a fill behind buttons, entries and displays, and pictures behind
-    texts, buttons and bars. So a shape that has no fill and always shows may lie behind, and so may a picture
-    that does not change. No sample has a shape with a fill or a condition there, or a picture that changes.
-    """
-    kind = TYPES.get(type(obj).__name__)
-    changes = kind is not None and not kind.static
-    return obj.SHAPE and not changes and not _has_fill(obj) and not obj.visibility.enabled
-
-
-def only_fill_hides(obj: StyledObject) -> bool:
-    """Return True if *obj* is a shape that could lie behind other objects if it had no fill."""
-    return obj.SHAPE and _has_fill(obj) and not obj.visibility.enabled
-
-
-def _has_fill(obj: StyledObject) -> bool:
-    kind = TYPES.get(type(obj).__name__)
-    # EA9 fills a shape without this setting. It is an assumption that EA1-PGM does the same.
-    return kind is not None and kind.has(_FILL) and getattr(obj, "fill", None) is not False
-
-
-def _covered(obj: StyledObject) -> tuple[float, float, float, float]:
-    """Return the left, top, right and bottom edge of the area that *obj* can cover.
-
-    That is its rectangle. If the object has an angle, it is the smallest upright rectangle around the
-    turned one. EA1-PGM turns a line around its middle, and no other shape can have an angle.
-    """
-    rect = obj.rect
-    angle = math.radians(getattr(obj, "angle", None) or 0)
-    along, across = abs(math.cos(angle)), abs(math.sin(angle))
-    # The rounding removes the error of the cosine of a right angle.
-    wide = round(rect.width * along + rect.height * across, 6) / 2
-    high = round(rect.width * across + rect.height * along, 6) / 2
-    x, y = rect.x + rect.width / 2, rect.y + rect.height / 2
-    return x - wide, y - high, x + wide, y + high
-
-
-def _covers(objects: Sequence[StyledObject]) -> Iterator[tuple[int, int, bool]]:
-    """Yield the numbers of a lower and an upper object that overlap, and whether pycmore allows that.
-
-    *objects* are in the order of the screen, the lowest first. Two objects whose conditions never show both do
-    not count, and neither does a lower object that `may_lie_behind` others.
-    """
-    areas = [_covered(obj) for obj in objects]
-    for low, lower in enumerate(objects):
-        if may_lie_behind(lower):
-            continue
-        left, top, right, bottom = areas[low]
-        for high in range(low + 1, len(objects)):
-            area, shows = areas[high], objects[high].visibility
-            if (
-                max(left, area[0]) < min(right, area[2])
-                and max(top, area[1]) < min(bottom, area[3])
-                and not lower.visibility.never_with(shows)
-            ):
-                yield low, high, has_own_condition(shows, lower.visibility)
-
-
-def overlaps(objects: Sequence[StyledObject]) -> Iterator[tuple[StyledObject, list[StyledObject]]]:
-    """Yield each object of *objects* that others cover and may not, with those others. See `_covers`."""
-    above: dict[int, list[StyledObject]] = {}
-    for low, high, allowed in _covers(objects):
-        if not allowed:
-            above.setdefault(low, []).append(objects[high])
-    for low, covers in above.items():
-        yield objects[low], covers
-
-
-def shared_places(objects: Sequence[StyledObject]) -> list[list[StyledObject]]:
-    """Return the objects that lie in one place, the lowest first, for each place where pycmore allows it."""
-    pairs = ((low, high) for low, high, allowed in _covers(objects) if allowed)
-    return [[objects[number] for number in group] for group in joined(pairs)]
 
 
 def page_settings(color: int) -> bytes:

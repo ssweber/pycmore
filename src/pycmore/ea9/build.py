@@ -48,8 +48,9 @@ from ._checks import (
 from ._draw import FontFlaw, text_lines
 from ._drawings import look_again
 from ._fonts import Font, FontName, panel_fonts
-from ._micro import has_own_condition, nearest_frame, page_settings, refusals, title_problem
+from ._micro import nearest_frame, page_settings, refusals, title_problem
 from ._object import Caption, ProjectContents, StyledObject, with_fields
+from ._overlaps import PASSES_PRESS, STOPS_PRESS
 from ._panels import (
     PANEL_4IN,
     PANEL_7IN,
@@ -1161,7 +1162,7 @@ def group(
 
     panel = Rectangle("?", NO_RECT)
     if _blocks.is_micro():
-        # A shape with a fill may not lie behind other objects there.
+        # The samples of AutomationDirect have only rectangles without a fill behind other objects.
         panel = replace(panel, fill=False)
     return _blocks.ContainerBlock(
         "group",
@@ -1209,11 +1210,10 @@ def stack(
     - The upper one does the same as the Stop, and does not need a longer press.
     - The screen has the same Stop a second time, always visible and with nothing above it.
 
-    On a C-more Micro, each object needs a ``visible=`` of its own, except the last one. If more than one can
-    show at a time, you get a warning, because EA1-PGM warns that overlapping objects may not work on the
-    panel. There is no warning if only one shows at a time. For two objects, pass ``visible="Fault"`` to one and
-    ``visible=when("Fault", "==", 0)`` to the other. For more, compare one number with another value in each
-    ``visible=``.
+    On a C-more Micro, you get a warning if more than one can show at a time, because EA1-PGM warns that
+    overlapping objects may not work on the panel. There is no warning if only one shows at a time. For two
+    objects, pass ``visible="Fault"`` to one and ``visible=when("Fault", "==", 0)`` to the other. For more,
+    compare one number with another value in each ``visible=``.
     """
     options = _layout.Options(width, height, grow, at, horizontal, vertical, on_top)
     source = _blocks.call_source(1, "stack")
@@ -1241,23 +1241,19 @@ def _above(node: _layout.Leaf, lower: list[_layout.Leaf]) -> _layout.Leaf:
     if not lower:
         return node
     if _blocks.is_micro():
-        hidden = [each for each in lower if not has_own_condition(node.condition, each.condition)]
-        if not hidden:
-            return node  # The layout warns about all objects of the stack at once.
-        problem = (
-            f"It always covers {_layout.name_of(hidden[-1])}. On a C-more Micro, give each object of a stack a "
-            "visible= of its own, or write the one without visible= last."
-        )
-        return replace(node, problems=(*node.problems, problem))
+        return node  # The layout warns about all objects of the stack at once.
     warnings = list(node.warnings)
     if node.condition is None:
         warnings.append(
             f"has no visible=, so it always lies above {_layout.name_of(lower[-1])}. Give it a visible=, "
             "or write it last."
         )
-    # A touch goes through a lamp, and through the label of a control.
     own = _area_to_press(node)
     make: Any = node.make
+    kind = type(make.obj).__name__
+    if own is not None and kind in STOPS_PRESS:
+        return replace(node, warnings=tuple(warnings))
+    goes = "goes" if kind in PASSES_PRESS else "may go"
     for each in reversed(lower):
         if (area := _area_to_press(each)) is None:
             continue
@@ -1273,9 +1269,9 @@ def _above(node: _layout.Leaf, lower: list[_layout.Leaf]) -> _layout.Leaf:
         ):
             continue
         warnings.append(
-            f"can lie above {_layout.name_of(each)}{', and its label takes no touch' if own else ''}. A touch "
-            "may then press the object that the operator does not see. Give the lower one a visible= that is "
-            "false while this one shows."
+            f"can lie above {_layout.name_of(each)}. A touch {goes} through {'its label' if own else 'it'}, so it may press "
+            "the object that the operator does not see. Give the lower one a visible= that is false while this "
+            "one shows."
         )
         break
     return replace(node, warnings=tuple(warnings))
@@ -1283,14 +1279,9 @@ def _above(node: _layout.Leaf, lower: list[_layout.Leaf]) -> _layout.Leaf:
 
 def _area_to_press(node: _layout.Leaf) -> tuple[float, float, float, float] | None:
     """Return the edges of what an operator can press, in a rectangle with room for every label."""
-    rect = Rect(0, 0, 1000, 1000)
-    made: Any = node.make(rect)
-    # `node.pressable` is about the size of a finger, so it is False for an alarm list. `PRESSABLE` is False
-    # for a slider, but the operator changes its tag.
-    if not (made.PRESSABLE or made.press_effect()):
-        return None
-    box = made.pressed_box(rect)
-    return box.x, box.y, box.right, box.bottom
+    # `node.pressable` is about the size of a finger, so it is False for an alarm list.
+    made: Any = node.make(Rect(0, 0, 1000, 1000))
+    return made.area_to_press()
 
 
 def _check_screen(number: object, title: object, title_bar: bool, problems: list[str]) -> str:

@@ -27,11 +27,8 @@ from ._draw import drawn_frame, frame_growth
 from ._fonts import Font, panel_fonts
 from ._layout import Leaf, Options
 from ._micro import (
-    BEHIND,
-    may_lie_behind,
     missing,
     nearest_frame,
-    only_fill_hides,
     refusals,
     visible_font,
     with_micro_look,
@@ -852,16 +849,11 @@ class Call:
             self.problems += wrong_numbers
             self._check_sizes(obj, str(role))
         shapes = [is_shape for _, is_shape in obj.part_areas(NO_RECT)]
-        shape, in_front, refused = any(shapes), "", False
+        shape, refused = any(shapes), False
         if _blocks.is_micro():
             # *obj* has only what the call sets. `panel` checks the fonts of the theme, and `_styled`
             # replaces a frame that C-more Micro does not have.
             refused = self._check_micro(obj)
-            shape, in_front = may_lie_behind(obj), BEHIND
-            if only_fill_hides(obj):
-                in_front += (
-                    f' To remove the fill of the {self.function}, pass settings={{"fill": False}}.'
-                )
         # `Make` sets the look later, because the colors depend on the area below the object. The
         # frame and the fonts do not depend on it, so measure a copy with the look. `look` can fail
         # if an argument has a problem. Then measure the object without the look.
@@ -900,7 +892,6 @@ class Call:
             problems=tuple(self.problems),
             spans=spans,
             shape=shape,
-            in_front=in_front,
             refused=refused,
             warnings=tuple(self.warnings),
             condition=obj.visibility if obj.visibility.enabled else None,

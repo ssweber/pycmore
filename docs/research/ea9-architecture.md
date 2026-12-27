@@ -663,10 +663,26 @@ What the documents of AutomationDirect say:
 - The page about the
   [graphics of the EA9](https://www.automationdirect.com/c-more/ea9/features/graphics-features) says that
   objects may overlap. If both can be pressed, only the upper one works. A button below a bitmap works.
-  So `stack` warns about an object that lies above a button and leaves a part of it free for a touch.
 - We found no document that says what a hidden button does with a touch. In the
   [forum](https://community.automationdirect.com/s/question/0D53u000025WjovCAC/disable-cmore-micro-touch-when-operation-running),
   users of a C-more Micro hide a button to disable it.
+
+On 2026-12-27 we put objects of these types above a button in the simulator of C-more 9.03 for a CM5-T4W. We pressed the
+label of each object that has one, and other places where a press does nothing on the object itself. Nobody has tried
+this on a panel or for an EA9 panel. It is an assumption that they do the same.
+
+| What a press did | Objects |
+|---|---|
+| It worked the button below | `lamp`, `numeric_display`, `text`, `text_display`, `text_lookup`, `bar`, `gauge`, `clock` with digits, `valve`, `picture`, `qr`, `box` with and without a fill, `circle`, `line`, and the label of an `up_down` |
+| It did not reach the button below | `button`, also with `lamp=`, `picture_button`, `switch`, `selector`, `slider`, `numeric_entry`, `text_entry`, `thumbwheel`, `volume`, `brightness`, `screen_list`, `language_button`, `recipe_button`, `recipe_table_button`, `alarm_list`, `trend`, and `system_button` with `action="screen_off"` |
+
+We did not press a `system_button` that changes the hour, because it sets the clock of the computer that runs the
+simulator. We also did not try an analog `clock`, a `lamp` with a drawing, a `picture` that changes and a `selector` with
+`off=`.
+
+So `stack` warns about an object that can lie above a button, unless its type is in the second row. For a type that
+nobody has tried, the warning says that a touch may go through. `PASSES_PRESS` and `STOPS_PRESS` in
+`src/pycmore/ea9/_overlaps.py` list the types.
 
 We tried momentary buttons in one spot on a CM5-T4W, with internal tags:
 

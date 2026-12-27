@@ -1991,6 +1991,17 @@ def _covering(box: Box, tops: frozenset[int] = frozenset(), groups: tuple[int, .
             yield from _covering(child, above, groups)
 
 
+def _only_edges(one: Rect, other: Rect) -> bool:
+    """Return True if the two share nothing, or at most two columns or rows at their edges."""
+    pixels = [
+        [set(range(rect.x, rect.right)), set(range(rect.y, rect.bottom))] for rect in (one, other)
+    ]
+    shared = [(a & b, a, b) for a, b in zip(*pixels, strict=True)]
+    return any(len(both) <= 2 and both != a and both != b for both, a, b in shared) or _apart(
+        one, other
+    )
+
+
 def _check_overlaps(root: Box, placed, warned) -> tuple[int, int]:
     """Compare the warnings about overlaps with a check of all pairs.
 
@@ -2002,7 +2013,7 @@ def _check_overlaps(root: Box, placed, warned) -> tuple[int, int]:
     panels = {leaf.source.line: areas[id(leaf)] for leaf, *_ in _covering(root) if leaf.shape}
     pairs = []
     for (a, tops_a, chain_a), (b, tops_b, chain_b) in itertools.combinations(_covering(root), 2):
-        if chain_a == chain_b[: len(chain_a)] or _apart(areas[id(a)], areas[id(b)]):
+        if chain_a == chain_b[: len(chain_a)] or _only_edges(areas[id(a)], areas[id(b)]):
             continue
         # A panel may lie below an object that has an on_top=True more, and never above another item.
         above = a if order[id(a)] > order[id(b)] else b
@@ -2081,6 +2092,7 @@ def test_random_trees():
                 assert order.index(low) < order.index(high)
                 ordered += 1
         _check_together(root, order)
+        flow = {id(leaf) for leaf in _flow(root)}
         extents += _check_extents(root, by_node)
         for index, later in enumerate(leaves):
             assert isinstance(later.node, Leaf)
@@ -2088,7 +2100,9 @@ def test_random_trees():
                 assert min(later.rect.width, later.rect.height) >= 60
             for earlier in leaves[:index]:
                 if not tops[id(earlier.node)] ^ tops[id(later.node)]:
-                    assert _apart(earlier.rect, later.rect)
+                    # The layout keeps a gap in rows and columns. Only at= can put two edges on each other.
+                    in_flow = {id(earlier.node), id(later.node)} <= flow
+                    assert (_apart if in_flow else _only_edges)(earlier.rect, later.rect)
         checked_edges += _check_edges(root, screen_rect, by_node)
     # Enough trees have to fit, and enough not to, for the checks to mean something.
     assert laid_out > 1000
