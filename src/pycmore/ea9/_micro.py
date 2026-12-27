@@ -931,8 +931,8 @@ def refusals(
             continue
         if prop.id in kind.same_as:
             continue
-        if other := next(
-            (row for row in obj.SETTINGS if kind.same_as.get(row.id) == prop.id), None
+        if kind.same_as and (
+            other := next((r for r in obj.SETTINGS if kind.same_as.get(r.id) == prop.id), None)
         ):
             unused = get_field(obj, other.path)
             if unused is not None and unused != value:

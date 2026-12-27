@@ -91,7 +91,7 @@ def _import(tmp_path: Path, panel: str, hmi: Any) -> None:
         desktop,
         pid,
     ):
-        s = cr.Session(desktop, pid, tmp_path, cr.Settings(timeout=60))
+        s = cr.Session(desktop, pid, tmp_path, cr.Settings())
         turned = "Default" if way == "landscape" else "90 deg"
         new_project.new_project(s, "blank", model, turned, "CLICK Ethernet")
         s.save_as(tmp_path / "target.cmpv")

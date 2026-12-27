@@ -33,7 +33,6 @@ from pycmore.screens import (
 from pycmore.tags import Tag, TagDataType
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
-pytestmark = pytest.mark.usefixtures("jet_memory")
 
 NAME = Tag("NAME", TagDataType.ASCII_STRING, data_count=8)
 LONG = Tag("LONG", TagDataType.ASCII_STRING, data_count=40)

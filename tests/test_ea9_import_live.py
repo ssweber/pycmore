@@ -168,7 +168,7 @@ def test_an_import_into_a_c_more_9_03_project_changes_the_buttons(tmp_path: Path
     for name in ("mine", "new"):
         write_ea9(tmp_path / f"{name}.eap9", _numbered(name))
     with cd.cmore_session("live test of taken screen numbers") as (desktop, pid):
-        s = cr.Session(desktop, pid, tmp_path, cr.Settings(timeout=60))
+        s = cr.Session(desktop, pid, tmp_path, cr.Settings())
         s.start()
         for name in ("new", "mine"):
             s.open(tmp_path / f"{name}.eap9")

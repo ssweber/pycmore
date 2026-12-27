@@ -84,8 +84,8 @@ from ..live._project import (
     DeviceRow,
     devices_from_table,
     insert_tag,
-    read_tag_rows,
     row_problems,
+    stored_tags,
 )
 from ..tags import CLICK_PROTOCOL, Tag, _unique_tags, device_name, same_row
 from ._blocks import LayoutWarning
@@ -369,25 +369,21 @@ def _check(screens: tuple[Screen, ...], plan: FilePlan, system: Mapping[str, str
         raise ValueError("\n".join(problems))
 
 
+@lru_cache(maxsize=1)
 def _base() -> Container:
+    # Every caller gets the same object. A Container is frozen and has only tuples of bytes, so none can change it.
     return parse_container(gzip.decompress(_BASE.read_bytes()))
 
 
 @lru_cache(maxsize=1)
+def _base_rows() -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Return what `devices_and_tag_names` does for the base."""
+    return devices_and_tag_names(_base())
+
+
 def _system_tags() -> dict[str, str]:
     """Return the names of the tags that the base has, keyed by the name without case."""
-    return _tag_names(_base())
-
-
-def _tag_names(project: Container) -> dict[str, str]:
-    """Return the names of the tags of *project*, keyed by the name without case."""
-    section = project.sections[_DATABASE]
-    assert section is not None
-    with tempfile.TemporaryDirectory(prefix="pycmore-") as folder:
-        mdb = Path(folder) / "tags.mdb"
-        mdb.write_bytes(section[_DATABASE_HEAD:])
-        rows = JetDatabase(mdb).query("SELECT TagName FROM Tag").rows
-    return {row[0].casefold(): row[0] for row in rows}
+    return _base_rows()[1]
 
 
 def _count_uses(screens: Iterable[Screen]) -> Counter[str]:
@@ -415,7 +411,7 @@ def _tag_problems(
         owner = f"Tag {name!r}"
         # A tag name can have a control character that is in cp1252, such as a zero. `plan_file` refuses a line
         # break and a character that is not in cp1252.
-        if not row_problems(tags[name]) and (problem := character_problem(name)):
+        if (problem := character_problem(name)) and not row_problems(tags[name]):
             yield f"{owner}: its name is not valid. {problem}"
         if taken := system.get(name.casefold()):
             yield f"{owner}: {taken!r} is a system tag. Rename the tag."
@@ -718,18 +714,27 @@ def _list_protocols(section: bytes, protocols: list[int], form: Format) -> bytes
 
 def read_devices(project: Container) -> list[dict[str, Any]]:
     """Return the rows of the devices of *project*, with every column."""
+    return devices_and_tag_names(project)[0]
+
+
+def devices_and_tag_names(project: Container) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Return the rows of the devices of *project*, and the names of its tags, keyed by the name without case.
+
+    Each request to a database starts a PowerShell, so this function makes only one for both.
+    """
     section = project.sections[_DATABASE]
     assert section is not None  # The base has it.
     with tempfile.TemporaryDirectory(prefix="pycmore-") as folder:
         mdb = Path(folder) / "tags.mdb"
         mdb.write_bytes(section[_DATABASE_HEAD:])
-        return JetDatabase(mdb).query(_ALL_DEVICES).dicts()
+        devices, tags = JetDatabase(mdb).query_many([_ALL_DEVICES, "SELECT TagName FROM Tag"])
+    return devices.dicts(), {row[0].casefold(): row[0] for row in tags.rows}
 
 
 @lru_cache(maxsize=1)
 def _new_plcs() -> dict[int, dict[str, Any]]:
     """Return the row of a new PLC by its driver, and at 0 that of the internal device."""
-    return standard_rows(read_devices(_base()), micro=False)
+    return standard_rows(_base_rows()[0], micro=False)
 
 
 def _add_tags(
@@ -764,14 +769,15 @@ def _add_tags(
             row = insert_tag(number, device, tag, uses[name], plan.cells.get(name))
             statements.append(row.statement())
         database.write(statements)
+        device_table, tag_table = database.query_many([_QUERIES["Device"], _QUERIES["Tag"]])
+        written = devices_from_table(device_table)
         if set_plcs:
-            written = devices_from_table(database.query(_QUERIES["Device"]))
             if list(written.values()) != sorted(devices.values(), key=lambda row: row.device_id):
                 raise JetError(
                     f"The database holds the devices {list(written.values())!r} after the write, "
                     f"not {list(devices.values())!r}."
                 )
-        stored = read_tag_rows(database)
+        stored = stored_tags(tag_table, written)
         changed = []
         for number, (name, tag) in numbered:
             got, own = stored.get(number), plan.cells.get(name) or address_cells(tag)

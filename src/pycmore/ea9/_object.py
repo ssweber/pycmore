@@ -193,11 +193,13 @@ class ProjectContents:
     windows: Collection[int] = ()
 
 
+# Each new object reads all its fields by their paths, so a path is split only once.
+_getter = cache(operator.attrgetter)
+
+
 def get_field(obj: object, path: str) -> Any:
     """Return the value of the field at *path*, such as `on.text`."""
-    for name in path.split("."):
-        obj = getattr(obj, name)
-    return obj
+    return _getter(path)(obj)
 
 
 def held(obj: object, path: str) -> Any:
@@ -452,6 +454,8 @@ class StyledObject:
             isinstance(item, Property) for item in self.extra
         ):
             raise self.refusal("extra", "Pass a tuple of Property.", TypeError)
+        if not self.extra:
+            return
         owner = self._owner()
         props = {prop.id: prop for prop in self.SETTINGS}
         counts = Counter(item.id for item in self.extra)

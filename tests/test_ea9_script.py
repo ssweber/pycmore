@@ -880,8 +880,10 @@ def test_no_text_of_an_ea9_project_becomes_code(separator: str, exact: bool) -> 
         made: list[StyledObject | RawObject] = []
         for obj in _styled(page)[:1]:
             for prop in obj.SETTINGS:
+                if (new := with_bad(old := get_field(obj, prop.path))) == old:
+                    continue
                 with contextlib.suppress(ValueError):  # `read_ea9` returns no such object.
-                    obj = with_fields(obj, {prop.path: with_bad(get_field(obj, prop.path))})
+                    obj = with_fields(obj, {prop.path: new})
             made.append(obj)
         made.append(RawObject(ObjectRecord("KeyButton", (1, 1, 9, 9), (Property(NAME, bad),))))
         pages.append(replace(page, title=bad + page.title, objects=tuple(made), note=bad))
@@ -1719,8 +1721,7 @@ def odd_projects(kind: str) -> Iterator[tuple[str, ScreenProject]]:
     """Yield a project for each setting of *kind*, with an object whose file has an odd value there."""
     other = StaticText("Other", Rect(330, 200, 100, 40), content=Caption(text="Other"))
     done = set()
-    for record, key in test_micro_sweep._changed(kind):
-        obj, losses = test_micro_sweep._read(record)
+    for _, key, obj, losses in test_micro_sweep.readings(kind):
         if key in done or not isinstance(obj, StyledObject):
             continue
         if all(each.no_effect for each in obj.unread):

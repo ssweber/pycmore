@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import Enum, IntEnum
+from functools import lru_cache
 from typing import Any, ClassVar, Literal, get_args
 
 from ..tags import TagDataType
@@ -656,8 +657,12 @@ class Number(Rule):
 
 
 def _text_problem(text: object, limit: int) -> str | None:
-    if not isinstance(text, str):
-        return "Pass a string."
+    return _problem_of(text, limit) if isinstance(text, str) else "Pass a string."
+
+
+@lru_cache(maxsize=1024)
+def _problem_of(text: str, limit: int) -> str | None:
+    # Each copy of an object checks all its texts again, so most calls have a text that was checked before.
     if len(text) > limit:
         return f"It has {len(text)} characters. The most is {limit}."
     try:

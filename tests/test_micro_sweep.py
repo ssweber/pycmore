@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import sys
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ import pytest
 
 from pycmore.ea9 import _micro, micro
 from pycmore.ea9._convert import _all_names, _object_record, screen_pictures
-from pycmore.ea9._devices import plan_file
+from pycmore.ea9._devices import FilePlan, plan_file
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import ProjectContents, StyledObject, get_field
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
@@ -102,19 +103,35 @@ def _read(record: ObjectRecord) -> tuple[Any, list[Loss]]:
     )
 
 
+@cache
+def readings(name: str) -> tuple[tuple[ObjectRecord, int, Any, tuple[Loss, ...]], ...]:
+    """Return each record of `_changed` with its setting, and what `_read` makes of it.
+
+    Several tests need them, and the object and the losses are frozen.
+    """
+    found = []
+    for record, key in _changed(name):
+        obj, losses = _read(record)
+        found.append((record, key, obj, tuple(losses)))
+    return tuple(found)
+
+
+@cache
+def _plan() -> FilePlan:
+    return plan_file(TAGS, {}, micro=True)
+
+
 def _is_accepted(obj: StyledObject) -> bool:
     """Return True if `write_micro` accepts a project with *obj*. This does not need the database."""
     others = [micro_screen(screen.number, screen.title) for screen in fields.SCREENS[1:]]
     try:
-        micro._check(
-            (micro_screen(1, "Main", (obj,)), *others), plan_file(TAGS, {}, micro=True), {}
-        )
+        micro._check((micro_screen(1, "Main", (obj,)), *others), _plan(), {})
     except ValueError:
         return False
     return True
 
 
-def _silent(record: ObjectRecord, obj: StyledObject, losses: list[Loss]) -> list[Property]:
+def _silent(record: ObjectRecord, obj: StyledObject, losses: Sequence[Loss]) -> list[Property]:
     """Return the settings of *record* that are neither in *obj* nor in *losses*."""
     kind = _micro.TYPES[type(obj).__name__]
     dropped = {*_micro._EDGES, _micro._ORDER, *kind.calculated}
@@ -184,8 +201,7 @@ def test_no_loss_of_a_full_object(name: str) -> None:
 
 @pytest.mark.parametrize("name", _micro.TYPES)
 def test_each_setting_is_in_the_object_or_a_loss(name: str) -> None:
-    for record, key in _changed(name):
-        obj, losses = _read(record)
+    for record, key, obj, losses in readings(name):
         what = f"{key:#06x} {[item.value for item in record.properties if item.id == key]}"
         if isinstance(obj, RawObject):
             assert obj.record.properties == record.properties, what
@@ -214,8 +230,7 @@ def test_each_setting_is_in_the_object_or_a_loss(name: str) -> None:
 @pytest.mark.parametrize("name", _micro.TYPES)
 def test_each_lost_setting_is_in_the_object_itself(name: str) -> None:
     # `move_screens` looks only at the object, because the user can copy it or put it on another screen.
-    for record, key in _changed(name):
-        obj, losses = _read(record)
+    for _, key, obj, losses in readings(name):
         if isinstance(obj, RawObject):
             continue
         paths = {prop.id: prop.path for prop in obj.SETTINGS}
@@ -260,8 +275,6 @@ def test_a_target_of_another_kind_gives_no_screen_either() -> None:
 WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
 WORD = Tag("WORD", TagDataType.SIGNED_INT_16, "DS1", Device("click serial"))
 FLAG = Tag("FLAG", TagDataType.DISCRETE)
-
-pytestmark = pytest.mark.usefixtures("jet_memory")
 
 
 @pytest.fixture(scope="module")

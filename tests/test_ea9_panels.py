@@ -30,9 +30,6 @@ from .panel_candidates import EA9, MICRO, PANELS, TAGS, corners
 windows = pytest.mark.skipif(sys.platform != "win32", reason="The tags need the Jet database.")
 EACH_PANEL = pytest.mark.parametrize("size", (PANELS | EA9).values(), ids=PANELS | EA9)
 
-# The projects for all panels have the same tags.
-pytestmark = pytest.mark.usefixtures("jet_memory")
-
 
 def _filled(size: PanelSize) -> Any:
     """Return a panel with screens that a user could write, and no place or size."""

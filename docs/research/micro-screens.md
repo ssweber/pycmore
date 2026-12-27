@@ -1,9 +1,9 @@
 # C-more Micro screens from the same code
 
 A user builds a screen once and writes it for C-more 9.03 or for C-more Micro. This page says how
-pycmore does that for the panels EA3-T4CL and EA3-T6CL, in landscape and in portrait. It covers these
-object types: push button, button with a lamp, lamp, drawing of a lamp, selector, up and down buttons, numeric entry, numeric
-display, text entry, text display, message, recipe button, screen button, text, rectangle, circle and line.
+pycmore does that for the panels EA3-T4CL and EA3-T6CL, in landscape and in portrait. It covers the object
+types of the table `TYPES` in `src/pycmore/ea9/_micro.py`. "Where the difference lives" names the functions
+that C-more Micro does not have.
 
 The facts about C-more Micro come from the files of EA1-PGM 4.51: the property lists and the dialogs in its
 DLLs, `Print.ini`, the installed samples and the help. "What EA1-PGM did" has the results of our runs.
@@ -11,14 +11,16 @@ DLLs, `Print.ini`, the installed samples and the help. "What EA1-PGM did" has th
 ## What the user calls
 
 ```python
-from pycmore.ea9.build import PANEL_EA3_4IN, button, panel, screen
-from pycmore.ea9.micro import write_micro
+from pycmore import Device
+from pycmore.screens import PANEL_EA3_4IN, button, panel, screen, write_micro
 
-with panel(PANEL_EA3_4IN) as hmi:
+plc = Device("click", "PLC")
+
+with panel(PANEL_EA3_4IN, tags=[plc.tag("PUMP1_START", "C1")]) as hmi:
     with screen(1, "Pump 1"):
         button("Start", tag="PUMP1_START", role="start")
 
-write_micro("pump.mgp", hmi.screens, tags)
+write_micro("pump.mgp", hmi)
 ```
 
 The project gets each PLC that the tags name. The first section lists each driver once, after the numbers
@@ -642,7 +644,7 @@ checks them.
 ## Reading a project
 
 ```python
-from pycmore.ea9.micro import read_micro, write_micro
+from pycmore.screens import read_micro, write_micro
 
 old = read_micro("line3.mgp")
 for loss in old.losses:
@@ -660,7 +662,7 @@ Each setting of the file is in a field, in the `extra` of its object, or in `los
 the file that `write_micro` would not write again. It names the screen, the object and the setting, and
 says why:
 
-- **Other types:** an object of a type without a row in the table is a `RawObject`, such as a line graph.
+- **Other types:** an object of a type without a row in the table is a `RawObject`, such as a scroll text.
 - **Values without a counterpart:** for example, the frames Button-4 and Display. The field is then None.
 - **The frame Button-1:** the object gets `raised`, and `write_micro` writes Button-2.
 - **Values that no field can hold:** for example, a number outside the limits of the field, or a setting that
@@ -781,10 +783,8 @@ Runs on 2026-12-23 also showed these things about C-more itself, and no test rep
 ## Moving a project to a CM5 or an EA9 panel
 
 ```python
-from pycmore.ea9.build import PANEL_7IN
-from pycmore.ea9.micro import read_micro
 from pycmore.ea9.move import move_screens
-from pycmore.ea9.project import write_ea9
+from pycmore.screens import PANEL_7IN, read_micro, write_ea9
 
 old = read_micro("line3.mgp")
 new = move_screens(old, PANEL_7IN)

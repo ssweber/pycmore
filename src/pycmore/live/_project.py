@@ -545,7 +545,11 @@ class StoredTag:
 def read_tag_rows(db: JetDatabase) -> dict[int, StoredTag]:
     """Return each tag of the database by `TagID`."""
     devices, tags = db.query_many([_QUERIES["Device"], _QUERIES["Tag"]])
-    by_id = devices_from_table(devices)
+    return stored_tags(tags, devices_from_table(devices))
+
+
+def stored_tags(tags: Table, by_id: Mapping[int, DeviceRow]) -> dict[int, StoredTag]:
+    """Return each tag in the rows of the `Tag` table by `TagID`. *by_id* has the devices by `DeviceID`."""
     return {
         int(row["TagID"]): StoredTag(
             tag_from_row(row, by_id)[0], int(row["Ref"] or 0), cells_from_row(row)

@@ -73,6 +73,7 @@ Test what pycmore decides: the number, the word, the flag and the place that it 
 - **The function:** one call with every argument, compared with the whole object that you expect.
 - **The table of settings:** `check_settings` of `tests/ea9_types.py` names each setting without a field. Pass it those names, and give the reasons in a comment.
 - **C-more:** a live test imports the object into a hidden C-more 9.03. A value that reaches the PLC must also be read back from C-more, as `tests/test_ea9_recipe_live.py` does.
+- **The program's own file:** make the object in the dialog of the program too, with the same settings, and save the project. Do it in the EA9 editor for an `.eap9` file, and in EA1-PGM for an `.mgp` file. Then compare that file with the one that pycmore writes, record by record and property by property. `parse_project` in `src/pycmore/ea9/_records.py` returns the records of both. Explain each property that only one file has, and each value that differs. This finds settings that `read_micro` does not know and values that pycmore leaves out.
 - **Behavior:** see section 6.
 - **Places and sizes, exact:** all digits show, nothing covers a button with `role="stop"`, and the file has the size that the layout chose.
 - **Places and sizes, rough:** the size at which a warning about a tight text, legend or button starts. For each part that C-more can leave out, test the last size without it and the first size with it. About 25 pictures of C-more are enough for a type.

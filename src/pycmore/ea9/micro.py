@@ -16,7 +16,7 @@ from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from functools import lru_cache, partial
+from functools import cache, lru_cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -118,12 +118,11 @@ from .project import (
     _object_problems,
     _replace_file,
     _screen_problems,
-    _tag_names,
     _tag_problems,
     _warn_about_tags,
+    devices_and_tag_names,
     extra_refusals,
     panel_contents,
-    read_devices,
 )
 from .project import _base as ea9_base
 
@@ -1013,7 +1012,9 @@ def write_micro(
     _replace_file(path, format_container(project, MICRO))
 
 
+@cache
 def _base(protocol: int) -> Container:
+    # Every caller gets the same object. A Container is frozen and has only tuples of bytes, so none can change it.
     file = Path(__file__).with_name(_BASES[protocol])
     return parse_container(gzip.decompress(file.read_bytes()), MICRO)
 
@@ -1026,16 +1027,21 @@ def _for_panel(base: Container, panel_type: int) -> Container:
     return replace(base, sections=(first, *others))
 
 
-@lru_cache(maxsize=1)
+@cache
+def _base_rows(protocol: int) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Return what `devices_and_tag_names` does for the blank project with a CLICK with the driver *protocol*."""
+    return devices_and_tag_names(_base(protocol))
+
+
 def _system_tags() -> dict[str, str]:
     """Return the names of the tags that a blank project has, keyed by the name without case."""
-    return _tag_names(_base(CLICK_PROTOCOL))
+    return _base_rows(CLICK_PROTOCOL)[1]
 
 
 @lru_cache(maxsize=1)
 def _new_plcs() -> dict[int, dict[str, Any]]:
     """Return the row of a new PLC by its driver, and at 0 that of the internal device."""
-    return standard_rows((row for each in _BASES for row in read_devices(_base(each))), micro=True)
+    return standard_rows((row for each in _BASES for row in _base_rows(each)[0]), micro=True)
 
 
 def _capitals(name: str) -> str:

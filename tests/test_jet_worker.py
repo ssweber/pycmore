@@ -9,10 +9,13 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from pycmore.live import _jet
 from pycmore.live._jet import (
     MAX_ENCODED,
     Guard,
@@ -28,6 +31,9 @@ from pycmore.live._project import insert as insert_row
 from pycmore.live._project import update as update_row
 from pycmore.live._undo import undo_statements
 
+from . import jet_memory
+from .jet_memory import ASK, _Worker
+
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
 
 CREATE = """
@@ -36,6 +42,14 @@ $cat = New-Object -ComObject ADOX.Catalog
 $cat.ActiveConnection.Close()
 """
 SELECT = "SELECT [ID], [Name] FROM [T] ORDER BY [ID]"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def always_ask() -> Iterator[None]:
+    """Let each request of this file start the worker, because the worker is what these tests check."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_jet, "run_worker", ASK)
+        yield
 
 
 def insert(number: int, name: str) -> Statement:
@@ -199,3 +213,49 @@ def test_undo_deletes_and_reverts_only_the_rows_that_it_names(db: JetDatabase) -
     assert db.query(select).hash == after.hash
     db.write(undo, [Guard(select, after.hash)])
     assert db.query(select).hash == before.hash
+
+
+@windows
+def test_the_worker_of_the_other_tests_does_the_same(scratch: Path, tmp_path: Path) -> None:
+    """The other tests ask one PowerShell again and again. Its answers and the database must be the same."""
+    ours, theirs = tmp_path / "ours.mdb", tmp_path / "theirs.mdb"
+    for path in (ours, theirs):
+        shutil.copyfile(scratch, path)
+    worker = _Worker()
+
+    def result(ask: Callable[..., Any], path: Path, request: dict[str, Any]) -> object:
+        try:
+            return ask({**request, "path": str(path)})
+        except JetError as error:
+            return error.code, error.nothing_written
+
+    wrong_guard = {"sql": SELECT, "hash": "0"}
+    requests: list[dict[str, Any]] = [
+        {"op": "tables"},
+        {"op": "query", "sql": [SELECT, SELECT]},
+        {"op": "write", "guards": [], "statements": [insert(2, "Größe").to_json()]},
+        {"op": "query", "sql": [SELECT]},
+        {"op": "write", "guards": [wrong_guard], "statements": [insert(3, "x").to_json()]},
+        {"op": "query", "sql": ["SELECT nothing"]},
+        {"op": "query", "sql": [SELECT]},
+    ]
+    try:
+        for request in requests:
+            assert result(worker.ask, ours, request) == result(ASK, theirs, request), request
+            assert ours.read_bytes() == theirs.read_bytes(), request
+    finally:
+        worker.close()
+
+
+@windows
+def test_the_worker_of_the_other_tests_keeps_the_time_limit(
+    scratch: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A request that hangs ends the PowerShell, and one to a PowerShell that has ended goes to `run_worker`."""
+    monkeypatch.setattr(jet_memory, "_script", lambda: "Start-Sleep -Seconds 60")
+    monkeypatch.setattr(jet_memory, "ASK", lambda request, **options: options)
+    worker = _Worker()
+    for limit in (1, 30):
+        assert worker.ask({"path": str(scratch)}, timeout=limit) == {"timeout": limit}
+        assert worker.process.wait(timeout=10) is not None
+    worker.close()

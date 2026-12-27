@@ -59,7 +59,6 @@ from .ea9_types import (
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
 
-pytestmark = pytest.mark.usefixtures("jet_memory")
 
 T = TagDataType
 _AXES = [

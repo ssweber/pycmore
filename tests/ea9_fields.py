@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import replace
+from functools import cache
 from itertools import count
 from pathlib import Path
 from typing import Any
@@ -94,7 +95,13 @@ def _fixed(name: str, variant: int) -> dict[str, Any]:
 
 
 def project() -> tuple[tuple[Screen, ...], dict[str, Tag]]:
-    """Return the screens and the tags."""
+    """Return the screens and the tags. The dict is a new one for each caller, and nothing can change the screens."""
+    screens, tags = _project()
+    return screens, {**tags}
+
+
+@cache
+def _project() -> tuple[tuple[Screen, ...], dict[str, Tag]]:
     tags: dict[str, Tag] = {}
     screens = tuple(
         Screen(number, name, tuple(_objects(cls, tags)), note=f"About {name}")

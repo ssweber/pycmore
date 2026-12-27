@@ -64,9 +64,16 @@ def keep_theme_files_of_the_computer_out(
     )
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="session", autouse=True)
 def jet_memory() -> Iterator[None]:
-    """Let the tests of a file ask the Jet database only once for each database and request."""
+    """Let the tests ask the Jet database only once for each database and request.
+
+    A run with live tests always asks, because there a program can have the database open. So does
+    `tests/test_jet_worker.py`.
+    """
+    if any(os.environ.get(variable) == "1" for _, variable, _, _ in MARKS):
+        yield
+        return
     with remembered():
         yield
 

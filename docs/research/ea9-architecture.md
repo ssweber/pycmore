@@ -1,8 +1,7 @@
 # Write C-more screens through EA9 projects: architecture
 
-Sam chose this route on December 21, 2026, and pycmore uses it. The [five layers](#five-layers)
-are in the private package `pycmore.ea9`, and so is the [builder](#a-builder-on-top) in
-`build.py`. The public names are in `pycmore.screens`, and [the guide](../guides/screens.md) shows
+Sam chose this route on December 21, 2026, and pycmore uses it. The [layers](#layers) are in the
+private package `pycmore.ea9`, and so is the [builder](#a-builder-on-top). The public names are in `pycmore.screens`, and [the guide](../guides/screens.md) shows
 how to use them. This page has the design and what we measured in C-more.
 
 ## What pycmore does
@@ -123,8 +122,10 @@ def pump(n: int) -> Screen:
 write_ea9("pumps.eap9", [pump(n) for n in (1, 2, 3)], tags)
 ```
 
-`write_ea9` raises an error, and writes no file, if a screen uses a tag that `tags` does not have
-or if an object is not inside the 800 x 480 panel. It can write tags only on Windows.
+`write_ea9` raises an error, and writes no file, if a screen uses a tag that `tags` does not have or if an
+object starts left of the panel or above it. An object can extend past the right or the lower edge, because
+the screens can be for a panel that is larger than the 800 x 480 pixels of the file. `write_ea9` can write
+tags only on Windows.
 
 ### The CLICK of the file
 
@@ -133,7 +134,7 @@ the project has none with that name. So the file needs the CLICK of the target p
 the folder that `pycmore pull` wrote for that project:
 
 ```python
-write_ea9("pumps.eap9", hmi.screens, tags, workspace="plant")
+write_ea9("pumps.eap9", hmi, workspace="plant")
 ```
 
 `write_ea9` reads the number and the settings of each PLC, and the cells of each tag, from
@@ -144,12 +145,12 @@ follows from its name.
 
 ## A builder on top
 
-Most people should not type rectangles. `build.py` turns a layout into the dataclasses
+Most people should not type rectangles. The builder turns a layout into the dataclasses
 above. Its style follows [bootstack](https://github.com/israel-dryer/bootstack), a Python GUI
 library by the author of ttkbootstrap. Sam suggested it.
 
 ```python
-with panel(PANEL_7IN) as hmi:
+with panel(PANEL_7IN, tags=tags) as hmi:
     for n in (1, 2, 3):
         with screen(n, f"Pump {n}"):
             with row():
@@ -157,7 +158,7 @@ with panel(PANEL_7IN) as hmi:
                 lamp("Status", tag=f"Pump{n}_Run", on="RUNNING", off="STOPPED")
             numeric_entry("Speed, rpm", tag=f"Pump{n}_Speed", limits=(0, 1800))
 
-write_ea9("pumps.eap9", hmi.screens, tags)
+write_ea9("pumps.eap9", hmi)
 ```
 
 - Nested `with` blocks show the layout, as rungs do in pyrung.
@@ -175,9 +176,9 @@ the dataclasses. We design the public dataclasses by hand, because the editor sp
 such as a label, over several settings. A test checks that each listed setting is either in
 the schema or in a list of known gaps.
 
-## Five layers
+## Layers
 
-Each layer uses only the ones above it in this table.
+The first five layers read and write a file. Each of them uses only the ones above it in this table.
 
 | Layer | Module in `pycmore/ea9/` | Knows about | Changes when |
 | --- | --- | --- | --- |
@@ -186,6 +187,18 @@ Each layer uses only the ones above it in this table.
 | 3. Schema | `_schema.py` | The rules of the properties, and the rows that several types share | We learn a kind of value |
 | 4. Objects | `kinds/`, `objects.py` | One module for each family of object types, and the screen | We support an object type |
 | 5. Project | `project.py` | Tags, fonts, colors, images, the base project | We support a shared resource |
+
+The builder has four more modules:
+
+| Module in `pycmore/ea9/` | What it does |
+| --- | --- |
+| `_layout.py` | Calculates the rectangles from rows, columns, grids and stacks, and finds overlaps. |
+| `_blocks.py` | Has the `with` blocks, such as `row`, and `place`, which adds an object to the open block. |
+| `_calls.py` | Has what the functions of the object types share, such as how they read `settings=`. |
+| `build.py` | Has `panel`, `screen`, `pages` and `group`. It also exports the functions of `kinds/`, such as `button`. |
+
+The builder uses the schema and the objects, and never the container, the records or the project. The modules in
+`kinds/` have both the dataclass of a type and its function, so they use `_calls.py` too.
 
 ### The schema is data
 
@@ -932,6 +945,6 @@ Screen are the same in both editors' string tables. No run has sent those to the
   writes. The project that we ran on a CM5-T4W had only internal tags. No one has tested a tag of a CLICK
   on a panel.
 - **Conversion losses.** C-more turns EA9 types into CM5 types, such as `PushButton` into
-  Button/Indicator. We need a table of the settings that change.
-- **Defaults.** The editor leaves out settings. We have not confirmed the default of each.
+  Button/Indicator. This page names what we saw change for some types, such as [a trend](#trends). No
+  table has all the settings that change.
 - **Objects that only CM5 has.** EA9 cannot describe them.

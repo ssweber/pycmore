@@ -50,7 +50,6 @@ from .micro_candidates import micro_screen
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
 
-pytestmark = pytest.mark.usefixtures("jet_memory")
 
 PAGE = Tag("Page", TagDataType.DISCRETE)
 PRESS = Device("click", "PRESS", ip="192.0.2.10")

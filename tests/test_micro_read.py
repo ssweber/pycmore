@@ -73,8 +73,6 @@ DIGITS = {
 
 LIMITS, HIGHEST, DATATYPE, TARGET = 0x1353, 0x5355, 0x267D, 0x26A4
 
-pytestmark = pytest.mark.usefixtures("jet_memory")
-
 
 def _write(path: Path, *objects: Any) -> Path:
     """Write a project with *objects* and the tags that they use."""
