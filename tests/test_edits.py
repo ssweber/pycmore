@@ -8,6 +8,7 @@ import io
 import json
 import os
 import random
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -15,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from pycmore import cli
 from pycmore.cli import EXIT_DATABASE, EXIT_OK, EXIT_PARTIAL, EXIT_REFUSED, Env, main
 from pycmore.live import _edits
 from pycmore.live import _workspace as workspace
@@ -233,6 +235,190 @@ def test_pull_backs_up_a_record_that_changed_in_cmore(run: Edits) -> None:
         run.db.tables["Message"][0]["String1"] = f"changed in C-more {number}"
         run.pull_keeps({"messages": ["8"]})
     assert len(run.names()) == 7 and run.names()[-1] == mine
+
+
+def old_snapshot(run: Edits) -> Path:
+    """Give the snapshot an old time, so that each new one differs, also one from the same second."""
+    base = run.workspace / workspace.BASE_FILE
+    data = {**json.loads(base.read_bytes()), "pulled_at": "2020-01-01T00:00:00+00:00"}
+    base.write_text(json.dumps(data), encoding="utf-8")
+    return base
+
+
+def pull_during(run: Edits, project_name: str) -> Callable[[], None]:
+    """Return a function that pulls the open project into the workspace, with the name *project_name*."""
+
+    def pull() -> None:
+        run.system.on_ok = run.db.before_write = run.db.on_write = None
+        main = run.system.main
+        run.system.main = replace(main, title=main.title.replace("plant.cmpv", project_name))
+        try:
+            assert run("pull", run.ws, "--force")[0] == EXIT_OK
+        finally:
+            run.system.main = main
+
+    return pull
+
+
+@pytest.mark.parametrize("project_name", ["plant.cmpv", "other.cmpv"])
+@pytest.mark.parametrize("step", ["after the last check", "after the write"])
+def test_a_push_leaves_the_snapshot_of_a_newer_pull(
+    run: Edits, project_name: str, step: str
+) -> None:
+    """`base.json` must describe the project of the files beside it."""
+    run.edit(messages=[Message(9, ("Edited",))])
+    base = old_snapshot(run)
+    pull, found = pull_during(run, project_name), []
+
+    def pull_and_look() -> None:
+        pull()
+        found.append((base.read_bytes(), run.files()))
+
+    if step == "after the last check":
+        run.db.before_write = pull_and_look
+    else:
+        run.system.on_ok = pull_and_look
+    code, result = run("push", run.ws)
+    assert code == EXIT_OK, result
+    assert (base.read_bytes(), run.files()) == found[0]
+    (warning,) = result["warnings"]
+    assert f"Run pycmore diff {run.ws} before you push again." in warning
+    # A second push writes no old value over the first one.
+    code, result = run("push", run.ws, "--backup-dir", str(run.workspace / "b"))
+    if project_name == "other.cmpv":
+        assert result["error"]["code"] == "other_project"
+    elif step == "after the last check":
+        assert result["error"]["code"] == "changed_since_pull"
+    else:
+        assert (code, result["changes"]) == (EXIT_OK, [])
+    assert project(run.db).messages[9].texts[0] == "Edited"
+
+
+def test_a_push_refuses_if_a_pull_replaced_its_files_before_the_write(
+    run: Edits, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run.edit(messages=[Message(9, ("Edited",))])
+    old_snapshot(run)
+    backup, pull = cli._backup, pull_during(run, "plant.cmpv")  # noqa: SLF001
+
+    def pull_then_backup(*args: Any) -> Path:
+        pull()
+        return backup(*args)
+
+    monkeypatch.setattr(cli, "_backup", pull_then_backup)
+    code, result = run("push", run.ws)
+    assert (code, result["error"]["code"], result["written"]) == (
+        EXIT_REFUSED,
+        "file_changed",
+        False,
+    )
+    assert run.db.writes == []
+    assert not (run.workspace / ".pycmore" / "last_push.json").exists()
+    assert result["target"]["project"] == "plant.cmpv" and Path(result["backup"]).is_file()
+    # The way that the message names.
+    assert f"run pycmore restore {run.ws}" in result["error"]["message"]
+    monkeypatch.setattr(cli, "_backup", backup)
+    assert run("diff", run.ws)[1]["changes"] == []
+    assert run("restore", run.ws)[0] == EXIT_OK
+    run.push()
+    assert project(run.db).messages[9].texts[0] == "Edited"
+
+
+def locked(folder: Path) -> workspace.Base:
+    raise workspace.WorkspaceError([f"pycmore cannot read {folder}"]) from PermissionError("locked")
+
+
+def test_a_push_stops_if_it_cannot_read_the_snapshot_again(
+    run: Edits, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run.edit(messages=[Message(9, ("Edited",))])
+    backup = cli._backup  # noqa: SLF001
+
+    def lock_and_back_up(*args: Any) -> Path:
+        monkeypatch.setattr(workspace, "read_base", locked)
+        return backup(*args)
+
+    monkeypatch.setattr(cli, "_backup", lock_and_back_up)
+    code, result = run("push", run.ws)
+    assert (code, result["error"]["code"], result["written"]) == (EXIT_REFUSED, "workspace", False)
+    assert run.db.writes == []
+
+
+def test_a_snapshot_that_push_cannot_read_after_the_write_is_not_that_of_another_command(
+    run: Edits, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run.edit(messages=[Message(9, ("Edited",))])
+    run.system.on_ok = lambda: monkeypatch.setattr(workspace, "read_base", locked)
+    code, result = run("push", run.ws)
+    assert (code, result["written"], result["warnings"]) == (EXIT_PARTIAL, True, [])
+    assert "cannot read" in result["error"]["message"]
+
+
+def test_the_text_of_exit_4_has_the_warning_about_a_newer_pull(run: Edits) -> None:
+    run.edit(messages=[Message(9, ("Edited",))])
+    old_snapshot(run)
+    pull = pull_during(run, "plant.cmpv")
+
+    def pull_and_fail() -> None:
+        pull()
+        raise RuntimeError("no answer")
+
+    run.system.on_ok = pull_and_fail
+    code, out = run._run("push", run.ws)  # noqa: SLF001
+    assert code == EXIT_PARTIAL and "no answer" in out
+    assert "Another command replaced the files" in out
+
+
+def test_files_that_another_program_wrote_are_not_put_back(
+    run: Edits, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rename, tags = os.replace, run.workspace / workspace.TAGS_FILE
+
+    def fail_at_the_second(source: Path, target: Path) -> None:
+        if target.name == workspace.MESSAGES_FILE:
+            tags.write_bytes(b"an edit")
+            raise OSError("full")
+        rename(source, target)
+
+    monkeypatch.setattr(os, "replace", fail_at_the_second)
+    with pytest.raises(OSError, match="full"):
+        workspace.replace_files(
+            run.workspace, {workspace.TAGS_FILE: b"a", workspace.MESSAGES_FILE: b"b"}
+        )
+    assert tags.read_bytes() == b"an edit"
+
+
+def test_a_snapshot_that_cannot_be_written_stays_as_it_was(
+    run: Edits, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = run.workspace / workspace.BASE_FILE
+    before, write = base.read_bytes(), Path.write_bytes
+
+    def half(self: Path, data: bytes) -> int:
+        write(self, data[:10])
+        raise OSError("full")
+
+    monkeypatch.setattr(Path, "write_bytes", half)
+    with pytest.raises(OSError, match="full"):
+        workspace.write_base(run.workspace, "plant.cmpv", project(run.db), {})
+    assert base.read_bytes() == before
+    assert [p.name for p in base.parent.iterdir() if "writing" in p.name] == []
+
+
+def test_an_edit_during_a_push_stays_an_edit(run: Edits) -> None:
+    run.edit(messages=[Message(9, ("Edited",))])
+
+    def edit_again() -> None:
+        run.system.on_ok = None
+        run.edit(messages=[Message(9, ("Edited again",))])
+
+    run.system.on_ok = edit_again
+    assert run("push", run.ws)[0] == EXIT_OK
+    assert workspace.edited_files(run.workspace) == ["messages.json"]
+    assert run("pull", run.ws)[1]["error"]["code"] == "edited"
+    code, result = run("push", run.ws, "--backup-dir", str(run.workspace / "b"))
+    assert code == EXIT_OK, result
+    assert project(run.db).messages[9].texts[0] == "Edited again"
 
 
 def test_pull_backs_up_a_push_that_ended_with_write_unknown(run: Edits) -> None:

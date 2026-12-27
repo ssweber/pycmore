@@ -51,7 +51,7 @@ The Simple writer raises `ValueError` for an event whose trigger is not a `TagTr
 
 ## Limits
 
-Each writer takes a keyword-only `check_limits`, True by default. With it on, the writer raises `ValueError` for a value past a limit that C-more showed in a round trip, and writes nothing. The message names the event, the field, the size and the limit. Pass `check_limits=False` to write the value anyway, for example to probe C-more.
+Each writer takes a keyword-only `check_limits`, True by default. With it on, the writer raises `ValueError` for a value past a limit that C-more showed in a round trip, and writes nothing. The message names the event, the field, the size and the limit. Pass `check_limits=False` to write the value anyway, for example to probe C-more. The writers always refuse a control character, such as a zero byte.
 
 | Limit | Simple writer | All writer | What C-more did past it |
 | --- | --- | --- | --- |

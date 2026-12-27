@@ -7,7 +7,8 @@ tests/test_cli_live.py checks this. It compares every row of the device, tag, me
 event tables after a push with the rows after C-more 9.03 imports the same records. The rows
 are these:
 
-- An added tag gets the next `TagID` after the largest. Its `Ref` is 0. The statements split
+- An added tag gets the next `TagID` after the largest one of the user's tags, or the first one
+  of `Editor.user_tag_ids` if there is none. Its `Ref` is 0. The statements split
   a CLICK address into its letters (`MemoryType`) and the rest (`Address`), as the user wrote
   it. `X001` becomes `X` and `001`. `X1` becomes `X` and `1`. `Bit` and `Flag` are 255.
   `pycmore._addresses` has the rules for the other PLCs. An update keeps `TagID` and `Ref`, and
@@ -50,9 +51,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, fields, replace
-from typing import Any
+from collections.abc import Collection, Generator, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field, fields, replace
+from math import isfinite
+from typing import Any, TypeVar
 
 from .._addresses import PROTOCOLS, address_cells, address_text, check_address, spelled
 from .._common import LANGUAGE_COUNT, OPT_OUT, shown, word_list
@@ -88,6 +91,8 @@ from ..tags import (
 )
 from ._editors import CM5, Editor, Limits
 from ._jet import Guard, JetDatabase, Param, Statement, Table
+
+R = TypeVar("R", Message, Event)
 
 #: `Tag.DataType` holds the index of the data type in this tuple.
 DATA_TYPES = tuple(TagDataType)
@@ -403,8 +408,16 @@ def _hash(tables: Iterable[Table]) -> str:
     return hashlib.sha256("".join(t.hash for t in tables).encode("ascii")).hexdigest()
 
 
-def _limit(value: Any, data_type: TriggerDataType) -> int | float:
-    number = float(value)
+def _whole(row: Mapping[str, Any], column: str) -> int:
+    """Return the number in *column* of *row*. Raise `ValueError` if the cell is empty."""
+    if row[column] is None:
+        raise ValueError(f"its {column} is empty")
+    return int(row[column])
+
+
+def _limit(row: Mapping[str, Any], column: str, data_type: TriggerDataType) -> int | float:
+    if row[column] is None or not isfinite(number := float(row[column])):
+        raise ValueError(f"its {column} is {'empty' if row[column] is None else 'not a number'}")
     if data_type == TriggerDataType.FLOATING_PT_32:
         return number
     return int(number) if number.is_integer() else number
@@ -504,7 +517,7 @@ def with_every_table(tables: dict[str, Table]) -> dict[str, Table]:
 def devices_from_table(table: Table) -> dict[int, DeviceRow]:
     """Return the devices in the rows of the `Device` table by `DeviceID`."""
     devices = (
-        DeviceRow(int(row["DeviceID"]), str(row["DeviceName"]), int(row["Protocol"]), row)
+        DeviceRow(int(row["DeviceID"]), str(row["DeviceName"]), int(row["Protocol"] or 0), row)
         for row in table.dicts()
     )
     return {device.device_id: device for device in devices}
@@ -513,7 +526,10 @@ def devices_from_table(table: Table) -> dict[int, DeviceRow]:
 def cells_from_row(row: Mapping[str, Any]) -> Cells:
     """Return how *row* of the `Tag` table stores the address."""
     return Cells(
-        str(row["MemoryType"] or ""), str(row["Address"] or ""), int(row["Bit"]), int(row["Flag"])
+        str(row["MemoryType"] or ""),
+        str(row["Address"] or ""),
+        _whole(row, "Bit"),
+        _whole(row, "Flag"),
     )
 
 
@@ -521,29 +537,40 @@ def tag_from_row(
     row: Mapping[str, Any], devices: Mapping[int, DeviceRow]
 ) -> tuple[Tag | None, str]:
     """Return the tag that *row* of the `Tag` table holds, or None and why no `Tag` can hold it."""
+    try:
+        return _tag_from_row(row, devices), ""
+    except (TypeError, ValueError) as err:
+        return None, str(err)
+
+
+def _tag_from_row(row: Mapping[str, Any], devices: Mapping[int, DeviceRow]) -> Tag:
     name = str(row["TagName"])
-    device = devices.get(int(row["DeviceID"]))
+    device = devices.get(_whole(row, "DeviceID"))
     if device is None:
-        return None, f"its DeviceID {row['DeviceID']} is not in the Device table"
-    if not 0 <= int(row["DataType"]) < len(DATA_TYPES):
-        return None, f"its DataType {row['DataType']} is not one that pycmore knows"
-    if not _fits_cp1252(name, device.name, row["MemoryType"], row["Address"]):
-        return None, "its name or address holds a character that a tag CSV (cp1252) cannot hold"
+        raise ValueError(f"its DeviceID {row['DeviceID']} is not in the Device table")
+    if not 0 <= _whole(row, "DataType") < len(DATA_TYPES):
+        raise ValueError(f"its DataType {row['DataType']} is not one that pycmore knows")
+    texts = (name, device.name, row["MemoryType"], row["Address"])
+    if not _fits_cp1252(*texts):
+        raise ValueError(
+            "its name or address holds a character that a tag CSV (cp1252) cannot hold"
+        )
+    if any(end in str(text or "") for text in texts for end in "\r\n"):
+        raise ValueError("its name or address holds a line break, which a tag CSV cannot hold")
     try:
         plc = None if device.is_internal else device.device()
     except ValueError as error:
-        return None, f"pycmore cannot use its device: {error}"
-    tag = Tag(
+        raise ValueError(f"pycmore cannot use its device: {error}") from error
+    return Tag(
         tag_name=name,
         data_type=DATA_TYPES[int(row["DataType"])],
         address="" if plc is None else address_text(plc.protocol, cells_from_row(row)),
         device=plc,
-        data_count=int(row["DataCount"]),
+        data_count=_whole(row, "DataCount"),
         retentive=bool(row["Retentive"]),
-        array_start=int(row["ArrayStart"]),
-        array_end=int(row["ArrayEnd"]),
+        array_start=_whole(row, "ArrayStart"),
+        array_end=_whole(row, "ArrayEnd"),
     )
-    return tag, ""
 
 
 @dataclass(frozen=True)
@@ -571,6 +598,117 @@ def stored_tags(tags: Table, by_id: Mapping[int, DeviceRow]) -> dict[int, Stored
     }
 
 
+@contextmanager
+def _left_out(skipped: dict[str, str], key: object) -> Generator[None]:
+    """Leave out the record that the block reads, if pycmore cannot hold it. *skipped* gets the reason by *key*."""
+    try:
+        yield
+    except (TypeError, ValueError) as err:
+        skipped[str(key)] = str(err)
+
+
+def _storable(record: R) -> R:
+    """Return *record*, a `Message` or an `Event`, if a JSON file can hold it."""
+    try:
+        json.dumps(asdict(record), ensure_ascii=False, default=str).encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError(
+            "a text holds half of a surrogate pair, which is not a character"
+        ) from None
+    return record
+
+
+def _message_from_row(number: int, row: Mapping[str, Any], editor: Editor) -> Message:
+    """Return the message in *row* of the `Message` table.
+
+    Raises:
+        ValueError: No `Message` can hold it. The text is the reason.
+    """
+    texts = tuple(row[c] or "" for c in _STRINGS)
+    if _has_embedded(texts):
+        raise ValueError("a text holds an embedded value")
+    return Message(
+        number=number,
+        texts=texts,
+        text_color=editor.color(_whole(row, "TextForeColor")),
+        text_blink=bool(row["TextForeBlink"]),
+        back_color=editor.color(_whole(row, "TextBackColor")),
+        back_blink=bool(row["TextBackBlink"]),
+        text_size=_whole(row, "TextSize"),
+        log=bool(row["Log"]),
+        sound=bool(row["Sound"]),
+        sound_file=row["SoundFile"] or "",
+        sound_repeat=_whole(row, "SoundRepeat"),
+    )
+
+
+def _event_from_rows(
+    number: int,
+    row: Mapping[str, Any],
+    triggers: Mapping[int, Mapping[str, Any]],
+    alarms: Mapping[tuple[int, int], Mapping[str, Any]],
+    tags: Mapping[int, TagRow],
+    editor: Editor,
+) -> tuple[Event, EventRow]:
+    """Return the event in *row* of the `Alarm` table.
+
+    *triggers* has the rows of `AlarmEventTag` by event, and *alarms* those of `AlarmActionAlarm` by event and
+    `ActionID`. *tags* has the tags by `TagID`.
+
+    Raises:
+        ValueError: No `Event` can hold it. The text is the reason.
+    """
+    action = str(row["Action"] or "")
+    if reason := _trigger_reason(row["EventType"]) or _action_reason(action):
+        raise ValueError(reason)
+    _, action_id_text, checked = action.split()
+    action_id = int(action_id_text)
+    trigger_row = triggers.get(number)
+    alarm_row = alarms.get((number, action_id))
+    if trigger_row is None or alarm_row is None:
+        raise ValueError("its trigger or alarm row is missing")
+    trigger_tag = tags.get(_whole(trigger_row, "TagID"))
+    if trigger_tag is None or trigger_tag.tag is None:
+        raise ValueError("its trigger tag is missing or cannot be shown")
+    if trigger_row["UseExpr"]:
+        raise ValueError("its trigger uses an expression")
+    texts = tuple(alarm_row[c] or "" for c in _TEXTS[:LANGUAGE_COUNT])
+    if _has_embedded(texts):
+        raise ValueError("an alarm text holds an embedded value")
+    data_type = trigger_type_for(trigger_tag.tag)
+    if data_type == TriggerDataType.DISCRETE:
+        state = TriggerState.ON if trigger_row["AlarmState"] else TriggerState.OFF
+    elif str(trigger_row["ExprString"]) == "1":
+        state = TriggerState.INSIDE_RANGE
+    else:
+        state = TriggerState.OUTSIDE_RANGE
+    trigger = TagTrigger(
+        trigger_tag.tag.tag_name,
+        data_type,
+        state,
+        _limit(trigger_row, "LimitMin", data_type),
+        _limit(trigger_row, "LimitMax", data_type),
+    )
+    alarm = AlarmAction(
+        texts=texts,
+        enabled=checked == "1",
+        show_in_list=bool(alarm_row["Log"]),
+        require_confirmation=bool(alarm_row["Confirmation"]),
+        save_to_sd=bool(alarm_row["AlarmSave"]),
+        show_banner=bool(alarm_row["AlarmDisplay"]),
+        text_color=editor.color(_whole(alarm_row, "AlarmTextColor")),
+        back_color=editor.color(_whole(alarm_row, "AlarmBackColor")),
+        text_blink=bool(alarm_row["AlarmTextBlink"]),
+        back_blink=bool(alarm_row["AlarmBackBlink"]),
+    )
+    return Event(number, str(row["EventName"] or ""), trigger, (alarm,)), EventRow(
+        int(trigger_row["EventID"]),
+        action_id,
+        bool(row["Enable"]),
+        int(alarm_row["AlarmSaveTo"] or 0),
+    )
+
+
 def project_from_tables(tables: dict[str, Table], editor: Editor = CM5) -> Project:
     """Return the records that the rows of *tables*, from a database of *editor*, hold.
 
@@ -592,13 +730,13 @@ def project_from_tables(tables: dict[str, Table], editor: Editor = CM5) -> Proje
     tag_rows: dict[str, TagRow] = {}
     tags: dict[str, Tag] = {}
     by_id: dict[int, TagRow] = {}
-    max_tag_id = 0
+    max_tag_id = editor.user_tag_ids.start - 1
     for row in tables["Tag"].dicts():
         tag_id = int(row["TagID"])
-        if tag_id < editor.user_tag_ids.stop:
+        system = tag_id not in editor.user_tag_ids
+        if not system:
             max_tag_id = max(max_tag_id, tag_id)
         name = str(row["TagName"])
-        system = tag_id not in editor.user_tag_ids
         tag, reason = tag_from_row(row, devices_by_id)
         tag_row = TagRow(tag_id, int(row["Ref"] or 0), tag, system, reason, row)
         tag_rows[name] = tag_row
@@ -613,30 +751,8 @@ def project_from_tables(tables: dict[str, Table], editor: Editor = CM5) -> Proje
     messages: dict[int, Message] = {}
     for row in tables["Message"].dicts():
         number = int(row["MsgID"])
-        texts = tuple(row[c] or "" for c in _STRINGS)
-        if _has_embedded(texts):
-            skipped["messages"][str(number)] = "a text holds an embedded value"
-            continue
-        try:
-            text_color, back_color = (
-                editor.color(int(row[c])) for c in ("TextForeColor", "TextBackColor")
-            )
-        except ValueError as err:
-            skipped["messages"][str(number)] = str(err)
-            continue
-        messages[number] = Message(
-            number=number,
-            texts=texts,
-            text_color=text_color,
-            text_blink=bool(row["TextForeBlink"]),
-            back_color=back_color,
-            back_blink=bool(row["TextBackBlink"]),
-            text_size=int(row["TextSize"]),
-            log=bool(row["Log"]),
-            sound=bool(row["Sound"]),
-            sound_file=row["SoundFile"] or "",
-            sound_repeat=int(row["SoundRepeat"]),
-        )
+        with _left_out(skipped["messages"], number):
+            messages[number] = _storable(_message_from_row(number, row, editor))
 
     triggers = {int(r["AlarmID"]): r for r in tables["AlarmEventTag"].dicts()}
     alarms = {
@@ -647,72 +763,11 @@ def project_from_tables(tables: dict[str, Table], editor: Editor = CM5) -> Proje
     disabled: list[int] = []
     for row in tables["Alarm"].dicts():
         number = int(row["AlarmID"])
-        key = str(number)
         if not row["Enable"]:
             disabled.append(number)
-        action = str(row["Action"] or "")
-        reason = _trigger_reason(row["EventType"]) or _action_reason(action)
-        if reason:
-            skipped["events"][key] = reason
-            continue
-        _, action_id_text, checked = action.split()
-        action_id, enabled = int(action_id_text), checked == "1"
-        trigger_row = triggers.get(number)
-        alarm_row = alarms.get((number, action_id))
-        if trigger_row is None or alarm_row is None:
-            skipped["events"][key] = "its trigger or alarm row is missing"
-            continue
-        trigger_tag = by_id.get(int(trigger_row["TagID"]))
-        if trigger_tag is None or trigger_tag.tag is None:
-            skipped["events"][key] = "its trigger tag is missing or cannot be shown"
-            continue
-        if trigger_row["UseExpr"]:
-            skipped["events"][key] = "its trigger uses an expression"
-            continue
-        texts = tuple(alarm_row[c] or "" for c in _TEXTS[:LANGUAGE_COUNT])
-        if _has_embedded(texts):
-            skipped["events"][key] = "an alarm text holds an embedded value"
-            continue
-        try:
-            text_color, back_color = (
-                editor.color(int(alarm_row[c])) for c in ("AlarmTextColor", "AlarmBackColor")
-            )
-        except ValueError as err:
-            skipped["events"][key] = str(err)
-            continue
-        data_type = trigger_type_for(trigger_tag.tag)
-        if data_type == TriggerDataType.DISCRETE:
-            state = TriggerState.ON if trigger_row["AlarmState"] else TriggerState.OFF
-        elif str(trigger_row["ExprString"]) == "1":
-            state = TriggerState.INSIDE_RANGE
-        else:
-            state = TriggerState.OUTSIDE_RANGE
-        trigger = TagTrigger(
-            trigger_tag.tag.tag_name,
-            data_type,
-            state,
-            _limit(trigger_row["LimitMin"], data_type),
-            _limit(trigger_row["LimitMax"], data_type),
-        )
-        alarm = AlarmAction(
-            texts=texts,
-            enabled=enabled,
-            show_in_list=bool(alarm_row["Log"]),
-            require_confirmation=bool(alarm_row["Confirmation"]),
-            save_to_sd=bool(alarm_row["AlarmSave"]),
-            show_banner=bool(alarm_row["AlarmDisplay"]),
-            text_color=text_color,
-            back_color=back_color,
-            text_blink=bool(alarm_row["AlarmTextBlink"]),
-            back_blink=bool(alarm_row["AlarmBackBlink"]),
-        )
-        events[number] = Event(number, str(row["EventName"] or ""), trigger, (alarm,))
-        event_rows[number] = EventRow(
-            int(trigger_row["EventID"]),
-            action_id,
-            bool(row["Enable"]),
-            int(alarm_row["AlarmSaveTo"] or 0),
-        )
+        with _left_out(skipped["events"], number):
+            event, event_row = _event_from_rows(number, row, triggers, alarms, by_id, editor)
+            events[number], event_rows[number] = _storable(event), event_row
 
     return Project(
         devices={d.name: settings.get(d.device_id, d) for d in devices_by_id.values()},

@@ -107,6 +107,19 @@ def test_worker_starts_in_32_bit_powershell_with_the_jet_provider() -> None:
 
 
 @windows
+def test_an_error_before_the_worker_starts_says_that_nothing_was_written(
+    db: JetDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(JetError, match="not JSON compliant") as error:
+        db.write([Statement("UPDATE [T] SET [N] = ?", (Param("Integer", float("nan")),))])
+    assert error.value.nothing_written
+    monkeypatch.setattr(_jet, "_SCRIPT", tmp_path / "missing.ps1")
+    with pytest.raises(JetError, match="missing.ps1") as error:
+        db.write([Statement("DELETE FROM [T]")])
+    assert error.value.nothing_written
+
+
+@windows
 def test_worker_reports_a_missing_database(tmp_path: Path) -> None:
     with pytest.raises(JetError) as error:
         JetDatabase(tmp_path / "missing.mdb").query("SELECT 1")

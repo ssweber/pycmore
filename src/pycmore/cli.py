@@ -16,8 +16,8 @@ object instead of text. The exit codes are:
   that has the project open, C-more is busy, or `screenshot` could not show a screen or could not
   put C-more back as it was. `screenshot` also exits with
   3 if you stop it with Ctrl+C. `push` and `undo` exit with 3 if C-more could not count the uses
-  of the tags, before they wrote anything. They also exit with 3 if you stop them with Ctrl+C
-  before the write. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a
+  of the tags, or if they stopped for another reason before they wrote anything. They also exit
+  with 3 if you stop them with Ctrl+C before the write. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a
   project with the name of the `.cmpv` file open, if you stop it with Ctrl+C, or if the conversion
   failed for another reason.
 - 4: pycmore wrote to the project, or cannot tell whether it did, and a step failed. The
@@ -37,7 +37,7 @@ import os
 import shutil
 import sys
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from importlib.metadata import version
@@ -875,17 +875,30 @@ def _write_files(
         ) from err
 
 
-def _prepare(
-    env: Env, args: argparse.Namespace, *, idle: bool = False
-) -> tuple[Target, Project, Plan, list[str]]:
-    """Read the workspace and the project, and plan the write. Return the kinds that changed
-    in the project since the pull, too. With *idle*, refuse if C-more is busy before the
-    read, so that the plan rests on rows that no open dialog of C-more is changing."""
+@dataclass(frozen=True)
+class Prepared:
+    """What `_prepare` read, and the write that it planned.
+
+    `changed` lists the kinds that changed in the project since the pull. `base` is the snapshot of the workspace,
+    and `files` has the hash of each of its files.
+    """
+
+    target: Target
+    project: Project
+    plan: Plan
+    changed: list[str]
+    base: Base
+    files: dict[str, str]
+
+
+def _prepare(env: Env, args: argparse.Namespace, *, idle: bool = False) -> Prepared:
+    """Read the workspace and the project, and plan the write. With *idle*, refuse if C-more is
+    busy before the read, so that the plan rests on rows that no open dialog of C-more is changing."""
     from .live._project import PlanError, compare, plan
     from .live._workspace import changed_kinds
 
     folder = Path(args.dir)
-    base, records, _ = _read_workspace(folder)
+    base, records, files = _read_workspace(folder)
     target = _target(env, args)
     _refuse_other_program(folder, target)
     if target.project != base.project:
@@ -915,12 +928,12 @@ def _prepare(
                 changed = changed_kinds(base, project)
                 failure.data, failure.first = _diff_report(env, args, target, found, changed)
         raise failure from err
-    return target, project, result, changed_kinds(base, project)
+    return Prepared(target, project, result, changed_kinds(base, project), base, files)
 
 
 def cmd_diff(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
-    target, _, result, changed = _prepare(env, args)
-    return _diff_report(env, args, target, result, changed)
+    ready = _prepare(env, args)
+    return _diff_report(env, args, ready.target, ready.plan, ready.changed)
 
 
 def _diff_report(
@@ -1177,12 +1190,47 @@ def _interrupted(args: argparse.Namespace, data: dict[str, Any], err: KeyboardIn
     )
 
 
-def cmd_push(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+def _run_write(
+    env: Env,
+    args: argparse.Namespace,
+    steps: Callable[[Env, argparse.Namespace, dict[str, Any]], list[str]],
+) -> tuple[dict[str, Any], list[str]]:
+    """Run the *steps* of `push` or `undo`, and give a result also after Ctrl+C and after an error
+    that no step expects."""
     data: dict[str, Any] = {"written": False}
     try:
-        return data, _push(env, args, data)
+        return data, steps(env, args, data)
     except KeyboardInterrupt as err:
         raise _interrupted(args, data, err) from err
+    except Failure:
+        raise
+    except Exception as err:
+        if data["written"] is not False:
+            raise
+        raise Failure(
+            EXIT_CMORE,
+            "failed",
+            f"pycmore {args.command} stopped before the write, so it wrote nothing to the project: "
+            f"{type(err).__name__}: {err}. Check that C-more is still open and shows no dialog, then run "
+            f"{args.command} again.",
+            data=data,
+        ) from err
+
+
+@contextlib.contextmanager
+def _nothing_written(data: dict[str, Any], put_back: Callable[[], None]) -> Generator[None]:
+    """Run *put_back* if the block ends with any error, or with Ctrl+C, before something was written."""
+    try:
+        yield
+    except BaseException:
+        if data["written"] is False:
+            with contextlib.suppress(OSError):
+                put_back()
+        raise
+
+
+def cmd_push(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    return _run_write(env, args, _push)
 
 
 def _push(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]:
@@ -1192,16 +1240,19 @@ def _push(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
     """
     from .live._jet import JetError
     from .live._undo import RECORD_FILE, save_record
+    from .live._workspace import WorkspaceError, is_base
 
-    target, project, result, changed = _prepare(env, args, idle=True)
+    ready = _prepare(env, args, idle=True)
+    target, result = ready.target, ready.plan
     data.update(
         target=_target_json(target),
         counts=_counts(result),
         changes=_changes_json(result.changes),
         not_deleted=result.not_deleted,
+        warnings=[],
     )
-    if changed:
-        raise _changed_since_pull(args, changed, data)
+    if ready.changed:
+        raise _changed_since_pull(args, ready.changed, data)
     if not result.changes:
         lines = ["Nothing to push: the project holds every record of the workspace."]
         if target.editor.auto_save and _was_pushed(Path(args.dir), target):
@@ -1215,13 +1266,14 @@ def _push(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
         _count_uses(env, target, data, "pycmore wrote nothing to the project", "push")
         # The plan refuses if the new count shows a use of a tag whose data type changes.
         try:
-            target, project, result, changed = _prepare(env, args, idle=True)
+            ready = _prepare(env, args, idle=True)
         except Failure as err:
             err.message += " pycmore closed the Tag Name Database with OK, so C-more can ask you to save the project."
             raise
-        if changed:
-            raise _changed_since_pull(args, changed, data)
+        if ready.changed:
+            raise _changed_since_pull(args, ready.changed, data)
         # The second plan reads the files of the workspace again, so it can differ from the first.
+        target, result = ready.target, ready.plan
         data.update(
             counts=_counts(result),
             changes=_changes_json(result.changes),
@@ -1238,6 +1290,25 @@ def _push(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
     data["backup"] = str(backup)
     folder = Path(args.dir)
     try:
+        same = is_base(folder, ready.base)
+    except WorkspaceError as err:
+        raise Failure(
+            EXIT_REFUSED,
+            "workspace",
+            "pycmore could not read the workspace again before the write, so it wrote nothing.",
+            err.problems,
+            data,
+        ) from err
+    if not same:
+        raise Failure(
+            EXIT_REFUSED,
+            "file_changed",
+            f"Another command, such as pull, replaced the files of {folder} while push ran, so push wrote "
+            f"nothing. Run pycmore diff {folder}. If it does not list your edits, run pycmore restore {folder} "
+            "to put them back. Then push again.",
+            data=data,
+        )
+    try:
         forget = save_record(
             folder,
             target.project or "",
@@ -1253,43 +1324,44 @@ def _push(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
             "nothing to the project. Check that the folder can be written, then push again.",
             data=data,
         ) from err
-    database = env.open_database(target.database)
-    statements = result.statements
-    data["written"] = None
-    try:
+    # If the record stays, undo finds that the project holds nothing of this push.
+    with _nothing_written(data, forget):
+        database = env.open_database(target.database)
+        statements = result.statements
         # The guards run the queries of the read in the write's transaction. The write
         # rolls back if any rows changed since the read. If a data type changes, a new use
         # of a tag counts as a change too.
-        guards = [*project.guards, project.uses] if _changes_a_type(result) else project.guards
-        database.write(statements, guards)
-    except Exception as err:
-        if isinstance(err, JetError) and err.nothing_written:
-            data["written"] = False
-            # If this fails, undo finds that the project holds nothing of this push.
-            with contextlib.suppress(OSError):
-                forget()
-            if err.code == "guard":
-                raise _changed_since_pull(args, [], data) from err
+        guards = list(ready.project.guards)
+        if _changes_a_type(result):
+            guards.append(ready.project.uses)
+        data["written"] = None
+        try:
+            database.write(statements, guards)
+        except Exception as err:
+            if isinstance(err, JetError) and err.nothing_written:
+                data["written"] = False
+                if err.code == "guard":
+                    raise _changed_since_pull(args, [], data) from err
+                raise Failure(
+                    EXIT_DATABASE,
+                    "write_failed",
+                    f"The database refused the write and rolled it back, so pycmore wrote "
+                    f"nothing: {err}",
+                    data=data,
+                ) from err
+            advice = _save_hint(args, data)
+            if not _first_hint(data):
+                advice = (
+                    f"Run pycmore diff {args.dir} to see what the project holds. If it holds the "
+                    f"records: {advice}"
+                )
             raise Failure(
-                EXIT_DATABASE,
-                "write_failed",
-                f"The database refused the write and rolled it back, so pycmore wrote "
-                f"nothing: {err}",
+                EXIT_PARTIAL,
+                "write_unknown",
+                f"{_first_hint(data)}pycmore cannot tell whether the write reached the database: "
+                f"{err} {advice} The backup of EA_.mdb from before the write is {backup}.",
                 data=data,
             ) from err
-        advice = _save_hint(args, data)
-        if not _first_hint(data):
-            advice = (
-                f"Run pycmore diff {args.dir} to see what the project holds. If it holds the "
-                f"records: {advice}"
-            )
-        raise Failure(
-            EXIT_PARTIAL,
-            "write_unknown",
-            f"{_first_hint(data)}pycmore cannot tell whether the write reached the database: {err} "
-            f"{advice} The backup of EA_.mdb from before the write is {backup}.",
-            data=data,
-        ) from err
     data["written"] = True
     return _finish(
         args,
@@ -1297,8 +1369,8 @@ def _push(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
         backup,
         data,
         lambda: [
-            *_written_text(target, project, result),
-            *_after_write(env, args, target, result, data, backup),
+            *_written_text(target, ready.project, result),
+            *_after_write(env, args, ready, data, backup),
         ],
     )
 
@@ -1359,8 +1431,7 @@ def _changed_since_pull(
 def _after_write(
     env: Env,
     args: argparse.Namespace,
-    target: Target,
-    result: Plan,
+    ready: Prepared,
     data: dict[str, Any],
     backup: Path,
 ) -> list[str]:
@@ -1369,10 +1440,11 @@ def _after_write(
     Any error here comes after a committed write. `_finish` turns it into exit 4.
     """
     from .live._project import read_back
-    from .live._workspace import file_hashes, write_base
+    from .live._workspace import is_base, read_base, write_base
 
+    target, base = ready.target, ready.base
     after = _read(env, target)
-    problems = read_back(after, result)
+    problems = read_back(after, ready.plan)
     if problems:
         raise Failure(
             EXIT_PARTIAL,
@@ -1387,7 +1459,17 @@ def _after_write(
     folder = Path(args.dir)
 
     def refresh(project: Project) -> None:
-        write_base(folder, target.project or "", project, file_hashes(folder))
+        """Write the snapshot, unless another command has replaced the one that this push knows."""
+        nonlocal base
+        if is_base(folder, base):
+            # An edit that the user made since the push read the files is not in the project.
+            write_base(folder, target.project or "", project, ready.files)
+            base = read_base(folder)
+        elif not data["warnings"]:
+            data["warnings"].append(
+                f"Another command replaced the files of {folder} during the push, so they may lack what the "
+                f"push wrote. Run pycmore diff {folder} before you push again."
+            )
 
     _mark_changed(env, args, target, data, "pycmore wrote the records", lambda: refresh(after))
     final = _read(env, target)
@@ -1396,7 +1478,8 @@ def _after_write(
         # not pycmore's: the snapshot leaves it out, so `diff` shows it and `push` refuses.
         refresh(final)
     data["reminder"] = _save_hint(args, data)
-    return [f"Backup of EA_.mdb: {backup}", *_steps_text(data), data["reminder"]]
+    lines = [f"Backup of EA_.mdb: {backup}", *_steps_text(data), *data["warnings"]]
+    return [*lines, data["reminder"]]
 
 
 def _steps_text(data: dict[str, Any]) -> list[str]:
@@ -1503,11 +1586,7 @@ def _undo_text(pushed_at: str, target: Target, undo: Undo, *, dry_run: bool) -> 
 
 
 def cmd_undo(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
-    data: dict[str, Any] = {"written": False}
-    try:
-        return data, _undo(env, args, data)
-    except KeyboardInterrupt as err:
-        raise _interrupted(args, data, err) from err
+    return _run_write(env, args, _undo)
 
 
 def _undo(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]:
@@ -1603,46 +1682,42 @@ def _undo(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
             "Check that the folder can be written, then run undo again.",
             data=data,
         ) from err
-    try:
+    with _nothing_written(data, put_back):
         _require_idle(env, target)
         data["written"] = None
-        # The guards read every table again in the write's transaction, with `Tag.Ref`.
-        database.write(undo.statements, now.guards)
-    except (Failure, KeyboardInterrupt):
-        if data["written"] is False:
-            with contextlib.suppress(OSError):
-                put_back()
-        raise
-    except Exception as err:
-        if isinstance(err, JetError) and err.nothing_written:
-            data["written"] = False
-            with contextlib.suppress(OSError):
-                put_back()
-            if err.code == "guard":
-                raise _undo_refusal(
-                    UndoError("changed_since_push", "The project changed while pycmore read it."),
-                    data,
+        try:
+            # The guards read every table again in the write's transaction, with `Tag.Ref`.
+            database.write(undo.statements, now.guards)
+        except Exception as err:
+            if isinstance(err, JetError) and err.nothing_written:
+                data["written"] = False
+                if err.code == "guard":
+                    raise _undo_refusal(
+                        UndoError(
+                            "changed_since_push", "The project changed while pycmore read it."
+                        ),
+                        data,
+                    ) from err
+                raise Failure(
+                    EXIT_DATABASE,
+                    "write_failed",
+                    "The database refused the write and rolled it back, so the push is still in "
+                    f"the project: {err}",
+                    data=data,
                 ) from err
+            first, advice = "Run", _save_hint(args, data)
+            if _first_hint(data):
+                first = f"{_first_steps(data)} Then run"
+                advice = f"Save in C-more. To take the undo back instead, {PUT_BACK}"
             raise Failure(
-                EXIT_DATABASE,
-                "write_failed",
-                "The database refused the write and rolled it back, so the push is still in the "
-                f"project: {err}",
+                EXIT_PARTIAL,
+                "write_unknown",
+                f"{_first_hint(data)}pycmore cannot tell whether the undo reached the database: "
+                f"{err} {first} pycmore undo {args.dir} again. It undoes the push if the project "
+                f"still holds it, and refuses if the push is gone. If it is gone: {advice} The "
+                f"backup of EA_.mdb from before the write is {backup}.",
                 data=data,
             ) from err
-        first, advice = "Run", _save_hint(args, data)
-        if _first_hint(data):
-            first = f"{_first_steps(data)} Then run"
-            advice = f"Save in C-more. To take the undo back instead, {PUT_BACK}"
-        raise Failure(
-            EXIT_PARTIAL,
-            "write_unknown",
-            f"{_first_hint(data)}pycmore cannot tell whether the undo reached the database: {err} "
-            f"{first} pycmore undo {args.dir} again. It undoes the push if the project still holds "
-            f"it, and refuses if the push is gone. If it is gone: {advice} The backup of EA_.mdb from "
-            f"before the write is {backup}.",
-            data=data,
-        ) from err
     data["written"] = True
 
     def steps() -> list[str]:
@@ -1667,7 +1742,7 @@ def _undo(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]
 
         def first_files() -> None:
             files(now.project, after.project)
-            delete_record(folder)
+            delete_record(folder, record)
 
         _mark_changed(env, args, target, data, "pycmore undid the push", first_files)
         final = _read(env, target)
@@ -1828,7 +1903,10 @@ def _refuse_other_file(path: Path, folder: Path, base: Base) -> None:
             f"code, write them with {editor.writer}({right.name!r}, ...) for a panel of that program."
         )
         if suffix == ".mgp":
-            advice += " Use move_screens first if they came from an old C-more Micro project."
+            advice += (
+                f" If you have no code for them, run pycmore write-script {path} NEW.py. In the script, name the panel "
+                "of your project, and write the file with write_ea9, which has no messages= and no alarms=."
+            )
     raise Failure(EXIT_REFUSED, "file_kind", f"pycmore cannot check {path}. {advice}")
 
 
@@ -1905,9 +1983,10 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
             EXIT_DATABASE, "database", f"pycmore could not read the tags of {path}: {err}"
         ) from err
     # This refuses a workspace that push would refuse.
-    target, project, _, changed = _prepare(env, args)
-    if changed:
-        raise _changed_since_pull(args, changed)
+    ready = _prepare(env, args)
+    if ready.changed:
+        raise _changed_since_pull(args, ready.changed)
+    target, project = ready.target, ready.project
     editor = target.editor
     check = check_tags(source.tags, source.devices, project, records.tags, source.cells)
     messages = check_messages(source.messages, project, records.messages)
@@ -2427,8 +2506,8 @@ def _seconds(text: str) -> float:
     return seconds
 
 
-def _common_options(**kwargs: Any) -> argparse.ArgumentParser:
-    common = argparse.ArgumentParser(add_help=False, **kwargs)
+def _common_options(**kwargs: Any) -> _Parser:
+    common = _Parser(add_help=False, **kwargs)
     common.add_argument("--json", action="store_true", help="print one JSON object")
     common.add_argument(
         "--hwnd", type=lambda s: int(s, 0), help="the handle of C-more's main window"
@@ -2437,6 +2516,23 @@ def _common_options(**kwargs: Any) -> argparse.ArgumentParser:
         "--pid", type=int, help="the process id of C-more (EA-PGM.exe or EA1-PGM.exe)"
     )
     return common
+
+
+class _Parser(argparse.ArgumentParser):
+    """A parser that finds an optional name also after an option, as in `add-screens FILE --dry-run DIR`."""
+
+    if sys.version_info < (3, 12, 7) or sys.version_info[:3] == (3, 13, 0):
+
+        def _match_arguments_partial(self, actions: Any, arg_strings_pattern: str) -> list[int]:
+            """Return how many arguments each of the next names gets.
+
+            In these versions of Python, argparse gives an optional name its default at the first option and then
+            refuses the name that follows. So leave out the names without an argument while there are options to come.
+            """
+            counts = super()._match_arguments_partial(actions, arg_strings_pattern)
+            while "O" in arg_strings_pattern and counts and counts[-1] == 0:
+                counts.pop()
+            return counts
 
 
 class _Exact(argparse.Action):
@@ -2465,7 +2561,7 @@ def _parser() -> argparse.ArgumentParser:
     # The commands' copies of these options have no defaults, so `pycmore --pid 5 push DIR`
     # keeps its pid.
     common = _common_options(argument_default=argparse.SUPPRESS)
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="pycmore",
         description="Read, and change, the C-more project that is open on this computer.",
         parents=[_common_options()],
@@ -2546,7 +2642,6 @@ def _parser() -> argparse.ArgumentParser:
         help="add the tags of a CLICK nickname CSV to a workspace",
     )
     p.add_argument("csv", help="the nickname CSV that CLICK, ClickNick or pyclickplc wrote")
-    # With a default here, Python 3.11 refuses `add-nicknames FILE --dry-run DIR`.
     p.add_argument("dir")
     p.add_argument("--device", metavar="NAME", help="the CLICK device that the nicknames belong to")
     p.add_argument("--dry-run", action="store_true", help="show the changes and write nothing")
@@ -2658,6 +2753,8 @@ def main(argv: Sequence[str] | None = None, env: Env | None = None) -> int:
             **failure.data,
         }
         lines = [*failure.first, failure.message, *(f"  {d}" for d in failure.details)]
+        if code == EXIT_PARTIAL:  # A success has them in its own text.
+            lines += failure.data.get("warnings", [])
     if args.command in ("push", "undo"):
         # A refusal before the write sets no value.
         result.setdefault("written", False)

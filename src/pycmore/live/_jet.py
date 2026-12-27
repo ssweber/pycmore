@@ -210,17 +210,16 @@ def run_worker(request: dict[str, Any], *, timeout: float = TIMEOUT) -> dict[str
     shell = powershell_path()
     if not shell.is_file():
         raise JetError(f"32-bit Windows PowerShell is not at {shell}.", nothing_written=True)
-    argv = [
-        str(shell),
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-EncodedCommand",
-        encoded_script(),
-    ]
+    try:
+        script = encoded_script()
+        data = json.dumps(request, ensure_ascii=True, allow_nan=False).encode("ascii")
+    except (OSError, TypeError, ValueError) as exc:
+        raise JetError(
+            f"Could not prepare the request to the Jet worker: {exc}", nothing_written=True
+        ) from exc
+    argv = [str(shell), "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", script]
     # Each error below leaves `nothing_written` False, except when the worker never started:
     # once the worker runs, only its own response can say what it wrote.
-    data = json.dumps(request, ensure_ascii=True, allow_nan=False).encode("ascii")
     try:
         run = subprocess.run(
             argv,

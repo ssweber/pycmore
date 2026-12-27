@@ -138,7 +138,7 @@ If a record is not valid, `diff` lists every change, then the reasons, and exits
 2. It checks each record that it adds or changes. If any of them is not valid, `push` lists every problem and writes nothing.
 3. It refuses if the tags, messages or events of the project changed since the pull. See [If the project changed since the pull](command.md#if-the-project-changed-since-the-pull).
 4. It copies `EA_.mdb`, the database of the open project, to `.pycmore/backups` in the workspace, or to the folder that `--backup-dir` names.
-5. It checks again that C-more is not busy. Then it writes all changes in one transaction. If a row changed in the meantime, or the database refuses one change, the transaction rolls back and the project stays as it was.
+5. It checks again that C-more is not busy. Then it writes all changes in one transaction. If a row changed in the meantime, or the database refuses one change, the transaction rolls back and the project stays as it was. If a `pull` replaced the files of the workspace since `push` read them, `push` also stops before the write.
 6. It reads every changed record back and compares it with the workspace.
 7. It opens C-more's Tag Name Database and closes it with OK, so that C-more asks you to save the project. C-more Micro does not ask after that OK. There, `push` also opens Project Option and closes it with OK. Auto Save of [EA9](../limits.md#ea9-may-save-a-push-by-itself) and of [C-more Micro](../limits.md#c-more-micro-may-save-a-push-by-itself) may save the push by itself after this step. If somebody changes a setting in Project Option before pycmore presses OK, or opens another window, pycmore does not press OK and exits with 4. A tooltip does not count as a window here. Finish the dialog yourself then. If C-more shows a window that pycmore does not expect, pycmore stops and presses nothing more. You then see the window in C-more.
 8. It prints what it wrote and the path of the backup, and reminds you to save the project in C-more.
@@ -149,7 +149,7 @@ If your edits change the data type of a tag, `push` also opens the Tag Name Data
 
 C-more is busy while it shows a dialog or another window of its own, while its main window is disabled, while the file `EA_.ldb` exists, or while a program holds `EA_.mdb` open. A tooltip counts as a window.
 
-After a push, the workspace matches the project. You can edit it and push again without a pull. If you close the project without saving it, or C-more crashes before you save, the project may not hold the records that you pushed. Run `pull`, which [backs them up](#backups-of-your-edits). Then run `restore`, `diff` and `push`.
+After a push, the workspace matches the project. You can edit it and push again without a pull. If you save an edit while `push` runs, the next `push` writes it. If another `pull` replaces the files after the write, `push` keeps the files of that `pull` and warns you. Run `diff` then, before you push again. If you close the project without saving it, or C-more crashes before you save, the project may not hold the records that you pushed. Run `pull`, which [backs them up](#backups-of-your-edits). Then run `restore`, `diff` and `push`.
 
 `push` never deletes a record. To delete one, delete it in C-more, then run `pull` again. `undo` deletes the records that the last push added.
 
@@ -431,7 +431,7 @@ With `--json`, the command prints these fields:
 | 0 | The command did what it says. |
 | 1 | pycmore refused the input or the request, and wrote nothing to the project. `convert-screens` also exits with 1 if C-more did not convert everything in the file or showed an error, or if pycmore could not write the `.cmpv` file. It also exits with 1 if `pycmore.toml` is not valid TOML, has a mistake in its `[programs]`, or names a folder that lacks C-more 9.03. `check-languages` also exits with 1 if it found a problem that is not only a [note](#what-check-languages-checks). `write-script` also exits with 1 if it wrote no script. |
 | 2 | The command line is not valid. |
-| 3 | pycmore found no single C-more with a project open, the command does not work in the program that has the project open, or C-more is busy. `push` and `undo` also exit with 3 if C-more could not count the uses of the tags, before they wrote anything. `push` and `undo` also exit with 3 if you stop them with Ctrl+C before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a project with the file name of the result open, or if you stopped it with Ctrl+C. It also exits with 3 if its own C-more ended, took too long or showed a window that pycmore does not know, or if the conversion failed for another reason. |
+| 3 | pycmore found no single C-more with a project open, the command does not work in the program that has the project open, or C-more is busy. `push` and `undo` also exit with 3 if C-more could not count the uses of the tags, before they wrote anything. They also exit with 3 if you stop them with Ctrl+C before the write, or if any other error stops them before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a project with the file name of the result open, or if you stopped it with Ctrl+C. It also exits with 3 if its own C-more ended, took too long or showed a window that pycmore does not know, or if the conversion failed for another reason. |
 | 4 | `push` or `undo` wrote to the project, or cannot tell whether it did, and a step failed or you stopped it with Ctrl+C. |
 | 5 | pycmore could not read the database, or the database refused the write and rolled it back. pycmore wrote nothing to the project. |
 
@@ -479,7 +479,7 @@ Every object has `ok`, `command` and `exit_code`. When the command fails, `error
 | `written` | When |
 |---|---|
 | `true` | The command wrote the records. A later step may still have failed. |
-| `false` | The command did not change the project. It refused, you stopped it before the write, the database refused the write, there was nothing to push, or you gave `--dry-run`. |
+| `false` | The command did not change the project. It refused, you or an error stopped it before the write, the database refused the write, there was nothing to push, or you gave `--dry-run`. |
 | `null` | pycmore cannot tell. The program that writes to the database stopped or sent no valid answer, or you pressed Ctrl+C during the write. |
 
 In EA9 and C-more Micro, `push --json` and `undo --json` also have these fields after the last OK:
@@ -492,6 +492,8 @@ In EA9 and C-more Micro, `push --json` and `undo --json` also have these fields 
     - `undo` is the command that takes the push back. Only `push` has it.
 
 If the last OK failed, both fields are missing. Auto Save may still save the change.
+
+`push --json` has its warnings in `warnings`, such as the one about a `pull` that ran at the same time. After exit 4, the text output has them too.
 
 `undo --json` lists the records in `changes`, with the `action` `remove` or `revert`, and the warnings in `warnings`.
 

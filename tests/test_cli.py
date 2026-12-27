@@ -9,6 +9,7 @@ import re
 import struct
 import sys
 import zlib
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
 from importlib.metadata import version
@@ -50,6 +51,7 @@ from pycmore.live._cmore import (
 )
 from pycmore.live._jet import JetError, Param, Statement, Table
 from pycmore.live._project import (
+    KINDS,
     Plan,
     PlanError,
     check_address,
@@ -1198,6 +1200,40 @@ def test_common_options_work_before_and_after_the_command(argv: list[str]) -> No
     assert (args.json, args.hwnd, args.pid) == (True, 0x10, 5)
 
 
+@pytest.mark.parametrize(
+    ("argv", "name", "value"),
+    [
+        ("add-screens FILE --dry-run DIR", "dir", "DIR"),
+        ("add-screens --dry-run FILE --json DIR --force", "dir", "DIR"),
+        ("add-screens FILE --dry-run", "dir", "."),
+        ("add-nicknames CSV --dry-run DIR", "dir", "DIR"),
+        ("add-nicknames CSV --device CLICK DIR", "dir", "DIR"),
+        ("convert-screens A.eap9 --force B.cmpv", "out", "B.cmpv"),
+        ("convert-screens A.eap9 --timeout 5 B.cmpv --json", "out", "B.cmpv"),
+        ("convert-screens A.eap9 --force", "out", None),
+        ("restore DIR --json list", "time", "list"),
+        ("restore DIR --json", "time", None),
+        ("pull --force DIR", "dir", "DIR"),
+        ("diff --json DIR --pid 5", "dir", "DIR"),
+        ("push --dry-run DIR --backup-dir B", "dir", "DIR"),
+        ("push --dry-run --backup-dir B", "dir", "."),
+        ("undo --backup-dir B DIR", "dir", "DIR"),
+        ("screenshot --full A.png --screen 2", "out", "A.png"),
+        ("write-script A.mgp --force B.py", "python", "B.py"),
+    ],
+)
+def test_a_name_can_come_after_an_option(argv: str, name: str, value: str | None) -> None:
+    """In Python 3.11, argparse fills an optional name with its default at the first option."""
+    assert getattr(cli._parser().parse_args(argv.split()), name) == value
+
+
+@pytest.mark.parametrize(
+    "argv", ["add-screens FILE --dry-run DIR MORE", "push --json DIR MORE", "status --json DIR"]
+)
+def test_a_name_too_many_is_refused(argv: str) -> None:
+    assert main(argv.split(), Env(out=io.StringIO())) == EXIT_USAGE
+
+
 def test_common_options_have_defaults() -> None:
     args = cli._parser().parse_args(["status"])
     assert (args.json, args.hwnd, args.pid) == (False, None, None)
@@ -1823,6 +1859,94 @@ def test_pull_leaves_out_a_tag_that_a_tag_csv_cannot_hold(run: Run) -> None:
     assert code == EXIT_OK, result
     assert "cp1252" in result["left_out"]["tags"]["Pump \u2713"]
     assert "Pump" not in (run.workspace / "tags.csv").read_text(encoding="cp1252")
+
+
+def _change(table: str, row: int, **cells: Any) -> Callable[[Run], None]:
+    """Return a function that writes *cells* to a row of *table*."""
+    return lambda run: run.db.tables[table][row].update(cells)
+
+
+HALF = "a\ud800b"
+NO_HALF = "half of a surrogate pair"
+
+
+@pytest.mark.parametrize(
+    ("change", "kind", "key", "reason"),
+    [
+        (_change("Tag", 2, TagName="Timer\nDone"), "tags", "Timer\nDone", "a line break"),
+        (_change("Tag", 2, Address="4\r"), "tags", "Timer Done", "a line break"),
+        (_change("Tag", 2, TagName=HALF), "tags", HALF, "cp1252"),
+        (_change("Tag", 2, DataCount=None), "tags", "Timer Done", "its DataCount is empty"),
+        (_change("Tag", 2, ArrayStart=None), "tags", "Timer Done", "its ArrayStart is empty"),
+        (_change("Tag", 2, Bit=None), "tags", "Timer Done", "its Bit is empty"),
+        (_change("Device", 1, DeviceName="DEV\n1"), "tags", "Timer Done", "a line break"),
+        (_change("Device", 1, Protocol=None), "tags", "Timer Done", "cannot use its device"),
+        (_change("Message", 0, String2=HALF), "messages", "8", NO_HALF),
+        (_change("Message", 0, SoundFile=HALF), "messages", "8", NO_HALF),
+        (_change("Message", 0, TextSize=None), "messages", "8", "its TextSize is empty"),
+        (_change("Message", 0, TextForeColor=None), "messages", "8", "its TextForeColor is empty"),
+        (_change("Message", 0, SoundRepeat=None), "messages", "8", "its SoundRepeat is empty"),
+        (_change("Alarm", 1, EventName=HALF), "events", "2", NO_HALF),
+        (_change("AlarmActionAlarm", 1, Text1=HALF), "events", "2", NO_HALF),
+        (_change("AlarmActionAlarm", 1, AlarmBackColor=None), "events", "2", "AlarmBackColor"),
+        (_change("AlarmEventTag", 1, TagID=None), "events", "2", "its TagID is empty"),
+        (_change("AlarmEventTag", 1, LimitMin=None), "events", "2", "its LimitMin is empty"),
+        (_change("AlarmEventTag", 1, LimitMax=float("inf")), "events", "2", "its LimitMax is not"),
+        (_change("AlarmEventTag", 1, LimitMax=float("nan")), "events", "2", "its LimitMax is not"),
+    ],
+)
+def test_pull_and_list_leave_out_a_record_that_no_file_can_hold(
+    run: Run, change: Callable[[Run], None], kind: str, key: str, reason: str
+) -> None:
+    change(run)
+    ws = str(run.workspace)
+    code, result = run("list", kind)
+    assert code == EXIT_OK, result
+    assert reason in result["left_out"][key]
+    code, result = run("pull", ws)
+    assert code == EXIT_OK, result
+    assert reason in result["left_out"][kind][key]
+    # The rest is there, and the workspace works.
+    code, result = run("diff", ws)
+    assert (code, result["changes"], result["push_refusal"]) == (EXIT_OK, [], None)
+    records = read_workspace(run.workspace)
+    assert sum(len(getattr(records, name)) for name in KINDS) >= 3
+
+
+@pytest.mark.parametrize("bad", ["\x00", "\x01", "\x7f"])
+def test_push_refuses_a_control_character_in_a_message_and_an_event(run: Run, bad: str) -> None:
+    ws = str(run.workspace)
+    run("pull", ws)
+    alarm = replace(SYNC_EVENT.actions[0], texts=(f"a{bad}",))
+    event = replace(SYNC_EVENT, name=f"b{bad}", actions=(alarm,))
+    run.edit(
+        tags=SYNC_TAGS,
+        messages=[replace(SYNC_MESSAGE, texts=("Two\nlines\there", f"c{bad}"))],
+        events=[event],
+    )
+    code, result = run("push", ws)
+    assert (code, result["error"]["code"], result["written"]) == (EXIT_REFUSED, "invalid", False)
+    words = f"is not valid. It has a control character (U+{ord(bad):04X}). Remove it."
+    assert result["error"]["details"] == [
+        f"Message {SYNC_MESSAGE.number}: String2 {words}",
+        f"Event {SYNC_EVENT.number}: EventName {words}",
+    ]
+    assert run.db.writes == []
+
+
+def test_push_refuses_a_control_character_but_pull_keeps_that_of_the_project(run: Run) -> None:
+    run.db.tables["Tag"].append(_tag(10040, 1, "Old\x7f", 0))
+    ws = str(run.workspace)
+    assert run("pull", ws)[0] == EXIT_OK
+    path = run.workspace / "tags.csv"
+    held = path.read_bytes()
+    assert b'"Old\x7f"' in held and run("diff", ws)[1]["changes"] == []
+    path.write_bytes(held + b'0,"<INTERNAL>","a\x00b","Discrete",1,0,"",0,0\r\n')
+    code, result = run("push", ws)
+    assert (code, result["error"]["code"], result["written"]) == (EXIT_REFUSED, "invalid", False)
+    assert result["error"]["details"] == [
+        "Tag 'a\\x00b': its name is not valid. It has a control character (U+0000). Remove it."
+    ]
 
 
 def test_screenshot_to_a_missing_folder_exits_1(run: Run, tmp_path: Path) -> None:

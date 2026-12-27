@@ -21,6 +21,7 @@ from pycmore.cli import (
 from pycmore.events import AlarmAction, Event, TagTrigger
 from pycmore.live import _undo
 from pycmore.live import _workspace as workspace
+from pycmore.live._jet import Param
 from pycmore.messages import Message
 from pycmore.tags import Device, Tag, TagDataType
 
@@ -552,7 +553,7 @@ def test_a_failed_step_in_cmore_and_a_failed_file_step_are_both_reported(
 def test_undo_writes_nothing_if_it_cannot_mark_the_files_as_edited(
     pushed: Pushed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(_undo, "_replace", denied)
+    monkeypatch.setattr(_undo, "replace_file", denied)
     pushed.db.writes.clear()
     code, result = again(pushed, "undo")
     assert (code, result["error"]["code"]) == (EXIT_REFUSED, "file"), result
@@ -582,6 +583,56 @@ def test_an_undo_that_wrote_nothing_leaves_the_snapshot(
     code, result = again(pushed, "undo")
     assert code == (EXIT_DATABASE if how == "rolled back" else EXIT_CMORE), result
     assert result["written"] is False and base.read_bytes() == snapshot
+
+
+@pytest.mark.parametrize("error", [OSError("no windows"), RuntimeError("a fault"), KeyError("x")])
+@pytest.mark.parametrize("step", ["read", "last check", "write"])
+@pytest.mark.parametrize("command", ["push", "undo"])
+def test_an_error_before_the_write_says_that_nothing_was_written(
+    pushed: Pushed, monkeypatch: pytest.MonkeyPatch, command: str, step: str, error: Exception
+) -> None:
+    files = [pushed.workspace / workspace.BASE_FILE, pushed.record]
+    before, tables = [path.read_bytes() for path in files], copy.deepcopy(pushed.db.tables)
+    checks = {"read": 1, "last check": 2 if command == "push" else 3, "write": 99}[step]
+    check, calls = cli._require_idle, []  # noqa: SLF001
+
+    def fail_at_the_check(*args: Any) -> None:
+        calls.append(args)
+        if len(calls) == checks:
+            raise error
+        check(*args)
+
+    monkeypatch.setattr(cli, "_require_idle", fail_at_the_check)
+    if step == "write":
+        # `JetDatabase` raises this for every error before its worker runs.
+        pushed.db.fail_write = str(error)
+    code, result = again(pushed, command)
+    assert code == (EXIT_DATABASE if step == "write" else EXIT_CMORE), result
+    assert result["error"]["code"] == ("write_failed" if step == "write" else "failed")
+    assert str(error) in result["error"]["message"] and result["written"] is False
+    assert without_ref(pushed.db.tables) == without_ref(tables)
+    assert [path.read_bytes() for path in files] == before
+
+
+def test_a_push_that_wrote_nothing_leaves_the_record_of_another_push(tmp_path: Path) -> None:
+    """The first push saves its record, the second one saves its own and writes, and then the first one fails."""
+    backup = tmp_path / "EA_.mdb"
+    backup.write_bytes(b"")
+    number, value = {"MsgID": Param("SmallInt", 1)}, {"MsgID": Param("SmallInt", 1)}
+    rows = [_undo.RowWrite("Message", "insert", number, value)]
+    path = tmp_path / _undo.RECORD_FILE
+    first = _undo.save_record(tmp_path, "plant.cmpv", "first", backup, rows)
+    old = _undo.read_record(tmp_path)
+    second = _undo.save_record(tmp_path, "plant.cmpv", "second", backup, rows)
+    kept = path.read_bytes()
+    first()
+    # An undo of the first push does not delete the second one either.
+    _undo.delete_record(tmp_path, old)
+    assert path.read_bytes() == kept
+    second()
+    assert _undo.read_record(tmp_path) == old
+    _undo.delete_record(tmp_path, old)
+    assert not path.exists()
 
 
 # ---------------------------------------------------------------------------- Ctrl+C
@@ -818,7 +869,7 @@ def test_push_refuses_if_it_cannot_write_the_record(
 
     run("pull", str(run.workspace))
     run.edit(tags=SYNC_TAGS[:1])
-    monkeypatch.setattr(_undo, "_replace", fail)
+    monkeypatch.setattr(_undo, "replace_file", fail)
     code, result = run("push", str(run.workspace))
     assert (code, result["error"]["code"]) == (EXIT_REFUSED, "record")
     assert result["written"] is False and run.db.writes == []

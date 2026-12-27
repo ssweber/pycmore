@@ -684,6 +684,23 @@ def test_the_largest_tag_number_leaves_out_the_system_tags() -> None:
         assert [name for name, row in project.tag_rows.items() if row.system] == ["SYS"]
 
 
+@pytest.mark.parametrize("editor", EDITORS.values(), ids=EDITORS)
+def test_push_numbers_the_first_tag_of_a_project(tmp_path: Path, editor: Editor) -> None:
+    """tests/test_first_tag_live.py compares this number with the one of the program's import."""
+
+    number = 656 if editor == CM5 else editor.user_tag_ids.stop
+    program = Program(tmp_path, editor)
+    program.db.tables["Tag"] = [_tag(number, 1, "SYS", 0)]
+    assert program("pull", "DIR")[0] == EXIT_OK
+    (program.workspace / "tags.csv").write_bytes(
+        format_tags_csv([Tag("FIRST", "Discrete"), Tag("SECOND", "Discrete")]).encode("cp1252")
+    )
+    code, text = program.run("push", "DIR")
+    assert code == EXIT_OK, text
+    numbers = {row["TagName"]: row["TagID"] for row in program.db.tables["Tag"]}
+    assert (numbers["FIRST"], numbers["SECOND"]) == (*editor.user_tag_ids[:2],)
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="needs the Jet driver of Windows")
 def test_an_ea9_database_gives_what_the_editor_exports(tmp_path: Path) -> None:
     """The EA9 editor 6.80 exported the files of EA9_FILES from this project."""

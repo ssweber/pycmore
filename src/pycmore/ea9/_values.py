@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Mapping, Sequence
 from enum import Enum, IntEnum
 from typing import Any
 
 from .. import _common
-from .._common import word_list
+from .._common import character_problem, word_list
 from ..tags import Tag
 
 __all__ = ["character_problem", "cut", "is_whole", "plain", "plain_keys", "shown", "word_list"]
@@ -34,22 +33,6 @@ def shown(value: object) -> str:
 def cut(text: str, most: int = 40) -> str:
     """Return *text*, or only its first *most* characters if it would fill an error message."""
     return text if len(text) <= most else text[:most] + "..."
-
-
-# The ASCII control characters and halves of surrogate pairs. A tab, a line feed and a carriage
-# return are allowed.
-_UNWRITABLE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]")
-
-
-def character_problem(text: str) -> str | None:
-    """Return why *text* cannot be written because of one of its characters, or None."""
-    found = _UNWRITABLE.search(text)
-    if found is None:
-        return None
-    code = ord(found[0])
-    if code >= 0xD800:
-        return f"It has half of a surrogate pair (U+{code:04X}), which is not a character."
-    return f"It has a control character (U+{code:04X}). Remove it."
 
 
 def plain(value: Any) -> Any:

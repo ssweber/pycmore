@@ -3,10 +3,23 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from pycmore import Color, _xls
+from pycmore import (
+    AlarmAction,
+    Color,
+    Event,
+    LanguageKey,
+    LanguageRow,
+    MessageBoxAction,
+    TagTrigger,
+    _xls,
+    format_events_all_xls,
+    format_events_xls,
+    format_language_xls,
+)
 from pycmore.messages import (
     Message,
     _rows,
@@ -278,3 +291,40 @@ def test_writer_refuses_messages_that_the_reader_would_take_for_ea9(tmp_path: Pa
     assert read_messages_xls(out)[1] == hidden
     write_messages_xls(out, [hidden], check_limits=False)
     assert read_messages_xls(out)[1].text_color == ea9_tables.YELLOW
+
+
+@pytest.mark.parametrize("bad", ["\0", "\x0c", "\x7f", "\ud800"])
+@pytest.mark.parametrize(
+    ("write", "record", "words"),
+    [
+        (format_messages_xls, lambda text: Message(3, ("", text)), "Message 3: String2"),
+        (
+            format_events_xls,
+            lambda text: Event(4, "E", TagTrigger("T"), [AlarmAction(("a", text))]),
+            "Event 4: Text2",
+        ),
+        (format_events_xls, lambda text: Event(4, text, TagTrigger("T")), "Event 4: EventName"),
+        (format_events_xls, lambda text: Event(4, "E", TagTrigger(text)), "Event 4: TagName"),
+        (format_events_all_xls, lambda text: Event(4, text, TagTrigger("T")), "Event 4: EventName"),
+        (
+            format_events_all_xls,
+            lambda text: Event(
+                4, "E", TagTrigger("T"), [AlarmAction(), MessageBoxAction(texts=(text,))]
+            ),
+            "Event 4: Text1",
+        ),
+        (
+            format_language_xls,
+            lambda text: LanguageRow(LanguageKey("<Message>", "3", "String"), (text,)),
+            ": Language1",
+        ),
+    ],
+)
+def test_each_writer_of_texts_refuses_a_control_character(
+    write: Any, record: Any, words: str, bad: str
+) -> None:
+    for check_limits in (True, False):
+        with pytest.raises(ValueError, match="is not valid. It has ") as error:
+            write([record(f"a{bad}")], check_limits=check_limits)
+        assert words in str(error.value)
+    assert write([record("a\tb\nc")])

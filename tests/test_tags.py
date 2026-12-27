@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, fields, replace
 from pathlib import Path
 
@@ -268,6 +269,27 @@ def test_format_rejects_a_line_break(text: str) -> None:
         format_tags_csv([Tag(text, "Discrete")])
     with pytest.raises(ValueError, match="line break"):
         format_tags_csv([Tag("T", "Discrete", text, Device("click"))])
+
+
+@pytest.mark.parametrize("bad", ["\0", "\x08", "\x1b", "\x7f"])
+@pytest.mark.parametrize("check_limits", [True, False])
+def test_the_writers_refuse_a_control_character(
+    tmp_path: Path, bad: str, check_limits: bool
+) -> None:
+    text = f"a{bad}b"
+    path = tmp_path / "tags.csv"
+    for tag, what in (
+        (Tag(text, "Discrete"), "its name"),
+        (Tag("Tag", "Discrete", text, Device("click")), "its address"),
+        (Tag("Tag", "Discrete", "C1", Device(111, text)), "the name of its PLC"),
+    ):
+        words = f"{what} is not valid. It has a control character (U+{ord(bad):04X}). Remove it."
+        with pytest.raises(ValueError, match=re.escape(words)) as error:
+            format_tags_csv([tag], check_limits=check_limits)
+        assert str(error.value).startswith(f"Tag {tag.tag_name!r}: ")
+        with pytest.raises(ValueError, match=re.escape(words)):
+            write_tags_csv(path, [tag], check_limits=check_limits)
+    assert not path.exists()
 
 
 def test_replace_keeps_the_project_of_a_tag_and_asdict_leaves_it_out() -> None:

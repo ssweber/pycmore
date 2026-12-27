@@ -139,13 +139,14 @@ In C-more Micro, the rules below hold, with these differences:
 - It works on one EA-PGM 9.03, EA-PGM 6.80 or EA1-PGM 4.51 (file version) that shows its main window on the user's desktop. If several of these programs are open, it chooses the one that the workspace came from. If there is none, or more than one and neither `--hwnd` nor `--pid` picks one, it refuses and lists them. If only another program is open, it refuses too. A program with no main window there, such as the runner's, does not count. If an EA-PGM with a window there does not answer, `push` refuses, unless `--hwnd` or `--pid` picks another one.
 - It refuses while C-more is busy: a window of EA-PGM other than the main window, a disabled main window, an `EA_.ldb` file, or a process that holds `EA_.mdb` open. An EA-PGM that does not answer counts as busy. It checks before it reads the project, again before the write, and again before the OK step.
 - It refuses if the project changed since the pull. The write's transaction reads the tables again first, and rolls back if any row changed since `push` read them.
+- It refuses if a `pull` replaced the files of the workspace since `push` read them. It checks this once, before the write. If a `pull` replaces them after that check, `push` leaves the files and `.pycmore/base.json` as the `pull` wrote them, and warns.
 - It checks every record that it adds or changes before it writes. If one of them is not valid, it writes nothing.
 - Before it changes a data type, it presses OK in the Tag Name Database, so that C-more counts the uses of the tags again. Then it reads the project again, and refuses if the project uses the tag. C-more does not count when the user imports a screen, so an older count can be too low.
 - It copies `EA_.mdb` before the write, to the workspace or to `--backup-dir`. The backup never goes into C-more's working folder.
 - It adds and updates records in one transaction, by key, with the rows that C-more's own import writes. It never deletes. Only `undo` does.
 - It writes only events with a tag trigger and one Alarm action.
 - It reads every changed record back and compares it with the input.
-- Any failure after the write, or a write whose result it cannot tell, ends with exit 4 and names the backup.
+- Any failure after the write, or a write whose result it cannot tell, ends with exit 4 and names the backup. Any error before the write says that nothing was written, and leaves `.pycmore` as it was except for the backup.
 - It sends one `WM_COMMAND`, the Tag Name Database (40396), and in C-more Micro also Project Option (40438). It presses only the OK button of a dialog that appeared after the command. It checks the button through MSAA first, presses it through MSAA's default action, and never sets the foreground window. Any window that it does not expect stops it.
 - It never saves the project. Sam saves in C-more.
 

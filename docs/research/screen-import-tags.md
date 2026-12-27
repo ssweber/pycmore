@@ -106,6 +106,8 @@ from the EA9 editor. Its `DEV001` has the protocol 100, so it is not a CLICK.
 
 On December 26, 2026, the same tags went into C-more 9.03, the EA9 editor 6.80 and C-more Micro 4.51. pycmore wrote a project and a file of screens for each program, and `spike/eap9/import_values.py` then changed the rows of the tags in both. For C-more 9.03, `convert_ea9` converted the project and the file. Each tag had one object, and the count of uses after OK in the Tag Name Database shows which tag the object uses. Each project also had a second PLC with the number 3 and the protocol 212.
 
+On 2026-12-27, C-more 9.03 converted `fields.eap9`, a project of `write_ea9` and three sample projects of the EA9 editor, and in all five every tag of the user got a number from 10001 on, while the lower numbers, up to 1997, had only system tags.
+
 The import used the tag of the project if both had the same value here, and added `NAME(1)` if one of these differed:
 
 | What differs | 9.03 | EA9 | Micro |

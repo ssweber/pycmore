@@ -30,6 +30,7 @@ from ._common import (
     BYTE_ORDER_MARKS,
     OPT_OUT,
     check_bool,
+    check_characters,
     check_int,
     check_length,
     check_str,
@@ -782,6 +783,15 @@ def _check_limits(tag: Tag) -> None:
         raise ValueError(f"{owner}: {why}. {OPT_OUT}")
 
 
+def _check_characters(tag: Tag) -> None:
+    texts = {
+        "its name": tag.tag_name,
+        "its address": tag.address,
+        "the name of its PLC": device_name(tag),
+    }
+    check_characters(f"Tag {tag.tag_name!r}", texts.items())
+
+
 def _format(tags: dict[str, Tag], check_limits: bool) -> str:
     lines = ['"' + '","'.join(TAG_COLUMNS) + '"\r\n']
     for tag in tags.values():
@@ -810,6 +820,8 @@ def _checked(tags: Mapping[str, Tag] | Iterable[Tag], check_limits: bool) -> dic
     Without *check_limits*, a PLC can have any name. But the tags of two machines never get into one file.
     """
     found = _unique_tags(tags) if check_limits else _by_name(tags)
+    for tag in found.values():
+        _check_characters(tag)
     if problem := two_projects(projects_of(found.values())):
         raise ValueError(problem)
     if problems := compare_plcs(found.values())[0]:
@@ -821,17 +833,22 @@ def _checked(tags: Mapping[str, Tag] | Iterable[Tag], check_limits: bool) -> dic
 
 
 def project_csv(tags: Iterable[Tag]) -> str:
-    """Return the text of the tag CSV for all tags of one project, with the names that its PLCs have."""
+    """Return the text of the tag CSV for all tags of one project, with the names that its PLCs have.
+
+    A control character stays, because the project can have it. `tag_text_problem` refuses it in a tag that is
+    added or changed.
+    """
     return _format(_by_name(tags), False)
 
 
 def tag_text_problem(tag: Tag) -> str | None:
     """Return why the tag CSV cannot have the texts or the length of *tag*, or None.
 
-    This does not judge the name of its PLC, because the project can have that PLC.
+    This does not say whether C-more allows the name of its PLC, because the project can have that PLC.
     """
     try:
         _format({tag.tag_name: tag}, True)
+        _check_characters(tag)
     except ValueError as err:
         return str(err)
     return None
@@ -857,8 +874,8 @@ def format_tags_csv(tags: Mapping[str, Tag] | Iterable[Tag], *, check_limits: bo
 
     Raises:
         TypeError: An item is not a `Tag`.
-        ValueError: Two tags share a name, a tag has a character that cp1252 does not have,
-            a text cell holds a line break, or a tag is past a limit that *check_limits*
+        ValueError: Two tags share a name, a tag has a control character or one that cp1252 does not
+            have, a text cell holds a line break, or a tag is past a limit that *check_limits*
             checks. The message names the tag.
     """
     return _format(_checked(tags, check_limits), check_limits)
@@ -968,8 +985,8 @@ def read_tags_csv(path: str | Path) -> dict[str, Tag]:
     double a quote inside a tag name. This function reads such a name as it is in the project, if
     no other program has saved the file.
 
-    The CSV does not say which project a tag is from. So pycmore cannot refuse the tags of two projects in one file.
-    If both have a PLC with one name, a button for one machine can run the other.
+    The CSV does not say which PLC a tag is from, only the name of the PLC. So do not merge the files of two machines
+    whose PLCs have the same name. pycmore cannot refuse them, and a button for one machine can then run the other.
 
     Raises:
         ValueError: If the file starts with a byte-order mark, the file is not cp1252 text,

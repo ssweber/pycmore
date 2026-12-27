@@ -22,6 +22,7 @@ from ._common import (
     MARKER,
     OPT_OUT,
     check_bool,
+    check_characters,
     check_int,
     check_length,
     check_str,
@@ -104,7 +105,7 @@ class Message:
 
 
 def _message_row(message: Message) -> list[Cell]:
-    return [
+    row: list[Cell] = [
         message.number,
         message.text_color.to_cmore(),
         message.text_blink,
@@ -117,6 +118,8 @@ def _message_row(message: Message) -> list[Cell]:
         message.sound_repeat,
         *message.texts,
     ]
+    check_characters(f"Message {message.number}", zip(_HEADER, row, strict=True))
+    return row
 
 
 def _marker_row() -> list[Cell]:
@@ -232,7 +235,7 @@ def format_messages_xls(
     Raises:
         TypeError: An item is not a `Message`.
         ValueError: Two messages share a number, a message is past a limit that
-            *check_limits* checks, or the rows do not fit in an `.xls` file (cell length, row
+            *check_limits* checks, a text has a control character, or the rows do not fit in an `.xls` file (cell length, row
             count, file size). A limit's message names the message.
     """
     return build_xls(SHEET, _rows(_for_file(messages, check_limits).values()))

@@ -37,6 +37,7 @@ from ._common import (
     LANGUAGE_COUNT,
     MARKER,
     check_bool,
+    check_characters,
     check_int,
     check_length,
     unique_records,
@@ -261,7 +262,9 @@ def _rows(rows: Iterable[LanguageRow]) -> list[list[str]]:
     for number, row in enumerate(rows, 1):
         k = row.key
         key4 = f"{number:0{_KEY4_WIDTH}d}" + ("" if k.index is None else f"|{k.index}")
-        out.append([k.screen, k.name, k.property, *row.texts, key4])
+        cells = [k.screen, k.name, k.property, *row.texts, key4]
+        check_characters(str(k), zip(_HEADER, cells, strict=True))
+        out.append(cells)
     return out
 
 
@@ -294,7 +297,7 @@ def format_language_xls(
         TypeError: An item is not a `LanguageRow`.
         ValueError: Two rows share a key, the Language1 of a screen object's row is empty and
             neither `was_empty` nor *allow_empty_object_text* is true, a text is past a limit
-            that *check_limits* checks, or the rows do not fit in an `.xls` file (cell length, row
+            that *check_limits* checks, a text has a control character, or the rows do not fit in an `.xls` file (cell length, row
             count, file size).
     """
     unique = _checked_rows(rows, allow_empty_object_text, check_limits)

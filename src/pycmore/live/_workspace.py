@@ -381,7 +381,38 @@ def write_base(folder: Path, project_name: str, project: Project, files: dict[st
         },
         "used_tags": [n for n, row in project.tag_rows.items() if row.ref or n in triggers],
     }
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    replace_file(path, json_bytes(data))
+
+
+def json_bytes(data: object) -> bytes:
+    """Return *data* as JSON for a file in `.pycmore`. A character that UTF-8 cannot hold, half of a surrogate pair,
+    becomes its number, such as `\\ud800`."""
+    text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    return re.sub("[\ud800-\udfff]", lambda m: f"\\u{ord(m[0]):04x}", text).encode("utf-8")
+
+
+def replace_file(path: Path, data: bytes) -> None:
+    """Write *data* to *path*, so that a crash leaves either the old file or the new one."""
+    partial = path.with_name(f"{path.name}.writing-{os.getpid()}")
+    try:
+        partial.write_bytes(data)
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def is_base(folder: Path, base: Base) -> bool:
+    """Return whether the snapshot of the workspace *folder* is still *base*.
+
+    Raises:
+        WorkspaceError: The snapshot is there, but Windows does not let pycmore read it.
+    """
+    try:
+        return read_base(folder) == base
+    except WorkspaceError as err:
+        if isinstance(err.__cause__, OSError):
+            raise
+        return False
 
 
 def edited_files(folder: Path) -> list[str]:
@@ -424,7 +455,7 @@ def replace_files(
 ) -> None:
     """Write *contents*, the bytes of each file by name, to the workspace *folder*.
 
-    If one file cannot be replaced, put back the ones that were. *read* holds the hash of each file
+    If one file cannot be replaced, put back the ones that were, unless another program has written them since. *read* holds the hash of each file
     when the caller read it, as `file_hashes` returns it. Files that are not in *read* are not
     compared.
 
@@ -457,6 +488,8 @@ def replace_files(
             for name in replaced:
                 old = staging / f"{name}.old"
                 try:
+                    if (folder / name).read_bytes() != contents[name]:
+                        continue  # Another program has written the file since.
                     if old.exists():
                         os.replace(old, folder / name)
                     else:

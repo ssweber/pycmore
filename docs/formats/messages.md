@@ -127,6 +127,7 @@ Another test imported messages into a CM5-T7W project only. C-more refused these
 `format_messages_xls` and `write_messages_xls` raise `ValueError` for a text of more than
 200 characters in any of String1 to String9, and for a number, a text size or a sound repeat
 count that C-more refuses. Nothing is written. Pass `check_limits=False` to write the message anyway.
+The writers always refuse a control character, such as a zero byte. A text can have a tab and a line break.
 
 C-more counts a text after it expands each embedded value. The writers cannot know the length
 of the expanded value, so they count only the text outside each complete `<!<` ... `!>`. An

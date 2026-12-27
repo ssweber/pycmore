@@ -42,7 +42,7 @@ from ._project import (
     update,
     with_every_table,
 )
-from ._workspace import BASE_FILE, pulled_hashes
+from ._workspace import BASE_FILE, json_bytes, pulled_hashes, replace_file
 
 RECORD_FILE = Path(".pycmore") / "last_push.json"
 FORMAT_VERSION = 1
@@ -120,8 +120,8 @@ def save_record(
 ) -> Callable[[], None]:
     """Write the record of a push that is about to start to the workspace *folder*.
 
-    Return a function that puts back the record from before. The caller calls it if the push
-    wrote nothing, so that the push before it can still be undone.
+    Return a function that puts back the record from before, unless another push has written its own
+    since. The caller calls it if the push wrote nothing, so that the push before it can still be undone.
     """
     path = folder / RECORD_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -147,25 +147,25 @@ def save_record(
             for row in rows
         ],
     }
-    _replace(path, (json.dumps(data, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+    return _swap(path, json_bytes(data), earlier)
+
+
+def _swap(path: Path, new: bytes, earlier: bytes | None) -> Callable[[], None]:
+    """Write *new* to *path*, and return a function that puts *earlier* back, or no file for None.
+
+    That function leaves the file alone if another command has written it since.
+    """
+    replace_file(path, new)
 
     def put_back() -> None:
+        if path.read_bytes() != new:
+            return
         if earlier is None:
-            path.unlink(missing_ok=True)
+            path.unlink()
         else:
-            _replace(path, earlier)
+            replace_file(path, earlier)
 
     return put_back
-
-
-def _replace(path: Path, data: bytes) -> None:
-    """Write *data* to *path*, so that a crash leaves either the old file or the new one."""
-    partial = path.with_name(f"{path.name}.writing-{os.getpid()}")
-    try:
-        partial.write_bytes(data)
-        os.replace(partial, path)
-    finally:
-        partial.unlink(missing_ok=True)
 
 
 def read_record(folder: Path) -> PushRecord:
@@ -213,19 +213,17 @@ def count_files_as_edited(folder: Path, project: Project) -> Callable[[], None]:
     earlier = path.read_bytes()
     data = json.loads(earlier.decode("utf-8"))
     data["files"] = pulled_hashes(project)
-    marked = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    _replace(path, marked)
-
-    def put_back() -> None:
-        if path.read_bytes() == marked:
-            _replace(path, earlier)
-
-    return put_back
+    return _swap(path, json_bytes(data), earlier)
 
 
-def delete_record(folder: Path) -> None:
-    """Delete the record of the last push, so that a second undo refuses."""
-    (folder / RECORD_FILE).unlink(missing_ok=True)
+def delete_record(folder: Path, record: PushRecord) -> None:
+    """Delete *record*, so that a second undo refuses. Leave the record of a push that came after it."""
+    try:
+        last = read_record(folder)
+    except UndoError:
+        return
+    if last == record:
+        (folder / RECORD_FILE).unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------- the state

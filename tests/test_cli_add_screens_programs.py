@@ -462,8 +462,8 @@ def test_a_name_with_small_letters_in_a_micro_project(tmp_path: Path) -> None:
     ("editor", "name", "parts"),
     [
         (MICRO, "pumps.eap9", ["is for C-more Micro", "write_micro('pumps.mgp', ...)"]),
-        (EA9, "pumps.mgp", ["is for C-more EA9", "write_ea9('pumps.eap9', ...)", "move_screens"]),
-        (CM5, "pumps.mgp", ["is for C-more,", "write_ea9('pumps.eap9', ...)", "move_screens"]),
+        (EA9, "pumps.mgp", ["is for C-more EA9", "write_ea9('pumps.eap9', ...)", "write-script"]),
+        (CM5, "pumps.mgp", ["is for C-more,", "write_ea9('pumps.eap9', ...)", "write-script"]),
         (CM5, "pumps.cmpv", ["the .eap9 file that write_ea9 wrote", "Run pycmore add-screens"]),
         (EA9, "pumps.cmpv", ["cannot import a .cmpv file", "Run pycmore add-screens"]),
     ],

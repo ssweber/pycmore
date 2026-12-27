@@ -45,7 +45,6 @@ from ..live._project import (
     DeviceRow,
     devices_from_table,
     insert_tag,
-    row_problems,
     stored_tags,
 )
 from ..tags import CLICK_PROTOCOL, Tag, _unique_tags, device_name, same_row
@@ -397,10 +396,6 @@ def _tag_problems(
     folded: dict[str, str] = {}
     for name in tags:
         owner = f"Tag {name!r}"
-        # A tag name can have a control character that is in cp1252, such as a zero. `plan_file` refuses a line
-        # break and a character that is not in cp1252.
-        if (problem := character_problem(name)) and not row_problems(tags[name]):
-            yield f"{owner}: its name is not valid. {problem}"
         if taken := system.get(name.casefold()):
             yield f"{owner}: {taken!r} is a system tag. Rename the tag."
         if uses.get(name, 0) > MAX_SMALL_INT:

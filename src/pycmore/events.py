@@ -33,6 +33,7 @@ from ._common import (
     MARKER,
     OPT_OUT,
     check_bool,
+    check_characters,
     check_int,
     check_length,
     check_str,
@@ -1063,6 +1064,7 @@ def _event_row(event: Event) -> list[str]:
         _flag(alarm.text_blink),
         _flag(alarm.back_blink),
     ]
+    check_characters(f"Event {event.number}", zip(COLUMNS, row, strict=True))
     return row
 
 
@@ -1108,7 +1110,7 @@ def format_events_xls(
 
     Raises:
         TypeError: An item is not an `Event`.
-        ValueError: Two events share a number, a value is past a limit, an event has a
+        ValueError: Two events share a number, a value is past a limit, a text has a control character, an event has a
             trigger other than a `TagTrigger` or actions other than one `AlarmAction`,
             or the rows do not fit in an `.xls` file (cell length, row count, file size).
     """
@@ -1560,12 +1562,21 @@ _STEP = re.compile(r"(\d+)-(\d\d)")
 
 
 def _all_event_rows(event: Event) -> list[list[str]]:
+    owner = f"Event {event.number}"
+    check_characters(owner, [("EventName", event.name)])
+
+    def cells(record: object) -> list[str]:
+        layout = _BY_KIND[type(record)]
+        found = layout.cells(record)
+        check_characters(owner, zip(layout.columns, found[layout.first - 1 :], strict=False))
+        return found
+
     layout = _BY_KIND[type(event.trigger)]
-    rows = [[f"{event.number}-00", layout.event_type, event.name] + layout.cells(event.trigger)]
+    rows = [[f"{event.number}-00", layout.event_type, event.name] + cells(event.trigger)]
     for step, action in enumerate(event.actions, 1):
         layout = _BY_KIND[type(action)]
         lead = [f"{event.number}-{step:02}", layout.event_type, _flag(action.enabled)]
-        rows.append(lead + layout.cells(action))
+        rows.append(lead + cells(action))
     return rows
 
 
@@ -1603,7 +1614,7 @@ def format_events_all_xls(
 
     Raises:
         TypeError: An item is not an `Event`.
-        ValueError: Two events share a number, a value is past a limit, or the rows do
+        ValueError: Two events share a number, a value is past a limit, a text has a control character, or the rows do
             not fit in an `.xls` file (cell length, row count, file size).
     """
     return build_xls(SHEET, _all_rows(_for_file(events, check_limits, simple=False).values()))
