@@ -228,8 +228,8 @@ def nickname_tags(
     if device.kind not in CLICK_KINDS:
         raise ValueError(
             f"read_nicknames works only for a CLICK, and {device} is another PLC. For a Productivity, use "
-            'read_tags("line_Basic.csv"). For the others, take the tags from your project, with '
-            'read_tags_csv("plant/tags.csv").'
+            'read_tags("line_Basic.csv"), and for a Do-more read_tags("line.csv"). For the others, take the tags '
+            'from your project, with read_tags_csv("plant/tags.csv").'
         )
     if not isinstance(prefix, str):
         raise TypeError(f"prefix is {prefix!r}. Pass a string, such as 'LINE1_'.")

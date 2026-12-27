@@ -13,7 +13,7 @@
 
 ## Layout
 
-- `src/pycmore/`: one module per C-more file format (`tags.py`, `events.py`, `messages.py`, `language.py`), plus shared helpers (`_xls.py`, `_common.py`, `colors.py`) the addresses and tag files of the CLICK (`_clicks.py`) and the Productivity (`_productivity.py`), the addresses of other PLCs (`_plcs.py`), and the choice between them (`_addresses.py`).
+- `src/pycmore/`: one module per C-more file format (`tags.py`, `events.py`, `messages.py`, `language.py`), plus shared helpers (`_xls.py`, `_common.py`, `colors.py`), the addresses and tag files of the CLICK (`_clicks.py`) and the Productivity (`_productivity.py`), the tag file of the Do-more (`_domore.py`), the addresses of the Do-more and of other PLCs (`_plcs.py`), and the choice between them (`_addresses.py`).
 - `src/pycmore/cli.py` and `src/pycmore/live/`: the `pycmore` command, which reads and changes the project that is open in C-more. [docs/guides/command.md](docs/guides/command.md) describes it.
 - `src/pycmore/ea9/`: a private package that reads and writes the project files (`.eap9`) of the C-more EA9 editor. It writes only the layout of version 6.52.
   - **Object types:** `kinds/` has one module for each family of object types, with everything that is special about a type: its dataclass, its settings, its look, its checks and its function, such as `button`. [docs/research/adding-an-object.md](docs/research/adding-an-object.md) has all the steps to add a type, and the docstring of `kinds/__init__.py` has those for the code. The other modules must not name a type to treat it in a special way.

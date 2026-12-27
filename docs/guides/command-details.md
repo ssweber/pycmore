@@ -291,14 +291,14 @@ It also refuses these tags, because nobody has tested what C-more does with them
 
 ### The PLC of a tag
 
-The rule is the same for a CLICK, for a Productivity and for every other PLC. A PLC of the file is the PLC of your project with the same name, if these are the same too:
+The rule is the same for every kind of PLC. A PLC of the file is the PLC of your project with the same name, if these are the same too:
 
 - The number and the driver. A CLICK on Ethernet and one on the serial port have two drivers.
 - Each part of the address that both the file and the project have. On Ethernet, these are the IP address, the port of the PLC and the station. On the serial port, these are the port of the panel and the station.
 
 **An import keeps the address of the project.** If the file has another address, your screens would run another machine than the one in your code. The file has the address that you type in your code, also if you pass `workspace`. If you type none, it has the address of the `workspace`.
 
-The file has station 1, the serial port 1 and the PLC port 502 also if nobody typed them. If your project has another value there, you get a note, and C-more keeps that value.
+The file has station 1, the serial port 1 and the PLC port 502 also if nobody typed them. For a Do-more, these are station 0 and the PLC port 28784. If your project has another value there, you get a note, and C-more keeps that value.
 
 If another PLC of your project has the address of the file, `add-screens` refuses the tags. The name says one machine and the address says another one. The message names both.
 
@@ -314,7 +314,7 @@ It prints a note, and does not refuse, in these cases:
 
 - Another tag has the address of a tag that it adds.
 - The file has an IP address for the PLC, and your project has none for it. C-more keeps the PLC as it is in the project.
-- The file has station 1, the serial port 1 or the PLC port 502, and the project has another value. C-more keeps the value of the project.
+- The file has station 1, the serial port 1 or the PLC port 502, or for a Do-more station 0 or the PLC port 28784, and the project has another value. C-more keeps the value of the project.
 - The added tags go to a PLC that has no other tags, and another PLC of that kind has some.
 - The project has a tag such as `Pump1_Cmd(1)`. An earlier import may have added it.
 - The project has no device with the name of the PLC in the file. The import adds a PLC with that name, also if the file has only internal tags. The screens do not use it. If you pass `workspace`, this does not happen.

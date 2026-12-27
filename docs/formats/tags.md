@@ -61,12 +61,12 @@ C-more reads an imported CSV through Jet's text driver, which guesses the type o
 The round trips of issue #16 showed these limits on both CM5-T4W and CM5-T7W projects. C-more refused a tag past a limit with a row in its import log, and it imported the other tags of the file.
 
 - A tag name holds up to 128 characters. A longer name gets "Error GUI-180 : Tag Name has more than 128 characters."
-- An `Ascii_String` tag of a CLICK, and an internal one, holds an even number of characters from 2 to 128. The log says "No. of characters must be between 2 and 128." or "No. of characters must be an even number." A Productivity has [other limits](#tags-of-a-productivity).
+- An `Ascii_String` tag of a CLICK or a Do-more, and an internal one, holds an even number of characters from 2 to 128. The log says "No. of characters must be between 2 and 128." or "No. of characters must be an even number." A Productivity has [other limits](#tags-of-a-productivity).
 - C-more imported a PLC tag with `Retentive` 1 and exported it with `Retentive` 1. The Tag Add dialog offers Retentive only for an internal tag.
 
 In one other test, C-more's import dropped the address of an internal tag. It imported an internal tag with the address `C10`, wrote no line in the import log, and exported the tag with an empty address.
 
-`format_tags_csv` and `write_tags_csv` raise `ValueError` for a tag past the name limit or the `Ascii_String` limit, and nothing is written. They also refuse two tags with one name, and a CLICK or a Productivity whose name is not 1 to 8 letters, digits or `_`. Pass `check_limits=False` to write a tag past a limit, or a PLC with another name, anyway. They always refuse two PLCs with one name and the tags of two old projects, because a button for one machine could then run the other. `Tag` itself refuses an address without a `device`, because no file that C-more wrote holds such a tag. The writers do not check `Retentive`. `format_tags_csv` also raises `ValueError` for a character that cp1252 does not have and for a line break in a text cell, because no C-more file holds one. Which characters outside cp1252 C-more replaces is not known.
+`format_tags_csv` and `write_tags_csv` raise `ValueError` for a tag past the name limit or the `Ascii_String` limit, and nothing is written. They also refuse two tags with one name, and a CLICK, a Productivity or a Do-more whose name is not 1 to 8 letters, digits or `_`. Pass `check_limits=False` to write a tag past a limit, or a PLC with another name, anyway. They always refuse two PLCs with one name and the tags of two old projects, because a button for one machine could then run the other. `Tag` itself refuses an address without a `device`, because no file that C-more wrote holds such a tag. The writers do not check `Retentive`. `format_tags_csv` also raises `ValueError` for a character that cp1252 does not have and for a line break in a text cell, because no C-more file holds one. Which characters outside cp1252 C-more replaces is not known.
 
 ## Tags of a Productivity
 
@@ -132,6 +132,59 @@ The Productivity Suite writes `<project>_Basic.csv` next to the project at each 
 - The Suite adds more than 100 tags of the types `SBR`, `SBRW`, `SWR`, `SWRW` and `SSTR`. C-more imports them. `Device.read_tags` leaves them out unless you pass `system_tags=True`.
 - C-more makes an internal tag of a row whose address it refuses. `Device.read_tags` leaves the row out, and one warning lists the line, the name and the address of each such row.
 - We do not know how the Suite writes an element with two indexes. C-more drops a row with `AR2F32-000005(1,2)` without quotes, and gives no message. `Device.read_tags` reads it as `AR2F32-000005(1)(2)`.
+
+## Tags of a Do-more
+
+Do-more Designer programs a Do-more and a BRX, and C-more has the same driver for both. `ProtocolID` is 2510 for the driver "Do-more Ethernet (Built-in memory only)". pycmore makes tags only for this driver. The memory types are those of the dialog "Tag Name - Add" of C-more 9.03:
+
+| Memory | Data type | Also offered | Bits | Read-only |
+| --- | --- | --- | --- | --- |
+| `X`, `Y`, `C`, `ST`, `DLX`, `DLY`, `DLC`, `MI`, `MC` | `Discrete` | | | |
+| `V`, `DLV` | `Unsigned_int_16` | `Signed_int_16`, `BCD_int_16` | 0 to 15 | |
+| `PL` | `Unsigned_int_16` | | 0 to 15 | |
+| `N`, `MIR`, `MHR` | `Signed_int_16` | `Unsigned_int_16`, `BCD_int_16` | 0 to 15 | |
+| `WX`, `WY` | `Signed_int_16` | `Unsigned_int_16`, `BCD_int_16` | | |
+| `D` | `Signed_int_32` | `Unsigned_int_32`, `BCD_int_32` | 0 to 31 | |
+| `DST` | `Signed_int_32` | | | |
+| `R` | `Floating_PT_32` | | | |
+| `T0.Acc`, `CT0.Acc` | `Signed_int_32` | | | |
+| `T0.Done`, `T0.Zero`, `T0.Timing`, `T0.Reset` | `Discrete` | | | Yes |
+| `CT0.Done`, `CT0.Zero`, `CT0.Reset`, `CT0.DnDone` | `Discrete` | | | Yes |
+| `UDT0.Date`, `UDT0.Time` | `Signed_int_32` | | | |
+| `UDT0.Year`, `.Month`, `.Day`, `.DayOfWeek`, `.Hour`, `.Minutes`, `.Second` | `Unsigned_int_16` | | | |
+| `SDT0`, with the parts of `UDT0` | As `UDT0` | | | Yes |
+| `SS` | `Ascii_String`, 64 characters | | | |
+| `SL` | `Ascii_String`, 128 characters | | | |
+| `LastMSG`, `LastERR` | `Ascii_String`, 128 characters | | | Yes |
+
+- **Data type:** the one in the export of Do-more Designer. `Device.tag` gives it to a tag if you pass none.
+- **Read-only:** the help of C-more says so. For the parts of a timer and a counter, the export of Designer says it too.
+- **Numbers:** those of `DLX`, `DLY`, `DLC` and `DLV` are octal. pycmore does not check an address against the size of the memory, because you can change that in Designer.
+- **A string** has an even number of characters from 2 to 128, and at most 40 in C-more Micro.
+
+### The file of Do-more Designer
+
+Designer writes the file with File > Export > C-more Tags. C-more 9.03 and the EA9 editor import it with the CSV Format "Do-more", and C-more Micro recognizes it. `tests/fixtures/domore/line.csv` and `bits.csv` are shortened ones. The file is text with sections. A section starts with `#BEGIN` and ends with `#END`, and a line with `//` is a comment. The first line has the version of the export:
+
+- `#DM_EXPORT_VERSION 2` is the file of "Built-ins Only".
+- `#DM_EXPORT_VERSION 3` is the file of "Symbolic (All)", for the driver with symbolic addresses. With the driver for the built-in memory, C-more imports only a part of the tags, and it drops some of the others without a message. `Device.read_tags` refuses the file.
+
+pycmore reads the section `DM_NICKNAMES`. Its rows have five columns without a header:
+
+| Column | Example | `Tag` field |
+| --- | --- | --- |
+| Nickname | `Word_Bit` | `tag_name` |
+| Data type | `DISCRETE` | `data_type`. `STRING` is `Ascii_String` |
+| Element | `V11:3` | `address`, here `V11/03` |
+| Kind of block | `BBLOCK` | |
+| Block | `V` | |
+
+- Designer counts the bits of a `DLV` from 0 to 15 in decimal, and C-more's own import reads the number as octal. So its import of `DLV2000:10` gives bit 8 instead of bit 10, and that of `:8` and `:9` gives bit 0. The log has no message. `Device.read_tags` gives the bit that you see in Designer, `DLV2000/10(12)`.
+- The three programs give an `SS` 64 characters and an `SL` 128, also if the block list of the file has another length. C-more warns about each `SL` in its import log. C-more Micro shortens both to 40.
+- The minutes of a clock have the name `Minutes` in this file and in C-more, and `Minute` in Designer.
+- C-more makes a tag of a row without a nickname, with the address as its name. `Device.read_tags` leaves the row out.
+- C-more also imports the names that start with `$`. `Device.read_tags` leaves them out unless you pass `system_tags=True`.
+- C-more 9.03 and the EA9 editor refuse a row with a block of the user, and C-more Micro makes an internal tag of it. `Device.read_tags` leaves the row out, and one warning lists the line, the name and the address of each such row.
 
 ## Bits and parts of an address
 

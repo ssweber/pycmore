@@ -15,7 +15,15 @@ from textwrap import indent
 from typing import Any
 
 from .._addresses import address_cells
-from ..tags import FIRST_DEVICE, KINDS, PRODUCTIVITY_KINDS, Device, Tag, TagDataType, same_row
+from ..tags import (
+    CLICK_KINDS,
+    FIRST_DEVICE,
+    KINDS,
+    Device,
+    Tag,
+    TagDataType,
+    same_row,
+)
 from ._code import WIDTH, call, code, comment, named
 
 MOST_LINES = 12
@@ -139,8 +147,8 @@ def _made(tag: Tag) -> _Made | None:
     elif plc.kind not in KINDS:
         return None
     else:
-        # The address of a string in a Productivity does not say how long it is.
-        is_string = tag.data_type == TagDataType.ASCII_STRING and plc.kind in PRODUCTIVITY_KINDS
+        # The address of a string in a Productivity or a Do-more does not say how long it is.
+        is_string = tag.data_type == TagDataType.ASCII_STRING and plc.kind not in CLICK_KINDS
         count = {"data_count": tag.data_count} if is_string else {}
         tries = []
         for more in ((), (data_type,)):

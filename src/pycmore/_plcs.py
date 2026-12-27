@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 
 from ._common import shown, too_long
-from .tags import MODBUS_TCP, Cells, Place, Tag, TagDataType
+from .tags import DO_MORE_PROTOCOL, MODBUS_TCP, Cells, Place, Tag, TagDataType
 
 T = TagDataType
 
@@ -29,11 +29,11 @@ NONE = 255
 K_SEQUENCE, ECOM = 100, 111
 MICROLOGIX = 407
 S7_ETHERNET = 903
-DO_MORE = 2510
 
 _BIT = (T.DISCRETE,)
 _TEXT = (T.ASCII_STRING,)
 _WORD = (T.SIGNED_INT_16, T.UNSIGNED_INT_16, T.BCD_INT_16)
+_UNSIGNED_WORD = (T.UNSIGNED_INT_16, T.SIGNED_INT_16, T.BCD_INT_16)
 _DOUBLE = (T.SIGNED_INT_32, T.UNSIGNED_INT_32, T.BCD_INT_32)
 _NUMBERS = (*_WORD, *_DOUBLE)
 _ALL = (*_NUMBERS, T.FLOATING_PT_32, *_TEXT)
@@ -43,7 +43,7 @@ _ALL = (*_NUMBERS, T.FLOATING_PT_32, *_TEXT)
 class Memory:
     """What the dialog "Tag Name - Add" of C-more offers for a memory type."""
 
-    #: The data types of a whole address.
+    #: The data types of a whole address. For a Do-more, the first one is that of its own export.
     types: tuple[TagDataType, ...]
     #: The lowest and the highest number of an address, for each range.
     ranges: tuple[tuple[int, int], ...]
@@ -51,6 +51,10 @@ class Memory:
     bits: int = 0
     #: Whether the numbers of the addresses and of the bits are octal.
     octal: bool = False
+    #: For a Do-more, how many characters C-more gives a string of this type.
+    characters: int = 0
+    #: For a Do-more, whether a panel cannot write the address. This is what the help of C-more says.
+    read_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,7 +89,23 @@ def _split_number(plc: Plc, text: str) -> tuple[str, str, int] | None:
     if part and plc is not _DO_MORE:
         return None
     memory = _memory(plc, name if part is None else f"{name}.{part}")
-    return None if memory is None else (memory, number, NONE)
+    if memory is not None:
+        return memory, number, NONE
+    # A nickname of a Do-more can be for a whole timer, and a tag cannot.
+    known = [each.partition(".") for each in plc.memories]
+    parts = [
+        f"{start}{number}{dot}{end}" for start, dot, end in known if dot and start == name.upper()
+    ]
+    if parts:
+        raise ValueError(
+            f"{text} is not an address that C-more has. Write one part of {name}{number}: {', '.join(parts)}"
+        )
+    if plc is _DO_MORE:
+        raise ValueError(
+            f"{text!r} is not an address of the built-in memory of a Do-more. Examples are {plc.examples}. The C-more "
+            "driver that pycmore uses cannot reach a block that you added in Do-more Designer"
+        )
+    return None
 
 
 def _split_modbus(plc: Plc, text: str) -> tuple[str, str, int] | None:
@@ -336,25 +356,37 @@ _DO_MORE = Plc(
             **dict.fromkeys(("X", "Y", "C", "ST"), Memory(_BIT, _16)),
             **dict.fromkeys(("DLX", "DLY", "DLC"), Memory(_BIT, _16, octal=True)),
             **dict.fromkeys(("MI", "MC"), Memory(_BIT, _FROM_1)),
-            **dict.fromkeys(("V", "N"), Memory(_WORD, _16, 16)),
-            "DLV": Memory(_WORD, _16, 16, True),
+            "V": Memory(_UNSIGNED_WORD, _16, 16),
+            "N": Memory(_WORD, _16, 16),
+            "DLV": Memory(_UNSIGNED_WORD, _16, 16, True),
             **dict.fromkeys(("MIR", "MHR"), Memory(_WORD, _FROM_1, 16)),
             "PL": Memory((T.UNSIGNED_INT_16,), _16, 16),
             **dict.fromkeys(("WX", "WY"), Memory(_WORD, _16)),
             "D": Memory(_DOUBLE, _16, 32),
             "DST": Memory((T.SIGNED_INT_32,), _16),
             "R": Memory((T.FLOATING_PT_32,), _16),
-            **dict.fromkeys(("SS", "SL", "LastMSG", "LastERR"), Memory(_TEXT, _16)),
-            **{f"T.{part}": Memory(_BIT, _16) for part in ("Done", "Zero", "Timing", "Reset")},
-            **{f"CT.{part}": Memory(_BIT, _16) for part in ("Done", "Zero", "Reset", "DnDone")},
+            "SS": Memory(_TEXT, _16, characters=64),
+            "SL": Memory(_TEXT, _16, characters=128),
             **dict.fromkeys(
-                ("T.Acc", "CT.Acc", "SDT.Date", "SDT.Time", "UDT.Date", "UDT.Time"),
-                Memory((T.SIGNED_INT_32,), _16),
+                ("LastMSG", "LastERR"), Memory(_TEXT, _16, characters=128, read_only=True)
             ),
             **{
-                f"{clock}.{part}": Memory((T.UNSIGNED_INT_16,), _16)
+                f"{name}.{part}": Memory(_BIT, _16, read_only=True)
+                for name, parts in (
+                    ("T", "Done Zero Timing Reset"),
+                    ("CT", "Done Zero Reset DnDone"),
+                )
+                for part in parts.split()
+            },
+            **dict.fromkeys(("T.Acc", "CT.Acc"), Memory((T.SIGNED_INT_32,), _16)),
+            **{
+                f"{clock}.{part}": Memory((data,), _16, read_only=clock == "SDT")
                 for clock in ("SDT", "UDT")
-                for part in _CLOCK_WORDS
+                for data, parts in (
+                    (T.SIGNED_INT_32, ("Date", "Time")),
+                    (T.UNSIGNED_INT_16, _CLOCK_WORDS),
+                )
+                for part in parts
             },
         }
     ),
@@ -412,7 +444,7 @@ PLCS: Mapping[int, Plc] = MappingProxyType(
     {
         ECOM: _DIRECT_LOGIC,
         K_SEQUENCE: _DIRECT_LOGIC,
-        DO_MORE: _DO_MORE,
+        DO_MORE_PROTOCOL: _DO_MORE,
         MODBUS_TCP: _MODBUS,
         MICROLOGIX: _MICROLOGIX,
         S7_ETHERNET: _S7,
@@ -479,7 +511,8 @@ def parse(protocol: int, text: str) -> Cells:
         ValueError: C-more does not have the address, its import would read another address than the text says, or no one
             has seen C-more read this spelling. The message says why and does not end in a period.
     """
-    cells = _read(protocol, text)
+    is_do_more = PLCS[protocol] is _DO_MORE
+    cells = do_more_cells(text) if is_do_more and ":" in text else _read(protocol, text)
     right = address_text(protocol, cells)
     # C-more's import reads O0: as O:, and its export has O:.
     is_output = PLCS[protocol] is _MICROLOGIX and text.startswith("O0:")
@@ -620,11 +653,57 @@ def micro_problem(tag: Tag) -> str | None:
     return f"C-more Micro writes {tag.address} as {text}. Write {text}"
 
 
+def do_more_cells(text: str) -> Cells:
+    """Return the cells of *text*, an address as a user or Do-more Designer writes it.
+
+    `V11:3` is the bit `V11/03`. Designer counts the bits of each word in decimal, so `DLV2000:10` is the bit
+    `DLV2000/10(12)`. C-more's own import of Designer's file reads that number as octal and takes the bit 8. The case of
+    the letters and zeros before the number do not count.
+
+    Raises:
+        ValueError: As `parse`, but not for the spelling.
+    """
+    text = text.strip()
+    if match := re.fullmatch("(.+):([0-9]+)", text):
+        octal = _counts_in_octal(_DO_MORE, _read(DO_MORE_PROTOCOL, match[1]).memory)
+        text = f"{match[1]}/{_bit_text(int(match[2]), octal)}"
+    return _without_zeros(_read(DO_MORE_PROTOCOL, text))
+
+
+def _without_zeros(cells: Cells) -> Cells:
+    return replace(cells, address=cells.address.lstrip("0") or "0")
+
+
+def _in_do_more(tag: Tag) -> tuple[Memory, Cells] | None:
+    """Return the memory type and the cells of *tag*, or None if it has no valid address of a Do-more."""
+    if tag.device is None or tag.device.protocol != DO_MORE_PROTOCOL:
+        return None
+    try:
+        cells = parse(DO_MORE_PROTOCOL, tag.address)
+    except ValueError:
+        return None
+    return _DO_MORE.memories[cells.memory], _without_zeros(cells)
+
+
 def place(tag: Tag) -> Place | None:
-    """Return None, because the checks of the screens do not compare the addresses of these PLCs."""
-    return None
+    """Return where *tag* is in a Do-more, or None if its address is not valid. A bit is in the place of its word.
+
+    Return None for the other PLCs too, because the checks of the screens do not compare their addresses.
+    """
+    if tag.device is None or (found := _in_do_more(tag)) is None:
+        return None
+    about, cells = found
+    whole = address_text(DO_MORE_PROTOCOL, replace(cells, bit=NONE))
+    text = address_text(DO_MORE_PROTOCOL, cells)
+    if cells.bit != NONE:
+        return Place(tag.device.name, whole, cells.bit, False, text=text)
+    return Place(tag.device.name, whole, 0, True, max(1, about.bits), text)
 
 
 def is_read_only(tag: Tag) -> bool:
-    """Return False, because no one has compared the help of C-more with these drivers."""
-    return False
+    """Return whether the help of C-more says that a panel cannot write the address of *tag*, one of a Do-more.
+
+    Return False for the other PLCs, because no one has compared the help with their drivers.
+    """
+    found = _in_do_more(tag)
+    return found is not None and found[0].read_only

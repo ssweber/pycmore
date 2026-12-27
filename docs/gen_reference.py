@@ -156,7 +156,7 @@ PAGES: tuple[ReferencePage, ...] = (
         slug="click",
         title="PLC API",
         summary=(
-            "A CLICK or a Productivity, and the tags with an address in it. For a CLICK, `tag` and "
+            "A CLICK, a Productivity or a Do-more, and the tags with an address in it. For a CLICK, `tag` and "
             "`read_nicknames` need the `click` extra."
         ),
         symbols=("Device",),

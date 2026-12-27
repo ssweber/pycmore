@@ -4,7 +4,7 @@ Write the screens of a panel as Python code, look at a preview, and import them 
 
 **This is early work.** The module `pycmore.screens` can change in any release. One project of test screens has run on a CM5-T4W. Nobody has run one on another panel.
 
-You need Windows, Python 3.11 or later and C-more 9.03. For a C-more Micro, you need C-more Micro 4.51 instead, and for an EA9 panel the [EA9 editor 6.80](#import-into-an-ea9-project). pycmore makes tags of a CLICK, tags of a Productivity and internal tags. It writes the tags of another PLC only if your project has them. Install pycmore with `pip install "pycmore[click]"`.
+You need Windows, Python 3.11 or later and C-more 9.03. For a C-more Micro, you need C-more Micro 4.51 instead, and for an EA9 panel the [EA9 editor 6.80](#import-into-an-ea9-project). pycmore makes tags of a CLICK, a Productivity or a Do-more, and internal tags. It writes the tags of another PLC only if your project has them. Install pycmore with `pip install "pycmore[click]"`.
 
 ## A complete example
 
@@ -137,6 +137,44 @@ with panel(PANEL_7IN, tags=tags) as hmi:
 
 C-more 9.03, the EA9 editor and C-more Micro imported such files on our computers. We have not tested them on a panel or with a Productivity. Which addresses are read-only comes from the help of C-more. [Tags of a Productivity](../formats/tags.md#tags-of-a-productivity) lists the address types.
 
+### A Do-more
+
+This section is for a BRX too, because Do-more Designer programs both. Write `"do-more"` for each of them.
+
+```python
+from pycmore import Device
+from pycmore.screens import PANEL_7IN, lamp, numeric_display, panel, row, screen
+
+line = Device("do-more", "LINE", ip="192.0.2.12")
+tags = line.read_tags("line.csv")
+tags += [
+    line.tag("Line_Speed", "N20"),
+    line.tag("Rinse_Done", "T20.Done"),
+    line.tag("Line_Fault", "V21/3"),  # bit 3 of the word
+    line.tag("Operator", "SS5", data_count=20),
+]
+
+with panel(PANEL_7IN, tags=tags) as hmi:
+    with screen(1, "Line"), row():
+        lamp("Pump", tag="Pump_Run")
+        lamp("Rinse done", tag="Rinse_Done")
+        numeric_display("Speed", tag="Line_Speed", suffix=" rpm")
+```
+
+- **The file.** In Do-more Designer, choose File > Export > C-more Tags with "Built-ins Only", and check "All Nicknames". Without that check mark, Designer exports only the nicknames that the program uses. A second export of the same session leaves out the tags of the first, unless you press "UN-Ignore" before it.
+- **What `read_tags` leaves out.** A tag needs a nickname. The file also has a row for each address that the program uses without one, and `read_tags` leaves those out. It also leaves out the names that Designer itself gives, such as `$FirstScan`. Pass `system_tags=True` to get those. If the driver does not have an address, a warning names its line. If no nickname is left, a warning says what to check in Designer.
+- **What Designer leaves out,** without a message: a nickname on a part of an address other than a bit, such as `D11:R`, `V12:UB0` or `V20:SD`, and one on `RX` or `RY`. C-more's driver has no such address. In the PLC program, copy the value to an address of its own, and make a tag of that one.
+- **A timer, a counter or a clock** has a tag for each part. The nickname `Mix_Time` gives `Mix_Time.Acc` and `Mix_Time.Done`.
+- **An address** is one of the built-in memory, such as `V10`, `X0`, `T10.Done` or `UDT2.Minutes`. `V21:3`, as Designer writes a bit, is the same as `V21/3`. For a bit from 8 to 15 of a `DLV`, use `read_tags` or `tag` and not C-more's own import of the file, because that import takes another bit: bit 8 for `DLV2000:10`. If you already imported such a file in C-more, check each `DLV` tag with a bit from 8 to 15 there, and correct it.
+- **The data type** follows from the address, as in the export: V is unsigned, N and D are signed, and R is a real number. You can pass another one that C-more offers, such as `line.tag("Offset", "V30", "Signed_int_16")`.
+- **A string** has 64 characters in SS and 128 in SL, unless you pass `data_count`. A C-more Micro has at most 40. If a longer one is on a screen, `write_micro` raises `ValueError`. Change the tag: `dataclasses.replace(tag, data_count=40)`. If nothing uses it, `write_micro` leaves it out, and a warning lists it.
+- **A button or an entry field** cannot write to the bits of a timer or a counter, such as `T10.Done`, nor to `SDT`, `LastMSG` and `LastERR`. pycmore raises `ValueError` if one does.
+- **To import the screens,** pass your project as `workspace`. Then run `add-screens` and `push` as for a CLICK.
+
+pycmore makes tags only for the C-more driver "Do-more Ethernet (Built-in memory only)". That driver cannot reach a memory block that you added in Designer, or a PID loop. For those, C-more has the driver for symbolic addresses, and pycmore does not write its tags. `read_tags` refuses an export with "Symbolic (All)".
+
+C-more 9.03, the EA9 editor and C-more Micro stored the same tags for our files as for the export itself, except for those bits of a `DLV`. We have not tested them on a panel or with a Do-more or a BRX. Which addresses are read-only comes from the help of C-more. [Tags of a Do-more](../formats/tags.md#tags-of-a-do-more) lists the memory types.
+
 ### Several PLCs
 
 Make a `Device` with its own name for each PLC. The names are those that the PLCs have in C-more:
@@ -163,7 +201,7 @@ with panel(PANEL_7IN, tags=tags) as hmi:
 
 - **The names of the tags must differ**, because an object names only its tag. If two CLICKs run the same program, give each one a prefix: `press.read_nicknames("nicknames.csv", prefix="Press_")`.
 - **`"click serial"`** is a CLICK on the serial port, and `station` is its number there. Set the baud rate and the port in C-more.
-- **A Productivity** can be beside a CLICK, also on one screen. [A Productivity](#a-productivity) shows how to make its tags.
+- **A Productivity and a Do-more** can be beside a CLICK, also on one screen. [A Productivity](#a-productivity) and [A Do-more](#a-do-more) show how to make their tags.
 - **For another kind of PLC**, `Device.tag` cannot make a tag. Take the tags from your project, with `read_tags_csv("plant/tags.csv")` or `read_micro("old.mgp").tags`. To add one, write it into `tags.csv` and run `pycmore push`. This works for the PLCs in [Bits and parts of an address](../formats/tags.md#bits-and-parts-of-an-address). For any other PLC, add the tag in C-more and pull again.
 - **If you import the screens into your project**, pass `workspace=`. [The numbers of the PLCs](#the-numbers-of-the-plcs) says why.
 
@@ -1212,7 +1250,7 @@ write_ea9("line3 new.eap9", hmi, workspace="line3.eap9")
 **The tags and the PLCs:**
 
 - The script has a line for each tag that its objects use. If a PLC has more than 12 of them, they share a table of names and addresses. The other tags stay in the old project, and an import does not change them. The top of the script says how many there are, and how to use one.
-- A tag of a PLC that is neither a CLICK nor a Productivity comes from the old file. A comment says so. Keep the old file in its place then.
+- A tag of a PLC that is no CLICK, Productivity or Do-more comes from the old file. A comment says so. Keep the old file in its place then.
 - The last line passes the old project as `workspace`. So the PLCs keep their numbers and addresses, and the import adds no second PLC. If you import the screens into another project, pass that one: its file, or the folder of `pycmore pull`.
 
 **What the script changes:**

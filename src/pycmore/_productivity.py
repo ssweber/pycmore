@@ -303,8 +303,8 @@ def characters_problem(tag: Tag) -> str | None:
 def _need_productivity(device: Device) -> None:
     if device.kind not in PRODUCTIVITY_KINDS:
         raise ValueError(
-            f"read_tags reads the tag file of the Productivity Suite, and {device} is not a Productivity. For a "
-            'CLICK, use read_nicknames("nicknames.csv"). For another PLC, take the tags from your project, with '
+            f"read_tags reads the tags of a Productivity or a Do-more, and {device} is neither. For a CLICK, use "
+            'read_nicknames("nicknames.csv"). For another PLC, take the tags from your project, with '
             'read_tags_csv("plant/tags.csv").'
         )
 

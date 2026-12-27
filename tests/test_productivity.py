@@ -356,7 +356,7 @@ def test_the_number_of_the_driver_is_the_kind() -> None:
 def test_each_plc_names_the_method_for_its_file() -> None:
     with pytest.raises(ValueError, match=r"only for a CLICK, .*PACK.* use read_tags\("):
         PACK.read_nicknames("nicknames.csv")
-    with pytest.raises(ValueError, match=r"not a Productivity. For a CLICK, use read_nicknames\("):
+    with pytest.raises(ValueError, match=r"neither. For a CLICK, use read_nicknames\("):
         Device("click").read_tags("line_Basic.csv")
     with pytest.raises(ValueError, match=r"another PLC, take the tags from your project"):
         Device(111).read_tags("line_Basic.csv")

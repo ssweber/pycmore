@@ -11,17 +11,18 @@ from . import _clicks, _plcs, _productivity
 from ._common import too_long
 from .tags import CLICK_KINDS, KINDS, PRODUCTIVITY_KINDS, Cells, Place, Tag
 
-_RULES: dict[str | int, ModuleType] = {
-    **dict.fromkeys(CLICK_KINDS, _clicks),
-    **dict.fromkeys(PRODUCTIVITY_KINDS, _productivity),
+#: The rules by the number of the driver.
+_RULES: dict[int, ModuleType] = {
+    **{KINDS[kind]: _clicks for kind in CLICK_KINDS},
+    **{KINDS[kind]: _productivity for kind in PRODUCTIVITY_KINDS},
     **dict.fromkeys(_plcs.PLCS, _plcs),
 }
 #: The drivers of the PLCs that have rules.
-PROTOCOLS = frozenset((*KINDS.values(), *_plcs.PLCS))
+PROTOCOLS = frozenset(_RULES)
 
 
 def _rules(tag: Tag) -> ModuleType | None:
-    return None if tag.device is None else _RULES.get(tag.device.kind)
+    return None if tag.device is None else _RULES.get(tag.device.protocol)
 
 
 def check_address(tag: Tag) -> str | None:

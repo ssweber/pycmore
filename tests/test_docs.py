@@ -391,6 +391,7 @@ def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     columns = "## System ID,Tag Name,Number of Characters\r\n## 2.0\r\n"
     rows = "C-000001,Pack_Run,\r\nSTR-000001,Recipe_Name,16\r\n"
     (folder / "line_Basic.csv").write_bytes((columns + rows).encode())
+    shutil.copy(ROOT / "tests" / "fixtures" / "domore" / "line.csv", folder)
     run(["pull", "plant"], FakeSystem(folder / "temp"), plant())
     shutil.copy(FIXTURES / "fixture_language.XLS", folder / "texts.xls")
     for name in ("logo", "run", "stop", "pump"):

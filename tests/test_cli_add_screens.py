@@ -41,7 +41,6 @@ from pycmore.live._project import (
 )
 from pycmore.live._win32 import Capture
 from pycmore.tags import (
-    CLICK_KINDS,
     CLICK_PROTOCOL,
     ETHERNET_KINDS,
     INTERNAL_DEVICE,
@@ -1133,12 +1132,14 @@ def write_file(world: World, code: Code) -> FilePlan | None:
 
 def where_is(row: DeviceRow) -> dict[str, Any]:
     """Return what *row* says about the place of the PLC. None stands for an empty cell."""
-    found = {"Port": 5 if row.protocol in (113, 212) else 1, "StationNumber": 1, "Addr": 1}
+    station = 0 if row.protocol == 2510 else 1
+    found = {"Port": 5 if row.protocol in (113, 212, 2510) else 1, "StationNumber": station}
+    found["Addr"] = 1
     found |= row.settings
     if found["Port"] == 5:
         return {"ip": found.get("PLCIPAddress") or None, "station": found["StationNumber"]}
-    station = "Addr" if row.protocol == 5 else "StationNumber"
-    return {"port": found["Port"], "station": found[station]}
+    column = "Addr" if row.protocol == 5 else "StationNumber"
+    return {"port": found["Port"], "station": found[column]}
 
 
 def said_in_code(tag: Tag) -> dict[str, Any]:
@@ -1272,7 +1273,7 @@ ADDED = "Added"
 def conflict_plc(text: str) -> str:
     """Return the PLC of the project on which *text* tells the user to add a tag."""
     found = re.match(
-        r"Keep both tags: add your tag on the (?:CLICK|Productivity|PLC) (\w+) in", text
+        r"Keep both tags: add your tag on the (?:CLICK|Productivity|Do-more|PLC) (\w+) in", text
     )
     assert found, text
     return found[1]
@@ -1291,8 +1292,8 @@ def follow(fix: str, text: str, world: World, code: Code) -> list[tuple[World, C
     if fix in ("add_plc", "add_plc_renamed"):
         plc = tag.device
         assert plc is not None
-        kind = "CLICK" if plc.kind in CLICK_KINDS else "Productivity"
-        kind = kind if plc.kind in KINDS else "PLC"
+        names = {"click": "CLICK", "productivity": "Productivity", "do-more": "Do-more"}
+        kind = names[str(plc.kind).removesuffix(" serial")] if plc.kind in KINDS else "PLC"
         port = "Ethernet" if plc.kind in ETHERNET_KINDS else "the serial port"
         name = plc.name if fix == "add_plc" else ADDED
         what = f"the {kind} {name}" if fix == "add_plc" else f"your {kind}"
@@ -1338,7 +1339,7 @@ def follow(fix: str, text: str, world: World, code: Code) -> list[tuple[World, C
         assert tag.tag_name not in world.rows
         after = world.with_tag(in_project).pull(text)
     elif found := re.match(
-        r"Correct the address in C-more: give the (?:CLICK|Productivity|PLC) (.+) the ((?:IP address|serial port|station) .+?)\. ",
+        r"Correct the address in C-more: give the (?:CLICK|Productivity|Do-more|PLC) (.+) the ((?:IP address|serial port|station) .+?)\. ",
         text,
     ):
         row = world.devices[found[1]]
@@ -1392,19 +1393,22 @@ PROJECTS: list[Devices] = [
     {"DRYER": (2, 201), "PACK": (3, 212)},
     {"DEV001": (2, 201, 3), "OVEN": (3, 201, 4)},
     {"DEV001": (2, 113, "192.0.2.10"), "PACK": (3, 212, "192.0.2.20")},
+    {"LINE": (3, 2510, "192.0.2.10")},
+    {"DEV001": (2, 2510, "192.0.2.10"), "PACK": (3, 212)},
     {},
 ]
 NAME = "Bit"
 #: The address of a bit and that of a word by the protocol, each as the project splits it.
-BITS = {113: ("C", "310"), 107: ("C", "310"), 212: ("C", "000310"), 201: ("C", "000310"), 5: ("V", "310")}  # fmt: skip
-WORDS = {113: ("DS", "7"), 107: ("DS", "7"), 212: ("S16", "000007"), 201: ("S16", "000007"), 5: ("V", "7")}  # fmt: skip
+BITS = {113: ("C", "310"), 107: ("C", "310"), 212: ("C", "000310"), 201: ("C", "000310"), 2510: ("C", "310"), 5: ("V", "310")}  # fmt: skip
+WORDS = {113: ("DS", "7"), 107: ("DS", "7"), 212: ("S16", "000007"), 201: ("S16", "000007"), 2510: ("V", "7"), 5: ("V", "7")}  # fmt: skip
 
 
 def device_row(
     name: str, number: int, protocol: int, address: str | int = "", port: int = 1
 ) -> DeviceRow:
     """Return a device. *address* is its IP address or its station, and *port* its serial port."""
-    where = (address, 1) if isinstance(address, str) else ("", address)
+    station = 0 if protocol == 2510 else 1
+    where = (address, station) if isinstance(address, str) else ("", address)
     row = device(number, name, protocol, *where)
     if row["Port"] != 5:
         row["Port"] = port
@@ -1482,8 +1486,9 @@ def codes(devices: Devices) -> list[Code]:
     """Return what a user can have in Python, for a project with *devices*."""
     found = [Code(Tag(NAME, T.DISCRETE))]
     protocols = {values[1] for values in devices.values()}
-    kinds = ({113, 107}, {212, 201})
-    for ethernet, serial in ((113, 107), (212, 201)):
+    kinds = ({113, 107}, {212, 201}, {2510})
+    # `Device` makes no Do-more on the serial port, so its second PLC is a CLICK there.
+    for ethernet, serial in ((113, 107), (212, 201), *([(2510, 107)] if 2510 in protocols else [])):
         if not protocols & {ethernet, serial} and (ethernet == 212 or len(devices) > 1):
             continue
         bit = Tag(NAME, T.DISCRETE, "".join(BITS[ethernet]), Device(ethernet))

@@ -15,7 +15,17 @@ import pytest
 from pycmore.ea9._devices import ProjectDevices
 from pycmore.live._add_screens import Check, _cells, _find_plc, choice
 from pycmore.live._project import DeviceRow, TagRow
-from pycmore.tags import INTERNAL_DEVICE, KINDS, Cells, Device, Origin, Tag, TagDataType, family
+from pycmore.tags import (
+    ETHERNET_KINDS,
+    INTERNAL_DEVICE,
+    KINDS,
+    Cells,
+    Device,
+    Origin,
+    Tag,
+    TagDataType,
+    family,
+)
 from tests.test_cli_add_screens import (
     BITS,
     FOLDER,
@@ -68,7 +78,7 @@ def texts(check: Check) -> tuple[str, list[str]]:
 
 def place(protocol: int, number: int) -> str | int:
     """Return an address that a PLC with *protocol* can have."""
-    ethernet = Device(protocol).kind in ("click", "productivity")
+    ethernet = Device(protocol).kind in ETHERNET_KINDS
     return f"192.0.2.{number}" if ethernet else number
 
 
@@ -249,6 +259,26 @@ def test_a_note_names_a_plc_with_the_ip_address_and_another_port() -> None:
     assert "MILL has this IP address in the project, with another PLC port." in note
 
 
+def test_the_default_ports_of_two_drivers_do_not_tell_plcs_apart() -> None:
+    """A new Do-more has another PLC port and station than a new Productivity. Nobody typed them."""
+
+    def plc(name: str, number: int, protocol: int, ip: str, port: str) -> DeviceRow:
+        row = device_row(name, number, protocol, ip)
+        return replace(row, settings={**row.settings, "PLCPort": port})
+
+    pack = plc("PACK", 3, 212, "192.0.2.10", "502")
+    mill = plc("MILL", 4, 212, "192.0.2.20", "502")
+    line = plc("LINE", 5, 2510, "192.0.2.20", "28784")
+    file = of(plc("PACK", 3, 212, "192.0.2.20", "502"))
+    tags = (bit(Device(212, "PACK")),)
+    reason, _ = refused(project(pack, mill, line, tags=tags), file)
+    assert reason.endswith("is that of the Productivity MILL and the Do-more LINE")
+    # Someone typed the port of LINE.
+    line = plc("LINE", 5, 2510, "192.0.2.20", "28785")
+    reason, _ = refused(project(pack, mill, line, tags=tags), file)
+    assert reason.endswith("is that of the Productivity MILL")
+
+
 def test_zeros_in_an_ip_address_do_not_count() -> None:
     zeros = "192.000.002.020"
     code, tags = of(device_row("PACK", 3, 113, "192.0.2.20")), (bit(Device(113, "PACK")),)
@@ -284,7 +314,7 @@ def test_the_choices_do_not_ask_for_a_tag_that_is_there() -> None:
     assert first not in texts(compare(project(pack, mill, tags=(tag,)), code))[1][0]
 
 
-@pytest.mark.parametrize("protocol", list(KINDS.values()))
+@pytest.mark.parametrize("protocol", [p for p in KINDS.values() if len(family(p)) > 1])
 def test_the_other_port_is_another_kind_of_device(protocol: int) -> None:
     (other,) = {*family(protocol)} - {protocol}
     world = project(device_row("PACK", 3, other), device_row("DEV001", 2, 113))
@@ -328,14 +358,14 @@ def some_plcs(pick: random.Random) -> list[DeviceRow]:
         names = ["PACK", "MILL", "DEV001"][:count]
     rows = []
     for name, number in zip(names, pick.sample([2, 3, 4, 66], count), strict=True):
-        protocol = pick.choice(pick.choice([[113, 113, 107], [212, 212, 201], [UNKNOWN]]))
+        protocol = pick.choice(pick.choice([[113, 113, 107], [212, 212, 201], [2510], [UNKNOWN]]))
         rows.append(somewhere(pick, device_row(name, number, protocol)))
     return rows
 
 
 def somewhere(pick: random.Random, row: DeviceRow) -> DeviceRow:
     """Return *row* at a random address."""
-    ethernet = Device(row.protocol).kind in ("click", "productivity")
+    ethernet = Device(row.protocol).kind in ETHERNET_KINDS
     where, port = pick.choice(PLACES[ethernet]), pick.choice([1, 1, 2])
     return device_row(row.name, row.device_id, row.protocol, where, port)
 
@@ -344,7 +374,7 @@ def typed(pick: random.Random, tag: Tag) -> Tag:
     """Return *tag* with a `Device` that the user typed, often with an address."""
     if tag.device is None or tag.device.kind not in KINDS:
         return tag
-    ethernet = tag.device.kind in ("click", "productivity")
+    ethernet = tag.device.kind in ETHERNET_KINDS
     given: dict[str, Any] = {"ip" if ethernet else "station": pick.choice(PLACES[ethernet]) or None}
     return replace(tag, device=Device(tag.device.kind, tag.device.name, **given))
 

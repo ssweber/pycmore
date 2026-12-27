@@ -634,9 +634,10 @@ def _undecoded(number: int, section: bytes | None) -> bytes:
     _, at = _read_list(section)
     for _ in range(2):  # The numbers of the screens, and the protocols.
         at += 2 + 2 * int.from_bytes(section[at : at + 2], "little")
-    # Byte 60 is the panel, 65 the protocol and 70 the font list. The folder follows after 96 bytes.
+    # The word at byte 60 is the panel, the word at 65 the protocol, and byte 70 the font list. The folder follows
+    # after 96 bytes.
     return (
-        section[:10] + section[12:52] + section[62:65] + section[66:70] + section[at + 4 : at + 96]
+        section[:10] + section[12:52] + section[62:65] + section[67:70] + section[at + 4 : at + 96]
     )
 
 

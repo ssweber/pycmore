@@ -81,7 +81,10 @@ SERIAL_CLICK_PROTOCOL = 107
 PRODUCTIVITY_PROTOCOL = 212
 SERIAL_PRODUCTIVITY_PROTOCOL = 201
 
-DeviceKind = Literal["click", "click serial", "productivity", "productivity serial"]
+#: The number of the driver for the built-in memory of a Do-more on Ethernet.
+DO_MORE_PROTOCOL = 2510
+
+DeviceKind = Literal["click", "click serial", "productivity", "productivity serial", "do-more"]
 
 #: The number of the driver for each kind of `Device`.
 KINDS: dict[str, int] = {
@@ -89,13 +92,17 @@ KINDS: dict[str, int] = {
     "click serial": SERIAL_CLICK_PROTOCOL,
     "productivity": PRODUCTIVITY_PROTOCOL,
     "productivity serial": SERIAL_PRODUCTIVITY_PROTOCOL,
+    "do-more": DO_MORE_PROTOCOL,
 }
 _KIND_OF = {protocol: kind for kind, protocol in KINDS.items()}
-#: The kinds that a family of PLCs has, first the one on Ethernet, which has an `ip`. The other one has a `station`.
+#: The kinds that a family of PLCs has, first the one on Ethernet, which has an `ip`. The other one has a `station`. A
+#: Do-more has only the first.
 CLICK_KINDS = ("click", "click serial")
 PRODUCTIVITY_KINDS = ("productivity", "productivity serial")
-_FAMILIES = (CLICK_KINDS, PRODUCTIVITY_KINDS)
-ETHERNET_KINDS, SERIAL_KINDS = zip(*_FAMILIES, strict=True)
+DO_MORE_KINDS = ("do-more",)
+_FAMILIES = (CLICK_KINDS, PRODUCTIVITY_KINDS, DO_MORE_KINDS)
+ETHERNET_KINDS = tuple(kinds[0] for kinds in _FAMILIES)
+SERIAL_KINDS = tuple(kind for kinds in _FAMILIES for kind in kinds[1:])
 #: The station that C-more gives a new PLC on the serial port.
 FIRST_STATION = 1
 #: The help gives 1 to 247 for the node of a CLICK, and for that of a Productivity.
@@ -136,9 +143,9 @@ class Device:
         plc = Device("click", ip="192.0.2.10")
         tags = [plc.tag("Jog", "C1"), plc.tag("Speed", "DS1")]
 
-    `kind` is ``"click"`` or ``"productivity"`` for a PLC on Ethernet, and ``"click serial"`` or ``"productivity
-    serial"`` for one on the serial port. `name` is the name of the PLC in C-more. With several PLCs, give each one
-    its own name of up to 8 letters, digits and ``_``.
+    `kind` is ``"click"``, ``"productivity"`` or ``"do-more"`` for a PLC on Ethernet, and ``"click serial"`` or
+    ``"productivity serial"`` for one on the serial port. `name` is the name of the PLC in C-more. With several PLCs,
+    give each one its own name of up to 8 letters, digits and ``_``.
 
     `ip` is the address of a PLC on Ethernet, and `station` the number of a PLC on the serial port, from 1 to
     247. They count only for a PLC that your project does not have. If it has a PLC with this name, an import of
@@ -207,11 +214,15 @@ class Device:
             return f"The kind comes first: Device({_code(self.name)}, {_code(kind)})."
         folded = kind.casefold()
         close = get_close_matches(folded, KINDS, 1)
-        for ethernet, serial in _FAMILIES:
+        for ethernet, *serial in _FAMILIES:
             if folded.startswith(ethernet):
                 # "click ethernet" has more letters in common with "click serial" than with "click".
                 rest = folded.removeprefix(ethernet).strip(" -_")
-                close = [serial if get_close_matches(rest, ["serial"], 1) else ethernet]
+                close = serial if get_close_matches(rest, ["serial"], 1) else [ethernet]
+                if not close:
+                    return f"pycmore makes only the kind {_code(ethernet)} of this PLC, which is on Ethernet."
+        if folded.startswith("brx"):
+            return 'Do-more Designer programs a BRX too. Pass "do-more".'
         if close:
             return f"Did you mean {_code(close[0])}?"
         return (
@@ -257,20 +268,31 @@ class Device:
         the sign, such as ``"Unsigned_int_16"`` for an S16. A string needs *data_count*, its Number of Characters in
         the Suite.
 
+        **A Do-more or a BRX.** *address* is an address in its built-in memory, such as ``V10``, ``T10.Done`` or
+        ``DLX17``. A bit is ``V11/3``, or ``V11:3`` as in Do-more Designer, and the tag gets ``V11/03``. Without
+        *data_type*, the tag gets the type that Designer exports for this memory, such as Unsigned_int_16 for V and
+        Signed_int_16 for N.
+        *data_count* is the number of characters of a string. Without it, SS has 64, and SL, LastMSG and LastERR have
+        128. The driver cannot reach a block that you added in Designer.
+
         Raises:
             ImportError: This PLC is a CLICK, and pyclickplc is not installed. Install `pycmore[click]`.
             ValueError: *address* is not one that a tag of C-more can have, *data_type* or *data_count* does not fit
-                it, or this PLC is neither a CLICK nor a Productivity.
+                it, or this PLC is no CLICK, Productivity or Do-more.
         """
         if self.kind in PRODUCTIVITY_KINDS:
             from ._productivity import productivity_tag
 
             return productivity_tag(self, name, address, data_type, data_count)
+        if self.kind in DO_MORE_KINDS:
+            from ._domore import do_more_tag
+
+            return do_more_tag(self, name, address, data_type, data_count)
         if self.kind not in CLICK_KINDS:
             raise ValueError(
-                f"tag works only for a CLICK and a Productivity, and {self} is a PLC with another driver. Take its "
-                'tags from your project, with read_tags_csv("plant/tags.csv") or read_micro("old.mgp").tags. To add '
-                "a tag, write it into tags.csv and push it, or add it in C-more and pull again."
+                f"tag works only for a CLICK, a Productivity and a Do-more, and {self} is a PLC with another driver. "
+                'Take its tags from your project, with read_tags_csv("plant/tags.csv") or read_micro("old.mgp").tags. '
+                "To add a tag, write it into tags.csv and push it, or add it in C-more and pull again."
             )
         from ._clicks import click_tag
 
@@ -306,29 +328,40 @@ class Device:
     def read_tags(
         self, path: str | Path, prefix: str = "", *, system_tags: bool = False
     ) -> list[Tag]:
-        """Return a tag of this PLC for each tag of a Productivity project:
+        """Return a tag of this PLC for each tag of a Productivity or Do-more project:
 
             tags = pack.read_tags("line_Basic.csv")
 
-        *path* is the file with the end ``_Basic.csv``. The Productivity Suite writes it next to the project each
-        time that you save. *prefix* comes before each name, so that two PLCs can run the same project:
+        *prefix* comes before each name, so that two PLCs can run the same project:
         ``line1.read_tags("line_Basic.csv", prefix="LINE1_")``.
 
-        An array has a tag for each element that the file lists. The comments and the initial values are left out. A
-        string of more than 128 characters gets 128, as in the import of C-more 9.03. The tags are in the order of
-        the file.
+        **A Productivity.** *path* is the file with the end ``_Basic.csv``. The Productivity Suite writes it next to
+        the project each time that you save. An array has a tag for each element that the file lists. The Suite also
+        lists more than 100 tags for the system of the PLC, with the types SBR, SBRW, SWR, SWRW and SSTR. They are
+        left out.
 
-        A row with an address that C-more does not have is left out. One warning lists these rows. Change the length
-        of a string with ``dataclasses.replace(tag, data_count=40)``.
+        **A Do-more.** *path* is the file that Do-more Designer writes with File > Export > C-more Tags and the choice
+        "Built-ins Only". Check "All Nicknames" there, because Designer otherwise exports only those that the program
+        uses. A timer has a tag for each part, such as ``Mix_Time.Acc`` and ``Mix_Time.Done``. The names that Designer
+        itself gives start with ``$``, such as ``$FirstScan``. They are left out, and so are the addresses without a
+        nickname.
 
-        The Suite also lists more than 100 tags for the system of the PLC, with the types SBR, SBRW, SWR, SWRW and
-        SSTR. They are left out. Pass *system_tags* True to get them too.
+        Pass *system_tags* True to get the tags of the system too. The comments and the initial values are left out. A
+        string of more than 128 characters gets 128, as in the import of C-more 9.03. Change the length with
+        ``dataclasses.replace(tag, data_count=40)``. The tags are in the order of the file.
+
+        A row with an address that C-more's driver does not have is left out. One warning lists these rows. Another
+        warning says so if the file of a Do-more has no nickname of yours.
 
         Raises:
             OSError: The file cannot be read.
-            ValueError: The file is not one of the Productivity Suite, or a row has no name or not the cells of the
-                first line. The message names the file and the line. Or this PLC is not a Productivity.
+            ValueError: The file is not one that this PLC's software writes for C-more, or a row does not have its
+                cells. The message names the file and the line. Or this PLC is no Productivity or Do-more.
         """
+        if self.kind in DO_MORE_KINDS:
+            from ._domore import exported_tags
+
+            return exported_tags(self, path, prefix, system_tags)
         from ._productivity import suite_tags
 
         return suite_tags(self, path, prefix, system_tags)
@@ -690,6 +723,8 @@ def _unique_tags(tags: Mapping[str, Tag] | Iterable[Tag]) -> dict[str, Tag]:
                 call = 'the nicknames of a CLICK, pass a prefix: read_nicknames("nicknames.csv"'
                 if device.kind in PRODUCTIVITY_KINDS:
                     call = 'the tags of a Productivity, pass a prefix: read_tags("line_Basic.csv"'
+                elif device.kind in DO_MORE_KINDS:
+                    call = 'the tags of a Do-more, pass a prefix: read_tags("line.csv"'
                 raise ValueError(
                     f"Two tags have the name {tag.tag_name!r}: one of {_where(other)} and one of "
                     f"{_where(tag)}. A project has each name only once. Give one of them another name. For "
@@ -723,24 +758,28 @@ MIN_STRING_CHARS = 2
 MAX_STRING_CHARS = 128
 
 
-def _check_limits(tag: Tag) -> None:
-    owner = f"Tag {tag.tag_name!r}"
-    check_length(owner, "tag_name", tag.tag_name, MAX_TAG_NAME)
+def length_problem(tag: Tag) -> str | None:
+    """Return why C-more 9.03 and the EA9 editor would refuse the length of *tag*, if it is a string, or None."""
     count = tag.data_count
+    if tag.data_type != TagDataType.ASCII_STRING:
+        return None
     if tag.device is not None and tag.device.kind in PRODUCTIVITY_KINDS:
         from ._productivity import characters_problem
 
-        is_string = tag.data_type == TagDataType.ASCII_STRING
-        if is_string and (why := characters_problem(tag)):
-            raise ValueError(f"{owner}: {why}. {OPT_OUT}")
-        return
-    if tag.data_type == TagDataType.ASCII_STRING and (
-        count % 2 or not MIN_STRING_CHARS <= count <= MAX_STRING_CHARS
-    ):
-        raise ValueError(
-            f"{owner}: data_count is {shown(count)}. C-more accepts an even number of characters "
-            f"from {MIN_STRING_CHARS} to {MAX_STRING_CHARS} for an Ascii_String tag. " + OPT_OUT
-        )
+        return characters_problem(tag)
+    if not count % 2 and MIN_STRING_CHARS <= count <= MAX_STRING_CHARS:
+        return None
+    return (
+        f"data_count is {shown(count)}. C-more accepts an even number of characters from {MIN_STRING_CHARS} to "
+        f"{MAX_STRING_CHARS} for an Ascii_String tag"
+    )
+
+
+def _check_limits(tag: Tag) -> None:
+    owner = f"Tag {tag.tag_name!r}"
+    check_length(owner, "tag_name", tag.tag_name, MAX_TAG_NAME)
+    if why := length_problem(tag):
+        raise ValueError(f"{owner}: {why}. {OPT_OUT}")
 
 
 def _format(tags: dict[str, Tag], check_limits: bool) -> str:
@@ -809,9 +848,9 @@ def format_tags_csv(tags: Mapping[str, Tag] | Iterable[Tag], *, check_limits: bo
 
     A tag that C-more refused to import in a round trip is refused: a tag name longer than
     128 characters, and an `Ascii_String` tag whose `data_count` is odd or outside 2 to 128. For a Productivity,
-    C-more accepts 1 to 128 characters, also an odd number, and at most 50 for an SSTR. A CLICK or a Productivity is
-    refused if its name does not have 1 to 8 letters, digits or ``_``, the names that the help of C-more allows. Pass
-    *check_limits* False to write such tags anyway.
+    C-more accepts 1 to 128 characters, also an odd number, and at most 50 for an SSTR. A PLC of a kind that `Device`
+    names is refused if its name does not have 1 to 8 letters, digits or ``_``, the names that the help of C-more
+    allows. Pass *check_limits* False to write such tags anyway.
 
     Two PLCs with one name are always refused, because the file has no other way to tell them apart. So are the
     tags of PLCs from two old projects. You can add tags that you made yourself to those of one project.

@@ -27,6 +27,7 @@ from ..live._project import (
     TCP_PORT,
     DeviceRow,
     cells_from_row,
+    new_address,
     row_problems,
     tag_from_row,
     tag_problems,
@@ -34,6 +35,7 @@ from ..live._project import (
 from ..live._workspace import BASE_FILE, WorkspaceError, read_base
 from ..tags import (
     CLICK_KINDS,
+    DO_MORE_PROTOCOL,
     FIRST_DEVICE,
     INTERNAL_DEVICE,
     KINDS,
@@ -86,6 +88,22 @@ SERIAL_PRODUCTIVITY_SETTINGS: Mapping[str, int | str] = {
     "Maker": "M2",
     "Baudrate": 19200,
     "PollTime": 3,
+}
+# The same for a new Do-more on Ethernet. `OptionValue1` is 10 in C-more Micro.
+DO_MORE_SETTINGS: Mapping[str, int | str] = {
+    "Maker": "M25",
+    "Baudrate": 38400,
+    "DataBit": 8,
+    "StopBit": 1,
+    "DataTimeout": 10,
+    "RegistersPerMessage": 0,
+    "CoilsPerMessage": 0,
+    "WordOrder": 1,
+    "ChecksumType": 1,
+    "AddressMode": 0,
+    "LocalPortNo": 9600,
+    "OptionValue1": 2,
+    "OptionValue6": 1,
 }
 _INTERNAL_ROW = DeviceRow(1, INTERNAL_DEVICE, 0)
 
@@ -417,8 +435,8 @@ class _Planner:
                 )
             return found, None
         reason = (
-            f"{owner} is of {device}, a PLC that is not a CLICK or a Productivity. pycmore can only copy such a "
-            "tag"
+            f"{owner} is of {device}, a PLC that is not a CLICK, a Productivity or a Do-more. pycmore can only copy "
+            "such a tag"
         )
         if project is None:
             source = (
@@ -602,4 +620,7 @@ def standard_rows(rows: Iterable[Mapping[str, Any]], *, micro: bool) -> dict[int
     timeout = {} if micro else _LONGER_TIMEOUT
     found[PRODUCTIVITY_PROTOCOL] = {**click, **PRODUCTIVITY_SETTINGS, **timeout}
     found[SERIAL_PRODUCTIVITY_PROTOCOL] = {**serial, **SERIAL_PRODUCTIVITY_SETTINGS}
+    address = {c: new_address(DO_MORE_PROTOCOL)[c] for c in (TCP_PORT, SERIAL_STATION)}
+    option = {"OptionValue1": 10} if micro else {}
+    found[DO_MORE_PROTOCOL] = {**click, **DO_MORE_SETTINGS, **address, **option}
     return found

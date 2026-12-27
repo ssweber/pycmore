@@ -179,7 +179,7 @@ def test_a_tag_of_another_plc_is_refused_without_advice_for_ea9() -> None:
     # `write_ea9` advises to pass workspace=, which `write_micro` does not have.
     (found,) = _refused(CHANGE, tags=[replace(BIT, device=Device(100, "PLC1"))])
     assert (
-        "Tag 'BIT' is of Device(100, \"PLC1\"), a PLC that is not a CLICK or a Productivity."
+        "Tag 'BIT' is of Device(100, \"PLC1\"), a PLC that is not a CLICK, a Productivity or a Do-more."
         in found
     )
     assert found.endswith('Use read_micro("old.mgp").tags.')

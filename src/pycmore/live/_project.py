@@ -70,6 +70,7 @@ from ..events import _data_type_for as trigger_type_for
 from ..messages import Message, check_messages
 from ..tags import (
     CLICK_PROTOCOL,
+    DO_MORE_PROTOCOL,
     ETHERNET_KINDS,
     FIRST_STATION,
     INTERNAL_DEVICE,
@@ -99,13 +100,24 @@ ETHERNET_PORT = 5
 SERIAL_STATION = "StationNumber"
 #: The other columns of `Device` that say where a PLC is: two for Ethernet, and one for the serial port.
 IP_ADDRESS, TCP_PORT, SERIAL_PORT = "PLCIPAddress", "PLCPort", "Port"
-#: What a new PLC has there. So a file can have these values also if nobody typed them.
-NEW_ADDRESS: Mapping[str, str | int] = {
+_NEW_ADDRESS: Mapping[str, str | int] = {
     TCP_PORT: "502",
     SERIAL_PORT: 1,
     "StationNumber": FIRST_STATION,
     "Addr": FIRST_STATION,
 }
+_NEW_DO_MORE: Mapping[str, str | int] = {**_NEW_ADDRESS, TCP_PORT: "28784", SERIAL_STATION: 0}
+
+
+def new_address(protocol: int) -> Mapping[str, str | int]:
+    """Return what a new PLC has there, for the drivers in `pycmore.tags.KINDS`.
+
+    A file can have these values also if nobody typed them. For another driver, the function returns the values of a CLICK. No
+    one has compared them with a new PLC of that driver.
+    """
+    return _NEW_DO_MORE if protocol == DO_MORE_PROTOCOL else _NEW_ADDRESS
+
+
 # The largest number that `DataCount`, `ArrayStart`, `ArrayEnd` and `Ref` of a tag can hold.
 MAX_SMALL_INT = 0x7FFF
 #: The section of the guide for an added event whose number is taken.
@@ -297,7 +309,8 @@ class DeviceRow:
         """
         found = {}
         for column in self.address_columns:
-            value = self.settings.get(column, None if self.is_ethernet else NEW_ADDRESS[column])
+            new = None if self.is_ethernet else new_address(self.protocol)[column]
+            value = self.settings.get(column, new)
             if isinstance(value, str):
                 parts = value.strip().split(".")
                 numbers = all(part.isascii() and part.isdigit() for part in parts)

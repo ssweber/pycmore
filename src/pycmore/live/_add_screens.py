@@ -29,6 +29,7 @@ from ..events import TagTrigger
 from ..messages import Message
 from ..tags import (
     CLICK_PROTOCOL,
+    DO_MORE_PROTOCOL,
     KINDS,
     PRODUCTIVITY_PROTOCOL,
     Cells,
@@ -44,7 +45,6 @@ from ._cmore import Target, TargetError, below, canvas, mdi_windows
 from ._editors import CM5, Editor
 from ._project import (
     IP_ADDRESS,
-    NEW_ADDRESS,
     SERIAL_PORT,
     TCP_PORT,
     DeviceRow,
@@ -52,6 +52,7 @@ from ._project import (
     _check_tags,
     _limit_problems,
     cells_from_row,
+    new_address,
     row_problems,
     tag_problems,
 )
@@ -201,9 +202,12 @@ FIXES: dict[str, Fix] = {
 
 def _kind(protocol: int) -> str:
     """Return what a message calls a PLC with the driver *protocol*."""
-    if protocol in family(CLICK_PROTOCOL):
-        return "CLICK"
-    return "Productivity" if protocol in family(PRODUCTIVITY_PROTOCOL) else "PLC"
+    names = {
+        CLICK_PROTOCOL: "CLICK",
+        PRODUCTIVITY_PROTOCOL: "Productivity",
+        DO_MORE_PROTOCOL: "Do-more",
+    }
+    return names.get(family(protocol)[0], "PLC")
 
 
 def _called(plc: DeviceRow) -> str:
@@ -484,15 +488,27 @@ _ADDRESS_WORDS = {
 def _at_the_address(plc: DeviceRow, rows: Iterable[DeviceRow]) -> list[DeviceRow]:
     """Return those of *rows* that have the address of *plc*, a PLC of the file.
 
-    If none has it, a value that the file can have only because nobody typed one does not count.
+    If none has it, a value that the file can have only because nobody typed one does not count. Two such values are
+    equal also if the drivers have different ones, such as the station 1 of a CLICK and the station 0 of a Do-more.
     """
     mine = plc.address_parts
-    typed = {column: value for column, value in mine.items() if value != NEW_ADDRESS.get(column)}
+    new = new_address(plc.protocol)
+    typed = {column: value for column, value in mine.items() if value != new.get(column)}
     if plc.is_ethernet and IP_ADDRESS not in mine:
         return []
     others = [(row, row.address_parts) for row in rows if row.is_ethernet == plc.is_ethernet]
     others = [(row, parts) for row, parts in others if not row.is_ethernet or IP_ADDRESS in parts]
-    exact = [row for row, parts in others if all(parts.get(c, v) == v for c, v in mine.items())]
+
+    def is_there(row: DeviceRow, parts: Mapping[str, str | int]) -> bool:
+        theirs = new_address(row.protocol)
+        return all(
+            parts.get(column, value) == value
+            or column not in typed
+            and parts[column] == theirs.get(column)
+            for column, value in mine.items()
+        )
+
+    exact = [row for row, parts in others if is_there(row, parts)]
     if exact or not typed:
         return exact
     return [row for row, parts in others if all(parts.get(c) == v for c, v in typed.items())]
@@ -507,7 +523,7 @@ def _find_plc(plc: DeviceRow, alone: bool, project: Project) -> _Found:
     The name can differ if the user can mean no other PLC. That is so if the file has only this PLC (*alone*), the
     project has only one of its `family`, `Device` can make it, and no PLC of the project has the name in another case.
 
-    Every part of the address that both sides have is compared. `NEW_ADDRESS` has the parts that the file has also if
+    Every part of the address that both sides have is compared. `new_address` returns the parts that the file has also if
     the user typed none, such as station 1. Another value there, or a part that only the file has, is a note. But if
     another PLC of the project has the address of the file, the user can mean that one, and no PLC is found.
     """
@@ -525,7 +541,8 @@ def _find_plc(plc: DeviceRow, alone: bool, project: Project) -> _Found:
     )
     own = related[0] if any_name else named
     mine = plc.address_parts
-    typed = {column for column, value in mine.items() if value != NEW_ADDRESS.get(column)}
+    new = new_address(plc.protocol)
+    typed = {column for column, value in mine.items() if value != new.get(column)}
     there = _at_the_address(plc, rows)
     elsewhere = [] if own in there else there
 

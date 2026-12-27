@@ -28,7 +28,7 @@ count = write_tags_csv("tags.csv", [pump_fault, tank_level, batch_count])
 print(count)  # 3
 ```
 
-`Device("click")` is a CLICK on Ethernet with the name `DEV001`. If the CLICK has another name in your C-more project, pass that name: `Device("click", "PRESS")`. For a CLICK on the serial port, write `Device("click serial")`. For a Productivity, write `Device("productivity").tag("Speed", "S16-000001")`. [A Productivity](screens.md#a-productivity) says more. `Device` makes no tags of another PLC. To change such tags, export the Tag Name Database, read the file with `read_tags_csv` and change the tags with `dataclasses.replace`.
+`Device("click")` is a CLICK on Ethernet with the name `DEV001`. If the CLICK has another name in your C-more project, pass that name: `Device("click", "PRESS")`. For a CLICK on the serial port, write `Device("click serial")`. For a Productivity, write `Device("productivity").tag("Speed", "S16-000001")`. For a Do-more, write `Device("do-more").tag("Speed", "N20")`. [A Productivity](screens.md#a-productivity) and [A Do-more](screens.md#a-do-more) say more. `Device` makes no tags of another PLC. To change such tags, export the Tag Name Database, read the file with `read_tags_csv` and change the tags with `dataclasses.replace`.
 
 `Tag` accepts a data type as text or as a `TagDataType` member, and raises `ValueError` for any other text. The other classes treat their fixed choices in the same way.
 
