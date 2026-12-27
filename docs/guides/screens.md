@@ -516,6 +516,8 @@ hmi.save_preview("preview/7 inch")
 
 `pages` makes a screen for each part of the list. Here they are the screens 10, 11 and 12, "Pumps 1 of 3" to "Pumps 3 of 3". With 4 pumps or fewer, there is one screen, and its title is "Pumps". `pages` also adds Back and Next. `title_bar` adds your own objects to the bar at the top.
 
+If you annotate your functions, import `Panel` for the type of `hmi` and `PanelSize` for `PANEL_7IN`: `def pump_screens(size: PanelSize) -> Panel:`.
+
 If a screen has several rows, also pass their number, as in `grid(4, 3)` for 12 objects on each screen. Otherwise a last screen with 2 objects has one high row, and the objects are in the middle of the screen.
 
 `to=`, `back=` and `next=` accept the title of a screen or its number. `to="Pumps"` finds the first of the screens that `pages` makes. `back="Pumps"` finds the last one if the `next=` of those `pages` leads to the screen with that `back=`. A screen still has a number, because C-more and your PLC know it by that number, and it should not change when you add a screen. A title finds only the screens of the same `panel` block, and becomes a number when the block closes. So if you leave out the screen that it names, do not give its number to another screen. If you write the screens of two `panel` blocks for the same panel into one file, use the number between them. `write_ea9` refuses a button to a screen that is not in the file.

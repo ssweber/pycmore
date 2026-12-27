@@ -67,7 +67,7 @@ def run(
 
 
 def theme_of(hmi: Any) -> Theme:
-    return hmi._block.context.theme
+    return hmi._context.theme
 
 
 def mistakes(folder: Path, text: str, name: str = "pycmore.toml") -> list[str]:

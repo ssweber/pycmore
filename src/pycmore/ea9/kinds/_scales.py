@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from ...tags import Tag, TagDataType
 from .. import _blocks
+from .._arguments import in_build
 from .._draw import (
     DEFAULT_FONT,
     LIGHT_GRAY,
@@ -51,7 +52,7 @@ from .._schema import (
     choice,
     group,
 )
-from .._values import shown
+from .._values import shown, word_list
 from .numbers import (
     LIMITS_ARGUMENT,
     LIMITS_IN_TAG,
@@ -64,7 +65,6 @@ from .numbers import (
     Range,
     Scaling,
     digit_count,
-    in_build,
     range_problems,
     set_limits,
 )
@@ -255,16 +255,9 @@ def _whole_digits(low: float, high: float) -> int:
     return max(len(str(int(abs(limit)))) for limit in (low, high))
 
 
-def _joined(names: Sequence[str]) -> str:
-    """Return *names* with commas, and with "and" before the last one."""
-    *others, last = names
-    return f"{', '.join(others)} and {last}" if others else last
-
-
 def _choices(*choices: str) -> str:
     """Return a sentence that lets the reader choose one of *choices*."""
-    *others, last = choices
-    text = f"{', '.join(others)}, or {last}" if others else last
+    text = word_list(choices, ", or ")
     return f"{text[0].upper()}{text[1:]}."
 
 
@@ -356,8 +349,7 @@ class Widest:
         parts += [
             name for char, name in ((".", "a point"), ("-", "a minus sign")) if char in self.text
         ]
-        *first, last = parts
-        return f"{', '.join(first)} and {last}" if first else last
+        return word_list(parts)
 
 
 @dataclass(frozen=True)
@@ -422,12 +414,6 @@ _MARK = 8  # The length of the mark of a large division.
 _MICRO_MARK = 5
 _PLACES = "divisions.decimals"
 _MICRO_DECIMALS = 2  # What a C-more Micro shows if the file does not say it.
-# The arguments of `slider`, `bar` and `gauge` that set a field.
-_ARGUMENTS = {
-    "display.total_digits": "digits",
-    "display.fractional_digits": "decimals",
-    "divisions.decimals": "decimals",
-}
 _HIGHEST = 4000  # More pixels than a side of any panel has.
 _LONGER = (
     "C-more writes a longer number next to a division with an exponent, such as 1.00e+02. In C-more's "
@@ -441,7 +427,12 @@ class Scale(Pointed):
 
     POINT: ClassVar[str] = "display.fractional_digits"
     IN_TAG: ClassVar[Mapping[str, str]] = LIMITS_IN_TAG
-    ARGUMENTS: ClassVar[Mapping[str, str]] = LIMITS_ARGUMENT
+    ARGUMENTS: ClassVar[Mapping[str, str]] = {
+        **LIMITS_ARGUMENT,
+        "display.total_digits": "digits",
+        "display.fractional_digits": "decimals",
+        "divisions.decimals": "decimals",
+    }
     DRAWN: ClassVar[frozenset[str]] = frozenset(
         {
             "back_color",
@@ -686,18 +677,17 @@ class Scale(Pointed):
             for path in self.given or ()
             if path.startswith("display.") and path != "display.shown" and "display.shown" in paths
         )
-        text = f"set {_joined(paths)} to False"
+        text = f"set {word_list(paths)} to False"
         if others:
-            text = f"leave out {_joined(others)} and {text}"
+            text = f"leave out {word_list(others)} and {text}"
         # The look of the theme stays, because it has no effect without the digits.
         numbers = [path for path in others if path.endswith("_digits")]
         return text, dict.fromkeys(numbers) | dict.fromkeys(paths, False)
 
     def _said(self, path: str) -> str:
         """Return the argument that sets the field at *path*, or *path* if `settings=` sets it."""
-        argument = _ARGUMENTS.get(path)
         by_call = self.given is not None and path not in self.given
-        return argument if argument and by_call else path
+        return self.ARGUMENTS.get(path, path) if by_call else path
 
     def _shown_problems(
         self, tag: Tag, ways: Sequence[str], *, rounded: bool = True

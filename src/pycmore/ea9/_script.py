@@ -38,7 +38,7 @@ from textwrap import indent, wrap
 from typing import Any, NamedTuple
 
 from ..tags import Device, Tag, TagDataType
-from ._calls import COMPARISONS, KINDS, NAME_LENGTH, When
+from ._calls import COMPARISONS, KINDS, NAME_LENGTH, When, name_words
 from ._checks import nearest, one_project, with_bit_values
 from ._code import WIDTH, broken, call, code, comment, filled, flat, named, with_block
 from ._drawings import check_settings
@@ -82,7 +82,7 @@ from ._rows import Block, arranged, body_code, leaves
 from ._schema import LAST_SCREEN, OPTIONS, Condition, Each, Frame, LanguageText
 from ._sizes import SMALL_GAP, TITLE_HEIGHT
 from ._tag_code import TagCode, tag_code
-from ._values import shown, some_of
+from ._values import shown, some_of, word_list
 from .build import _PAGE_NAME
 from .kinds.messages import AlarmView
 from .kinds.numbers import WHOLE_NUMBERS
@@ -1751,9 +1751,11 @@ def panel_code(project: ScreenProject, panels: Mapping[str, PanelSize]) -> tuple
     first, *others = names
     if not others:
         return first, ""
-    listed = " and ".join(filter(None, [", ".join(others[:-1]), others[-1]]))
     same = "has" if len(others) == 1 else "have"
-    return first, f"The old file does not say which panel it is for. {listed} {same} the same size."
+    return (
+        first,
+        f"The old file does not say which panel it is for. {word_list(others)} {same} the same size.",
+    )
 
 
 _SAME_NUMBERS = (
@@ -2026,7 +2028,7 @@ def _is_automatic(obj: StyledObject) -> bool:
     known = [name for _, name, _ in obj.used_tags()] + [
         _first(getattr(each, "text", "")) for each in texts
     ]
-    made = {re.sub(r"[^A-Za-z0-9]+", "_", each).strip("_").casefold() for each in ("", *known)}
+    made = {name_words(each).casefold() for each in ("", *known)}
     own = {words.casefold(), re.sub(r"_?\d+$", "", words).casefold()}
     long = NAME_LENGTH - len("PB_") - len("_999")
     return any(

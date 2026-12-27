@@ -8,9 +8,10 @@ from enum import Enum, IntEnum
 from typing import Any
 
 from .. import _common
+from .._common import word_list
 from ..tags import Tag
 
-__all__ = ["character_problem", "is_whole", "plain", "plain_keys", "shown"]
+__all__ = ["character_problem", "cut", "is_whole", "plain", "plain_keys", "shown", "word_list"]
 
 
 def shown(value: object) -> str:
@@ -28,6 +29,11 @@ def shown(value: object) -> str:
         return f"{{{', '.join(f'{shown(key)}: {shown(item)}' for key, item in value.items())}}}"
     # Its other fields would hide the mistake, because an error shows only the start of a long value.
     return _common.shown(value.tag_name if isinstance(value, Tag) else value)
+
+
+def cut(text: str, most: int = 40) -> str:
+    """Return *text*, or only its first *most* characters if it would fill an error message."""
+    return text if len(text) <= most else text[:most] + "..."
 
 
 # The ASCII control characters and halves of surrogate pairs. A tab, a line feed and a carriage
@@ -68,8 +74,7 @@ def is_whole(value: object, least: int) -> bool:
 
 def some_of(names: Sequence[str]) -> str:
     """Return the first three of *names* as a list for a sentence, and how many more there are."""
-    listed = [*names[:3], *([f"{len(names) - 3} more"] if len(names) > 3 else [])]
-    return f"{', '.join(listed[:-1])} and {listed[-1]}" if len(listed) > 1 else listed[0]
+    return word_list([*names[:3], *([f"{len(names) - 3} more"] if len(names) > 3 else [])])
 
 
 def joined(pairs: Iterable[tuple[int, int]]) -> list[list[int]]:

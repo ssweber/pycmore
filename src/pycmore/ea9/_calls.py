@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import IntEnum
 from functools import partial, wraps
-from typing import Any, Generic, TypedDict, TypeVar, cast
+from typing import Any, Generic, NamedTuple, TypedDict, TypeVar, cast
 
 from ..tags import Tag
 from . import _blocks
@@ -25,6 +25,7 @@ from ._arguments import Faults, replacement, unknown_problems
 from ._checks import PanelTags, comparison_problems, tag_problems, with_bit_values
 from ._draw import drawn_frame, frame_growth
 from ._fonts import Font, panel_fonts
+from ._layout import Leaf, Options
 from ._micro import (
     BEHIND,
     may_lie_behind,
@@ -45,7 +46,6 @@ from ._schema import (
     OPTION_OF,
     OPTIONS,
     Condition,
-    Each,
     Flag,
     Frame,
     Int,
@@ -57,6 +57,7 @@ from ._schema import (
     TagRef,
     Text,
     settings_of,
+    single,
     word_problem,
 )
 from ._sizes import (
@@ -69,7 +70,7 @@ from ._sizes import (
     Size,
 )
 from ._theme_file import ThemeFile
-from ._values import is_whole, plain, shown
+from ._values import cut, is_whole, plain, shown, word_list
 from .themes import LIMITS, PLANT_LIGHT, Style, Theme, least_size
 
 NO_RECT = Rect(0, 0, 1, 1)
@@ -298,7 +299,7 @@ def _listing(function: str) -> str:
     """Return the sentences that name the arguments of *function* and say where its settings are."""
     kind = KINDS[function]
     own, common = (
-        ", ".join(name for name in names if not (_blocks.is_micro() and _micro_lacks(kind, name)))
+        ", ".join(name for name in names if _has(kind, name))
         for names in (_own(function), Common.__annotations__)
     )
     return (
@@ -319,8 +320,14 @@ def _accepted(function: str, passed: set[str]) -> list[str]:
     return [
         name
         for name in (*_own(function), *Common.__annotations__)
-        if name not in closed and not (_blocks.is_micro() and _micro_lacks(kind, name))
+        if name not in closed and _has(kind, name)
     ]
+
+
+def _has(kind: Kind, argument: str) -> bool:
+    """Return whether a call of *kind* can have *argument* in the open block and on the open panel."""
+    lacks = _blocks.is_micro() and _micro_lacks(kind, argument)
+    return not lacks and argument not in _blocks.refused_options()
 
 
 def _micro_lacks(kind: Kind, argument: str) -> bool:
@@ -334,8 +341,7 @@ def _micro_lacks(kind: Kind, argument: str) -> bool:
 
 
 def _cut(value: object) -> str:
-    text = shown(value)
-    return text if len(text) <= 40 else text[:40] + "..."
+    return cut(shown(value))
 
 
 def wrong(argument: str, value: object, reason: str) -> str:
@@ -514,6 +520,17 @@ def _styled(obj: StyledObject, theme: Theme, role: str) -> StyledObject:
     return replace(styled, frame=nearest_frame(FRAME.held(styled.frame), type(styled)))
 
 
+class _Measured(NamedTuple):
+    """The size of the object of a call. `Leaf` and `Make` describe the fields."""
+
+    size: Size
+    least: int
+    any_type: bool
+    narrower: Callable[[], list[str]] | None
+    inside: Callable[[int, int], tuple[int, int]] | None
+    circle_way: str | None
+
+
 class Call:
     """One call of a function that adds an object.
 
@@ -657,7 +674,7 @@ class Call:
 
         *values* is the mapping that the caller passed for *argument*. An error about a text names its key.
         """
-        rule = next(_single(prop.rule) for prop in self.cls.SETTINGS if prop.path in paths)
+        rule = next(single(prop.rule) for prop in self.cls.SETTINGS if prop.path in paths)
         held, count = [], len(self.problems)
         for key, value in values.items():
             text = _written(value) if isinstance(value, str) else value
@@ -767,8 +784,8 @@ class Call:
                 return form
         if self.reported(*(name for form in forms for name in form)):
             return None
-        choices = ", or ".join(_listed(form) for form in forms)
-        got = f"has {_listed(passed)}" if passed else "has none of them"
+        choices = ", or ".join(word_list(f"{name}=" for name in form) for form in forms)
+        got = f"has {word_list(f'{name}=' for name in passed)}" if passed else "has none of them"
         self.problems.append(f"Pass {choices}. This call {got}.")
         return None
 
@@ -838,11 +855,6 @@ class Call:
                 in_front += (
                     f' To remove the fill of the {self.function}, pass settings={{"fill": False}}.'
                 )
-        kind = KINDS[self.function]
-        if kind.labeled and self.shows_label:
-            size, small = kind.labeled
-        width, height = size or kind.size
-        ways = None
         # `Make` sets the look later, because the colors depend on the area below the object. The
         # frame and the fonts do not depend on it, so measure a copy with the look. `look` can fail
         # if an argument has a problem. Then measure the object without the look.
@@ -851,82 +863,31 @@ class Call:
             self._check_tags(obj)
         if not self.problems:
             self.warnings += warnings
-        more = 0
-        in_title_bar = _blocks.in_title_bar()
-        if _blocks.is_small() or in_title_bar:
-            width, height = small or size or kind.small
-            if in_title_bar and (size or kind.size) == BUTTON:
-                width, height = SMALL_TITLE_BUTTON if _blocks.is_small() else TITLE_BUTTON
-            if styled.shown_label() and not styled.COUNTS_FRAME and not _blocks.is_micro():
-                # The sizes for 4 inch have the height for a thin frame only, so that more objects fit.
-                more = frame_growth(styled.shown_frame())
-                height = height and height + more
-        rows = (parts or (1, 1))[1]
-        if self._no_label and height is not None:
-            bar = SMALL_LABEL_BAR if _blocks.is_small() or in_title_bar else LABEL_BAR
-            height = max(height - bar, rows * TOUCH)
-        checked_inside = obj.PRESSABLE and obj.PRESSED_INSIDE
-        # The sides of a frame are thinner on a C-more Micro. A type such as a picture has no frame to replace.
-        frame = drawn_frame(styled.shown_frame(), micro=_blocks.is_micro())
-        framed = styled if frame == styled.shown_frame() else replace(styled, frame=frame)
-        pressed = partial(_pressed, framed)
-        if height is not None:
-            height = styled.standard_height(height, project)
-            if self._no_label and checked_inside and not in_title_bar:
-                # On a 4 inch panel, the frame can leave too little of the lower object to press.
-                height += max(0, rows * TOUCH - pressed(width or 1000, height)[1])
-        least, any_type = styled.standard_width(1, project), False
-        if width is not None:
-            usual, width = width, styled.standard_width(width, project)
-            if width > usual and not self.problems:
-                ways = partial(styled.ways_narrower, usual, project)
-            if more and height:
-                # A frame with thick sides can leave too little width too.
-                buttons = pressed(width, height)[0] if checked_inside else width
-                fault = _fault(styled, project, width, height, TOUCH)
-                if buttons < (parts or (1, 1))[0] * TOUCH or any(fault):
-                    width += more // 2
-            # With a known type or number of digits, the object cannot be narrower.
-            narrower = Rect(0, 0, max(least - 1, 1), 1000)
-            any_type = least > 1 and not styled.size_problem(narrower, touch=1, project=project)
-        if height is not None and not in_title_bar:
-            height = styled.text_height(height, width, project)
-        way = None
-        if styled.is_round() and height is not None and not self.problems:
-            # The layout reports a size that is not allowed.
-            sides = (common.get("width"), common.get("height"))
-            wide, high = (side if is_whole(side, 1) else None for side in sides)
-            if in_title_bar:
-                high = height
-                if not _blocks.is_micro():
-                    # The title bar decides the height, so the circle cannot become larger.
-                    way = f"Use a shorter text or a smaller font, or pass {styled.flat_look()}"
-            standard, asked = (width, height), (wide, high)
-            width, height = styled.round_size(standard, asked, project, fixed=in_title_bar)
+        measured = self._measured(styled, project, size, small, parts or (1, 1))
         # `write_micro` compares the conditions of these objects too, so it finds what the panel finds.
         obj = with_bit_values(obj, self._tags)
-        words = self._first_tag or (self._shown if isinstance(self._shown, str) else "")
-        words = re.sub(r"[^A-Za-z0-9]+", "_", words).strip("_")
-        _blocks.place(
-            Make(
-                None if self.problems else obj,
-                f"{self.prefix}_{words}"[:NAME_LENGTH].rstrip("_"),
-                current_theme(),
-                str(role),
-                tags=self._tags,
-                circle_way=way,
-                targets=self._targets,
-            ),
-            kind=self.function,
-            size=(width, height),
-            least=least,
-            any_type=any_type,
-            narrower=ways,
+        text = self._shown if isinstance(self._shown, str) else None
+        make = Make(
+            None if self.problems else obj,
+            object_name(self.prefix, self._first_tag or text or ""),
+            current_theme(),
+            str(role),
+            tags=self._tags,
+            circle_way=measured.circle_way,
+            targets=self._targets,
+        )
+        leaf = Leaf(
+            make,
+            self.function,
+            size=measured.size,
+            least=measured.least,
+            any_type=measured.any_type,
+            narrower=measured.narrower,
             parts=parts or (1, 1),
-            inside=pressed if checked_inside and not self.problems else None,
+            inside=measured.inside,
             fault=None if self.problems else partial(_fault, styled, project),
             pressable=self.cls.PRESSABLE and parts is not None,
-            text=self._shown if isinstance(self._shown, str) else None,
+            text=text,
             tag=self._tag,
             name=name,
             problems=tuple(self.problems),
@@ -937,9 +898,81 @@ class Call:
             warnings=tuple(self.warnings),
             condition=obj.visibility if obj.visibility.enabled else None,
             areas=None if len(shapes) == 1 or _blocks.is_micro() else styled.part_areas,
-            depth=3,
-            **common,
+            options=Options(**common),
+            # The function of `adds` and the one that calls this are between here and the user's line.
+            source=_blocks.call_source(3, self.function),
         )
+        _blocks.place(leaf)
+
+    def _measured(
+        self,
+        styled: StyledObject,
+        project: ProjectContents,
+        size: Size | None,
+        small: Size | None,
+        parts: tuple[int, int],
+    ) -> _Measured:
+        """Return the size of the object *styled* on the open panel. `place` describes the arguments."""
+        kind = KINDS[self.function]
+        if kind.labeled and self.shows_label:
+            size, small = kind.labeled
+        width, height = size or kind.size
+        more = 0
+        in_title_bar = _blocks.in_title_bar()
+        if _blocks.is_small() or in_title_bar:
+            width, height = small or size or kind.small
+            if in_title_bar and (size or kind.size) == BUTTON:
+                width, height = SMALL_TITLE_BUTTON if _blocks.is_small() else TITLE_BUTTON
+            if styled.shown_label() and not styled.COUNTS_FRAME and not _blocks.is_micro():
+                # The sizes for 4 inch have the height for a thin frame only, so that more objects fit.
+                more = frame_growth(styled.shown_frame())
+                height = height and height + more
+        columns, rows = parts
+        if self._no_label and height is not None:
+            bar = SMALL_LABEL_BAR if _blocks.is_small() or in_title_bar else LABEL_BAR
+            height = max(height - bar, rows * TOUCH)
+        checked_inside = styled.PRESSABLE and styled.PRESSED_INSIDE
+        # The sides of a frame are thinner on a C-more Micro. A type such as a picture has no frame to replace.
+        frame = drawn_frame(styled.shown_frame(), micro=_blocks.is_micro())
+        framed = styled if frame == styled.shown_frame() else replace(styled, frame=frame)
+        pressed = partial(_pressed, framed)
+        if height is not None:
+            height = styled.standard_height(height, project)
+            if self._no_label and checked_inside and not in_title_bar:
+                # On a 4 inch panel, the frame can leave too little of the lower object to press.
+                height += max(0, rows * TOUCH - pressed(width or 1000, height)[1])
+        ways = circle_way = None
+        least, any_type = styled.standard_width(1, project), False
+        if width is not None:
+            usual, width = width, styled.standard_width(width, project)
+            if width > usual and not self.problems:
+                ways = partial(styled.ways_narrower, usual, project)
+            if more and height:
+                # A frame with thick sides can leave too little width too.
+                buttons = pressed(width, height)[0] if checked_inside else width
+                fault = _fault(styled, project, width, height, TOUCH)
+                if buttons < columns * TOUCH or any(fault):
+                    width += more // 2
+            # With a known type or number of digits, the object cannot be narrower.
+            narrower = Rect(0, 0, max(least - 1, 1), 1000)
+            any_type = least > 1 and not styled.size_problem(narrower, touch=1, project=project)
+        if height is not None and not in_title_bar:
+            height = styled.text_height(height, width, project)
+        if styled.is_round() and height is not None and not self.problems:
+            # The layout reports a size that is not allowed.
+            sides = (self._common.get("width"), self._common.get("height"))
+            wide, high = (side if is_whole(side, 1) else None for side in sides)
+            if in_title_bar:
+                high = height
+                if not _blocks.is_micro():
+                    # The title bar decides the height, so the circle cannot become larger.
+                    circle_way = (
+                        f"Use a shorter text or a smaller font, or pass {styled.flat_look()}"
+                    )
+            standard, asked = (width, height), (wide, high)
+            width, height = styled.round_size(standard, asked, project, fixed=in_title_bar)
+        inside = pressed if checked_inside and not self.problems else None
+        return _Measured((width, height), least, any_type, ways, inside, circle_way)
 
     def _check_tags(self, obj: StyledObject) -> None:
         """Report each tag that is wrong, and each tag that *obj* needs and does not have.
@@ -1067,7 +1100,7 @@ class Call:
                 rule = known[name].rule
                 if _is_text(rule):
                     value = _with_line_breaks(value)
-                elif isinstance(_single(rule), TagRef):
+                elif isinstance(single(rule), TagRef):
                     value = self._with_names(value)
                 unset = value is None and rule.unset is None
                 if not unset and (problem := rule.check(value) or word_problem(rule, value)):
@@ -1147,8 +1180,8 @@ class Call:
         }
         wanted = {what: places for what, (value, places) in found.items() if value is not None}
         if wanted and not any(wanted.values()):
-            missing_parts = " and no ".join(", no ".join(wanted).rsplit(", no ", 1))
-            self.warnings.append(f"has style=, which changes nothing. It has no {missing_parts}.")
+            lacks = word_list(f"no {what}" for what in wanted)
+            self.warnings.append(f"has style=, which changes nothing. It has {lacks}.")
         fields: dict[str, Any] = {
             path: self._frame(value) if path == "frame" else value
             for value, places in found.values()
@@ -1225,7 +1258,8 @@ class Call:
         if self.other_type and any(path in kind.settings(cls) for cls in kind.classes):
             return self.other_type
         if path == "rect":
-            return "The layout sets the rectangle. Use width=, height= or at=."
+            ways = [f"{way}=" for way in ("width", "height", "at") if _has(kind, way)]
+            return f"The layout sets the rectangle. Use {word_list(ways, ' or ')}."
         if isinstance(path, str) and path in self.cls.groups():
             inside = ", ".join(repr(p) for p in paths if p.startswith(f"{path}."))
             return f"It is a group of settings. Set one of {inside}."
@@ -1241,6 +1275,16 @@ class Call:
         return (
             f'"Screen settings API" in the docs of pycmore lists the settings of {self.function}.'
         )
+
+
+def name_words(text: str) -> str:
+    """Return *text* with one ``_`` in place of the characters that no name of pycmore has."""
+    return re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_")
+
+
+def object_name(prefix: str, text: str) -> str:
+    """Return the name of an object without ``name=``. *text* is its text or its tag."""
+    return f"{prefix}_{name_words(text)}"[:NAME_LENGTH].rstrip("_")
 
 
 def _pressed(obj: StyledObject, width: int, height: int) -> tuple[int, int]:
@@ -1267,21 +1311,11 @@ def _switch(path: str, rules: Mapping[str, Rule]) -> str | None:
         return None  # The entry in `OPTIONS` sets the flag too.
     group, _, _ = path.rpartition(".")
     switches = [f"{group}.enabled", f"{group}.shown"] if group else []
-    rule = _single(rules[path])
+    rule = single(rules[path])
     if isinstance(rule, TagRef) and isinstance(rule.needed, str):
         if isinstance(rules[rule.needed], Flag):
             switches.append(rule.needed)
     return next((s for s in switches if s in rules and s != path), None)
-
-
-def _listed(arguments: Sequence[str]) -> str:
-    *first, last = (f"{name}=" for name in arguments)
-    return f"{', '.join(first)} and {last}" if first else last
-
-
-def _single(rule: Rule) -> Rule:
-    """Return the rule of each value of an array, or *rule* itself."""
-    return rule.rule if isinstance(rule, Each) else rule
 
 
 def _fonts(value: object) -> tuple[Font, ...]:
@@ -1291,7 +1325,7 @@ def _fonts(value: object) -> tuple[Font, ...]:
 
 
 def _is_text(rule: Rule) -> bool:
-    return isinstance(_single(rule), Text | LanguageText)
+    return isinstance(single(rule), Text | LanguageText)
 
 
 def _with_line_breaks(value: object) -> object:

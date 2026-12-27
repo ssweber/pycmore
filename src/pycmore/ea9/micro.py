@@ -11,7 +11,6 @@ from __future__ import annotations
 import gzip
 import struct
 import sys
-import warnings
 from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -38,7 +37,6 @@ from ..tags import (
     TagDataType,
     _unique_tags,
 )
-from ._blocks import LayoutWarning
 from ._checks import is_old
 from ._container import MICRO, Container, format_container, parse_container
 from ._convert import _object, screen_pictures
@@ -101,7 +99,7 @@ from ._panels import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from ._program import PROGRAMS, Program
 from ._records import ObjectRecord, ProjectRecord, ScreenRecord, parse_project
 from ._rect import Rect
-from ._schema import Each, FontRef, Names, PictureRef, TagRef
+from ._schema import FontRef, Names, PictureRef, TagRef, single
 from ._source import tag_database
 from ._values import character_problem, shown, some_of
 from .kinds import CLASSES
@@ -113,13 +111,12 @@ from .project import (
     _PICTURES,
     _build,
     _count_uses,
-    _fitted,
     _font_problems,
     _object_problems,
     _replace_file,
     _screen_problems,
     _tag_problems,
-    _warn_about_tags,
+    checked,
     devices_and_tag_names,
     extra_refusals,
     panel_contents,
@@ -127,7 +124,7 @@ from .project import (
 from .project import _base as ea9_base
 
 if TYPE_CHECKING:
-    from .build import _Panel
+    from .build import Panel
 
 __all__ = ["Loss", "MicroAlarm", "MicroMessage", "ScreenProject", "read_micro", "write_micro"]
 
@@ -811,7 +808,7 @@ def _read_object(
                 reason = f"The font is {unread_fonts[value]}, and pycmore cannot write it."
         elif isinstance(rule, TagRef):
             reason = "The project has no tag with this number, or pycmore cannot use its name."
-        elif isinstance(rule.rule if isinstance(rule, Each) else rule, PictureRef):
+        elif rule is not None and isinstance(single(rule), PictureRef):
             reason = "The project has no picture with this number, or pycmore cannot read it."
         if rule is not None and value != get_field(obj, paths[item.id]):
             kept.append(unread(item.id, value, reason))
@@ -856,7 +853,7 @@ def _without_unused(obj: StyledObject) -> tuple[StyledObject, list[tuple[str, ob
 
 def write_micro(
     path: str | Path,
-    screens: _Panel | Iterable[Screen],
+    screens: Panel | Iterable[Screen],
     tags: Mapping[str, Tag] | Iterable[Tag] | None = None,
     *,
     messages: Mapping[int, MicroMessage | str] | Iterable[MicroMessage] | None = None,
@@ -977,14 +974,15 @@ def write_micro(
             nothing_written=True,
         )
     system = _system_tags() if records else {}
-    _check(whole, plan, system, written_messages, alarms)
-    compared = [(call, *each) for call, each in comparisons(alarms, records)]
-    _warn_about_tags(whole, records, compared, [*left_out, *plan.notes])
-    _warn_about_places(whole)
-    contents = ProjectContents(records, set(pages), micro=True)
-    fitted = tuple(_fitted(screen, contents) for screen in whole)
-    if fitted != whole:
-        _check(fitted, plan, system, fitted=True)
+    fitted = checked(
+        whole,
+        records,
+        lambda each, fitted: _check(each, plan, system, written_messages, alarms, fitted=fitted),
+        [*left_out, *plan.notes],
+        micro=True,
+        alarms=((call, *each) for call, each in comparisons(alarms, records)),
+        more=_place_warnings(whole),
+    )
     size = whole[0].panel
     assert size is not None  # check_panels checked it.
     protocol = plan.protocols[0] if plan.protocols[0] in _BASES else CLICK_PROTOCOL
@@ -1241,15 +1239,14 @@ def _overlap_problems(where: str, screen: Screen) -> Iterator[str]:
         yield f"{where}, {lower.described()}: it lies behind {listed}. {BEHIND} {advice}"
 
 
-def _warn_about_places(screens: Iterable[Screen]) -> None:
-    """Warn about objects in one place, except those from a `panel` block, which has given the warning."""
+def _place_warnings(screens: Iterable[Screen]) -> Iterator[str]:
+    """Yield a warning for objects in one place, except those from a `panel` block, which has given it."""
     for screen in screens:
         objects = [obj for obj in screen.objects if isinstance(obj, StyledObject)]
         for *lower, top in shared_places(objects):
             if any(obj.added_by is None for obj in (*lower, top)):
                 names = some_of([obj.described() for obj in reversed(lower)])
-                text = f"Screen {screen.number} {screen.title!r}, {top.described()} lies above {names}. {MAY_NOT_WORK}"
-                warnings.warn(text, LayoutWarning, stacklevel=3)
+                yield f"Screen {screen.number} {screen.title!r}, {top.described()} lies above {names}. {MAY_NOT_WORK}"
 
 
 def _converted(screen: Screen, record: ScreenRecord, tags: Mapping[str, Tag]) -> ScreenRecord:

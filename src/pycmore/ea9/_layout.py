@@ -142,7 +142,7 @@ from ._micro import MAY_NOT_WORK, has_own_condition
 from ._panels import PanelSize
 from ._rect import NO_PLACE, Rect
 from ._sizes import GAP, TOUCH, Size
-from ._values import is_whole, joined, shown, some_of
+from ._values import cut, is_whole, joined, shown, some_of, word_list
 
 # The largest coordinate that a screen holds.
 MAX_SIDE = 0x7FFF
@@ -236,8 +236,7 @@ def _all_named(same: Sequence[Warned]) -> str:
     names = [name for name in stops if name in kept]
     if more := len(stops) - len(names):
         names.append(f"{more} more")
-    listed = f"{', '.join(names[:-1])} and {names[-1]}"
-    return f" The same line of code does this {len(stops)} times: {listed}."
+    return f" The same line of code does this {len(stops)} times: {word_list(names)}."
 
 
 # The records of the tree. `arrange` checks their values.
@@ -344,6 +343,14 @@ class Box:
 Node = Leaf | Spacer | Box
 
 
+_IN_A_STACK = "A stack puts all its objects in one spot, and decides which one is on top."
+#: The options that an item cannot have, by the kind of its container, and why. No message may advise them there.
+REFUSED_OPTIONS: Mapping[str, Mapping[str, str]] = {
+    "stack": {"at": _IN_A_STACK, "on_top": _IN_A_STACK},
+    "title bar": {"at": "The title bar places its objects from left to right."},
+}
+
+
 @dataclass(frozen=True)
 class Placed:
     """An item of the tree, its rectangle and the rectangle of its container."""
@@ -378,6 +385,12 @@ class _Found:
     #: "panel" for the panel of a group, "label" for its label, "text" for an object of `Leaf.areas` that is no
     #: shape, and "" for every other item.
     part: str = ""
+    #: The position in the tree of the stack that the item is in.
+    stack: int | None = None
+    #: True for everything in the title bar. It lies below the rest of the screen, also if its calls come later.
+    in_bar: bool = False
+    #: The options that its container refuses.
+    refused: Collection[str] = ()
 
 
 class _Slot(NamedTuple):
@@ -413,6 +426,7 @@ def arrange(
     """
     solver = _Solver(touch, micro)
     for each, place in [*([bar] if bar else []), (box, rect)]:
+        solver.in_bar = each is not box
         area = ((place.x, place.y), (place.width, place.height)) if finished else _ROOMY_AREA
         solver.box(solver.without_refused(each), area)
     if not finished:
@@ -490,7 +504,7 @@ def advise_grow(
         growing = [
             leaf
             for leaf in (_objects_in(each.full) if each.full else ())
-            if leaf.kind != "group" and not leaf.options.grow and (_standard(leaf, 1) or 0) >= TOUCH
+            if leaf.kind != "group" and not leaf.options.grow and (leaf.size[1] or 0) >= TOUCH
         ]
         moving = set(map(id, _objects_in(each.full))) if each.full else set()
         skipped = (
@@ -502,13 +516,12 @@ def advise_grow(
             if calls not in helps:
                 helps[calls] = works(calls)
             if helps[calls]:
-                *some, last = dict.fromkeys(leaf.kind for leaf in growing)
-                kinds = f"{', '.join(some)} and {last}" if some else last
+                kinds = word_list(dict.fromkeys(leaf.kind for leaf in growing))
                 # `Layout.again` leaves an object with at= as it is.
                 free = " without at=" if skipped else ""
                 what = f"each {kinds}{free} in it, and they fit"
                 if isinstance(each.full, Leaf):
-                    what = f"the {last}, and it fits"
+                    what = f"the {kinds}, and it fits"
                 each = each._replace(text=f"{each.text} Or pass grow=1 to {what}.")
         result.append(each)
     return result
@@ -594,21 +607,12 @@ def one_line(text: object) -> str:
     return "\\n".join(printable.splitlines())
 
 
-_LONGEST = 40
-"""The most characters of the text of an object in a message."""
-
-
-def _start(text: str) -> str:
-    """Return *text*, or only its start if it would fill the message."""
-    return text if len(text) <= _LONGEST else text[:_LONGEST] + "..."
-
-
 def _words(node: Node) -> str:
     """Return the kind of *node*, and its text and its tag if it has them."""
     if isinstance(node, Leaf):
         words = [node.kind]
         if node.text:
-            words.append(f'"{_start(one_line(node.text))}"')
+            words.append(f'"{cut(one_line(node.text))}"')
         if node.tag:
             words.append(f"({one_line(node.tag)})")
         return " ".join(words)
@@ -644,13 +648,17 @@ def _is_background(found: _Found) -> bool:
     return found.part != "panel" and _is_shape(found) and found.node.options.at is not None
 
 
-def _state_advice(
-    lower: _Found, upper: _Found, over: Sequence[int], stacks: tuple[bool, bool]
-) -> str | None:
+def _topped(found: _Found, article: str = "the") -> str:
+    """Return the words for what needs ``on_top=True``, so that the object *found* gets it."""
+    assert isinstance(found.node, Leaf)
+    name = f"{article} {found.node.kind}"
+    return f"the stack of {name}" if "on_top" in found.refused else name
+
+
+def _state_advice(lower: _Found, upper: _Found, over: Sequence[int]) -> str | None:
     """Return what to do if *upper* hides the state that *lower* shows, or None if it does not.
 
     Both must be pictures with a tag. *over* is the width and the height of the part that *upper* covers.
-    *stacks* says whether *lower* and *upper* are in a stack.
     """
     one, two = lower.node, upper.node
     if not (isinstance(one, Leaf) and isinstance(two, Leaf) and one.tag and two.tag):
@@ -660,13 +668,15 @@ def _state_advice(
     half = 2 * over[0] * over[1] >= lower.area[1][0] * lower.area[1][1]
     if not (pictures and half) or lower.tops != upper.tops or never_both(one, two):
         return None
-    this = f"this {two.kind}"
-    text = f"Both show a state, and {this} covers half of the other one or more. Move one of them."
-    if one.areas or stacks[0]:
+    text = (
+        f"Both show a state, and this {two.kind} covers half of the other one or more. "
+        "Move one of them."
+    )
+    if one.areas or lower.stack is not None:
         # With `on_top`, the upper one could still cover the label of the lower one, or a button of its stack.
         return text
-    # `on_top` is not allowed in a stack. What lies on the upper one needs it too, to stay above it.
-    where = f"the stack of {this}" if stacks[1] else this
+    # What lies on the upper one needs `on_top` too, to stay above it.
+    where = _topped(upper, "this")
     return f"{text} If both must stay there, set on_top=True on {where} and on each object that lies on it."
 
 
@@ -675,6 +685,39 @@ def _is_shape(found: _Found) -> bool:
     if found.part:
         return found.part == "panel"
     return isinstance(found.node, Leaf) and found.node.shape
+
+
+def _hides(upper: _Found, lower: _Found) -> bool:
+    """Return True if *upper* is a shape or a group that may not lie over *lower*."""
+    return _is_shape(upper) and (lower.part == "panel" or not _is_shape(lower))
+
+
+def _overlap(one: _Found, other: _Found) -> list[int]:
+    """Return the width and the height of what the two share. One of them is 0 or less if they do not overlap."""
+    return [
+        min(one.area[0][axis] + one.area[1][axis], other.area[0][axis] + other.area[1][axis])
+        - max(one.area[0][axis], other.area[0][axis])
+        for axis in (0, 1)
+    ]
+
+
+def _may_lie_over(parts: Iterable[_Found], others: Sequence[_Found]) -> bool:
+    """Return True if no shape or group of *parts* would hide one of *others*."""
+    return not any(
+        _hides(part, other) and min(_overlap(part, other)) > 0 for part in parts for other in others
+    )
+
+
+def _can_rise(found: _Found, own: int, parts: list[_Found], others: list[_Found]) -> bool:
+    """Return True if ``on_top=True`` puts *found* over *others* without a shape over a control.
+
+    *own* is the number of the object, or of its stack, in the order of the calls. *parts* are all
+    parts of *found* and of its stack, because they rise together.
+    """
+    # `tops` has the number of each block and object with on_top=True that *found* is in. The object with
+    # the higher `tops` is drawn later, so compare what *found* would have with what the others have.
+    rises = own not in found.tops and (*found.tops, own) > others[0].tops
+    return rises and _may_lie_over(parts, others)
 
 
 def _split(found: _Found) -> list[_Found]:
@@ -694,21 +737,32 @@ def _split(found: _Found) -> list[_Found]:
 
 
 def _overlap_advice(
-    lower: _Found, upper: _Found, first: Node, *, covers: bool, stack: _Found | None = None
+    lower: _Found, upper: _Found, first: _Found, rising: Sequence[_Found], stack: _Found | None
 ) -> str:
     """Return what to do about two objects that overlap.
 
-    The advice never leads to a shape or a group over a control. *first* is the object that the
-    message names first. *covers* says that *upper* is a shape or a group that hides *lower*.
-    *stack* is the stack of the shape: that of *upper* with *covers*, and otherwise that of *lower*.
+    The advice never leads to a shape or a group over a control. *first* is the object that the message names
+    first. *rising* has each of the two for which `_can_rise` returns True. *stack* is the stack of the shape: that of *upper* if it hides *lower*, and otherwise that of *lower*.
     """
-    shape = upper if covers else lower
+    covers = _hides(upper, lower)
+    shape, other = (upper, lower) if covers else (lower, upper)
     # A text from `Leaf.areas` must not lie behind another object. So the advice to put it there would only
     # lead to the next warning.
     if shape.part != "panel" and _is_shape(shape) and not getattr(shape.node, "areas", None):
         assert isinstance(shape.node, Leaf)
         kind = shape.node.kind
-        if stack is not None:
+        # The title bar lies below the rest of the screen, so there the order of the calls does not help.
+        below = covers and lower.in_bar and not shape.in_bar and not lower.tops
+        steps = []
+        if below or "at" in (stack or shape).refused:
+            if stack is None and any(other is each for each in rising):
+                assert isinstance(other.node, Leaf)
+                behind = f"the other {kind}" if other.node.kind == kind else f"the {kind}"
+                top = _topped(other)
+                return (
+                    f"Move one of them. Or set on_top=True on {top}, so that {behind} lies behind."
+                )
+        elif stack is not None:
             assert isinstance(stack.node, Box)
             if stack.node.children[-1] is not shape.node:
                 # Outside the stack, the shape would lie behind objects that it must cover.
@@ -730,17 +784,19 @@ def _overlap_advice(
                 steps.append(f"call {kind}() first")
             if covers and upper.tops != lower.tops:
                 steps.append("remove on_top=True")
-        *some, last = steps
-        listed = f"{', '.join(some)} and {last}" if some else last
-        return f"Move one of them. Or {listed}, so that the {kind} lies behind."
+        if steps:
+            return f"Move one of them. Or {word_list(steps)}, so that the {kind} lies behind."
     if isinstance(lower.node, Leaf) and lower.node.in_front and not _is_shape(lower):
         return f"Move one of them. {lower.node.in_front}"
-    if _is_shape(lower) or _is_shape(upper):
+    # A group has no visible=, so nothing takes turns with it.
+    if "panel" in (lower.part, upper.part) or not rising:
         return "Move one of them."
-    assert isinstance(first, Leaf)
+    top = rising[0]
+    assert isinstance(lower.node, Leaf) and isinstance(upper.node, Leaf)
+    article = "the other" if top is not first and lower.node.kind == upper.node.kind else "the"
     return (
-        "Move one of them. If visible= never shows both at the same time, set on_top=True on the "
-        f"{first.kind}."
+        "Move one of them. If visible= never shows both at the same time, set on_top=True on "
+        f"{_topped(top, article)}."
     )
 
 
@@ -768,12 +824,6 @@ def _grow(node: Node) -> int | None:
     return node.options.grow if is_whole(node.options.grow, 0) else None
 
 
-def _standard(node: Leaf, axis: int) -> int | None:
-    # `_Solver.check_options` reports a standard size that is not allowed.
-    value = node.size[axis]
-    return value if is_whole(value, 1) else None
-
-
 def _extent(node: Node, axis: int, main: int | None) -> _Spec | None:
     """Return the space that *node* asks for along *axis*, or None if it asks for none.
 
@@ -790,7 +840,7 @@ def _extent(node: Node, axis: int, main: int | None) -> _Spec | None:
     if isinstance(node, Leaf):
         if node.spans is not None and axis != main:
             return (node.spans, 0) if node.spans else None
-        standard = _standard(node, axis)
+        standard = node.size[axis]
         return (None, 1) if standard is None else (standard, 0)
     own = _main_axis(node)
     if node.kind == "grid":
@@ -834,7 +884,7 @@ def _fixed(node: Node, axis: int) -> int | None:
         return None
     if isinstance(node, Box) and node.kind == "stack":
         return (_extent(node, axis, None) or (None,))[0]
-    return _standard(node, axis) if isinstance(node, Leaf) else None
+    return node.size[axis] if isinstance(node, Leaf) else None
 
 
 def _stretches(node: Node, axis: int) -> bool:
@@ -895,7 +945,7 @@ def _natural(node: Node, axis: int, main: int | None) -> int:
         return 0
     if isinstance(node, Leaf):
         spans = node.spans if axis != main else None
-        return spans or _standard(node, axis) or (1 if axis else node.least)
+        return spans or node.size[axis] or (1 if axis else node.least)
     own = _main_axis(node)
     flow = [child for child in node.children if child.options.at is None]
     if node.kind == "grid":
@@ -922,10 +972,7 @@ def _narrower(nodes: Sequence[Node]) -> str:
         if isinstance(node, Leaf) and node.narrower and _explicit(node, 0) is None:
             if ways := node.narrower():
                 found.setdefault(", or ".join(ways), []).append(_words(node))
-    return "".join(
-        f" To make {' and '.join(filter(None, (', '.join(names[:-1]), names[-1])))} narrower, {way}."
-        for way, names in found.items()
-    )
+    return "".join(f" To make {word_list(names)} narrower, {way}." for way, names in found.items())
 
 
 def _needs(
@@ -939,7 +986,7 @@ def _needs(
     needs = [f"{items} {shown(total)}", f"the gaps need {shown(gaps)}"]
     if padding:
         needs.append(f"the padding needs {shown(padding)}")
-    listed = f"{', '.join(needs[:-1])} and {needs[-1]}"
+    listed = word_list(needs)
     need = total + gaps + padding
     return (
         f"needs {shown(need)} pixels of {_SIDES[axis]} and has {shown(has)}. "
@@ -958,8 +1005,10 @@ class _Solver:
         self.refused: set[int] = set()
         #: The `id` of each item whose position cannot be calculated.
         self.lost: set[int] = set()
-        #: The position in the tree of the stack that an item is in, by the `id` of the item.
+        #: `_Found.stack` of each item in a stack, by the `id` of the item.
         self.stacks: dict[int, int] = {}
+        #: `_Found.in_bar` of the items that `box` places.
+        self.in_bar = False
 
     def report(self, problem: str) -> None:
         self.problems.append(problem)
@@ -1021,7 +1070,7 @@ class _Solver:
                 before, start = len(self.problems), len(self.found)
                 child_area = self.exact(child, box, area)
                 wrong = len(self.problems) > before
-                self.item(child, child_area, area, (False, False), tops, groups)
+                self.item(child, child_area, area, (False, False), tops, groups, box.kind)
                 if wrong:
                     self.lose(start)
                 continue
@@ -1037,7 +1086,7 @@ class _Solver:
             is_label = isinstance(child, Leaf) and child.kind == "group"
             part = "label" if box.backdrop is not None and is_label else ""
             child_area = ((x + right, y + down), size)
-            last = self.item(child, child_area, area, child_tight, tops, groups, part)
+            last = self.item(child, child_area, area, child_tight, tops, groups, box.kind, part)
             right = max(right, last[0] - end[0])
             below = max(below, last[1] - end[1])
             ends = max(ends[0], last[0]), max(ends[1], last[1])
@@ -1071,20 +1120,28 @@ class _Solver:
         tight: _Flags,
         tops: tuple[int, ...],
         groups: tuple[int, ...],
+        parent: str,
         part: str = "",
     ) -> _Pair:
-        """Add *node* to `found` with what is in it, and return its end as `box` does."""
+        """Add *node* to `found` with what is in it, and return its end as `box` does.
+
+        *parent* is the kind of the container that it is in.
+        """
         end = area[0][0] + area[1][0], area[0][1] + area[1][1]
         if node.options.on_top is True:
             # The number of items before this one is its position in the tree.
             tops = (*tops, len(self.found))
         position = len(self.found)
-        self.found.append(_Found(node, area, inside, tops, groups, part))
+        stack = self.stacks.get(id(node))
+        refused = REFUSED_OPTIONS.get(parent, ())
+        found = _Found(node, area, inside, tops, groups, part, stack, self.in_bar, refused)
+        self.found.append(found)
         for text in node.warnings if isinstance(node, Leaf) else ():
             self.warn(node, text)
         if isinstance(node, Box):
             if node.backdrop is not None:
-                self.found.append(_Found(node.backdrop, area, inside, tops, groups, "panel"))
+                panel = replace(found, node=node.backdrop, part="panel", stack=None)
+                self.found.append(panel)
                 groups = (*groups, position)
             last = self.box(node, area, tight, tops, groups)
             return max(end[0], last[0]), max(end[1], last[1])
@@ -1135,12 +1192,9 @@ class _Solver:
                     f"{name} is in a stack, which holds only objects, such as a lamp. Use one stack for "
                     "each spot."
                 )
-            for key in ("at", "on_top"):
+            for key, reason in REFUSED_OPTIONS["stack"].items():
                 if getattr(options, key):
-                    self.report(
-                        f"{name} has {key}=. A stack puts all its objects in one spot, and decides "
-                        f"which one is on top. Remove {key}=."
-                    )
+                    self.report(f"{name} has {key}=. {reason} Remove {key}=.")
         for side in _SIDES:
             value = getattr(options, side)
             if value is not None and not is_whole(value, 1):
@@ -1149,13 +1203,6 @@ class _Solver:
         if grow is not None and not is_whole(grow, 0):
             self.report(f"{name} has grow={shown(grow)}. Use a whole number of 0 or more.")
             grow = None
-        if isinstance(node, Leaf):
-            for side, standard in zip(_SIDES, node.size, strict=True):
-                if standard is not None and not is_whole(standard, 1):
-                    self.report(
-                        f"{name} has the standard {side} {shown(standard)}. Use None or a whole "
-                        "number of 1 or more."
-                    )
         if type(options.on_top) is not bool:
             self.report(f"{name} has on_top={shown(options.on_top)}. Use True or False.")
         for axis, choices in enumerate((_HORIZONTAL, _VERTICAL)):
@@ -1576,9 +1623,8 @@ class _Solver:
         """Return the area of an item with `at`. If a value is not allowed, report it."""
         at = node.options.at
         if box.kind == "title bar":
-            self.report(
-                f"{name_of(node)} has at=. The title bar places its objects from left to right. Remove at=."
-            )
+            reason = REFUSED_OPTIONS[box.kind]["at"]
+            self.report(f"{name_of(node)} has at=. {reason} Remove at=.")
             return _ROOMY_AREA
         if not (
             isinstance(at, tuple)
@@ -1644,7 +1690,10 @@ class _Solver:
             # stack.
             (
                 found,
-                (*found.groups, self.stacks.get(id(found.node), index - (found.part == "panel"))),
+                (
+                    *found.groups,
+                    index - (found.part == "panel") if found.stack is None else found.stack,
+                ),
             )
             for index, found in enumerate(self.found)
             if id(found.node) not in self.lost and isinstance(found.node, Leaf)
@@ -1655,24 +1704,17 @@ class _Solver:
                 leaves.append((part, chain))
                 # As in `drawing_order`.
                 places[id(part)] = (found.tops, index + getattr(found.node, "moved", 0))
-        pairs = [
+        pairs = (
             (earlier, later, chain, other, index, before)
             for index, (later, chain) in enumerate(leaves)
             for before, (earlier, other) in enumerate(leaves[:index])
-        ]
+        )
         reported: set[tuple[int, int]] = set()
         shared: list[tuple[int, int]] = []
         # The panel of a group comes before its objects. So an object that overlaps the group has one
         # problem, and not one for each object in the group.
         for earlier, later, chain, other_chain, number, other_number in pairs:
-            over = [
-                min(
-                    earlier.area[0][axis] + earlier.area[1][axis],
-                    later.area[0][axis] + later.area[1][axis],
-                )
-                - max(earlier.area[0][axis], later.area[0][axis])
-                for axis in (0, 1)
-            ]
+            over = _overlap(earlier, later)
             if min(over) <= 0 or other_chain[-1] in later.groups:
                 continue
             if self.micro and never_both(earlier.node, later.node):
@@ -1683,12 +1725,11 @@ class _Solver:
                 continue
             if chain == other_chain:
                 continue
-            covers = _is_shape(upper) and (lower.part == "panel" or not _is_shape(lower))
+            covers = _hides(upper, lower)
             # On a C-more Micro, `on_top` does not allow an object above a control or a text.
             hidden = self.micro and earlier.tops != later.tops and not _is_shape(lower)
             allowed = earlier.tops != later.tops or _is_background(lower)
-            stacks = id(lower.node) in self.stacks, id(upper.node) in self.stacks
-            advice = _state_advice(lower, upper, over, stacks)
+            advice = _state_advice(lower, upper, over)
             if allowed and not (covers or hidden or advice):
                 continue
             if any((a, b) in reported for a in other_chain for b in chain):
@@ -1709,15 +1750,20 @@ class _Solver:
                 )
                 continue
             # Name the object with `at` first, because the caller can move it.
-            first, second = later.node, earlier.node
-            if first.options.at is None and second.options.at is not None:
-                first, second = second, first
-            position = self.stacks.get(id((upper if covers else lower).node))
+            first, second, chains = later, earlier, (chain, other_chain)
+            if first.node.options.at is None and second.node.options.at is not None:
+                first, second, chains = second, first, (other_chain, chain)
+            # An object rises with all its parts, or with its stack.
+            one, two = ([part for part, own in leaves if own == each] for each in chains)
+            rising = [first] if _can_rise(first, chains[0][-1], one, two) else []
+            if _can_rise(second, chains[1][-1], two, one):
+                rising.append(second)
+            position = (upper if covers else lower).stack
             stack = None if position is None else self.found[position]
             self.overlap(
-                first,
-                f"overlaps {name_of(second)} by {size}. "
-                f"{_overlap_advice(lower, upper, first, covers=covers, stack=stack)}",
+                first.node,
+                f"overlaps {name_of(second.node)} by {size}. "
+                f"{_overlap_advice(lower, upper, first, rising, stack)}",
             )
         for group in joined(shared):
             found = sorted((leaves[each][0] for each in group), key=lambda each: places[id(each)])

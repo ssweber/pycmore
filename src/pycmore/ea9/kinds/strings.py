@@ -30,7 +30,7 @@ from .._schema import (
     rows,
 )
 from .._sizes import TOUCH
-from .._values import plain_keys, shown
+from .._values import plain_keys, shown, word_list
 from .lamps import LAMP_ROLES, IndicatorLight
 from .numbers import (
     ENTRY_STYLE,
@@ -154,7 +154,7 @@ class _String(StyledObject):
             options = ["make it higher and wider"]
         if self.rect.width > sides and self.rect.height > edges:
             options.append("set value.font to a smaller font")
-        advice = ", or ".join(filter(None, (", ".join(options[:-1]), options[-1])))
+        advice = word_list(options, ", or ")
         advice = f"{advice[0].upper()}{advice[1:]}{self.or_thinner_frame()}."
         what = f"longest_text is {longest}."
         if self.longest_text is None:

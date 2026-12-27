@@ -727,7 +727,8 @@ def test_the_writer_warns_if_the_panel_did_not_know_the_type() -> None:
                 numeric_display("D", tag="Level")
         with warnings.catch_warnings(record=True) as found:
             warnings.simplefilter("always")
-            project._warn_about_tags(hmi.screens, {tag.tag_name: tag for tag in TAGS})  # noqa: SLF001
+            tags = {tag.tag_name: tag for tag in TAGS}
+            project.checked(hmi.screens, tags, lambda *_: None)
         return len(hmi.warnings), [str(each.message) for each in found]
 
     assert written(TAGS) == (1, [])
@@ -748,7 +749,7 @@ def test_the_writer_does_not_repeat_the_warning_of_a_panel() -> None:
                 numeric_display("Raw", tag="Level")
         assert len(found) == 1 and str(found[0].message).startswith('numeric_display "Raw"')
         tags = {tag.tag_name: tag for tag in TAGS}
-        project._warn_about_tags((*one.screens, *two.screens), tags)  # noqa: SLF001
+        project.checked((*one.screens, *two.screens), tags, lambda *_: None)
 
     (_, warning) = [str(each.message) for each in found]
     assert warning.startswith('numeric_entry "Two places"') and "on screen 1." in warning

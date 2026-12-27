@@ -92,7 +92,8 @@ def check_length(owner: str, name: str, text: str, limit: int, *, markup: bool =
         )
 
 
-_NOT_IN_FILE_NAMES = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+#: A character that Windows refuses in a file name.
+NOT_IN_FILE_NAMES = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
 def screen_file_name(number: int, name: str, suffix: str) -> str:
@@ -100,7 +101,7 @@ def screen_file_name(number: int, name: str, suffix: str) -> str:
 
     Each character that Windows refuses in a file name becomes ``_``.
     """
-    return f"{number} - {_NOT_IN_FILE_NAMES.sub('_', name)}{suffix}"
+    return f"{number} - {NOT_IN_FILE_NAMES.sub('_', name)}{suffix}"
 
 
 def shown(value: object) -> str:
@@ -232,6 +233,12 @@ def refuse_palette_numbers(kind: str, colors: Iterable[Color]) -> None:
             f"{len(PALETTE) - 1}. pycmore would read the numbers as colors of the EA9 palette. Give a "
             f"color the alpha 255. {OPT_OUT}"
         )
+
+
+def word_list(words: Iterable[str], last: str = " and ") -> str:
+    """Return *words* with commas, and with *last* before the last one, such as "a, b and c"."""
+    *others, end = words
+    return f"{', '.join(others)}{last}{end}" if others else end
 
 
 def first_five(names: Sequence[str]) -> str:

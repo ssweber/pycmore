@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
 from ...tags import TagDataType
 from .. import _blocks
+from .._arguments import in_build
 from .._calls import Call, Common, adds, current_theme
 from .._draw import (
     WHITE,
@@ -59,7 +60,7 @@ from ._scales import (
     least_size,
     set_scale,
 )
-from .numbers import LIMITS_WANTED, SCALING, are_limits, in_build, number_problem
+from .numbers import LIMITS_WANTED, SCALING, are_limits, number_problem
 
 if TYPE_CHECKING:
     from .._settings import BarSettings, GaugeSettings

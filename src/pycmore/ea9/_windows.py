@@ -10,7 +10,7 @@ popup gets its window on the screen below both.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from typing import Any
 
 from . import _layout
@@ -71,10 +71,10 @@ class _Windows:
 
     def report(self, window: Window, problem: str) -> None:
         block = window.block
-        self.problems.append(f"{block.said}: popup() at {block.source}: {problem}")
+        self.problems.append(f"{block.said}: popup() at {block._source}: {problem}")
 
     def warn(self, window: Window, text: str) -> None:
-        self.warnings.append(_layout.Warned(window.block.source, f"{window.block.said}: {text}"))
+        self.warnings.append(_layout.Warned(window.block._source, f"{window.block.said}: {text}"))
 
     def link(self) -> None:
         """Turn each `screen_button` to a popup into a button that opens the window."""
@@ -91,19 +91,11 @@ class _Windows:
                 )
         if not isinstance(obj, ChangeScreen) or obj.screen not in self.windows:
             return obj
-        kept = (
-            "rect",
-            "frame",
-            "visibility",
-            "locked",
-            "description",
-            "added_by",
-            "known_tags",
-            "from_call",
-        )
+        # These three are about the settings of a ChangeScreen.
+        own = {"extra", "given", "unread"}
+        kept = {each.name for each in fields(StyledObject)} - own
         return PushButton(
-            obj.name,
-            **{name: getattr(obj, name) for name in (*kept, "in_stack", "above")},
+            **{name: getattr(obj, name) for name in kept},
             tag=self.windows[obj.screen].frame.tag,
             action=ButtonAction.SET_ON,
             on=obj.content,

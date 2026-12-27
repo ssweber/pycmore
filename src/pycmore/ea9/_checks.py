@@ -23,9 +23,10 @@ from ..tags import (
     same_plc,
     two_projects,
 )
+from ._arguments import written
 from ._object import COMPARE, Caption, StyledObject, get_field
 from ._schema import WHOLE_NUMBERS, Condition, Press
-from ._values import shown
+from ._values import shown, word_list
 
 if TYPE_CHECKING:
     from ._calls import PanelContext
@@ -163,16 +164,6 @@ class PanelTags:
         return None
 
 
-def written(obj: StyledObject, path: str) -> str:
-    """Return the words of the caller for the field at *path*, if they differ, or *path*."""
-    if argument := obj.argument_at(path) or obj.ARGUMENTS.get(path.partition("[")[0]):
-        return argument
-    group, _, last = path.partition(".")
-    if group != "visibility" or not (obj.visibility.bit or obj.visibility.from_when):
-        return path
-    return "visible" if last == "tag" else f"visible.{last}"
-
-
 def names_tag(field: str, tag: str) -> str:
     """Return the start of the problem that *field*, in the words of the caller, names *tag*."""
     return f"{field} {'has' if field in ('tags', 'values', 'values_from', 'recipes') else 'is'} {tag!r}"
@@ -236,8 +227,7 @@ def tag_problems(
 def _similar(name: str, tags: Mapping[str, Tag], types: Collection[TagDataType]) -> str:
     """Return the question whether *name* is a mistake for one of *tags* that has one of *types*, or ""."""
     found = nearest(name, (each for each, tag in tags.items() if tag.data_type in types))
-    *some, last = map(repr, found[:3] or [""])
-    return f" Did you mean {', '.join(some)}{' or ' if some else ''}{last}?" if found else ""
+    return f" Did you mean {word_list(map(repr, found[:3]), ' or ')}?" if found else ""
 
 
 def _parts(name: str) -> list[str]:

@@ -672,6 +672,7 @@ def _write_guide(
     *data*, the JSON output, gets the same facts. A failure here does not fail the command.
     """
     from ._agents import GUIDE_FILE, MARKER, write_guide
+    from ._common import word_list
 
     data["agents"] = None
     if args.no_agents:
@@ -680,28 +681,23 @@ def _write_guide(
     data["agents"] = asdict(done)
     lines = []
     if done.files:
-        lines.append(f"Wrote {_listed(done.files)} for AI agents.")
+        lines.append(f"Wrote {word_list(done.files)} for AI agents.")
     if done.unlinked:
         lines.append(
-            f"{_listed(done.unlinked)} {'does' if len(done.unlinked) == 1 else 'do'} not name "
+            f"{word_list(done.unlinked)} {'does' if len(done.unlinked) == 1 else 'do'} not name "
             f"{GUIDE_FILE}, the guide for AI agents. If you add a line with only {MARKER} there, "
             "pycmore writes a link into that line the next time."
         )
     if done.not_utf8:
         one = len(done.not_utf8) == 1
         lines.append(
-            f"{_listed(done.not_utf8)} {'is' if one else 'are'} not UTF-8 text, so pycmore cannot "
+            f"{word_list(done.not_utf8)} {'is' if one else 'are'} not UTF-8 text, so pycmore cannot "
             f"tell whether {'it names' if one else 'they name'} {GUIDE_FILE}, the guide for AI "
             f"agents. Save {'it' if one else 'them'} in UTF-8."
         )
     if done.error:
         lines.append(f"pycmore could not write the guide for AI agents: {done.error}.")
     return lines
-
-
-def _listed(names: Sequence[str]) -> str:
-    """Return *names* with commas and "and", such as "a, b and c"."""
-    return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
 
 
 def _refuse_other_program(folder: Path, target: Target) -> None:

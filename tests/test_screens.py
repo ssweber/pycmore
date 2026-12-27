@@ -22,6 +22,7 @@ from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
     LayoutError,
+    Panel,
     PanelSize,
     button,
     lamp,
@@ -88,6 +89,22 @@ def test_a_writer_reads_the_screens_and_the_tags_of_a_panel() -> None:
     assert panel_contents(hmi, None, micro=False) == ({1: hmi.screens[0]}, hmi.tags, None)
     assert len(hmi.screens) == 1
     assert list(hmi.tags.values()) == [RUN]
+
+
+def test_the_type_of_a_panel_has_a_public_name() -> None:
+    assert type(_panel()) is Panel
+    assert inspect.signature(panel).return_annotation == "Panel"
+
+
+def test_a_panel_shows_only_what_a_user_may_use() -> None:
+    hmi: Any = _panel()
+    public = [name for name in dir(hmi) if not name.startswith("_")]
+    assert public == ["save_preview", "screens", "size", "tags", "theme_file", "warnings"]
+    for name in public[1:]:
+        with pytest.raises(AttributeError):
+            setattr(hmi, name, None)
+    with pytest.raises(TypeError, match=r"Call panel\(\.\.\.\) to make one\."):
+        Panel(PANEL_7IN)
 
 
 def test_tags_that_the_caller_passes_replace_those_of_the_panel() -> None:

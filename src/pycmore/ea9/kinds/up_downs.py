@@ -9,6 +9,7 @@ from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 
 from ...tags import Tag, TagDataType
+from .._arguments import in_build
 from .._calls import Call, Common, adds
 from .._draw import (
     DEFAULT_FONT,
@@ -71,7 +72,6 @@ from .numbers import (
     RANGE,
     Range,
     few_digits,
-    in_build,
     is_number,
     number_problem,
     range_of_settings,

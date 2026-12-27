@@ -55,7 +55,7 @@ from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
 from .._addresses import PROTOCOLS, address_cells, address_text, check_address, spelled
-from .._common import LANGUAGE_COUNT, OPT_OUT, shown
+from .._common import LANGUAGE_COUNT, OPT_OUT, shown, word_list
 from .._plcs import digits_problem, micro_problem, modbus_by_number, to_check
 from ..colors import Color
 from ..events import (
@@ -456,7 +456,7 @@ def _action_reason(action: str) -> str | None:
     kinds = [ACTION_KINDS.get(t, f"type {t}") for t in types]
     if len(kinds) == 1:
         return f"its action is {kinds[0]}, not Alarm"
-    return f"its actions are {', '.join(kinds[:-1])} and {kinds[-1]}, not one Alarm"
+    return f"its actions are {word_list(kinds)}, not one Alarm"
 
 
 def _unmatched_rows(tables: dict[str, Table]) -> tuple[str, ...]:

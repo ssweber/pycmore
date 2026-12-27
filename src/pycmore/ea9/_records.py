@@ -52,7 +52,7 @@ from ._container import (
     parse_container,
     version_text,
 )
-from ._values import shown
+from ._values import cut, shown
 
 
 class Kind(IntEnum):
@@ -85,7 +85,6 @@ _GROUP = "Group"
 _MAX_LEVELS = 32
 _TOO_DEEP = f"Objects are nested more than {_MAX_LEVELS} levels deep."
 _NO_GRID = "pycmore cannot read or write a Grid, because it has no sample of one."
-_SHOWN = 40  # The most characters of a value that an error message repeats.
 
 
 @dataclass(frozen=True)
@@ -134,16 +133,11 @@ class Property:
         return bool(self.id & _ARRAY)
 
 
-def _cut(text: str) -> str:
-    """Return *text*, cut short if it is too long to show in an error message."""
-    return text if len(text) <= _SHOWN else text[:_SHOWN] + "..."
-
-
 def _check_range(what: str, value: object, last: int) -> None:
     if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"{what} is {_cut(shown(value))}. Pass an integer.")
+        raise TypeError(f"{what} is {cut(shown(value))}. Pass an integer.")
     if not 0 <= value <= last:
-        raise ValueError(f"{what} is {_cut(shown(value))}. It must be 0 to {last}.")
+        raise ValueError(f"{what} is {cut(shown(value))}. It must be 0 to {last}.")
 
 
 def _check_wide_key(word: int) -> None:
@@ -186,28 +180,28 @@ def _check_value(word: int, value: object) -> None:
     kind = Kind(word >> 12 & 7)
     if kind is Kind.FLAG:
         if not isinstance(value, bool):
-            raise TypeError(f"{what} is {_cut(shown(value))}. Pass True or False.")
+            raise TypeError(f"{what} is {cut(shown(value))}. Pass True or False.")
     elif kind in _INTEGERS:
         _check_range(what, value, 256 ** struct.calcsize(_INTEGERS[kind]) - 1)
     elif kind is Kind.DOUBLE:
         if not isinstance(value, float):
-            raise TypeError(f"{what} is {_cut(shown(value))}. Pass a float.")
+            raise TypeError(f"{what} is {cut(shown(value))}. Pass a float.")
     else:
         if not isinstance(value, str):
-            raise TypeError(f"{what} is {_cut(shown(value))}. Pass a string.")
+            raise TypeError(f"{what} is {cut(shown(value))}. Pass a string.")
         _encode_text(value)
 
 
 def _encode_text(text: str) -> bytes:
     """Return *text* with its size before it and a zero byte after it."""
     if not isinstance(text, str):
-        raise TypeError(f"Pass a string, not {_cut(shown(text))}.")
+        raise TypeError(f"Pass a string, not {cut(shown(text))}.")
     if not text:
         return b"\0"
     raw = text.encode("utf-16-le", "surrogatepass")
     if raw.decode("utf-16-le", "surrogatepass") != text:
         raise ValueError(
-            f"The text {_cut(repr(text))} has two surrogates that the file would give back as "
+            f"The text {cut(repr(text))} has two surrogates that the file would give back as "
             "one character."
         )
     raw += b"\0"
@@ -350,7 +344,7 @@ def format_properties(properties: Sequence[Property], form: Format = EA9) -> byt
     out = bytearray()
     for item in properties:
         if not isinstance(item, Property):
-            raise TypeError(f"Expected a Property, got {_cut(shown(item))}.")
+            raise TypeError(f"Expected a Property, got {cut(shown(item))}.")
         out += struct.pack("<H", _to_file(item.id, form))
         if item.is_array:
             assert isinstance(item.value, tuple)
@@ -416,17 +410,17 @@ class ObjectRecord:
 
     def __post_init__(self) -> None:
         _check_type_name(self.type_name)
-        owner = f"A {_cut(self.type_name)}"
+        owner = f"A {cut(self.type_name)}"
         if not isinstance(self.rect, tuple) or len(self.rect) != 4:
             raise TypeError(
-                f"{owner} has the rect {_cut(shown(self.rect))}. Pass a tuple of four integers."
+                f"{owner} has the rect {cut(shown(self.rect))}. Pass a tuple of four integers."
             )
         for edge in self.rect:
             if isinstance(edge, bool) or not isinstance(edge, int):
-                raise TypeError(f"{owner} has the edge {_cut(shown(edge))}. Pass an integer.")
+                raise TypeError(f"{owner} has the edge {cut(shown(edge))}. Pass an integer.")
             if not -0x8000 <= edge <= 0x7FFF:
                 raise ValueError(
-                    f"{owner} has the edge {_cut(shown(edge))}. It must be -32768 to 32767."
+                    f"{owner} has the edge {cut(shown(edge))}. It must be -32768 to 32767."
                 )
         _check_items(owner, "properties", self.properties, Property)
         if len(_flags(self.properties)) > 8 * 0xFFFF:
@@ -456,9 +450,9 @@ def _levels(obj: ObjectRecord) -> int:
 
 def _check_type_name(type_name: object) -> None:
     if not isinstance(type_name, str):
-        raise TypeError(f"The type of an object is {_cut(shown(type_name))}. Pass a string.")
+        raise TypeError(f"The type of an object is {cut(shown(type_name))}. Pass a string.")
     if not (type_name.isascii() and type_name.isidentifier()):
-        raise ValueError(f"{_cut(repr(type_name))} is not the name of an object type.")
+        raise ValueError(f"{cut(repr(type_name))} is not the name of an object type.")
     if type_name == "Grid":
         raise ValueError(_NO_GRID)
 
@@ -536,13 +530,13 @@ def _type_from_file(name: str, form: Format) -> str:
     """Return the object type whose name in a file of the format *form* is *name*."""
     if name != _GROUP and not name.startswith(form.prefix):
         raise ValueError(
-            f"{_cut(repr(name))} is not an object type of an {form.suffix} file. Each of them "
+            f"{cut(repr(name))} is not an object type of an {form.suffix} file. Each of them "
             f"starts with {form.prefix!r}."
         )
     type_name = name if name == _GROUP else name.removeprefix(form.prefix)
     _check_type_name(type_name)
     if _type_in_file(type_name, form) != name:
-        raise ValueError(f"{_cut(repr(name))} is not the name of an object type.")
+        raise ValueError(f"{cut(repr(name))} is not the name of an object type.")
     return type_name
 
 
@@ -567,7 +561,7 @@ def _object(cursor: _Cursor, level: int, form: Format) -> ObjectRecord:
     end = cursor.number("<I")
     if not cursor.pos <= end <= cursor.end:
         raise cursor.error(
-            f"the {_cut(type_name)} has the end offset {end}. It must be {cursor.pos} to "
+            f"the {cut(type_name)} has the end offset {end}. It must be {cursor.pos} to "
             f"{cursor.end}.",
             at,
         )
@@ -576,7 +570,7 @@ def _object(cursor: _Cursor, level: int, form: Format) -> ObjectRecord:
     properties = _properties(stream, form)
     if stream.pos != end:
         raise stream.error(
-            f"the properties of the {_cut(type_name)} end here, but its end offset is {end}."
+            f"the properties of the {cut(type_name)} end here, but its end offset is {end}."
         )
     cursor.pos = end
     at = cursor.pos
@@ -585,7 +579,7 @@ def _object(cursor: _Cursor, level: int, form: Format) -> ObjectRecord:
     count = len(_flags(properties))
     if data != _pack_flags(_flags(properties)):
         raise cursor.error(
-            f"the {_cut(type_name)} has {count} flags, but the bytes with their values do not "
+            f"the {cut(type_name)} has {count} flags, but the bytes with their values do not "
             "have one bit for each.",
             at,
         )

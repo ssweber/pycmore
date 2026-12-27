@@ -22,6 +22,8 @@ import struct
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from .._common import word_list
+
 V6_52, V6_80 = 0x0634, 0x0650
 SLOTS = {V6_52: 11, V6_80: 16}
 """The number of section slots in an `.eap9` file of each version."""
@@ -50,8 +52,7 @@ class Format:
 
     def versions(self, *, written: bool = False) -> str:
         """Return the versions that pycmore reads, or those that it writes, as a text."""
-        names = [version_text(v) for v in self.slots if not (written and v in self.signed)]
-        return " and ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else names[0]
+        return word_list(version_text(v) for v in self.slots if not (written and v in self.signed))
 
 
 EA9 = Format(".eap9", SLOTS, (V6_80,), 0x8000, True, "", bytes(4))

@@ -20,6 +20,7 @@ from ._images import Picture, data_address, drawn_size
 from ._palette import PALETTE
 from ._rect import Rect
 from ._schema import Alignment, Frame, LabelAlignment, LabelPosition
+from ._values import word_list
 
 if TYPE_CHECKING:
     from ._object import Caption, Label, ValueStyle
@@ -625,13 +626,12 @@ def font_flaw(lines: Lines, *, micro: bool) -> FontFlaw | None:
         *map(repr, missing[:_NAMED]),
         *[f"{len(missing) - _NAMED} more"] * (len(missing) > _NAMED),
     ]
-    listed = " and ".join(filter(None, (", ".join(shown[:-1]), shown[-1])))
     these = "this character" if len(missing) == 1 else "these characters"
     way = "No font of pycmore has all of this text. Use other characters."
     if fonts := fonts_for(lines.font, text)[:_NAMED]:
         way = f"Use {' or '.join(fonts)}, or other characters."
     return FontFlaw(
-        f"C-more shows an empty box in place of {listed}, because {font} does not have {these}. {way}"
+        f"C-more shows an empty box in place of {word_list(shown)}, because {font} does not have {these}. {way}"
     )
 
 

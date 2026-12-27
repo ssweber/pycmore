@@ -1,10 +1,16 @@
-"""What to say about an argument that a function does not have, such as ``color=`` of a `lamp`."""
+"""What an author calls a setting: the argument for a field, and what to pass in place of an unknown argument."""
 
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from difflib import get_close_matches
+from typing import TYPE_CHECKING
+
+from .._common import word_list
+
+if TYPE_CHECKING:
+    from ._object import StyledObject
 
 # Each row has the names that somebody may try, and what to pass in their place. If a row has several entries,
 # the first one that the call accepts counts.
@@ -52,6 +58,21 @@ class Faults:
     missing: set[str] = field(default_factory=set)
 
 
+def in_build(argument: str) -> str:
+    """Return a sentence with the argument that sets a field in `pycmore.screens`."""
+    return f" In pycmore.screens, that is {argument}=."
+
+
+def written(obj: StyledObject, path: str) -> str:
+    """Return the words of the caller for the field at *path*, if they differ, or *path*."""
+    if argument := obj.argument_at(path) or obj.ARGUMENTS.get(path.partition("[")[0]):
+        return argument
+    group, _, last = path.partition(".")
+    if group != "visibility" or not (obj.visibility.bit or obj.visibility.from_when):
+        return path
+    return "visible" if last == "tag" else f"visible.{last}"
+
+
 def replacement(name: str, accepted: Collection[str]) -> str:
     """Return the code to pass in place of the argument *name*, or "" if there is no good advice.
 
@@ -82,10 +103,8 @@ def unknown_problems(
         else:
             advice = listing
         names.setdefault(advice, []).append(f"{name}=")
-    problems = []
-    for advice, (*some, last) in names.items():
-        what = f"{last} is not an argument"
-        if some:
-            what = f"{', '.join(some)} and {last} are not arguments"
-        problems.append(f"{what} of {function}. {advice}")
-    return problems
+    return [
+        f"{word_list(each)} {'are not arguments' if len(each) > 1 else 'is not an argument'} of {function}. "
+        f"{advice}"
+        for advice, each in names.items()
+    ]

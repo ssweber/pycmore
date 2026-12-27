@@ -63,9 +63,10 @@ from ._schema import (
     Rule,
     TagRef,
     TagTypes,
+    single,
 )
 from ._sizes import TOUCH, Size
-from ._values import shown
+from ._values import cut, shown
 
 if TYPE_CHECKING:
     from .themes import Colors, Theme
@@ -442,8 +443,7 @@ class StyledObject:
 
     def refusal(self, path: str, problem: str, error: type[Exception] = ValueError) -> Exception:
         """Return the exception for the field at *path*, whose value has *problem*."""
-        text = shown(get_field(self, path))
-        text = text if len(text) <= 40 else text[:40] + "..."
+        text = cut(shown(get_field(self, path)))
         exception = error(f"{self._owner()}: {path} is {text}. {problem}")
         # For a caller that names the value in its own way.
         vars(exception).update(path=path, problem=problem)
@@ -553,7 +553,7 @@ class StyledObject:
     def used_tags(self) -> Iterator[tuple[str, str, TagTypes]]:
         """Yield the path and the name of each tag, and the types of tag that the field accepts."""
         for prop in self.SETTINGS:
-            rule = prop.rule.rule if isinstance(prop.rule, Each) else prop.rule
+            rule = single(prop.rule)
             value = get_field(self, prop.path)
             if isinstance(rule, TagRef) and value is not None:
                 types = self.tag_types(prop.path, rule.types)
@@ -712,7 +712,7 @@ class StyledObject:
         the field accepts. The second is None if the object always needs the tag.
         """
         for prop in self.SETTINGS:
-            rule = prop.rule.rule if isinstance(prop.rule, Each) else prop.rule
+            rule = single(prop.rule)
             if not isinstance(rule, TagRef) or not rule.needed or get_field(self, prop.path):
                 continue
             switch = rule.needed if isinstance(rule.needed, str) else None
@@ -1209,7 +1209,7 @@ def _groups(cls: type[StyledObject]) -> dict[str, type]:
 
 @cache
 def _written_paths(cls: type[StyledObject]) -> frozenset[str]:
-    rules = {p.path: p.rule.rule if isinstance(p.rule, Each) else p.rule for p in cls.SETTINGS}
+    rules = {p.path: single(p.rule) for p in cls.SETTINGS}
     return frozenset(p for p, rule in rules.items() if isinstance(rule, TagRef) and rule.writes)
 
 

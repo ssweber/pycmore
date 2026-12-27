@@ -514,10 +514,9 @@ def _role(call: Call, tag: object, role: str | None, common: Common[Any]) -> str
         elif call.cls is Rectangle:
             reason += " Pass 180 to turn it upside down, or remove the angle."
         elif call.cls is Line:
-            reason = (
-                "The angle of a line must be 0. For a slanted line, pass at= with a width and a "
-                "height."
-            )
+            reason = "The angle of a line must be 0."
+            if "at" not in _blocks.refused_options():
+                reason += " For a slanted line, pass at= with a width and a height."
         else:
             reason = "The angle of a circle must be 0. For an ellipse, pass width= and height=."
         call.wrong("settings['angle']", angle, reason)

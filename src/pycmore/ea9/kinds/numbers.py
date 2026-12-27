@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeGuard, Unpack
 
 from ...tags import Tag, TagDataType
 from .. import _blocks
+from .._arguments import in_build
 from .._calls import Call, Common, adds, wrong
 from .._draw import (
     DEFAULT_FONT,
@@ -673,40 +674,16 @@ class NumericEntry(_Number):
     The defaults of `keypad`, `total_digits` and `scaling` are those of a project that
     C-more 9.03 converted. The role `reading` changes only how the object looks.
 
-    `write_ea9` refuses these. The property list of the editor does not allow the first three, and
-    nobody has tested whether the editors accept a file with them. Both editors accept a file with
-    the other two:
+    Both editors accept a file with a `keypad` that is not one of their keypads for numbers, or with a
+    `range` that the data type of the tag cannot hold. `write_ea9` refuses both. C-more 9.03 converted a file
+    with keypad 11403 on a Floating_PT_32 tag. Nobody has tested whether the editors accept more digits than
+    their property list allows.
 
-    - `total_digits` is more than the data type of the tag allows. The data type is that of
-      `display_tag` if `use_display_tag` is True. The most is 4 for BCD_int_16, 5 for a 16-bit
-      integer, 7 for Floating_PT_32, 8 for BCD_int_32 and 10 for a 32-bit integer. If
-      DATATYPE (0x267D) in `extra` shows an unsigned integer as octal, the most is 6 for 16
-      bits and 11 for 32 bits. As hex, it is 4 and 8. If `scaling` is on, the most is at least the
-      number of digits of its display limits. A number in the PLC that is outside the limits of
-      `scaling` can have more digits, and pycmore does not count them.
-    - The display limits of `scaling` have more than 11 digits.
-    - `fractional_digits` is more than that limit, if `total_digits` is None.
-    - `range` is on, and a limit is missing or outside the data type of `tag`, or the lowest one is
-      not below the highest one. A limit with a fraction does not fit a tag that holds whole numbers.
-      If `scaling` is on, the operator enters the scaled number, so the limits do not have to fit the
-      data type.
-    - `keypad` is not one of the editor's keypads for numbers: 11001 to 11004 or 11401 to 11404.
-    - `keypad` is not 11004, 11404 or the default, and the tag is a Floating_PT_32. C-more 9.03
-      converted a file with keypad 11403 on such a tag.
+    A number in the PLC that is outside the limits of `scaling` can have more digits than `total_digits`, and
+    pycmore does not count them.
 
     An entry on a Floating_PT_32 tag needs another keypad than the default (11401). If its keypad
     is the default or None, `write_ea9` writes the keypad 11404.
-
-    If `total_digits` is None, `write_ea9` writes the most digits that the data type of the tag allows. It
-    then also refuses limits with more digits, and a number of a Floating_PT_32 tag with no digit before
-    the point. It refuses an object of `pycmore.ea9.build` that is too narrow for its longest number.
-
-    `write_ea9` refuses every `password`, because pycmore cannot set the password group yet.
-
-    `write_ea9` also refuses these, because they have no effect:
-
-    - a `focus` without `"no_keypad"` as `object_style`
-    - a `keypad` other than the default or 11404 with the `object_style` `"no_keypad"`
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -834,9 +811,7 @@ class NumericEntry(_Number):
 class NumericDisplay(_Number):
     """A number that the operator can only read.
 
-    The defaults of `total_digits` and `scaling` are those of `NumericEntry`. `write_ea9` refuses
-    the same `total_digits`, `fractional_digits` and widths as for a `NumericEntry`, and it writes the same
-    number of digits for None.
+    The defaults of `total_digits` and `scaling` are those of `NumericEntry`.
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -887,11 +862,6 @@ def set_limits(call: Call, limits: object, more: Mapping[str, Any] | None = None
 
 # The highest number, without its sign, that the editor allows for a Floating_PT_32 tag.
 _FLOAT_LIMIT = 1e10
-
-
-def in_build(argument: str) -> str:
-    """Return a sentence with the argument that sets a field in `pycmore.screens`."""
-    return f" In pycmore.screens, that is {argument}=."
 
 
 def number_problem(path: str, value: float | None, tag: Tag | None, argument: str) -> str | None:

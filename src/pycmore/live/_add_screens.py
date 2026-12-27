@@ -25,6 +25,7 @@ from types import MappingProxyType
 from typing import Any
 
 from .._addresses import PROTOCOLS, address_cells, check_address, place
+from .._common import word_list
 from ..events import TagTrigger
 from ..messages import Message
 from ..tags import (
@@ -257,7 +258,7 @@ def choice_values(fix: str, conflict: Conflict) -> str:
         return f"{conflict.other} to {conflict.name}"
     if fix != "match_project":
         return ""
-    return _join(
+    return word_list(
         f"{name}={(str(value) if isinstance(value, str) else value)!r}"
         for name, value in _settings(conflict).items()
     )
@@ -393,7 +394,7 @@ def _reason(yours: Tag, theirs: Tag, fields: tuple[str, ...]) -> str:
             return "the same address, stored in another way"
         if _spot(yours) == _spot(theirs):
             return "the same address, written in another way"
-    return _join(_WORDS[name] for name in fields)
+    return word_list(_WORDS[name] for name in fields)
 
 
 def _sheet_rows(text: str) -> list[tuple[str | Decimal, ...]]:
@@ -441,12 +442,6 @@ def compare_sheets(
             what = ", ".join(names) or "the order of the recipes"
             found[name] = f"the project has another sheet with this name. They differ in: {what}"
     return found, notes
-
-
-def _join(parts: Iterable[str]) -> str:
-    """Return *parts* as a list in a sentence, such as "a, b and c"."""
-    *first, last = parts
-    return f"{', '.join(first)} and {last}" if first else last
 
 
 def _second_name(name: str, taken: Iterable[str]) -> str:
@@ -556,7 +551,7 @@ def _find_plc(plc: DeviceRow, alone: bool, project: Project) -> _Found:
         if others:
             reason += (
                 f". The address in your file, {place_in_words(plc.address)}, is that of "
-                f"{_join(map(_called, others))}"
+                f"{word_list(map(_called, others))}"
             )
         offers = dict.fromkeys(row.name for row in (*plcs, *others) if row in related)
         if not offers:
@@ -565,7 +560,7 @@ def _find_plc(plc: DeviceRow, alone: bool, project: Project) -> _Found:
         return _Found(reason=reason, fixes=fixes, plcs=found, own=own, address=address)
 
     if own is None:
-        has = f". It has {_join(map(_called, related))}" if related else ""
+        has = f". It has {word_list(map(_called, related))}" if related else ""
         reason = f"the project has no {_kind(plc.protocol)} {plc.name}{has}"
         return refuse(reason, "add_plc", "move", plcs=related)
     if (own.protocol, own.is_ethernet) != (plc.protocol, plc.is_ethernet):
@@ -583,16 +578,16 @@ def _find_plc(plc: DeviceRow, alone: bool, project: Project) -> _Found:
         wrong = [column for column in differs if elsewhere or column in typed]
         wrong += lacks if elsewhere else []
         words = {column: _ADDRESS_WORDS[column] for column in wrong}
-        address = _join(f"{word} {mine[column]}" for column, word in words.items())
+        address = word_list(f"{word} {mine[column]}" for column, word in words.items())
         reason = f"{_called(plc)} has the {address} in the file, and "
         if known := {column: word for column, word in words.items() if column in theirs}:
             has = [f"{'' if len(words) == 1 else f'{w} '}{theirs[c]}" for c, w in known.items()]
             reason += (
-                f"{_called(own)} of the project has {_join(has)}. An import keeps the {_join(known.values())} of the "
+                f"{_called(own)} of the project has {word_list(has)}. An import keeps the {word_list(known.values())} of the "
                 "project, so your screens would run that machine"
             )
         else:
-            reason += f"the project has no {_join(words.values())} for {own.name}"
+            reason += f"the project has no {word_list(words.values())} for {own.name}"
         # The code has no address for a PLC that `Device` cannot make.
         can_type = plc.protocol in KINDS.values()
         fixes = ["address_in_code"] if can_type else ["move", "add_plc_renamed"]
@@ -626,7 +621,7 @@ def _find_plc(plc: DeviceRow, alone: bool, project: Project) -> _Found:
         same := [row for row in rows if row.address_parts.get(IP_ADDRESS) == mine[IP_ADDRESS]]
     ):
         notes.append(
-            f"{_join(map(_called, same))} has this IP address in the project, with another PLC port. If you mean that "
+            f"{word_list(map(_called, same))} has this IP address in the project, with another PLC port. If you mean that "
             "PLC, use its name in your code."
         )
     notes += [
@@ -922,7 +917,7 @@ def _device_notes(
         if others and plc.name not in with_tags and plc.name in map(device_name, added):
             notes.append(
                 f"The added tags are on {plc.name}, which has no other tags. The file cannot use "
-                f"the tags of {_join(others)}. If your screens are for {' or '.join(others)}, do "
+                f"the tags of {word_list(others)}. If your screens are for {' or '.join(others)}, do "
                 "not push, and take the added tags out of tags.csv. Then make your tags with that "
                 f"Device, {again}"
             )
@@ -991,7 +986,7 @@ def check_messages(
     if other_look:
         many = len(other_look) > 1
         result.notes.append(
-            f"The message{'s' if many else ''} {_join(other_look)} of the project {'have' if many else 'has'} the same "
+            f"The message{'s' if many else ''} {word_list(other_look)} of the project {'have' if many else 'has'} the same "
             "text, but another color, size or sound. Your screens show the text as the project has it."
         )
     return result

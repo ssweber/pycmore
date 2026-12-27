@@ -336,7 +336,7 @@ NOT_MICRO = {"popup.tag", "move_screens.project", "move_screens.tags"}
 def test_each_argument_that_accepts_a_tag_has_a_way() -> None:
     # A `tag: str`, as in the triggers of the Event Manager, is only a name.
     kinds = re.compile(
-        r"\b(Tag|When|MicroAlarm|ScreenProject|Screen|ScreenObject|_Panel|object|Any)\b"
+        r"\b(Tag|When|MicroAlarm|ScreenProject|Screen|ScreenObject|Panel|object|Any)\b"
     )
     found = set()
     for module in (pycmore, screens, move):

@@ -18,7 +18,7 @@ from zipfile import BadZipFile
 from xlrd import XLRDError
 from xlrd.compdoc import CompDocError
 
-from .._common import without_embedded
+from .._common import without_embedded, word_list
 from ..language import LanguageKey, LanguageRow, read_language_xls, text_limit
 from ._draw import FontFlaw
 from ._object import StyledObject, get_field, with_fields
@@ -29,7 +29,7 @@ from .kinds.texts import StaticText
 from .objects import Screen, ScreenObject
 
 if TYPE_CHECKING:
-    from .build import _Panel
+    from .build import Panel
 
 _NAMED = 3  # The number of texts that a message names if it is about several.
 _LONGEST = 60  # The characters of a text that a message shows.
@@ -120,7 +120,7 @@ def _listed(texts: Iterable[str]) -> str:
     shown, more = [_quoted(text) for text in texts[:_NAMED]], len(texts) - _NAMED
     if more > 0:
         shown.append(f"{more} more")
-    return " and ".join(filter(None, (", ".join(shown[:-1]), shown[-1])))
+    return word_list(shown)
 
 
 def _counted(texts: Iterable[str]) -> str:
@@ -465,7 +465,7 @@ MICRO = (
 
 
 def check_languages(
-    screens: _Panel | Iterable[Screen],
+    screens: Panel | Iterable[Screen],
     texts: str | Path | Mapping[LanguageKey, LanguageRow] | Iterable[LanguageRow],
 ) -> list[LanguageProblem]:
     """Return what is wrong with the translations in a Language Edit file, the most important first.
@@ -490,8 +490,8 @@ def check_languages(
             no Language Edit.
     """
     # `build` reads `pycmore.toml`. `pycmore check-languages` does not need it.
-    from .build import _Panel
+    from .build import Panel
 
-    if isinstance(screens, _Panel):
-        screens = screens.all_screens("check_languages")
+    if isinstance(screens, Panel):
+        screens = screens._all_screens("check_languages")
     return list(language_report(screens, texts).problems)

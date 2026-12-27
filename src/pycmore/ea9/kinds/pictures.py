@@ -64,7 +64,7 @@ from .._schema import (
     tag_row,
 )
 from .._sizes import TOUCH
-from .._values import plain_keys, shown
+from .._values import cut, plain_keys, shown
 from .buttons import ACTION, PRESS, PushButton, _Button, _set_action, _set_lamp
 from .shapes import Angle
 
@@ -1055,7 +1055,7 @@ class MultiStateBitmap(_Bitmap):
             return
         if list(values) != sorted(set(values)):
             yield (
-                f"values is {_cut(values)}. Sort the values from low to high, with each one time, "
+                f"values is {cut(shown(values), 60)}. Sort the values from low to high, with each one time, "
                 "and the pictures with them."
             )
         for n in range(count):
@@ -1076,11 +1076,6 @@ class MultiStateBitmap(_Bitmap):
 
 
 _ENTRIES = "Pass one entry for each picture."
-
-
-def _cut(values: object) -> str:
-    text = shown(values)
-    return text if len(text) <= 60 else text[:60] + "..."
 
 
 def _read(call: Call, argument: str, path: object) -> PictureFile | None:
@@ -1123,7 +1118,7 @@ def _state_files(call: Call, states: object) -> list[PictureFile] | None:
         call.wrong("states", states, reason)
         return None
     if wrong := [key for key in states if type(key) is not int or not 0 <= key < 2**31]:
-        reason = f"It has the value {_cut(wrong[0])}. Pass whole numbers from 0 to {2**31 - 1}."
+        reason = f"It has the value {cut(shown(wrong[0]), 60)}. Pass whole numbers from 0 to {2**31 - 1}."
         call.wrong("states", states, reason)
         return None
     if len(states) > _MOST_STATES:

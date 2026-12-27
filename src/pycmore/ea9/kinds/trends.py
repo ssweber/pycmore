@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 
 from ...tags import TagDataType
 from .. import _blocks
+from .._arguments import in_build
 from .._calls import NAME_LENGTH, Call, Common, adds
 from .._draw import (
     DEFAULT_FONT,
@@ -76,13 +77,12 @@ from .._schema import (
     rows,
 )
 from .._sizes import GAP, SMALL_GAP, TITLE_HEIGHT
-from .._values import shown
-from ._scales import LIMITS, _choices, _joined, _major, _tick_places
+from .._values import shown, word_list
+from ._scales import LIMITS, _choices, _major, _tick_places
 from .numbers import (
     LIMITS_IN_TAG,
     Range,
     digit_count,
-    in_build,
     is_number,
     range_problems,
     set_limits,
@@ -987,7 +987,7 @@ class LineTrendGraph(StyledObject):
         return None if room.fits else " ".join((*self._left_out(room), self._advice(room)))
 
     def _left_out(self, room: _Room) -> list[str]:
-        found = [f"C-more has no room for its {_joined(room.missing)}."] if room.missing else []
+        found = [f"C-more has no room for its {word_list(room.missing)}."] if room.missing else []
         return found + (["C-more cuts names in the legend."] if room.cut else [])
 
     def _advice(self, room: _Room) -> str:
@@ -1113,7 +1113,7 @@ class LineTrendGraph(StyledObject):
         if not shows:
             missing = ["scale"] * obj._shows_scale() + ["titles"] * bool(titles)
             if missing:
-                yield f"C-more has no room for its {_joined(missing)}.", _NO_SCALE
+                yield f"C-more has no room for its {word_list(missing)}.", _NO_SCALE
             return
         for title, needed, room in titles:
             if needed > room:

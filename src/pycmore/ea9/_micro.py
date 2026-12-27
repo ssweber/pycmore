@@ -29,7 +29,7 @@ from ._fonts import Font, FontName, cell, koyo_font
 from ._object import StyledObject, Visibility, get_field, with_fields
 from ._records import ObjectRecord, Property
 from ._schema import LABEL, Alignment, Choice, FillEffect, Frame, Justify, listed
-from ._values import joined, shown
+from ._values import cut, joined, shown, word_list
 
 MAX_TAG_NAME = MICRO_LIMITS.tag_name
 MAX_STRING = MICRO_LIMITS.string
@@ -802,8 +802,7 @@ class Refusal:
     def __str__(self) -> str:
         if self.path is None:
             return self.reason
-        text = shown(self.value)
-        return f"{self.path} is {text if len(text) <= 40 else text[:40] + '...'}. {self.reason}"
+        return f"{self.path} is {cut(shown(self.value))}. {self.reason}"
 
 
 def _values(kind: MicroType, key: int) -> Mapping[int, int | None] | None:
@@ -1009,9 +1008,9 @@ def _joined_refusal(obj: StyledObject, kind: MicroType) -> Refusal | None:
         row for row in joined.values if all(n in own or row[n] == has[n] for n in range(len(row)))
     ]
     wrong = next((n for n in own if all(row[n] != has[n] for row in rows)), own[0])
-    *some, last = (" and ".join(str(row[n]) for n in own) for row in rows)
+    choices = word_list((" and ".join(str(row[n]) for n in own) for row in rows), ", or ")
     path, names = paths[joined.parts[wrong]], " and ".join(paths[joined.parts[n]] for n in own)
-    reason = f"In C-more Micro, {names} can be only {', '.join(some)}, or {last}."
+    reason = f"In C-more Micro, {names} can be only {choices}."
     return Refusal(path, get_field(obj, path), reason)
 
 

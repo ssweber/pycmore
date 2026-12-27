@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import inspect
 import re
-from collections.abc import Callable, Iterator
-from contextlib import nullcontext
+from collections.abc import Callable, Generator, Iterable, Iterator
+from contextlib import contextmanager, nullcontext
 from functools import partial
 from itertools import product
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 
@@ -41,8 +41,10 @@ from pycmore.screens import (
     screen,
     screen_button,
     selector,
+    stack,
     switch,
     text,
+    title_bar,
     valve,
     when,
 )
@@ -51,6 +53,7 @@ from pycmore.tags import Device, Tag, TagDataType
 from .ea9_reports import Report, report
 from .test_ea9_feel import EACH_FORM, NEEDED_ON_MICRO, _good, _parameters, _values
 from .test_ea9_sizes import framed
+from .test_micro_drawings import installed  # noqa: F401
 
 T = TagDataType
 TAGS = [
@@ -879,3 +882,203 @@ def test_no_advice_to_grow_if_a_window_would_cover_a_stop() -> None:
     (found,) = build("stop")
     assert "grow" not in found
     assert "the window covers button" in build("stop", grow=1)[0]
+
+
+# The advice about two objects that overlap
+
+
+STACKS = ("stack", "circle below")
+
+
+@contextmanager
+def _row_in_the_bar(**options: Any) -> Generator[None]:
+    with title_bar(), row(width=200, height=200, **options):
+        yield
+
+
+class Put(NamedTuple):
+    """An object, the block that it is in, and which of the two have ``at=`` and ``on_top=True``.
+
+    The kind "drawing" is a lamp with a drawing and a label, which are two objects on a CM5. The block "circle below"
+    is a stack that also has a circle below the object.
+    """
+
+    kind: str
+    block: str = "screen"
+    at: bool = False
+    on_top: bool = False
+    block_on_top: bool = False
+    y: int = 0
+    visible: Any = "Bit2"
+
+    def add(self, name: str) -> None:
+        area = (0, self.y, 800, 200)
+        own: dict[str, Any] = {"on_top": True} if self.on_top else {}
+        if self.at:
+            own["at"] = area
+        elif self.block not in STACKS:
+            own |= {"width": 200, "height": 200}
+        outer: Any = {"on_top": self.block_on_top}
+        blocks = {
+            "screen": nullcontext,
+            "title_bar": title_bar,
+            "row in the bar": lambda: _row_in_the_bar(**outer),
+            "column": lambda: column(at=area, **outer),
+            "stack": lambda: stack(at=area, **outer),
+            "circle below": lambda: stack(at=area, **outer),
+        }
+        with blocks[self.block]():
+            if self.kind in ("box", "circle"):
+                any_(self.kind)(**own)
+            else:
+                look = {"look": "lock"} if self.kind == "drawing" else {}
+                any_(self.word)(name, tag="Bit", visible=self.visible, **look, **own)
+            if self.block == "circle below":
+                circle()
+
+    @property
+    def word(self) -> str:
+        """What a message calls the object."""
+        return "lamp" if self.kind == "drawing" else self.kind
+
+
+PUTS = [
+    *(
+        Put(kind, block, at=block == "screen")
+        for kind in ("box", "button", "drawing")
+        for block in ("screen", "title_bar", "row in the bar", "column", *STACKS)
+        if (kind, block) != ("box", "circle below")
+    ),
+    *(Put("lamp", block, at=block == "screen") for block in ("screen", *STACKS)),
+    *(Put(kind, "screen", at=True, on_top=True) for kind in ("box", "button", "drawing")),
+    *(Put(kind, "stack", block_on_top=True) for kind in ("box", "button", "drawing")),
+    *(Put(kind, "title_bar", on_top=True) for kind in ("box", "button")),
+]
+
+
+def _overlaps(puts: Iterable[Put], size: PanelSize = PANEL_7IN) -> list[str]:
+    """Return the errors, and the warnings about an overlap."""
+    errors, found = said(lambda: [put.add(f"Object {n}") for n, put in enumerate(puts)], size)[0]
+    return [*errors, *(each for each in found if " overlaps " in each)]
+
+
+def _after(puts: Iterable[Put], n: int, steps: Iterable[str]) -> list[Put]:
+    """Return *puts* after the author has done *steps*, which are about the object *n* or the circle below it."""
+    puts = list(puts)
+    for step in steps:
+        put = puts[n]
+        if "out of its stack" in step and put.block == "circle below":
+            puts[n] = put._replace(block="stack")
+            puts.insert(n, Put("circle", y=put.y))
+        elif "out of its stack" in step:
+            puts[n] = put._replace(block="screen", block_on_top=False)
+        elif "with at=" in step:
+            puts[n] = put._replace(at=True)
+        elif step.startswith("call "):
+            puts.insert(0, puts.pop(n))
+            n = 0
+        elif step == "remove on_top=True":
+            puts[n] = put._replace(on_top=False, block_on_top=False)
+        else:
+            assert step == RISE, step
+            stacked = put.block in STACKS
+            puts[n] = put._replace(on_top=not stacked, block_on_top=stacked)
+    return puts
+
+
+RISE = "set on_top=True"
+
+
+def _followed(puts: list[Put], warning: str) -> list[list[Put]]:
+    """Return *puts* after the author has followed the advice of *warning*, or [] if it has none.
+
+    The author can understand the words "the box" in two ways if both are boxes.
+    """
+    start, _, advice = warning.partition("Move one of them.")
+    if found := re.search(rf"{RISE} on (the stack of )?(the other|the|this) (\w+)", advice):
+        about = [n for n, put in enumerate(puts) if put.word == found[3]]
+        if len(about) == 2 and (named := re.search(r'"Object (\d)".* overlaps ', start)):
+            about = [1 - int(named[1]) if "other" in found[2] else int(named[1])]
+        about = [n for n in about if (puts[n].block in STACKS) == bool(found[1])]
+        assert about, warning
+        return [_after(puts, n, [RISE]) for n in about]
+    if found := re.search(r" Or (.+), so that the (\w+) lies behind", advice):
+        steps = re.split(r", | and ", found[1])
+        kinds = [put.kind if found[2] == "box" else put.block.split()[0] for put in puts]
+        return [_after(puts, n, steps) for n, kind in enumerate(kinds) if kind == found[2]]
+    assert advice == "", advice
+    return []
+
+
+def _every_change(puts: list[Put]) -> Iterator[list[Put]]:
+    """Yield *puts* after each thing that an advice about an overlap can say."""
+    for n, put in enumerate(puts):
+        yield _after(puts, n, [RISE])
+        if put.kind == "box" or put.block == "circle below":
+            out = ["take it out of its stack"] if put.block in STACKS else []
+            yield _after(
+                puts, n, [*out, "place it with at=", "call it first", "remove on_top=True"]
+            )
+
+
+@pytest.mark.usefixtures("installed")
+@pytest.mark.parametrize("second", PUTS, ids=str)
+def test_who_follows_the_advice_about_an_overlap_gets_no_warning(second: Put) -> None:
+    for first in PUTS:
+        # The conditions never show both. The advice about two drawings is another one if they can.
+        pairs = [
+            [
+                first._replace(visible=when("A", "==", 1)),
+                second._replace(visible=when("A", "==", 2)),
+            ]
+        ]
+        if "drawing" in (first.kind, second.kind):
+            pairs.append([first, second._replace(y=150)])  # The label of the first one is free.
+        for puts in pairs:
+            for warning in _overlaps(puts):
+                if followed := _followed(puts, warning):
+                    assert [] in map(_overlaps, followed), (puts, warning)
+                elif "Both show a state" not in warning:
+                    # For two drawings that show together there is no advice if the lower one has a label or is in a
+                    # stack. `on_top=True` could help, but only where it hides no label and no button.
+                    assert [] not in map(_overlaps, _every_change(puts)), (puts, warning)
+
+
+def test_an_error_about_an_overlap_on_a_micro_says_which_objects_may_overlap() -> None:
+    puts = [
+        Put(kind, block, at=block == "screen")
+        for kind in ("button", "lamp")
+        for block in ("screen", "title_bar", "column", "stack")
+    ]
+    for first, second in product(puts, puts):
+        for problem in _overlaps([first, second], PANEL_EA3_6IN):
+            assert (
+                "may cover another one only if it has a visible= that the other one does not"
+                in problem
+            )
+            other = when("A", "==", 1)
+            one, two = (
+                [first._replace(visible=other), second],
+                [first, second._replace(visible=other)],
+            )
+            assert [] in (_overlaps(one, PANEL_EA3_6IN), _overlaps(two, PANEL_EA3_6IN))
+
+
+@pytest.mark.parametrize("block", [title_bar, partial(stack, at=(0, 0, 200, 200))])
+def test_no_error_advises_at_where_it_is_an_error(block: Any) -> None:
+    calls: list[Callable[[], object]] = [
+        lambda: any_("lamp")("L", tag="Bit", x=1),
+        lambda: any_("lamp")("L", tag="Bit", qqq=1),
+        lambda: lamp("L", tag="Bit", settings={"rect": 1}),
+        lambda: line(settings={"angle": 45}),
+    ]
+
+    def fill(call: Callable[[], object], inside: Any) -> None:
+        with inside():
+            call()
+
+    for call in calls:
+        (outside,) = said(partial(fill, call, row))[0].errors
+        assert re.search(r"\bat\b", outside.partition(": ")[2].partition(": ")[2])
+        problem = said(partial(fill, call, block))[0].errors[0]
+        assert not re.search(r"\bat\b", problem.partition(": ")[2].partition(": ")[2]), problem

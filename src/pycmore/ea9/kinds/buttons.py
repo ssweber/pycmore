@@ -93,16 +93,7 @@ _NO_FIELD = (0x63BE, 0x141C, 0x241D)
 
 @dataclass(frozen=True)
 class _Button(StyledObject):
-    """The fields that every button that changes a discrete tag has.
-
-    `write_ea9` refuses these, because they have no effect:
-
-    - a release delay with an action that is not momentary
-    - the time of a delay that is not on
-
-    It also refuses a button with no `tag`, an interlock in `extra`, because C-more drops it, and
-    every `password`.
-    """
+    """The fields that every button that changes a discrete tag has."""
 
     PRESSABLE: ClassVar[bool] = True
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
@@ -180,17 +171,17 @@ class _TextButton(_Button):
     off: Caption = field(default_factory=Caption)
 
 
+def _face(button: _TextButton, state: str) -> Face:
+    """Return the `StyledObject.face` of a button that shows only its text. A `Switch` also has a lever."""
+    shown, other = (button.on, "off") if state == "on" else (button.off, "on")
+    return Face(
+        text_lines(shown.text, shown.font), shown, shown.alignment, unused=frozenset({other})
+    )
+
+
 @dataclass(frozen=True)
 class PushButton(_TextButton):
-    """A button that changes a discrete tag and shows it.
-
-    `write_ea9` refuses the sound `"sound_library"`, because pycmore cannot check its name.
-    It also refuses a button with no `tag`, every `password`, and these settings, because they have no
-    effect:
-
-    - `release_delay` with an action that is not momentary
-    - an interlock in `extra`
-    """
+    """A button that changes a discrete tag and shows it."""
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
@@ -220,11 +211,7 @@ class PushButton(_TextButton):
             **colored("off", colors, theme.button_font),
         }
 
-    def face(self, state: str) -> Face:
-        shown, other = (self.on, "off") if state == "on" else (self.off, "on")
-        return Face(
-            text_lines(shown.text, shown.font), shown, shown.alignment, unused=frozenset({other})
-        )
+    face = _face
 
 
 def _set_texts(call: Call, text: object, on: object) -> None:
@@ -255,9 +242,7 @@ def _set_lamp(call: Call, lamp: object, tag: str | None) -> None:
 class IndicatorButton(_TextButton):
     """A button that changes the discrete tag `tag`, and shows the discrete tag `lamp`.
 
-    The button has the text and the colors of `on` while `lamp` is on. `write_ea9` refuses a
-    button that has only one of the two tags. It also refuses the sound `"sound_library"`,
-    because pycmore cannot check its name, and the settings that `PushButton` refuses.
+    The button has the text and the colors of `on` while `lamp` is on.
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -295,11 +280,7 @@ class IndicatorButton(_TextButton):
             ),
         }
 
-    def face(self, state: str) -> Face:
-        shown, other = (self.on, "off") if state == "on" else (self.off, "on")
-        return Face(
-            text_lines(shown.text, shown.font), shown, shown.alignment, unused=frozenset({other})
-        )
+    face = _face
 
 
 @adds(
@@ -433,10 +414,6 @@ class Switch(_TextButton):
     The picture has the texts of both positions, `on` and `off`, except the two rockers. A rocker
     shows no text, and the lamp in it is lit while the tag is on. A text has no back color, because
     `back_color` is behind the whole picture.
-
-    `write_ea9` refuses the sound `"sound_library"`, because pycmore cannot check its name.
-    It also refuses the settings that `PushButton` refuses, and any text of a rocker except "ON" and
-    "OFF".
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (

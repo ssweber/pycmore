@@ -512,7 +512,11 @@ def _write_reference_page(page: ReferencePage, output_dir: Path) -> Path:
         elif symbol == "Theme":
             # Its other methods are for pycmore itself.
             lines.extend(["    options:", "      members: [with_fonts]"])
-        elif symbol in ("panel", "write_ea9", "write_micro"):
+        elif symbol == "Panel":
+            # Most of what a user reads is from its base, which is not public. Nobody calls the class.
+            options = "inherited_members: true", "merge_init_into_class: false", "show_bases: false"
+            lines.extend(["    options:", *(f"      {option}" for option in options)])
+        elif symbol in ("write_ea9", "write_micro"):
             # Their annotations name classes that are not public.
             lines.extend(["    options:", "      show_signature_annotations: false"])
         lines.append("")

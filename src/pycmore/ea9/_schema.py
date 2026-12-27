@@ -34,8 +34,8 @@ from typing import Any, ClassVar, Literal, get_args
 from ..tags import TagDataType
 from ._fonts import Font
 from ._images import Picture
-from ._records import _cut, _encode_text
-from ._values import character_problem, shown
+from ._records import _encode_text
+from ._values import character_problem, cut, shown, word_list
 
 LANGUAGES = 9  # A text that C-more can translate has one part for each language.
 LAST_SCREEN = 999
@@ -380,8 +380,7 @@ def nearest(text: str, known: Collection[str]) -> str:
         # Two words with almost the same score, such as two endings, are equally close.
         least = max(0.6, max(scores.values()) - 0.05)
         close = [name for name, score in scores.items() if score >= least]
-    names = ", ".join(map(repr, close[:-1])) + " or " * (len(close) > 1)
-    return f"Did you mean {names}{close[-1]!r}?" if close else ""
+    return f"Did you mean {word_list(map(repr, close), ' or ')}?" if close else ""
 
 
 UNKNOWN: Any = object()
@@ -582,12 +581,17 @@ class Looks(Choice):
         return super().check(value)
 
 
+def single(rule: Rule) -> Rule:
+    """Return the rule of each value of an array, or *rule* itself."""
+    return rule.rule if isinstance(rule, Each) else rule
+
+
 def word_problem(rule: Rule, value: object) -> str | None:
     """Return why *value* needs a word in place of a number, or None.
 
     *rule* itself refuses a number that no word has.
     """
-    each = rule.rule if isinstance(rule, Each) else rule
+    each = single(rule)
     if not isinstance(each, Choice) or each.enum is None:
         return None
     for item in value if isinstance(value, tuple) else (value,):
@@ -897,7 +901,7 @@ class Each(Rule):
             return f"Pass a tuple of 1 to {self.most} values."
         for index, item in enumerate(value):
             if item is not None and (problem := self.rule.check(item)):
-                return f"[{index}] is {_cut(shown(item))}. {problem}"
+                return f"[{index}] is {cut(shown(item))}. {problem}"
         if not self.gaps and None in value:
             return f"[{value.index(None)}] is None. Each value is needed."
         if value[-1] is None:

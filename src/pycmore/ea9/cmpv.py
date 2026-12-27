@@ -19,6 +19,7 @@ from contextlib import closing, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
+from .._common import NOT_IN_FILE_NAMES
 from ..live._cmore import pids_with_project
 from ..live._hidden import (
     CM5,
@@ -53,9 +54,6 @@ from .project import _partial_path, _replace_file
 
 # The entry of a screen in a .cmpv, which is a zip file. Only the names in it are plain.
 _SCREEN_ENTRY = re.compile(r"Scr(\d+)\.kescr", re.IGNORECASE)
-# The characters that Windows does not allow in a file name. A colon would write to an
-# alternate data stream of the file whose name is before the colon.
-_NOT_IN_A_NAME = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
 # How the text of a C-more error box starts, such as "Error GUI-125 : This file is not in a
 # recognizable format."
 _ERROR_BOX = re.compile(r"Error [A-Z]+-\d+")
@@ -415,7 +413,8 @@ def _check_target(target: Path, overwrite: bool) -> None:
             "target",
             f"{target} is not the name of a .cmpv file. Pass a name such as station.cmpv.",
         )
-    if match := _NOT_IN_A_NAME.search(target.name):
+    # A colon would write to an alternate data stream of the file whose name is before the colon.
+    if match := NOT_IN_FILE_NAMES.search(target.name):
         raise ConversionError(
             "target",
             f"{target.name!r} contains {match[0]!r}. Windows does not allow that character in a "

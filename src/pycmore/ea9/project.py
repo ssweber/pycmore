@@ -7,56 +7,17 @@ panel and one CLICK. `devtools/ea9_base.py` makes it.
 Bytes that pycmore does not decode stay as they are in the base. Each screen gets the undecoded
 bytes of the base's blank screen, unless it has its own `head` and `settings`.
 
-What `write_ea9` refuses
-------------------------
+The `head` and `settings` of a `Screen` that was read from a file are such bytes. They are copied as
+they are, and they may refer to things of that file's project.
 
-The `head` and `settings` of a `Screen` that was read from a file are bytes that pycmore does
-not decode. They are copied as they are, and they may refer to things of that file's
-project.
-
-`extra` is for the settings that have no field in the dataclass of the object. `write_ea9`
-refuses the property of a field in `extra`, also with a value that the field
-cannot hold. It also refuses a property that has the key of a field and another ID.
-
-A number of a tag, a font, a keypad or a screen is right only in its own project. So
-`write_ea9` refuses every `RawObject`. It also refuses these settings in the `extra` of an
-object:
-
-- A setting whose value is a 16-bit number, with an ID such as 0x3065, unless it is a color
-  or a fill effect. This includes an ID that pycmore does not know.
-- EXPRSTRING (0x6747) and CALCSTR (0x1748). An expression can name tags.
-- SOUNDNAME (0x63BE) and PASSWORDGROUP (0x241D). They can name a sound and a password group
-  of another project.
-- PASSWORD (0x141B) and PASSWORDMASTER (0x141C), unless they are False.
-- SOUNDLIBRARY (0x23BD) with the value 1, a sound from the library.
-- A setting of `REFUSED_EXTRA` of the type, such as GOTOSCREEN of a `ChangeScreen`.
-
-A text cannot have half of a surrogate pair, or an ASCII control character other than a tab
-and a line break. This rule also covers `extra`.
-
-Both editors accept a file in which two objects of a screen have the same name. `write_ea9`
-refuses it. Case does not count.
-
-It refuses an object without a tag that the object or an option of it needs, such as
-`use_display_tag`. It also refuses a tag of a data type that a field does not accept.
-`SETTINGS` of each object type has a `TagRef` for each such field, with the data types. Both
-editors accept a push button, a lamp or a numeric entry whose own tag has another type. The
-property list of the editor does not offer such a tag for the other fields, and nobody has
-tested whether the editors accept the file. If a builder function got ``visible="N"``, the tag
-N must be Discrete. For a number, pass a condition of `when`. A comparison of `visibility` or
-`focus` that is always or never true for the type of its tag is refused too, and so is a
-fraction for a tag that holds whole numbers.
+`_check` and the functions that it calls refuse what a project cannot have. Two of their rules are
+stricter than the editors. Both editors accept a file in which two objects of a screen have the same
+name. Both also accept a push button, a lamp or a numeric entry whose own tag has a data type that the
+property list of the editor does not offer. For the other fields, nobody has tested whether the editors
+accept such a tag.
 
 For a Discrete tag, C-more 9.03 shows only ON or OFF, and not the comparison. So `write_ea9`
-writes ``when("Fault", "!=", 1)`` as equal to 0. It refuses another comparison than equal that
-does not come from `when`.
-
-It refuses `password` for every object type. pycmore cannot set the password group yet, and nobody
-knows whether a panel asks for a password without a group. Set the password in C-more after the
-import.
-
-An object type can have more rules. The docstring of its class in `pycmore.ea9.kinds` lists
-them.
+writes ``when("Fault", "!=", 1)`` as equal to 0.
 """
 
 from __future__ import annotations
@@ -109,7 +70,7 @@ from ._micro import WRITTEN_TYPES
 from ._micro_alarms import MicroAlarm, alarm_uses, tags_with
 from ._object import ProjectContents, StyledObject
 from ._panels import PANEL_7IN
-from ._records import Kind, Property, ScreenRecord, _cut, format_screen, parse_screen
+from ._records import Kind, Property, ScreenRecord, format_screen, parse_screen
 from ._schema import (
     LAST_SCREEN,
     LIBRARY_SOUND,
@@ -122,13 +83,13 @@ from ._schema import (
 )
 from ._sheets import SHEETS, format_sheets
 from ._tag_numbers import number_warnings
-from ._values import character_problem, shown
+from ._values import character_problem, cut, shown
 from .kinds.popup_windows import shown_in_windows
 from .kinds.recipe_table_buttons import CallRecipe, RecipeSheet
 from .objects import RawObject, Screen, ScreenObject
 
 if TYPE_CHECKING:
-    from .build import _Panel
+    from .build import Panel
 
 PANEL_WIDTH, PANEL_HEIGHT = 800, 480  # The panel of `_BASE`.
 
@@ -182,7 +143,7 @@ _SOUND = 0x23BD  # SOUNDLIBRARY. Some types have a field for it.
 
 
 def panel_contents(
-    screens: _Panel | Iterable[Screen],
+    screens: Panel | Iterable[Screen],
     tags: Mapping[str, Tag] | Iterable[Tag] | None,
     *,
     micro: bool,
@@ -200,12 +161,12 @@ def panel_contents(
             would use the tag of another PLC than the one that it got.
     """
     # `pycmore convert-screens` imports this module. It never needs `build`, which reads `pycmore.toml`.
-    from .build import _Panel
+    from .build import Panel
 
-    whole = isinstance(screens, _Panel)
-    if isinstance(screens, _Panel):
-        found = screens.tags_with(tags)
-        screens = screens.all_screens("write_micro" if micro else "write_ea9")
+    whole = isinstance(screens, Panel)
+    if isinstance(screens, Panel):
+        found = screens._tags_with(tags)
+        screens = screens._all_screens("write_micro" if micro else "write_ea9")
     else:
         found = _unique_tags(() if tags is None else tags)
     pages = unique_records(screens, Screen, lambda screen: screen.number, "number")
@@ -261,7 +222,7 @@ def check_panels(screens: Iterable[Screen], *, micro: bool) -> None:
 
 def write_ea9(
     path: str | Path,
-    screens: _Panel | Iterable[Screen],
+    screens: Panel | Iterable[Screen],
     tags: Mapping[str, Tag] | Iterable[Tag] | None = None,
     *,
     workspace: str | Path | None = None,
@@ -347,13 +308,38 @@ def write_ea9(
     plan = plan_file(found, _count_uses(whole), project)
     records = plan.tags
     system = _system_tags() if records and sys.platform == "win32" else {}
-    _check(whole, plan, system)
-    _warn_about_tags(whole, records, notes=plan.notes)
-    contents = ProjectContents(records, set(pages))
-    fitted = tuple(_fitted(screen, contents) for screen in whole)
-    if fitted != whole:
-        _check(fitted, plan, system)
+    fitted = checked(whole, records, lambda each, _: _check(each, plan, system), plan.notes)
     _replace_file(path, format_container(_build(_base(), fitted, plan)))
+
+
+def checked(
+    screens: tuple[Screen, ...],
+    tags: Mapping[str, Tag],
+    check: Callable[[tuple[Screen, ...], bool], None],
+    notes: Iterable[str] = (),
+    *,
+    micro: bool = False,
+    alarms: Iterable[tuple[str, str, Condition, float]] = (),
+    more: Iterable[str] = (),
+) -> tuple[Screen, ...]:
+    """Check *screens*, give the warnings about them, and return them as the file needs them.
+
+    *check* raises an error for what the project cannot have. It also gets True for the screens to return. The
+    warnings are *notes*, each of the `number_warnings` and `address_warnings` that no panel has given, *more*, and
+    those of the objects. They name the line that called `write_ea9` or `write_micro`, which must call this
+    directly.
+    """
+    check(screens, False)
+    given = {each for screen in screens for each in screen.warned}
+    numbers = [each.text for each in number_warnings(screens, tags, given, alarms)]
+    addresses = [text for text in address_warnings(screens, tags) if text not in given]
+    for text in (*notes, *numbers, *addresses, *more):
+        warnings.warn(text, LayoutWarning, stacklevel=3)
+    contents = ProjectContents(tags, {screen.number for screen in screens}, micro=micro)
+    fitted = tuple([_fitted(screen, contents) for screen in screens])
+    if fitted != screens:
+        check(fitted, True)
+    return fitted
 
 
 def _check(screens: tuple[Screen, ...], plan: FilePlan, system: Mapping[str, str]) -> None:
@@ -424,20 +410,6 @@ def _tag_problems(
         yield f"There are {len(tags)} tags. A project holds at most {_FIRST_SYSTEM_TAG - 1}."
 
 
-def _warn_about_tags(
-    screens: tuple[Screen, ...],
-    tags: Mapping[str, Tag],
-    alarms: Iterable[tuple[str, str, Condition, float]] = (),
-    notes: Iterable[str] = (),
-) -> None:
-    """Give *notes*, and each of the `number_warnings` and `address_warnings` that no panel of *screens* has given."""
-    given = {each for screen in screens for each in screen.warned}
-    numbers = [each.text for each in number_warnings(screens, tags, given, alarms)]
-    addresses = [text for text in address_warnings(screens, tags) if text not in given]
-    for text in (*notes, *numbers, *addresses):
-        warnings.warn(text, LayoutWarning, stacklevel=3)
-
-
 def _fitted(screen: Screen, contents: ProjectContents) -> Screen:
     """Return *screen* with each object as the project with *contents* needs it.
 
@@ -467,7 +439,7 @@ def _field_problem(prop: Prop, value: object) -> str:
     if isinstance(value, str) and prop.rule.check(value) is None:
         return f"Set the field {prop.path} instead."
     reason = character_problem(value) if isinstance(value, str) else None
-    return f"The field {prop.path} cannot hold {_cut(shown(value))}. {reason or prop.rule.accepts}"
+    return f"The field {prop.path} cannot hold {cut(shown(value))}. {reason or prop.rule.accepts}"
 
 
 def _screen_problems(

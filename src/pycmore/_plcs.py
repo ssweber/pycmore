@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 
-from ._common import shown, too_long
+from ._common import shown, too_long, word_list
 from .tags import DO_MORE_PROTOCOL, MODBUS_TCP, Cells, Place, Tag, TagDataType
 
 T = TagDataType
@@ -463,7 +463,7 @@ def _ranges(ranges: tuple[tuple[int, int], ...], octal: bool = False) -> str:
     """Return *ranges* for a message."""
     form = "o" if octal else "d"
     texts = [f"{a:{form}}" if a == b else f"{a:{form}} to {b:{form}}" for a, b in ranges]
-    return " or ".join(filter(None, (", ".join(texts[:-1]), texts[-1])))
+    return word_list(texts, " or ")
 
 
 def _check_digits(text: str, number: str, most: str) -> None:

@@ -8,6 +8,7 @@ from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
 from .. import _blocks
+from .._arguments import in_build
 from .._calls import Call, Common, adds, finds
 from .._draw import Box, Canvas, Face, draw_control, text_lines
 from .._object import Caption, Label, ProjectContents, StyledObject, ValueStyle, colored
@@ -37,7 +38,6 @@ from .._schema import (
 )
 from .._sizes import BUTTON, SMALL_BUTTON, TOUCH
 from .._values import shown
-from .numbers import in_build
 
 if TYPE_CHECKING:
     from .._settings import ScreenButtonSettings, ScreenListSettings

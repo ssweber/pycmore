@@ -16,7 +16,8 @@ from functools import partial
 import pytest
 
 from pycmore.ea9 import _blocks, _layout
-from pycmore.ea9._blocks import LayoutError, LayoutWarning, column, grid, panel, place, row, spacer
+from pycmore.ea9._blocks import LayoutError, LayoutWarning, column, grid, place, row, spacer
+from pycmore.ea9._blocks import PanelBlock as panel
 from pycmore.ea9._layout import Box, Leaf, Options, Spacer, arrange
 from pycmore.ea9._panels import PANEL_7IN, PanelSize
 from pycmore.ea9._rect import Rect
@@ -57,16 +58,11 @@ class Thing:
 
 
 def _thing(kind, text, tag, size, pressable, layout):
-    place(
-        lambda rect: Thing(kind, text, rect),
-        kind=kind,
-        size=size,
-        pressable=pressable,
-        text=text,
-        tag=tag,
-        depth=2,
-        **layout,
-    )
+    def make(rect):
+        return Thing(kind, text, rect)
+
+    source = _blocks.call_source(2, kind)
+    place(Leaf(make, kind, size, pressable, text, tag, Options(**layout), source))
 
 
 def button(text=None, *, tag=None, **layout):
@@ -714,7 +710,7 @@ def test_an_exception_of_make_reaches_the_caller():
     with pytest.raises(KeyError, match="make"):
         with panel(PANEL_7IN) as hmi:
             with screen(1):
-                place(fail, kind="lamp", size=(10, 10), pressable=False)
+                place(Leaf(fail, "lamp", (10, 10), pressable=False))
 
     assert hmi.screens == ()
     assert _blocks._STACK.get() == ()
@@ -909,15 +905,6 @@ def test_a_spacer_with_a_size_may_have_grow_0():
             lamp()
 
     assert layout_of(build) == [(72, 16, 160, 80)]
-
-
-@pytest.mark.parametrize("size", [(0, 32), (32, -1), (1.5, 3)])
-def test_a_standard_size_that_is_not_allowed(size):
-    def build():
-        place(lambda rect: rect, kind="lamp", size=size, pressable=False)
-
-    (problem,) = problems_of(build)
-    assert "has the standard " in problem
 
 
 @pytest.mark.parametrize(
