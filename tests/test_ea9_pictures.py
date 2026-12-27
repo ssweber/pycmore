@@ -8,6 +8,7 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from enum import IntEnum
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -33,14 +34,18 @@ from pycmore.ea9._schema import (
 from pycmore.ea9.build import (
     box,
     button,
+    circle,
     column,
     grid,
     group,
+    line,
+    numeric_display,
     panel,
     picture,
     picture_button,
     row,
     screen,
+    stack,
     text,
     when,
 )
@@ -1195,3 +1200,143 @@ def test_an_object_over_a_button_gets_a_warning(draw: Draw) -> None:
     errors, (warning,) = report(lambda: added(fill))
     assert not errors
     assert "overlaps picture_button" in warning
+
+
+HERE, HALF_OF_IT, LESS = (0, 0, 100, 100), (50, 0, 100, 100), (51, 0, 100, 100)
+QUIET = ((), ())
+
+
+@pytest.fixture
+def tank(draw: Draw) -> Any:
+    """Return a function that adds a picture that shows a tag, unless the test passes other arguments."""
+    file = draw("tank.png", 64, 64, RED)
+
+    def add(tag: str = "Run", **options: Any) -> None:
+        forms: dict[str, Any] = {
+            "Run": {"on": file, "off": file},
+            "Step": {"states": {0: file, 1: file}},
+        }
+        given: Any = {"at": HERE, **forms[tag], **options}
+        picture(tag=tag, **given)
+
+    return add
+
+
+@pytest.mark.parametrize("lower", ["Run", "Step"])
+@pytest.mark.parametrize("upper", ["Run", "Step"])
+def test_a_picture_that_hides_the_state_of_another_one_gets_a_warning(
+    tank: Any, lower: str, upper: str
+) -> None:
+    def fill(at: Any = HALF_OF_IT, **options: Any) -> None:
+        tank(lower)
+        tank(upper, at=at, **options)
+
+    errors, (warning,) = report(lambda: added(fill))
+    assert not errors
+    assert re.search(rf"picture \({upper}\) .*overlaps picture \({lower}\) at ", warning)
+    assert warning.endswith(
+        " by 50 x 100 pixels. Both show a state, and this picture covers half of the other one or more. "
+        "Move one of them. If both must stay there, set on_top=True on this picture and on each object that "
+        "lies on it."
+    )
+    assert report(lambda: added(lambda: fill(on_top=True))) == QUIET
+    assert report(lambda: added(lambda: fill(LESS))) == QUIET
+    assert len(report(lambda: added(lambda: fill(HERE))).warnings) == 1
+
+
+def test_pictures_that_never_show_together_hide_no_state(tank: Any) -> None:
+    def bits(other: Any) -> None:
+        tank(visible="Go")
+        tank(visible=other)
+
+    def steps() -> None:
+        for step in range(3):
+            tank(visible=when("Number", "==", step))
+
+    assert report(lambda: added(lambda: bits(when("Go", "==", 0)))) == QUIET
+    assert report(lambda: added(steps)) == QUIET
+    assert len(report(lambda: added(lambda: bits("Go"))).warnings) == 1
+
+
+def test_a_picture_in_one_stack_with_another_hides_no_state(tank: Any) -> None:
+    def fill() -> None:
+        with stack(at=HERE):
+            tank(at=None, visible="Go")
+            tank("Step", at=None)
+
+    assert report(lambda: added(fill)) == QUIET
+
+
+@pytest.mark.parametrize("block", [stack, row, column, partial(group, "")])
+def test_the_advice_about_a_hidden_state_works_in_a_block(tank: Any, block: Any) -> None:
+    stacked = block is stack
+    size: Any = {"at": None} | ({} if stacked else {"width": 180, "height": 180})
+
+    def upper(outer: bool = False, inner: bool = False, button_on_top: bool = False) -> None:
+        tank("Step", at=(0, 0, 200, 200))
+        with block(at=(0, 0, 200, 200), on_top=outer):
+            tank(**size, on_top=inner)
+        button("Go", tag="Go", at=(50, 50, 100, 80), on_top=button_on_top)
+
+    def lower(**options: Any) -> None:
+        with block(at=(0, 0, 200, 200)):
+            tank(**size)
+        tank("Step", at=(0, 0, 200, 200), **options)
+
+    found = [each for each in report(lambda: added(upper)).warnings if "show a state" in each]
+    (warning,) = found
+    where = "the stack of this picture" if stacked else "this picture"
+    assert f"set on_top=True on {where} and on each object that lies on it." in warning
+    # The button lies on the picture, so it needs `on_top` too.
+    after = report(lambda: added(lambda: upper(stacked, not stacked, True)))
+    assert not after.errors
+    assert not [each for each in after.warnings if "picture" in each and "overlaps" in each]
+
+    if stacked:
+        (warning,) = report(lambda: added(lower)).warnings
+        # The stack could also hold a button, and `on_top` may not cover one.
+        assert warning.endswith("or more. Move one of them.")
+    if block in (row, column):
+        (warning,) = report(lambda: added(lower)).warnings
+        assert warning.endswith(
+            "set on_top=True on this picture and on each object that lies on it."
+        )
+        assert report(lambda: added(lambda: lower(on_top=True))) == QUIET
+
+
+def test_only_pictures_with_a_tag_get_the_warning_about_a_state(draw: Draw, tank: Any) -> None:
+    file = draw("other.png", 64, 64, BLUE)
+    clear: Any = {"fill": False}
+    lowers: list[Callable[[], None]] = [
+        lambda: picture(file, at=HERE),
+        lambda: picture(file, visible="Go", at=HERE),
+        lambda: box(tag="Go", at=HERE),
+        lambda: box(settings=clear, visible="Go", at=HERE),
+        lambda: line(tag="Go", at=HERE),
+    ]
+    uppers: list[Callable[[], None]] = [
+        lambda: picture(file, visible="Fault", at=HERE),
+        lambda: text("Pump", settings={"transparent": True}, at=HERE),
+        lambda: box(settings=clear, at=HERE),
+        lambda: circle(tag="Fault", at=HERE),
+        lambda: button("Go", tag="Fault", at=HERE),
+        lambda: numeric_display("", tag="Level", at=HERE),
+    ]
+    pairs = [(lower, upper) for lower in lowers for upper in [*uppers, tank]]
+    pairs += [(tank, upper) for upper in uppers]
+    for lower, upper in pairs:
+
+        def fill(lower: Any = lower, upper: Any = upper) -> None:
+            lower()
+            upper()
+
+        assert report(lambda fill=fill: added(fill)) == QUIET
+
+
+def test_a_box_that_must_lie_behind_a_button_still_gets_that_advice() -> None:
+    def fill() -> None:
+        button("Go", tag="Go", at=(5, 5, 190, 110))
+        box(settings={"fill": False}, visible="Fault", at=(0, 0, 200, 120))
+
+    (warning,) = report(lambda: added(fill)).warnings
+    assert warning.endswith("Or call box() first, so that the box lies behind.")

@@ -896,13 +896,13 @@ def test_only_a_picture_that_does_not_change_may_lie_behind() -> None:
         assert "a picture that does not change" in problem
 
 
-def test_a_micro_shows_at_most_16_pictures_in_one_object() -> None:
+def test_a_micro_shows_at_most_17_pictures_in_one_object() -> None:
     def add(count: int) -> None:
         build.picture(tag="W", states=dict.fromkeys(range(count), FILES[0]))
 
-    _screen(lambda: add(16))
-    (problem,) = _problems(lambda: add(17))
-    assert "C-more Micro shows at most 16 pictures in one object. Use a second object" in problem
+    _screen(lambda: add(17))
+    (problem,) = _problems(lambda: add(18))
+    assert "C-more Micro shows at most 17 pictures in one object. Use a second object" in problem
 
 
 @pytest.mark.parametrize(

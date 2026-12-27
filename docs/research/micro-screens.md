@@ -172,13 +172,16 @@ On 2026-12-25, we observed this in the simulator of an EA3-T4CL:
 and an EA3-T6CL. It does the same for the screens of the EA3-T4CL after `move_screens`, in the simulator of a CM5-T4W.
 
 EA1-PGM calculates the sizes ONBMPSIZE, OFFBMPSIZE and BMPSIZEARRAY. The dialog of a `MultiStateBitmap` also saves the
-size of the object in 0xB74C and 0xB74D, and EA1-PGM changes both to 0 when it saves the project again. pycmore reads
-none of these. In BMPBACKEFFECTARRAY of a `MultiStateBitmap`, the dialog saves 0. Without that array, EA1-PGM sometimes
-saved other numbers, such as 34072, so pycmore writes the zeros. The other numbers changed nothing in the simulator.
+size of the object in 0xB74C and 0xB74D. EA1-PGM changes both to 0 when it opens the project and saves it again.
+pycmore reads none of these. In BMPBACKEFFECTARRAY of a `MultiStateBitmap`, the dialog saves 0. Without that array,
+EA1-PGM sometimes saved other numbers, such as 34072, so pycmore writes the zeros. The other
+numbers changed nothing in the simulator. When EA1-PGM saves the project again, it keeps these zeros, but leaves out
+the one for the first picture.
 
-pycmore refuses more than 16 pictures in a `MultiStateBitmap`. The page `help\EATxMultiStateBitmap.htm` in the program
-folder of C-more Micro names 16 as the most. In the help topic "Multi-State Bitmap Object", the preview of the dialog
-has the numbers 0 to 15. Nobody has tried an object with 17 pictures.
+pycmore refuses more than 17 pictures in a `MultiStateBitmap`, because the dialog of EA1-PGM offers 17: "Default" and
+the bits 0 to 15. The page `help\EATxMultiStateBitmap.htm` in the program folder of C-more Micro names 16 as the most,
+but EA1-PGM opened and saved an object with 17 pictures. In the simulator of an EA3-T4CL, the object showed the
+right picture for the first, the 16th and the last value. Nobody has tried an object with more.
 
 The help of EA1-PGM has the error GUI-164, "Project file size is too large". It names no size, so pycmore gives no
 warning.

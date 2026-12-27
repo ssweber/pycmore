@@ -967,6 +967,13 @@ QUARTERS: dict[str, tuple[Any, Any, Any, Any]] = {
     "one": (BLUE, BLUE, YELLOW, YELLOW),
     "two": (YELLOW, YELLOW, BLUE, BLUE),
 }
+_COLORS = (RED, GREEN, BLUE, YELLOW)
+# The files of an object with as many pictures as EA1-PGM offers. Each has other colors.
+MANY = [f"many{n}" for n in range(17)]
+QUARTERS |= {
+    name: (_COLORS[n // 16], _COLORS[n // 4 % 4], _COLORS[n % 4], YELLOW)
+    for n, name in enumerate(MANY)
+}
 
 
 def save_pictures(folder: Path) -> dict[str, str]:
@@ -989,6 +996,7 @@ def save_pictures(folder: Path) -> dict[str, str]:
 
 
 BIT, STEP = Tag("PICTURE BIT", _T.DISCRETE), Tag("PICTURE STEP", _T.UNSIGNED_INT_16)
+MANY_STEP = Tag("PICTURE MANY", _T.UNSIGNED_INT_16)
 
 
 def build_pictures(folder: Path, size: Any = PANEL_EA3_4IN) -> Any:
@@ -999,7 +1007,7 @@ def build_pictures(folder: Path, size: Any = PANEL_EA3_4IN) -> Any:
     files = save_pictures(folder)
     simple: Any = {"settings": {"frame": "simple"}}
     with (
-        panel(size, PLANT_LIGHT, tags=[BIT, STEP]) as hmi,
+        panel(size, PLANT_LIGHT, tags=[BIT, STEP, MANY_STEP]) as hmi,
         screen(2, PICTURES, title_bar=False),
     ):
         picture(files["all"], at=(8, 8, 32, 20), name="Own")
@@ -1028,4 +1036,7 @@ def build_pictures(folder: Path, size: Any = PANEL_EA3_4IN) -> Any:
                 name="States",
             )
             up_down("", tag=STEP, step=1, at=(300, 100, 140, 80), name="Step")
+            states = {n: files[name] for n, name in enumerate(MANY)}
+            picture(tag=MANY_STEP, states=states, at=(340, 8, 32, 20), name="Many")
+            numeric_entry("", tag=MANY_STEP, at=(300, 190, 140, 70), name="Many Step")
     return hmi

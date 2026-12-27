@@ -92,7 +92,7 @@ _WHITE = (255, 255, 255)
 # longer side than this before it stores the picture, so that the project stays small.
 _LONGEST = 512
 _MOST_STATES = 0x7FFF  # The count is a signed 16-bit number.
-_MOST_MICRO_STATES = 16
+_MOST_MICRO_STATES = 17
 _NUMBER_TYPE = 0x26A2
 _PATH = "Pass the path of a PNG or BMP file."
 
@@ -1215,7 +1215,10 @@ def picture(
     background of a text, then get the color of the page, group or box below both. If you put a picture
     on another picture, use one with hard edges.
 
-    On a C-more Micro, *states* can have at most 16 files, and a picture cannot be turned.
+    You get a warning if a picture with *tag* covers half or more of another picture with *tag*, and both
+    can show at the same time. If both must stay there, set ``on_top=True`` on the upper one.
+
+    On a C-more Micro, *states* can have at most 17 files, and a picture cannot be turned.
     """
     call = Call("picture", Path(file).stem if isinstance(file, str | Path) else None, common)
     files: list[PictureFile] | None = None

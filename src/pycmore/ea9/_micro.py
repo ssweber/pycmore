@@ -742,8 +742,8 @@ TYPES: Mapping[str, MicroType] = {
             | {0x3065, 0x325B, 0x26A1, 0x26A2, 0x26A3, 0x32DC, 0xC2D1, 0xC2DA, 0xC2DD, 0xE2DB}
             | {0xB74C, 0xB74D, 0x1792}
         ),
-        # The dialog of EA1-PGM saves the size of the object in 0xB74C and 0xB74D. It saves 0 when the project was
-        # opened again. `micro_record` writes the back effects (0xB2D8).
+        # The dialog of EA1-PGM saves the size of the object in 0xB74C and 0xB74D. EA1-PGM changes both to 0 when it
+        # opens the project and saves it again. `micro_record` writes the back effects (0xB2D8).
         calculated=frozenset({0xC2DD, 0xB2D8, 0xB74C, 0xB74D}),
         firsts={0xC2D1: 0, 0x92D4: False, 0x92D5: False, 0x92D9: True, 0xC2DA: _WHITE},
         defaults={0x26A1: 0},

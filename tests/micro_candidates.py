@@ -711,7 +711,7 @@ _DEFAULTS_OF |= {
     "MultiStateBitmap": {0x26A1: 0},
 }
 # EA1-PGM leaves these out for the first picture of a MultiStateBitmap, and only for that one.
-_FIRSTS = {0xC2D1: 0, 0x92D4: False, 0x92D5: False, 0x92D9: True, 0xC2DA: 0xFFFFFF}
+_FIRSTS = {0xC2D1: 0, 0x92D4: False, 0x92D5: False, 0x92D9: True, 0xB2D8: 0, 0xC2DA: 0xFFFFFF}
 # It adds these for each of its other pictures.
 _FOR_EACH = {0xA2D6: 4, 0xB74C: 0, 0xB74D: 0, 0xE2DB: ""}
 _DEFAULT_FRAMES = {
@@ -719,7 +719,8 @@ _DEFAULT_FRAMES = {
     "IndicatorButton": 0,
     "ScreenChangePushButton": 0,
     "GraphicIndicatorLight": 0,
-}  # The theme for a button, and none for a drawing. In the other types it is 1.
+    "MultiStateBitmap": 0,
+}  # The theme for a button, and none for a drawing or a picture. In the other types it is 1.
 # EA1-PGM adds these if an object does not have them.
 _ADDED: dict[int, Any] = {
     **dict.fromkeys((0x312D, 0x312E, 0x312F, 0x3132), ("Arial", 9, 0)),
@@ -760,8 +761,7 @@ def _settings(
         elif item.id in _FONTS:
             value = fonts[value]
         elif obj.type_name == "MultiStateBitmap" and isinstance(value, tuple):
-            # EA1-PGM saves other back effects each time.
-            if item.id == 0xB2D8 or {each for _, each in value} == {_FOR_EACH.get(item.id)}:
+            if {each for _, each in value} == {_FOR_EACH.get(item.id)}:
                 continue
             if item.id in _FIRSTS:
                 value = tuple(pair for pair in value if pair != (0, _FIRSTS[item.id]))

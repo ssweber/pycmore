@@ -24,7 +24,7 @@ from simulator_programs import T6CL  # noqa: E402
 from pycmore.ea9._draw import picture_room  # noqa: E402
 from pycmore.screens import PANEL_EA3_6IN  # noqa: E402
 from tests import simulator_micro_project as project  # noqa: E402
-from tests.simulator_micro_project import PICTURES, QUARTERS  # noqa: E402
+from tests.simulator_micro_project import MANY, PICTURES, QUARTERS  # noqa: E402
 from tests.test_simulator_micro_live import MICRO, MOVED, _object, simulator  # noqa: E402
 
 pytestmark = pytest.mark.cmore
@@ -104,6 +104,17 @@ def test_each_number_shows_its_picture_and_any_other_none(sim: cs.Simulator) -> 
         else:
             _check(panel, obj, file, page)
         sim.press("Step", part=(0.25, 0.5))
+
+
+def test_an_object_with_17_pictures_shows_the_first_the_16th_and_the_last(
+    sim: cs.Simulator,
+) -> None:
+    obj = _object(sim, PICTURES, "Many")
+    assert len(obj.pictures) == len(MANY) == 17
+    for n in (0, 15, 16):
+        assert sim.type("Many Step", str(n))
+        panel = sim.settle()
+        _check(panel, obj, MANY[n], panel.at(478, 270))
 
 
 def test_a_picture_of_an_ea3_t6cl_is_where_the_preview_draws_it(tmp_path: Path) -> None:

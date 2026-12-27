@@ -242,6 +242,12 @@ the italic Times New Roman, C-more draws a text one pixel larger from 80 points 
 points agree with that to the pixel. We did not try the sizes between 72 and 80. pycmore adds the pixel there too, so that a warning
 comes too early and not too late.
 
+The EA9 editor 6.80 has other widths. On 2026-12-26, we drew 280 static texts in both editors, in the 11 fonts at 9 to
+36 points, and compared the pictures. 50 of them were more than 5% wider in 6.80. The most was 13%, for Arial and
+Verdana at 9 points. Courier New was 8% wider at 14 points and 2% narrower at 11 points. At 26 and 36 points, no
+text was more than 4% wider. So one percentage for all texts would warn about many that fit, or miss some that do not.
+pycmore gives no warning about this. What an EA9 panel draws is not known.
+
 `Lines.wrapped` breaks a text as C-more 9.03 and EA1-PGM do. In pictures of both, a button, a lamp and
 a static text break at a space. A word breaks only if it is wider than the object, and then after any
 letter, also in "Semi-automatic" and "Auto/Manual". If there are too many lines, C-more 9.03 starts at

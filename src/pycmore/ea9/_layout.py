@@ -93,6 +93,10 @@ shape itself with ``at=`` and call it before them. A shape without ``at=`` may n
 may never lie over a control or a text, not even with ``on_top=True``. On a C-more Micro, a shape
 with a fill or a condition may not lie behind other objects.
 
+A picture may lie behind other objects too. But you get a warning if a picture covers half or more of another
+one, and both show a tag. There is none if ``visible=`` never shows both at the same time, if they are in one
+stack, or if the upper one has ``on_top=True``. A lamp with a drawing counts as a picture.
+
 **The title bar.** The title bar of a screen places its items from left to right, as a row does. The title
 comes first, then the objects of each `title_bar` block, and then the buttons that `screen` adds.
 
@@ -638,6 +642,32 @@ def warning(node: Node, text: str, *, full: bool = False) -> Warned:
 def _is_background(found: _Found) -> bool:
     """Return True for a shape that the caller placed with `at`."""
     return found.part != "panel" and _is_shape(found) and found.node.options.at is not None
+
+
+def _state_advice(
+    lower: _Found, upper: _Found, over: Sequence[int], stacks: tuple[bool, bool]
+) -> str | None:
+    """Return what to do if *upper* hides the state that *lower* shows, or None if it does not.
+
+    Both must be pictures with a tag. *over* is the width and the height of the part that *upper* covers.
+    *stacks* says whether *lower* and *upper* are in a stack.
+    """
+    one, two = lower.node, upper.node
+    if not (isinstance(one, Leaf) and isinstance(two, Leaf) and one.tag and two.tag):
+        return None
+    # A lamp is a shape only if it has a drawing.
+    pictures = {one.kind, two.kind} <= {"picture", "lamp"} and _is_shape(lower) and _is_shape(upper)
+    half = 2 * over[0] * over[1] >= lower.area[1][0] * lower.area[1][1]
+    if not (pictures and half) or lower.tops != upper.tops or never_both(one, two):
+        return None
+    this = f"this {two.kind}"
+    text = f"Both show a state, and {this} covers half of the other one or more. Move one of them."
+    if one.areas or stacks[0]:
+        # With `on_top`, the upper one could still cover the label of the lower one, or a button of its stack.
+        return text
+    # `on_top` is not allowed in a stack. What lies on the upper one needs it too, to stay above it.
+    where = f"the stack of {this}" if stacks[1] else this
+    return f"{text} If both must stay there, set on_top=True on {where} and on each object that lies on it."
 
 
 def _is_shape(found: _Found) -> bool:
@@ -1637,12 +1667,17 @@ class _Solver:
             # On a C-more Micro, `on_top` does not allow an object above a control or a text.
             hidden = self.micro and earlier.tops != later.tops and not _is_shape(lower)
             allowed = earlier.tops != later.tops or _is_background(lower)
-            if allowed and not (covers or hidden):
+            stacks = id(lower.node) in self.stacks, id(upper.node) in self.stacks
+            advice = _state_advice(lower, upper, over, stacks)
+            if allowed and not (covers or hidden or advice):
                 continue
             if any((a, b) in reported for a in other_chain for b in chain):
                 continue
             reported.add((other_chain[-1], chain[-1]))
             size = f"{over[0]} x {over[1]} pixels"
+            if advice:
+                self.overlap(upper.node, f"overlaps {name_of(lower.node)} by {size}. {advice}")
+                continue
             if "label" in (lower.part, upper.part):
                 label, other = (lower, upper) if lower.part == "label" else (upper, lower)
                 advice = "Move it below the label."

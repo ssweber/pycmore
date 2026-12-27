@@ -575,6 +575,30 @@ def test_the_label_is_a_text_for_the_checks(said: Any) -> None:
     assert warning.endswith("Move one of them.")
 
 
+@pytest.mark.parametrize("way", ["lamp", "picture"])
+def test_a_drawing_that_hides_the_state_of_another_one_gets_a_warning(said: Any, way: str) -> None:
+    def twice(add: Any, **options: Any) -> None:
+        add(at=PLACE)
+        lamp("", tag=STOP, look="lock", at=PLACE, **options)
+
+    (warning,) = said(twice, way)
+    assert "Both show a state, and this lamp covers half of the other one or more." in warning
+    assert said(lambda add: twice(add, on_top=True), way) == []
+    # A lamp without a drawing is no picture.
+    assert said(lambda add: (add(at=PLACE), lamp("", tag=STOP, at=PLACE)), way) == []
+
+
+def test_the_advice_about_a_hidden_state_never_covers_a_label(said: Any) -> None:
+    def fill(add: Any, **options: Any) -> None:
+        lamp("Clamp", tag=STOP, look="lock", at=PLACE)
+        add(at=PLACE, **options)
+
+    (warning,) = said(fill, "picture")
+    assert warning.endswith("Move one of them.")
+    # With `on_top`, the picture would still cover the label.
+    assert len(said(lambda add: fill(add, on_top=True), "picture")) == 1
+
+
 @windows
 @pytest.mark.parametrize("name", ["x" * 40, None])
 def test_the_label_of_a_lamp_with_a_long_name_has_another_name(

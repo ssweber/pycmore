@@ -910,7 +910,7 @@ The editor shows no warning if something does not match. These things can go wro
 - **A tag has another address in the project.** `add-screens` finds such a tag before the import. Without it, the editor adds a second tag, such as `Speed(1)`, and the new screens use it. A recipe sheet uses the old `Speed`. Look for such names in the Tag Name Database. If there is one, close the project without saving, correct the address in your code, and import again.
 - **A recipe sheet with the same name has other recipes.** The editor adds yours as a second sheet, such as `Recipes(1)`, and the new button opens that one. If you import again, delete the old sheet too.
 
-The preview and the warnings show how C-more 9.03 draws the objects. The EA9 editor draws the texts of some fonts up to 5% wider, so a text that only just fits can break into two lines. A `trend`, a `gauge` and an `up_down` look a little different. Open each screen in the editor and look at it.
+The preview and the warnings show how C-more 9.03 draws the objects. The EA9 editor draws many texts wider, so a text that only just fits can break into two lines. In our test, Arial and Verdana were up to 13% wider at 9 points and up to 7% at 16 points. A `trend`, a `gauge` and an `up_down` look a little different. Open each screen in the editor and look at it.
 
 **This was tested only in the EA9 editor.** An object of each type arrived there with all its settings. Nobody has run the screens on an EA9 panel.
 
@@ -1097,7 +1097,7 @@ Each word with `green_` also exists with `blue_`, `red_`, `white_` and `yellow_`
 
 pycmore contains none of these drawings. The preview takes them from C-more Micro 4.51 if it is installed on your computer. Otherwise the preview has a box with the word, such as "lock". The `.mgp` file is the same in both cases. If pycmore does not find your C-more Micro, [name its folder](#where-c-more-is-installed).
 
-The same call works for a CM5 panel if C-more Micro is installed on your computer. pycmore then puts the two drawings into the `.eap9` file as a `picture`, with a `text` above it for the label. The checks are those of a `picture` and a `text` too. For example, a button may lie on the drawing, but not on the label. Without C-more Micro, the call is an error. Pass two files of your own to `picture(tag="Clamp_Closed", on="locked.png", off="open.png")` then.
+The same call works for a CM5 panel if C-more Micro is installed on your computer. pycmore then puts the two drawings into the `.eap9` file as a `picture`, with a `text` above it for the label. The checks are those of a `picture` and a `text` too. For example, a button may lie on the drawing, but not on the label. You get a warning if one `lamp` with a drawing or `picture` with a `tag=` covers at least half of another, and both can show at the same time. If you want that, put both in a `stack`, or set `on_top=True` on the upper one. It must not cover a label. Without C-more Micro, the call is an error. Pass two files of your own to `picture(tag="Clamp_Closed", on="locked.png", off="open.png")` then.
 
 If C-more Micro is installed, the preview and the `.eap9` file contain drawings that belong to AutomationDirect. Think of that before you give one of them to somebody.
 
@@ -1128,7 +1128,7 @@ We observed these things in the simulator of an EA3-T4CL. Nobody has tested them
 A C-more Micro differs in these points:
 
 - A picture of one file can have a `visible=`.
-- A picture with `states=` has at most 16 pictures.
+- A picture with `states=` has at most 17 pictures.
 - C-more Micro does not turn a picture. Turn it in its file.
 
 C-more Micro stores a picture with 3 bytes for each pixel, and once if several objects show it. A project can become too large for the panel. C-more Micro then shows the error GUI-164 when you send the project, and its help names no size. A picture of 480 x 272 pixels takes about 390 KB.
