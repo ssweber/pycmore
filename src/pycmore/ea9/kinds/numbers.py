@@ -7,6 +7,7 @@ import re
 import struct
 from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import KW_ONLY, dataclass, field, replace
+from decimal import Decimal
 from enum import IntEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeGuard, Unpack
@@ -33,6 +34,7 @@ from .._object import (
     Flaw,
     Label,
     ProjectContents,
+    Shows,
     StyledObject,
     ValueStyle,
     colored,
@@ -412,8 +414,10 @@ class Pointed(StyledObject):
                 "Enter a number above limits on your panel to test it."
             )
 
-    def tag_points(self) -> Iterator[tuple[str, int | str | None]]:
-        if not self.shows_number() or get_field(self, "scaling.enabled"):
+    def tag_points(self) -> Iterator[tuple[str, int | str | Shows | None]]:
+        if get_field(self, "scaling.enabled") or not self.shows_number():
+            scaled = get_field(self, "scaling.enabled")
+            yield "tag", Shows.SCALED if scaled else Shows.OTHER_FORMAT
             return
         by_tag = getattr(self, "use_decimal_point_tag", False)
         point = getattr(self, "decimal_point_tag", None) if by_tag else None
@@ -891,7 +895,7 @@ class NumericEntry(_Number):
     def shown_tag(self) -> str | None:
         return self.display_tag if self.use_display_tag and self.display_tag else self.tag
 
-    def tag_points(self) -> Iterator[tuple[str, int | str | None]]:
+    def tag_points(self) -> Iterator[tuple[str, int | str | Shows | None]]:
         for path, point in super().tag_points():
             yield path, point
             if self.shown_tag() != self.tag:
@@ -1218,7 +1222,7 @@ def numeric_entry(
     label: str,
     *,
     tag: object,
-    limits: tuple[float, float] | None = None,
+    limits: tuple[float | Decimal, float | Decimal] | None = None,
     digits: int | None = None,
     decimals: int | None = None,
     suffix: str | None = None,
@@ -1256,7 +1260,7 @@ def numeric_display(
     label: str,
     *,
     tag: object,
-    limits: tuple[float, float] | None = None,
+    limits: tuple[float | Decimal, float | Decimal] | None = None,
     digits: int | None = None,
     decimals: int | None = None,
     suffix: str | None = None,

@@ -1021,9 +1021,10 @@ class _Writer:
             if shown_while is None:
                 return obj
             sign = COMPARISONS[shown_while.comparison]
+            value: Any = shown_while.value
             new = replace(
                 obj,
-                visibility=Visibility(True, str(shown_while.tag), sign, shown_while.value),
+                visibility=Visibility(True, str(shown_while.tag), sign, value),
                 extra=tuple(item for item in obj.extra if item.id not in obj.EXTRA_NAMES),
                 unread=tuple(u for u in obj.unread if not _is_trigger(u.has)),
             )

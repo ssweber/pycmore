@@ -19,6 +19,7 @@ import sys
 import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
+from decimal import Decimal
 from pathlib import Path
 from types import NoneType
 from typing import Any, ClassVar, Literal, Unpack, get_args, get_origin, get_type_hints
@@ -169,12 +170,12 @@ WORDS = {
         (7, "TOGGLE"),
     ),
     # A number: its lowest and highest value, how it is written, and how much one press changes it.
-    "limits": Word({tuple[float, float]: ((0, 100), (0, 50))}, (5, (5, 5))),
+    "limits": Word({tuple[float | Decimal, float | Decimal]: ((0, 100), (0, 50))}, (5, (5, 5))),
     "digits": Word({int: (4, 3)}, (1.5, 12)),
     # With the limits above, 2 needs a number that a BCD_int_16 tag cannot hold.
     "decimals": Word({int: (1, 0)}, ("1", -1)),
     "suffix": Word({str: ("rpm", "bar")}, (5, "x" * 9)),
-    "step": Word({float: (1, 5)}, ("a", 0)),
+    "step": Word({float | Decimal: (1, 5)}, ("a", 0)),
     # Parts of `limits` for each role, one or several.
     "zones": Word(
         {
@@ -186,7 +187,7 @@ WORDS = {
         (5, {"no such role": (0, 1)}),
     ),
     # What a press writes to each of several tags.
-    "values": Word({Mapping[Any, float | bool | str]: ({"A": 1}, {"B": 1})}, (5, {})),
+    "values": Word({Mapping[Any, float | Decimal | bool | str]: ({"A": 1}, {"B": 1})}, (5, {})),
     # The tag whose value a press writes to each of several tags.
     "values_from": Word({Mapping[Any, object]: ({"A": "S"}, {"A": "S", "B": "R"})}, (5, {})),
     # The name of a table in C-more, the values of each of its rows, and whether an operator can
@@ -194,7 +195,7 @@ WORDS = {
     "sheet": Word({str: ("Drinks", "Juices")}, (5, "a/b")),
     "recipes": Word(
         {
-            Mapping[str, Mapping[Any, float | bool | str]]: (
+            Mapping[str, Mapping[Any, float | Decimal | bool | str]]: (
                 {"Cola": {"A": 1}},
                 {"Cola": {"A": 1}, "Water": {"A": 2}},
             )

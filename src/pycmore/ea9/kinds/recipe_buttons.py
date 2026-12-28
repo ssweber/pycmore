@@ -6,6 +6,7 @@ import re
 import struct
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
+from decimal import Decimal
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
@@ -456,7 +457,7 @@ def _numbers(values: Sequence[bool | float | str | None]) -> tuple[float | None,
 def recipe_button(
     text: str,
     *,
-    values: Mapping[Any, float | bool | str] | None = None,
+    values: Mapping[Any, float | Decimal | bool | str] | None = None,
     values_from: Mapping[Any, object] | None = None,
     role: str = "secondary",
     label: str | None = None,
@@ -473,7 +474,7 @@ def recipe_button(
     A value that its tag cannot hold is an error, and so are two tags with the same address in the
     PLC. For a Floating_PT_32 tag, pass at most 6 digits, and at most 6 of them after the decimal
     point. A value is the number in the tag. If a tag holds whole numbers and its display has
-    ``decimals=1``, pass 825 for 82.5.
+    ``decimals=1``, pass 825 for 82.5, or ``Decimal("82.5")``.
 
     *values_from* maps each tag to the tag that has its value. With ``{"Speed": "Cola_Speed"}``, ``Speed`` gets
     the value that ``Cola_Speed`` has at the press. As in *values*, the button writes the first tag of each

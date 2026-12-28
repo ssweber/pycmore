@@ -763,13 +763,35 @@ and `index.html` have the list. 0, the objects and alarms of an old project, and
 their own are not in it. A warning is about one place, so an equal number in another place of the same call is in
 the list. It lacks the numbers of `states=`, and it says nothing about an object with scaling.
 
-`Readings` in `_tag_numbers.py` says how the operator reads the number of a tag. The list and the writers ask it:
+A `Decimal` in one of these places is the number that the operator reads. `src/pycmore/ea9/_decimals.py` changes it into
+the number in the tag before the function of the type gets its arguments, so no type converts one. The digits that
+somebody wrote after the point say how far the point moves. The object holds the number in the tag, and
+`StyledObject.meant` the `Decimal` and the field that it is for. A `Decimal` is not in the list, and no check asks
+whether it is likely wrong. That holds only for its own field, not for an equal number in another one. A `Decimal`
+in `settings=` is an error.
+
+`Readings` in `_tag_numbers.py` says how the operator reads the number of a tag. The list, the check of a `Decimal`,
+`save_preview(values=)` and the writers all ask it:
 
 - A button can copy the number of a tag to another one, also over several copies. Then the objects of both tags show it.
   `StyledObject.tag_copies` yields the two tags. An `up_down` with a `read_tag` counts as a copy too.
-- If no object shows the tag or one that gets its number, the tags that its number comes from tell.
+- If no object shows the tag or one that gets its number, the objects of the tags that its number comes from decide.
 - `Screen.shown` has what `Readings` needs from all screens of the panel. So a writer that gets only some of the screens
-  gives the same answers. With the screens of several panels, it takes the objects of all of them.
+  gives the same answers. For a screen that still has its number, it takes the objects that are on it. With the
+  screens of several panels, it takes the objects of all of them.
+
+When the panel closes, `_tag_numbers.py` compares the digits after the point with all objects that show the number:
+
+- If no object shows the number, nothing contradicts the `Decimal`, so pycmore accepts it.
+- An object without `decimals=` has 0 decimals. If at least one object has as many as the `Decimal`, pycmore accepts it.
+- If C-more scales the number, shows it as octal or hex, or gets the point from a tag, pycmore cannot know what the
+  operator reads. Such an object never matches.
+- The scale of a `trend` has the number in the tag. So has a `bar` without any numbers and without `decimals=`. They
+  count as 0 decimals if no other object shows the tag. If another object shows one of the tags of a `trend`, that tag
+  decides for its other lines too.
+- For a floating point tag, only an object that scales the number contradicts the `Decimal`.
+- If no object matches, it is an error. The lines of a `trend` can have tags that other objects show with different
+  decimals. The error then says to make a trend for each tag.
 
 One line of code gets one warning, with the number of the screens. If one object has a fault with several tags,
 there is one for each tag. `Screen.warned` has what the panel said. A writer does not repeat it.

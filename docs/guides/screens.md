@@ -345,7 +345,7 @@ hmi.save_preview("preview")
 - A `lamp` is a status with a color, such as RUN in green. With `look="lock"`, it is [a drawing](#drawings-of-a-lamp) of C-more Micro. A `text_display` is words to read. It shows the text in a tag, one of two texts for a bit, or a text for each number.
 - `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` accept `digits=` and `decimals=`. Their `limits=` are the numbers that the operator sees, and so are the `zones=` of a `gauge`. A `bar` has one color and no `zones=`. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point into the number, so the PLC gets 505 for 50.5. Then pass the same `decimals=` to each object of the tag. pycmore gives a warning if one object shows 505 as 50.5 and another one as 505 or 5.05. If a tag sets the point of an object, pycmore can only compare it with an object without a point.
 - If the tag of a `numeric_display` can have more digits than `digits=`, pycmore gives a warning. If your PLC never sends such a number, say so with `limits=`, as in `digits=3, limits=(0, 999)`. The warning then ends. Nothing checks this promise, and C-more does not get it.
-- A `trend`, an `up_down`, a recipe and `when` use the number in the tag, such as 505 for 50.5. If an object shows the tag with decimals, a warning asks you to check these numbers. `index.html` in the folder of `save_preview` lists all of them with what the operator reads. The warning stays when they are right.
+- A `trend`, an `up_down`, a recipe and `when` use the number in the tag, such as 505 for 50.5. In a new project, use a floating point tag for a number with a point, because the tag then has 50.5. `when` refuses such a tag, so let the PLC compare it. If an object shows whole numbers with decimals, a warning asks you to check these numbers. `index.html` of `save_preview` lists them all. The warning stays when they are right. To avoid it, pass what the operator reads as a `Decimal` of Python's `decimal` module, such as `Decimal("50.5")` for 505. Write the quotes and each digit that the operator reads, as in `Decimal("50.0")`. If every object that shows the tag scales it or gets its point from a tag, pass the number in the tag. Pass the tags to `panel(tags=...)`, because pycmore must know their types.
 
 Here the PLC writes a number for each step, and the panel shows its text. The step 9 has the color of a fault:
 
@@ -683,7 +683,7 @@ hmi.save_preview("preview", values={"Pump1_Fault": True, "Pump1_Manual": False, 
 
 ![A lamp that says FAULT, a Stop button and the text Call service](images/stacks.svg)
 
-The picture shows a fault while the pump runs. `values=` leaves out each object whose `visible=` is false. A value is the number in the tag, so 725 shows as 72.5 on a number with `decimals=1`.
+The picture shows a fault while the pump runs. `values=` leaves out each object whose `visible=` is false. A value is the number in the tag, so 725 shows as 72.5 on a number with `decimals=1`. `Decimal("72.5")` is the same.
 
 The first object lies on top. So the lamps read like `if`, `elif` and `else`: FAULT if there is a fault, else MANUAL in manual, else RUN or STOP. Write the most important object first, and the one without a `visible=` last. Outside a stack it is the other way round: with `at=` and `on_top=True`, a later object lies above an earlier one.
 
@@ -1254,7 +1254,7 @@ write_micro("tank.mgp", hmi, alarms=alarms)
 - **The text** can have the letters, digits and signs of the ASCII table, so no `°` and no `é`. It blinks at the top of the screen and covers a part of the title bar. With `""`, the alarm has no text.
 - **A long text** shows only in part, and `write_micro` then warns you. In the simulator, a panel in landscape showed up to 53 characters, an EA3-T4CL in portrait 34 and an EA3-T6CL in portrait 40. Only an EA3-T4CL in landscape has large letters, and only for up to 30 characters. The help of C-more Micro names a limit of 21, so test a longer text on your panel. If you save the project in C-more Micro, it keeps only the first 129 characters of a text. No panel shows the rest, but the project then no longer has it.
 - **The condition** needs a tag of the type Discrete, Unsigned_int_16 or BCD_int_16. For any other tag, let your PLC compare the number, and pass the Discrete tag with the result.
-- **The number** is the one in the tag. If a `numeric_display` with `decimals=1` shows 90.0, the tag has 900, so pass 900.
+- **The number** is the one in the tag. If a `numeric_display` with `decimals=1` shows 90.0, the tag has 900, so pass 900 or `Decimal("90.0")`.
 - **`backlight=`** colors the whole screen: `"red"`, `"yellow"`, `"green"`, `"cyan"`, `"blue"`, `"purple"`, `"off"` for a black screen, or `"normal"`. With two colors, the screen blinks between them.
 - **`led=`** makes the LED of a function key blink, `"F1"` to `"F5"`. The simulator of an EA3-T6CL shows the LED. The simulator of an EA3-T4CL has no function keys, and nobody has tested `led=` for that panel.
 - **`beep=True`** makes the panel beep. The help of C-more Micro says so, but nobody has tested it with pycmore.

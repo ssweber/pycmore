@@ -15,6 +15,7 @@ import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from enum import IntEnum
 from functools import partial, wraps
 from typing import Any, Generic, NamedTuple, TypedDict, TypeVar, cast
@@ -23,6 +24,7 @@ from ..tags import Tag
 from . import _blocks
 from ._arguments import OFF_NAMES, Faults, off_problem, replacement, unknown_problems
 from ._checks import PanelTags, comparison_problems, tag_problems, with_bit_values
+from ._decimals import with_numbers_in_tags
 from ._draw import drawn_frame, frame_growth
 from ._fonts import Font, panel_fonts
 from ._layout import Leaf, Options
@@ -130,20 +132,28 @@ class When:
 
     tag: object
     comparison: str
-    value: float
+    value: float | Decimal
 
     def __repr__(self) -> str:
         return f"when({shown(self.tag)}, {shown(self.comparison)}, {shown(self.value)})"
 
 
-def when(tag: object, comparison: str = "==", value: float = 1) -> When:
+def when(tag: object, comparison: str = "==", value: float | Decimal = 1) -> When:
     """Return a condition that compares *tag* with *value*, for ``visible=`` or for a `MicroAlarm`.
 
     The object shows, or the alarm acts, while the comparison is true. For a Discrete tag, *value* is 1 for on and 0 for
     off, so ``when("Fault", "==", 0)`` and ``when("Fault", "!=", 1)`` mean the same.
     *comparison* is ``==``, ``!=``, ``<``, ``>``, ``<=`` or ``>=``. *tag* is a `Tag` or the name of
-    a tag. The function that gets the condition reports a wrong value. *value* is the number in the tag, so
-    pass 500 for a tag that holds whole numbers and shows 50.0.
+    a tag. The function that gets the condition reports a wrong value.
+
+    *value* is the number in the tag. For a tag that holds whole numbers and shows 50.5, that is 505. Or pass what the
+    operator reads, as a `decimal.Decimal`. pycmore then writes 505:
+
+        text("HOT", visible=when("Temp", ">", Decimal("50.5")))
+
+    Write the number in quotes, with as many digits after the point as the operator reads. Another number of digits is
+    an error. If C-more scales the number on each object that shows the tag, or a tag sets the point there, pass the
+    number in the tag. A button can copy the number to another tag. Then the objects of that tag show it too.
     """
     return When(tag, comparison, plain(value))
 
@@ -212,7 +222,7 @@ def adds(
         @wraps(function)
         def checked(*args: Any, **options: Any) -> None:
             args, options = _without_faults(name, own, args, options)
-            function(*args, **options)
+            function(*args, **_in_tags(options, hasattr(cls, "POINT")))
 
         KINDS[name] = Kind(
             checked,
@@ -294,6 +304,19 @@ def _without_faults(
     faults.missing = {*missing, *advised}
     known = {k: v for k, v in options.items() if k not in unknown and k not in twice}
     return args[: len(first)], {**known, **dict.fromkeys(missing), _FAULTS: faults}
+
+
+def _in_tags(options: dict[str, Any], reads: bool) -> dict[str, Any]:
+    """Return *options* with the number in the tag for each `Decimal`. `with_numbers_in_tags` describes *reads*."""
+    tags = panel_context().tags
+    options, numbers = with_numbers_in_tags(
+        options, tags.known, listed=tags.listed is not None, reads=reads
+    )
+    if numbers.meant or numbers.problems or numbers.given:
+        faults = options.setdefault(_FAULTS, Faults())
+        faults.numbers = numbers
+        faults.problems += numbers.problems
+    return options
 
 
 def _own(function: str) -> list[str]:
@@ -665,7 +688,11 @@ class Call:
 
     def wrong(self, argument: str, value: object, reason: str) -> None:
         """Report that *argument* has the value *value*, because of *reason*."""
-        self.problems.append(wrong(argument, value, reason))
+        self.problems.append(wrong(argument, self.as_given(argument, value), reason))
+
+    def as_given(self, argument: str, value: object) -> object:
+        """Return what the caller wrote for *argument*, if `_in_tags` changed it to *value*."""
+        return self._faults.numbers.given.get(argument, value)
 
     def refuse(self, name: str, reason: str) -> None:
         """Report that the caller cannot set *name*, because of *reason*.
@@ -851,14 +878,16 @@ class Call:
             self._visible(visible)
         if role not in (known := current_theme().known_roles(self.cls.ROLES)):
             self.wrong("role", role, role_advice(role, known))
-        obj = with_fields(self.cls("?", NO_RECT, given=self.given), self._defaults)
+        meant = tuple(self._faults.numbers.meant)
+        obj = with_fields(self.cls("?", NO_RECT, given=self.given, meant=meant), self._defaults)
         rules = {prop.path: prop.rule for prop in self.cls.SETTINGS}
         for argument, value, fields in self._arguments:
             reasons = (word_problem(rules[p], v) for p, v in fields.items() if p in rules)
             if reason := next(filter(None, reasons), None):
                 self.wrong(argument, value, reason)
+            given = self.as_given(argument, value)
             obj = apply(
-                obj, argument, value, lambda old, new=fields: with_fields(old, new), self.problems
+                obj, argument, given, lambda old, new=fields: with_fields(old, new), self.problems
             )
         if settings is not None or self._options:
             obj = self._with_settings(obj, settings)
@@ -1077,8 +1106,9 @@ class Call:
             reasons.append("Pass a tag, or a condition such as when('Step', '>=', 3).")
         if not isinstance(comparison, str) or comparison not in COMPARISONS:
             reasons.append(f"The comparison must be one of {', '.join(COMPARISONS)}.")
-        if problem := NUMBER.check(condition.value):
-            reasons.append(f"The value is {_cut(condition.value)}. {problem}")
+        value: Any = condition.value
+        if problem := NUMBER.check(value):
+            reasons.append(f"The value is {_cut(value)}. {problem}")
         for reason in reasons:
             self.wrong("visible", visible, reason)
         if reasons:

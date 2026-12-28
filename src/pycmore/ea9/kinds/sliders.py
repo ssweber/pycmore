@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass
+from decimal import Decimal
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
@@ -188,7 +189,7 @@ def slider(
     label: str,
     *,
     tag: object,
-    limits: tuple[float, float],
+    limits: tuple[float | Decimal, float | Decimal],
     digits: int | None = None,
     decimals: int | None = None,
     look: Literal["up", "down", "right", "left"] | None = None,

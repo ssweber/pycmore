@@ -612,7 +612,8 @@ def test_names_follow_the_rules_of_tags(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("tag", "value", "reason"),
     [
-        ("Word", 72.5, "Pass a whole number, -32768 to 32767."),
+        ("Word", 72.5, 'Or pass what the operator reads, Decimal("72.5").'),
+        ("Word", "72.5", 'without quotes. Or pass what the operator reads, Decimal("72.5").'),
         ("Word", 40000, "Pass a whole number, -32768 to 32767."),
         ("Word", True, "only for a Discrete tag"),
         ("Word", "72", "only an Ascii_String tag holds one"),

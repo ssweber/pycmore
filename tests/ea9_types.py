@@ -58,7 +58,7 @@ RECT = Rect(10, 20, 200, 90)
 NOT_SETTINGS = {
     "rect", "extra", "given", "source", "visibility.bit", "visibility.from_when", "in_stack", "above", "seen",
     "longest_text", "added_by", "known_tags", "project", "micro", "recipes", "unread", "from_call", "moved",
-    "promised_limits",
+    "promised_limits", "meant",
     "is_label", "whole",
 }  # fmt: skip
 

@@ -9,6 +9,7 @@ from difflib import get_close_matches
 from typing import TYPE_CHECKING
 
 from .._common import word_list
+from ._decimals import Numbers
 
 if TYPE_CHECKING:
     from ._object import StyledObject
@@ -57,6 +58,8 @@ class Faults:
     problems: list[str] = field(default_factory=list)
     #: The arguments that the call needs and does not have, and those that a problem advises.
     missing: set[str] = field(default_factory=set)
+    #: Each `Decimal` of the call.
+    numbers: Numbers = field(default_factory=Numbers)
 
 
 def in_build(argument: str) -> str:

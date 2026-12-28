@@ -6,6 +6,7 @@ import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
 from datetime import datetime, timedelta
+from decimal import Decimal
 from enum import IntEnum
 from fractions import Fraction
 from functools import lru_cache
@@ -40,6 +41,7 @@ from .._micro import SCALE_FONT, TYPES
 from .._object import (
     Label,
     ProjectContents,
+    Shows,
     StyledObject,
     ValueStyle,
     Whole,
@@ -564,6 +566,10 @@ class LineTrendGraph(StyledObject):
         }
         texts = super().seen_texts().items()
         return {path: text for path, text in texts if shown.get(path.partition("[")[0], True)}
+
+    def tag_points(self) -> Iterator[tuple[str, int | str | Shows | None]]:
+        if self._shows_scale():
+            yield "tags", Shows.IN_TAG
 
     def _shows_scale(self) -> bool:
         return self.y_axis.shown is not False and self.y_axis.tick_numbers is not False
@@ -1421,7 +1427,7 @@ def trend(
     *,
     tag: object = None,
     tags: Sequence[object] | Mapping[Any, str] | None = None,
-    limits: tuple[float, float],
+    limits: tuple[float | Decimal, float | Decimal],
     minutes: float | None = None,
     decimals: int | None = None,
     **common: Unpack[Common[TrendSettings]],
@@ -1440,7 +1446,8 @@ def trend(
     graph while its number is outside. For a line at a limit, add a tag that holds the limit.
 
     The scale shows the number in the tag. So for a tag that holds 505 for 50.5, pass ``limits=(0, 1000)`` for
-    0 to 100. The operator then reads 1000 for 100.0. *decimals* is the number of digits after the point, for a
+    0 to 100. The operator then reads 1000 for 100.0. If another object shows the tag with one decimal, you can pass
+    ``limits=(0, Decimal("100.0"))``, which is the same. *decimals* is the number of digits after the point, for a
     Floating_PT_32 tag. It is an error if every tag holds whole numbers.
 
     *minutes* is 10 if you leave it out. It can be 10 seconds, as in ``minutes=1 / 6``, up to 99 weeks. The panel

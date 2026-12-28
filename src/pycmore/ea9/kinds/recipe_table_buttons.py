@@ -370,7 +370,7 @@ def recipe_table_button(
     text: str,
     *,
     sheet: str,
-    recipes: Mapping[str, Mapping[Any, float | bool | str]],
+    recipes: Mapping[str, Mapping[Any, float | Decimal | bool | str]],
     edit: bool = False,
     label: str | None = None,
     look: Literal["rectangle", "round"] | None = None,

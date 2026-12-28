@@ -6,6 +6,7 @@ import math
 from bisect import bisect_left
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
+from decimal import Decimal
 from enum import IntEnum
 from fractions import Fraction
 from itertools import combinations
@@ -33,6 +34,7 @@ from .._micro import SCALE_FONT
 from .._object import (
     Label,
     ProjectContents,
+    Shows,
     ValueStyle,
     get_field,
     with_fields,
@@ -386,7 +388,11 @@ class Track:
 
 
 def set_scale(
-    call: Call, tag: object, limits: tuple[float, float], digits: object, decimals: object
+    call: Call,
+    tag: object,
+    limits: tuple[float | Decimal, float | Decimal],
+    digits: object,
+    decimals: object,
 ) -> bool:
     """Set what `slider`, `bar` and `gauge` have in common. Return False if *limits* are not valid."""
     if _blocks.is_micro():
@@ -752,10 +758,10 @@ class Scale(Pointed):
     def shows_number(self) -> bool:
         return self._shows_digits()
 
-    def tag_points(self) -> Iterator[tuple[str, int | str | None]]:
-        if self._shows_digits():
+    def tag_points(self) -> Iterator[tuple[str, int | str | Shows | None]]:
+        if self._shows_digits() or self.scaling.enabled:
             yield from super().tag_points()
-        elif not self.scaling.enabled:
+        else:
             # Without the digits, the numbers next to the divisions have no point.
             yield "tag", 0 if self._shows_tick_numbers() else self.display.fractional_digits
 

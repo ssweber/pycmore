@@ -25,7 +25,8 @@ from typing import TYPE_CHECKING, NamedTuple
 from ..tags import Tag, TagDataType
 from ._calls import COMPARISONS, When
 from ._checks import _comparisons, call_of, is_old
-from ._object import ProjectContents, StyledObject, get_field
+from ._decimals import Meant, code_of, places_of
+from ._object import ProjectContents, Shows, StyledObject, get_field
 from ._schema import WHOLE_NUMBERS, Condition
 from ._values import LISTED, shown, some_of, word_list
 
@@ -60,6 +61,8 @@ class ToCheck(NamedTuple):
     places: tuple[str, ...]
     about: tuple[object, ...]
     """What `number_warnings` leaves out if it is in *told*."""
+    on_screens: bool
+    """Whether one of them is on a screen, and not in an alarm."""
 
     @property
     def text(self) -> str:
@@ -78,13 +81,15 @@ class _Place(NamedTuple):
     code: str
     """The part of the call with it, such as ``trend limits=(0, 1000)``. No other place of the call has the same."""
     numbers: tuple[float, ...]
+    decimals: tuple[bool, ...]
+    """Whether the author wrote each of *numbers* as a `Decimal`."""
     condition: Condition | None = None
     """How the object compares the tag with the number, or None if it is no comparison."""
 
     @property
     def needs_check(self) -> bool:
-        """Whether a number can mean something else. 0 is the same with a point and without."""
-        return any(self.numbers)
+        """Whether a number can mean something else. A `Decimal` cannot, and 0 is the same with a point and without."""
+        return any(n and not known for n, known in zip(self.numbers, self.decimals, strict=True))
 
 
 class _Use(NamedTuple):
@@ -97,7 +102,7 @@ class _Use(NamedTuple):
     """The number of the object. No two objects have the same one."""
     screen: int
     point: int | str | None
-    """What `StyledObject.tag_points` yields, or None if the operator does not read the number there."""
+    """What `StyledObject.tag_points` yields, or None if the operator does not read the number there, or in another way."""
     numbers: list[_Place]
     """What `StyledObject.tag_numbers` yields, without the steps."""
     steps: list[_Place]
@@ -112,10 +117,15 @@ class _Use(NamedTuple):
     """Whether only the limits of the object say where the point is, as for a bar without any numbers."""
     source: str | None = None
     """The tag whose number a press copies to this one."""
+    shows: Shows | None = None
+    """How the operator reads the number, if *point* cannot say it."""
     whole: bool | None = True
-    """Whether the tag holds whole numbers, or None if its type is not known."""
+    """Whether the tag holds whole numbers, or None if its type is not known. For a floating point number, only a scaled
+    object moves the point."""
     old: bool = False
     """Whether a reader took the object or the alarm from an old project."""
+    meant: tuple[Meant, ...] = ()
+    """Each `Decimal` for the tag in the call."""
 
     @property
     def in_tag(self) -> list[_Place]:
@@ -167,6 +177,8 @@ class NumberChecks(NamedTuple):
 
     warnings: list[NumberWarning]
     to_check: ToCheck | None
+    problems: list[str]
+    """Why a `Decimal` is not what the operator reads."""
     shown: tuple[tuple[str, _Use], ...]
     """`Screen.shown` for each screen of a panel with these."""
 
@@ -175,19 +187,19 @@ def number_warnings(
     screens: Iterable[Screen],
     tags: Mapping[str, Tag],
     told: Collection[object] = (),
-    alarms: Iterable[tuple[str, str, Condition, float, bool]] = (),
+    alarms: Iterable[tuple[str, str, Condition, float, Meant | None, bool]] = (),
     file: str | None = None,
 ) -> NumberChecks:
     """Return a warning for each line of code with an object for which a tag is not the number that it should be,
-    and the other numbers that the user has to check.
+    the other numbers that the user has to check, and a problem for each `Decimal` with other decimals than its tag.
 
     If one object has a fault with several tags, there is a warning for each of them. *tags* are those that
     are known. *told* has the `about` of the earlier warnings. *alarms* are those of a C-more
-    Micro. Each has the words for the alarm, the name of its tag, the comparison, the number, and whether the
-    alarm is old. A place in *file* has only its line.
+    Micro. Each has the words for the alarm, the name of its tag, the comparison, the number, its `Decimal`, and
+    whether the alarm is old. A place in *file* has only its line.
     """
     uses: dict[str, list[_Use]] = {}
-    others: dict[str, list[_Use]] = {}  # The type of these tags is not known.
+    others: dict[str, list[_Use]] = {}  # Only a `Decimal` needs a check there.
     count = 0
     screens = [*screens]
     for screen in screens:
@@ -196,12 +208,12 @@ def number_warnings(
                 count += 1
                 for name, use in _uses(obj, count, screen.number, tags):
                     (uses if use.whole else others).setdefault(name, []).append(use)
-    for number, (call, name, condition, value, old) in enumerate(alarms, count + 1):
+    for number, (call, name, condition, value, meant, old) in enumerate(alarms, count + 1):
         if name in tags and tags[name].data_type != TagDataType.DISCRETE:
             code = repr(When(name, _WORDS[condition], value))
-            place = _Place(code, (value,), condition)
+            place = _Place(code, (value,), (meant is not None,), condition)
             use = _Use(call, number, number, 0, None, [], [], [place], False, False, old=old)
-            uses.setdefault(name, []).append(use)
+            uses.setdefault(name, []).append(use._replace(meant=(meant,) if meant else ()))
     lines: dict[object, list[_Fault]] = {}
     said = set(told)
     for name, found in uses.items():
@@ -215,36 +227,70 @@ def number_warnings(
         more = _said_again(first, faults)
         for each in first:
             result.append(NumberWarning(each.text + more, tuple(fault.about for fault in faults)))
+    # A tag is in `uses` or in `others`, never in both, because its type decides.
     every = uses | others
-    readings = Readings(screens, ((name, use) for name in every for use in every[name]))
-    return NumberChecks(result, _to_check(uses, readings, said, file), readings.shown)
+    readings = Readings(screens, tags, ((name, use) for name in every for use in every[name]))
+    problems = [*_decimal_problems(every, readings)]
+    return NumberChecks(result, _to_check(uses, readings, said, file), problems, readings.shown)
 
 
 class _Reading(NamedTuple):
     """How the operator reads a tag on all objects that show its number."""
 
-    points: set[int]
-    """The numbers of digits after the point."""
+    points: dict[int, _Use]
+    """The numbers of digits after the point, each with the first object that shows it."""
     by_tags: list[str]
     """The tags that set the point of an object."""
+    unknown: _Use | None
+    """An object for which nothing tells what the operator reads, or None. It is a scaled one only if all are."""
+    whole: bool
+    """Whether the tag holds whole numbers."""
+    plain: bool
+    """Whether only scales that never have a point show the number, as that of a `trend`."""
     copied: str
     """Which other tags with the same number an object shows, such as "goes to 'Level'", or an empty text."""
 
+    def shows(self, value: Decimal) -> bool:
+        """Return whether an object shows *value* as it is written."""
+        if not value or not self.whole:
+            # 0 is the same number with a point and without, and so is each number of a floating point tag. Only a
+            # scaled object changes it.
+            return bool(self.points) or self.unknown is None or self.unknown.shows != Shows.SCALED
+        return places_of(value) in self.points
+
 
 class Readings:
-    """How the operator reads each tag of a panel. The list and the writers ask this.
+    """How the operator reads each tag of a panel. The list, the check of a `Decimal` and the writers all ask this.
 
     Each `Screen` of a panel has `shown`, what this needs from all screens. So a writer that gets only some of them
-    gives the same answers. *uses* adds the objects and the alarms that no panel knows.
+    gives the same answers. *uses* has the objects of *screens* as they are, and the alarms. They replace what `shown`
+    has for the screen with that number, because somebody can have changed a finished object. If the screen has another
+    number too, the objects of the panel still count.
     """
 
-    def __init__(self, screens: Iterable[Screen], uses: Iterable[tuple[str, _Use]]) -> None:
-        self.shown = tuple((name, use) for name, use in uses if use.source or use.point is not None)
-        panels = {id(screen.shown): screen.shown for screen in screens if screen.shown}
+    def __init__(
+        self,
+        screens: Iterable[Screen],
+        tags: Mapping[str, Tag],
+        uses: Iterable[tuple[str, _Use]] | None = None,
+    ) -> None:
+        self._tags = tags
+        self.shown = tuple((name, use) for name, use in uses or () if use.source or _is_shown(use))
+        screens = [*screens]
+        present = set() if uses is None else {(id(each.shown), each.number) for each in screens}
+        panels = {id(each.shown): each.shown for each in screens if each.shown}
+        left_out = [
+            (name, use)
+            for panel, there in panels.items()
+            for name, use in there
+            if (panel, use.screen) not in present
+        ]
+        self.mixed = len(panels) > 1 or (bool(panels) and not all(each.shown for each in screens))
+        """Whether the screens come from several panels, or from a panel and an old project."""
         self._uses: dict[str, list[_Use]] = {}
         self._to: dict[str, dict[str, None]] = {}
         self._from: dict[str, dict[str, None]] = {}
-        for name, use in chain(self.shown, *panels.values()):
+        for name, use in chain(self.shown, left_out):
             self._uses.setdefault(name, []).append(use)
             if use.source:
                 self._to.setdefault(use.source, {})[name] = None
@@ -254,30 +300,145 @@ class Readings:
         """Return how the operator reads the number of the tag *name*, or None if no object shows it.
 
         A button can copy the number to another tag, so the objects of that tag show it too. If no object shows the
-        tag or one that gets its number, the tags that its number comes from tell.
+        tag or one that gets its number, the objects of the tags that its number comes from decide.
         """
+        found: list[_Use] = []
+        copied: list[str] = []
         for way, copies in (("goes to", self._to), ("comes from", self._from)):
-            names = [name]
-            for each in names:  # This also follows the names that it adds.
-                names += [other for other in copies.get(each, ()) if other not in names]
-            shows = {
-                each: there
-                for each in names
-                if (
-                    there := [
-                        use.point for use in self._uses.get(each, ()) if use.point is not None
-                    ]
-                )
-            }
-            if shows:
-                points = [point for there in shows.values() for point in there]
-                others = [repr(each) for each in shows if each != name]
-                return _Reading(
-                    {each for each in points if isinstance(each, int)},
-                    sorted({each for each in points if isinstance(each, str)}),
-                    f"{way} {word_list(others)}" if others else "",
-                )
+            if all(_is_plain(use) for use in found):
+                names = [name]
+                for each in names:  # This also follows the names that it adds.
+                    names += [other for other in copies.get(each, ()) if other not in names]
+                shows = {
+                    each: there
+                    for each in names
+                    if (there := [use for use in self._uses.get(each, ()) if _is_shown(use)])
+                }
+                found += [use for there in shows.values() for use in there]
+                if others := [repr(each) for each in shows if each != name]:
+                    copied.append(f"{way} {word_list(others)}")
+        if not found:
+            return None
+        points: dict[int, _Use] = {}
+        for use in found:
+            if isinstance(use.point, int):
+                points.setdefault(use.point, use)
+        by_tags = sorted({use.point for use in found if isinstance(use.point, str)})
+        unclear = [use for use in found if not isinstance(use.point, int) and not _is_plain(use)]
+        unknown = next(
+            (use for use in unclear if use.shows != Shows.SCALED), (unclear or [None])[0]
+        )
+        if plain := all(_is_plain(use) for use in found):
+            # Such an object has no point only because its type or its author gave it none. Another object tells more.
+            points = {0: found[0]}
+        whole = bool(_is_whole(name, self._tags))
+        return _Reading(points, by_tags, unknown, whole, plain, " and ".join(copied))
+
+
+def _is_whole(name: str, tags: Mapping[str, Tag]) -> bool | None:
+    """Return whether the tag *name* holds whole numbers, not only on and off, or None if its type is not known."""
+    if name not in tags:
         return None
+    return tags[name].data_type in WHOLE_NUMBERS and tags[name].data_type != TagDataType.DISCRETE
+
+
+def _is_plain(use: _Use) -> bool:
+    """Return whether *use* is a scale that has the number in the tag, because its type or its author gave it no point."""
+    return use.point is None and (use.shows == Shows.IN_TAG or use.unmarked)
+
+
+def _is_shown(use: _Use) -> bool:
+    """Return whether the operator reads the number of *use* in any way."""
+    return use.point is not None or use.shows is not None or use.unmarked
+
+
+def point_problem(
+    value: Decimal,
+    number: float,
+    names: Iterable[str],
+    readings: Readings,
+    function: str = "",
+    split: bool = False,
+) -> str | None:
+    """Return why *value* is not what the operator reads for each tag of *names*, or None.
+
+    Each of these tags gets *number*, the number in the tag for *value*. For each tag, an object must show as many
+    digits after the point as *value* has. If no object shows the tag, nothing tells. *function* is the one with
+    *value*, if that can have several tags. With *split*, the panel that has it does not have all these objects.
+    """
+    read = {name: each for name in names if (each := readings.of(name))}
+    if any(each.whole and not each.plain for each in read.values()):
+        # All lines of a `trend` share its scale, so the tag that another object shows decides.
+        read = {name: each for name, each in read.items() if not each.plain}
+    wrong = {name: each for name, each in read.items() if not each.shows(value)}
+    if not wrong:
+        return None
+    if unknown := [(name, each.unknown) for name, each in wrong.items() if not each.points]:
+        name, use = unknown[0]
+        assert use is not None  # `Readings.of` returns no reading without either.
+        why = (
+            f"{use.call} {use.shows.value}"
+            if use.shows
+            else f"the tag {use.point!r} sets the point in {use.call}"
+        )
+        return f"{_copied(name, read[name])}pycmore cannot tell what the operator reads for {name!r}, because {why}. Write the number in the tag, without Decimal()."  # fmt: skip
+    name, each = next(iter(wrong.items()))
+    reads = f"{_copied(name, each)}The operator reads {name!r} with {_ways(each)}."
+    if split:
+        return f"{reads} The screens do not all come from one panel() block, so write the number in the tag, without Decimal()."  # fmt: skip
+    read = {name: each for name, each in read.items() if each.whole and each.points}
+    common = sorted(set.intersection(*(set(each.points) for each in read.values())))
+    if not common:
+        ways = [f"{name!r} with {_ways(each)}" for name, each in read.items()]
+        return f"The operator reads {word_list(ways)}. Make a {function} for each tag."
+    # `round` fails for a number with more than 28 digits.
+    written = [f"{value:.{places}f}" for places in common]
+    if fits := [code_of(text) for text in written if Decimal(text) == value]:
+        advice = f"Write {word_list(fits, ' or ')}."
+    else:
+        many = word_list([str(places or "no") for places in common], " or ")
+        advice = f"Write a number with {many} digit{'s' * (common != [1])} after the point."
+    if common == [0]:
+        # The display can lack its `decimals=`. Another type needs other limits then, or has no `decimals=`.
+        if len(read) == 1 and each.points[0].function == "numeric_display":
+            advice += f" Or pass decimals={places_of(value)} to that numeric_display."
+        advice += f" If you mean {_whole(number)} in the tag, write {_whole(number)}."
+    return f"{reads} {advice}"
+
+
+def _copied(name: str, reading: _Reading) -> str:
+    """Return the sentence that the objects of *reading* show the number of *name* for another tag, or an empty text."""
+    return f"The number of {name!r} {reading.copied}. " if reading.copied else ""
+
+
+def _ways(reading: _Reading) -> str:
+    """Return the numbers of decimals of *reading*, each with its object."""
+    found = sorted(reading.points.items())
+    return word_list([f"{n} decimal{'s' * (n != 1)} in {use.call}" for n, use in found], " or ")
+
+
+def _decimal_problems(uses: Mapping[str, list[_Use]], readings: Readings) -> Iterator[str]:
+    """Yield the `point_problem` of each `Decimal` of *uses*, with the call that has it."""
+    # A `trend` has one `Decimal` for several tags.
+    found: dict[tuple[object, ...], tuple[_Use, dict[str, Meant]]] = {}
+    for name, there in uses.items():
+        for use in there:
+            for each in use.meant:
+                key = (use.number, each.argument, each.paths, each.where or None)
+                if each.argument in ("values", "recipes"):
+                    key = (*key, name)  # Each tag has a number of its own.
+                found.setdefault(key, (use, {}))[1][name] = each
+    said = set()
+    for use, tags in found.values():
+        one = next(iter(tags.values()))
+        # The panel of an object can refuse the `Decimal` that the objects of another panel need. An alarm has none.
+        split = readings.mixed and use.screen > 0
+        if problem := point_problem(one.value, one.number, tags, readings, use.function, split):
+            names = word_list([*map(repr, tags)])
+            text = f"{use.call}: {one.argument} has {one.code} for {names}{one.where}. {problem}"
+            if text not in said:
+                said.add(text)
+                yield text
 
 
 def _to_check(
@@ -285,6 +446,7 @@ def _to_check(
 ) -> ToCheck | None:
     """Return the places of *uses* that are not in *said*, or None if there is none."""
     lines, places, about = [], [], []
+    on_screens = False
     for name, found in uses.items():
         reading = readings.of(name)
         if reading is None or not (any(reading.points) or reading.by_tags):
@@ -307,6 +469,7 @@ def _to_check(
                 if line not in added:
                     added[line] = key
                     places.append(f"{place.code} ({where}) {what}")
+                    on_screens = on_screens or use.screen > 0
         if added:
             copied = f" (its number {reading.copied})" if reading.copied else ""
             lines += [f"{name}{copied} shows with {word_list(ways, ' or ')}:", *added]
@@ -316,9 +479,10 @@ def _to_check(
     one = len(places) == 1
     start = (
         f"{len(places)} place{' uses' if one else 's use'} the number in a tag that the operator reads with "
-        f"decimals. Please check what {'the' if one else 'each'} number means:"
+        f"decimals. Please check what {'the' if one else 'each'} number means, or write what the operator reads, such "
+        'as Decimal("50.5"):'
     )
-    return ToCheck(start, tuple(lines), tuple(places), tuple(about))
+    return ToCheck(start, tuple(lines), tuple(places), tuple(about), on_screens)
 
 
 def _where(use: _Use, file: str | None) -> str:
@@ -347,34 +511,44 @@ def _said_again(first: list[_Fault], faults: list[_Fault]) -> str:
 def _uses(
     obj: StyledObject, number: int, screen: int, tags: Mapping[str, Tag]
 ) -> Iterator[tuple[str, _Use]]:
-    """Yield the name of each tag of *obj* that holds whole numbers, and what *obj* does with it."""
+    """Yield the name of each tag of *obj* that holds numbers, and what *obj* does with it."""
     call = call_of(obj)
     # `added_by` ends with the file and the line, and can have a note about the caller or about a loop.
     place = re.sub(r" \((called from .*|call \d+)\)$", "", call).rpartition(" at ")[2]
     function = call.partition(" ")[0] if obj.added_by else type(obj).__name__
     line = (function, place) if obj.added_by else number
+    # A C-more Micro has a text for each number of `states=`, and its condition is not one that the author wrote.
+    display = obj.whole.placed if obj.whole else None
+    meant = (display or obj).meant
     obj = obj.in_file(ProjectContents(tags, None))[0]  # With the numbers in the tag.
-    points = {get_field(obj, path): point for path, point in obj.tag_points()}
+    points: dict[str, int | str | Shows | None] = {}
+    for path, point in obj.tag_points():
+        names = get_field(obj, path)
+        points |= dict.fromkeys(names if isinstance(names, tuple) else (names,), point)
+    decimals = {(each.tag, path): each for each in meant for path in each.paths}
     numbers: dict[str, list[_Place]] = {}
     steps: dict[str, list[_Place]] = {}
     for name, paths, found in obj.tag_numbers():
-        code = f"{function} {_code(name, paths[0], found)}"
+        written = [decimals.get((name, path)) for path in paths]
+        code = f"{function} {_code(name, paths[0], found, written)}"
         there = steps if paths[0] in _STEPS else numbers
-        there.setdefault(name, []).append(_Place(code, found))
+        there.setdefault(name, []).append(_Place(code, found, tuple(map(bool, written))))
     comparisons: dict[str, list[_Place]] = {}
-    for path, group, tag in _comparisons(obj, tags):
+    for path, group, tag in _comparisons(display or obj, tags):
         if group.value is not None:
             condition = Condition(group.condition or Condition.EQUAL)
             code = repr(When(tag.tag_name, _WORDS[condition], group.value))
             if not getattr(group, "from_when", False):
                 code = f"{path}.value={_whole(group.value)}"
-            place = _Place(code, (group.value,), condition)
+            known = (tag.tag_name, f"{path}.value") in decimals
+            place = _Place(code, (group.value,), (known,), condition)
             comparisons.setdefault(tag.tag_name, []).append(place)
     sources = {name: source for source, name in obj.tag_copies()}
     for name in {**points, **numbers, **steps, **comparisons, **sources}:
         kind = tags[name].data_type if name in tags else None
-        whole = None if kind is None else kind in WHOLE_NUMBERS and kind != TagDataType.DISCRETE
-        if whole is not False:
+        whole = _is_whole(name, tags)
+        if whole is not False or kind == TagDataType.FLOATING_PT_32:
+            point = points.get(name)
             yield (
                 name,
                 _Use(
@@ -382,7 +556,7 @@ def _uses(
                     line,
                     number,
                     screen,
-                    points.get(name),
+                    None if isinstance(point, Shows) else point,
                     own := numbers.get(name, []),
                     steps.get(name, []),
                     comparisons.get(name, []),
@@ -391,15 +565,20 @@ def _uses(
                     obj.shows_number(),
                     name in points and points[name] is None,
                     sources.get(name),
+                    point if isinstance(point, Shows) else None,
                     whole,
                     is_old(obj),
+                    tuple(each for each in meant if each.tag == name),
                 ),
             )
 
 
-def _code(name: str, path: str, numbers: tuple[float, ...]) -> str:
-    """Return the argument of a call that sets *numbers* at *path*, as its author can find it."""
-    codes = [*map(_whole, numbers)]
+def _code(name: str, path: str, numbers: tuple[float, ...], written: Iterable[Meant | None]) -> str:
+    """Return the argument of a call that sets *numbers* at *path*, as its author can find it.
+
+    *written* has the `Decimal` of each number that the author wrote as one.
+    """
+    codes = [each.code if each else _whole(n) for n, each in zip(numbers, written, strict=True)]
     if len(codes) == 2:
         return f"limits=({', '.join(codes)})"
     (value,) = codes
@@ -564,8 +743,12 @@ def _as_operator(numbers: tuple[float, ...], places: int) -> tuple[float, ...]:
 
 
 def _as_read(place: _Place, there: _Limits) -> tuple[float, ...]:
-    """Return the numbers for the tag if the author passed those that the operator reads, such as 800 for 80."""
-    return tuple(each * 10**there.places for each in place.numbers)
+    """Return the numbers for the tag if the author passed those that the operator reads, such as 800 for 80.
+
+    A `Decimal` is the number for the tag already.
+    """
+    each = zip(place.numbers, place.decimals, strict=True)
+    return tuple(n if known else n * 10**there.places for n, known in each)
 
 
 def _is_wrong(place: _Place, there: _Limits) -> bool:
@@ -740,4 +923,4 @@ def _seen(value: float, places: int | str | None) -> str:
     """
     places = places if isinstance(places, int) else 0
     number = Decimal(str(int(value) if value == int(value) else value)).scaleb(-places)
-    return f"{number:.{max(places, -int(number.as_tuple().exponent))}f}"
+    return f"{number:.{max(places, places_of(number))}f}"

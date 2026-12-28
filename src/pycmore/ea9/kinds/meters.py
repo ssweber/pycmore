@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, fields, replace
+from decimal import Decimal
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
@@ -21,7 +22,7 @@ from .._draw import (
     hex_color,
     rect_element,
 )
-from .._object import ProjectContents, get_field, with_fields
+from .._object import ProjectContents, Shows, get_field, with_fields
 from .._palette import contrast
 from .._schema import (
     COLOR,
@@ -368,7 +369,7 @@ class BarMeter(Scale):
             return self.target.enabled is True and self.target.source == BandSource.TAG
         return super().is_on(path)
 
-    def tag_points(self) -> Iterator[tuple[str, int | str | None]]:
+    def tag_points(self) -> Iterator[tuple[str, int | str | Shows | None]]:
         for path, point in super().tag_points():
             yield path, point
             if self.is_on("target.source"):
@@ -901,7 +902,7 @@ class AnalogMeter(Scale):
             return band.enabled is not False and band.source == BandSource.TAG
         return super().is_on(path)
 
-    def tag_points(self) -> Iterator[tuple[str, int | str | None]]:
+    def tag_points(self) -> Iterator[tuple[str, int | str | Shows | None]]:
         for path, point in super().tag_points():
             yield path, point
             # C-more compares the number of the tag with that of the edge.
@@ -1019,7 +1020,7 @@ def bar(
     label: str,
     *,
     tag: object,
-    limits: tuple[float, float],
+    limits: tuple[float | Decimal, float | Decimal],
     digits: int | None = None,
     decimals: int | None = None,
     look: Literal["up", "down", "right", "left", "circle_1", "circle_2", "circle_3", "circle_4"]
@@ -1094,7 +1095,7 @@ def gauge(
     label: str,
     *,
     tag: object,
-    limits: tuple[float, float],
+    limits: tuple[float | Decimal, float | Decimal],
     digits: int | None = None,
     decimals: int | None = None,
     zones: Mapping[str, tuple[float, float] | tuple[tuple[float, float], ...]] | None = None,
@@ -1144,7 +1145,7 @@ def gauge(
     call.place("reading", size=size, small=small)
 
 
-def _set_zones(call: Call, zones: object, limits: tuple[float, float] | None) -> None:
+def _set_zones(call: Call, zones: object, limits: Any) -> None:
     """Set the bands of a gauge to *zones*. Without valid *limits*, check only each zone."""
     if not isinstance(zones, Mapping) or not zones:
         example = '{"warning": (150, 180), "danger": (180, 200)}'

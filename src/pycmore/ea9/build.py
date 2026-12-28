@@ -10,6 +10,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import fields, replace
+from decimal import Decimal
 from html import escape
 from itertools import combinations, pairwise
 from pathlib import Path
@@ -45,6 +46,7 @@ from ._checks import (
     press_warnings,
     tag_problems,
 )
+from ._decimals import number_in
 from ._draw import FontFlaw, text_lines
 from ._drawings import look_again
 from ._fonts import Font, FontName, panel_fonts
@@ -83,7 +85,7 @@ from ._sizes import (
     TITLE_GAP,
     TITLE_HEIGHT,
 )
-from ._tag_numbers import number_warnings
+from ._tag_numbers import Readings, number_warnings, point_problem
 from ._theme_file import ThemeFile, read_theme
 from ._values import character_problem, is_whole, plain, shown
 from ._windows import Window, add_windows, screen_below
@@ -301,7 +303,10 @@ class Panel(_blocks.PanelBlock):
         self._more = more
         screens, found, warnings, covered = add_windows(self._context, before, _number)
         tags = self.tags
-        numbers, to_check, shown = number_warnings(screens, tags, file=self._source.file)
+        numbers, to_check, wrong_points, shown = number_warnings(
+            screens, tags, file=self._source.file
+        )
+        problems += wrong_points
         addresses = [*address_warnings(screens, tags)]
         told = (*numbers, *([to_check] if to_check else []))
         warned = (*(about for each in told for about in each.about), *addresses)
@@ -346,7 +351,7 @@ class Panel(_blocks.PanelBlock):
         folder: str | Path,
         *,
         state: str = "off",
-        values: Mapping[str | Tag, float | str] | None = None,
+        values: Mapping[str | Tag, float | Decimal | str] | None = None,
     ) -> list[Path]:
         """Save an SVG picture of each screen in *folder*, and return the paths.
 
@@ -402,7 +407,7 @@ class Panel(_blocks.PanelBlock):
         return [f"<p>{count}:</p>", "<ul>", *items, "</ul>"]
 
     def _checked_values(
-        self, screens: Iterable[Screen], values: Mapping[str | Tag, float | str]
+        self, screens: Iterable[Screen], values: Mapping[str | Tag, float | Decimal | str]
     ) -> dict[str, float | str]:
         """Return *values* by the names of the tags, or raise `ValueError` with everything that is wrong."""
         if not isinstance(values, Mapping):
@@ -415,7 +420,7 @@ class Panel(_blocks.PanelBlock):
                 use = name, types.types, f"{path} of {type(obj).__name__} {obj.name}"
                 used.setdefault(fold(name), []).append(use)
         names = {name for uses in used.values() for name, _, _ in uses}
-        found, problems = {}, []
+        found, problems, readings = {}, [], Readings(screens, self.tags)
         for key, value in values.items():
             name, value = key.tag_name if isinstance(key, Tag) else str(key), plain(value)
             if isinstance(value, float) and abs(value) < 2**53 and value % 1 == 0:
@@ -425,9 +430,16 @@ class Panel(_blocks.PanelBlock):
                 more = "".join(f" Did you mean {each!r}?" for each in nearest(name, names)[:1])
                 problems.append(f"values has {name!r}. No object uses that tag.{more}")
                 continue
+            tag = next((self.tags[each] for each, *_ in uses if each in self.tags), None)
+            given: Any = value
+            value, problem = number_in(given, tag)
+            if isinstance(given, Decimal) and tag and not problem:
+                problem = point_problem(given, value, [tag.tag_name], readings)
+            if problem:
+                problems.append(f"values has {shown(given)} for {name!r}. {problem}")
+                continue
             if uses[0][0] in found and found[uses[0][0]] != value:
                 problems.append(f"values has two values for {name!r}. Pass one.")
-            tag = next((self.tags[each] for each, *_ in uses if each in self.tags), None)
             if two := next((p for p in combinations(uses, 2) if not p[0][1] & p[1][1]), None):
                 both = f"{two[0][2]} and {two[1][2]}. Use another tag for one of them."
                 problems.append(f"values has {name!r}, and no type of tag fits both {both}")
@@ -532,7 +544,8 @@ def panel(
       that pycmore did not write. The names are like ``1 - Conveyor.svg``, with at most 60 characters of the
       title. With ``state="on"``, the lamps and the buttons look as they do while their tags are on.
       *values* is a dict from a tag, or its name, to the number or the text in it, so 725 shows as 72.5 with
-      ``decimals=1``. The objects then show these values, and an object whose ``visible=`` is false is not
+      ``decimals=1``. ``Decimal("72.5")`` is the same number. The objects then show these values, and an object
+      whose ``visible=`` is false is not
       in the picture. If pycmore does not know how C-more shows a value, the object has a dashed magenta
       outline. So has an object with a value for only some of the tags that decide its look, such as a
       valve. A `text_lookup` and a `trend` with a value always have one. An `alarm_list` shows example

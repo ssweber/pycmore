@@ -7,12 +7,14 @@ show what C-more does with such a number.
 from __future__ import annotations
 
 import ast
+import inspect
 import re
 import runpy
 import sys
 import warnings
 from collections.abc import Callable
 from dataclasses import replace
+from decimal import Decimal
 from enum import StrEnum
 from functools import partial
 from itertools import permutations
@@ -22,13 +24,16 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import project
-from pycmore.ea9._micro_alarms import MicroAlarm, comparisons
+from pycmore.ea9._calls import KINDS
+from pycmore.ea9._decimals import PLACES as IN_TAG
+from pycmore.ea9._micro_alarms import MicroAlarm, comparisons, problems_of
 from pycmore.ea9._object import StyledObject
 from pycmore.ea9._schema import Condition, Each, Number
 from pycmore.ea9.build import (
     PANEL_7IN,
     PANEL_10IN,
     PANEL_EA3_4IN,
+    PANEL_EA3_6IN,
     PanelSize,
     bar,
     gauge,
@@ -50,8 +55,9 @@ from pycmore.ea9.build import (
     up_down,
     when,
 )
-from pycmore.ea9.kinds import CLASSES
-from pycmore.screens import read_ea9, write_ea9, write_script
+from pycmore.ea9.kinds import CLASSES, NumericDisplay
+from pycmore.ea9.objects import Screen
+from pycmore.screens import LayoutWarning, read_ea9, write_ea9, write_micro, write_script
 from pycmore.tags import Tag, TagDataType
 from tests.ea9_reports import report
 
@@ -279,7 +285,7 @@ def test_the_writer_lists_only_what_the_panel_did_not() -> None:
     assert re.search(
         r"when\('Level', '>', 505\) \(test_ea9_tag_numbers.py:\d+\) means 50.5", warning
     )
-    alarm = "Alarm 'Hot'", "Level", Condition.GREATER, 900
+    alarm = "Alarm 'Hot'", "Level", Condition.GREATER, 900, None
     (warning,) = written(TAGS, [(*alarm, False)])
     assert warning.endswith(": when('Level', '>', 900) (Alarm 'Hot') means 90.0.")
     # An alarm of an old project is not in the list because of a new display.
@@ -333,7 +339,7 @@ def test_the_script_of_an_old_project_gives_one_short_warning(tmp_path: Path) ->
         path = tmp_path / "new.py"
         write_script(path, read_ea9(tmp_path / "old.eap9"))
     code = path.read_text(encoding="utf-8")
-    assert code.count('">", 505)') == 6
+    assert code.count('">", 505)') == 6 and "Decimal" not in code
 
     with warnings.catch_warnings(record=True) as found:
         warnings.simplefilter("always")
@@ -344,16 +350,682 @@ def test_the_script_of_an_old_project_gives_one_short_warning(tmp_path: Path) ->
     assert page.count("505) means 50.5") == 6
 
 
-def test_the_name_of_a_recipe_can_be_an_enum() -> None:
-    class Row(StrEnum):
-        OAT = "Oat"
+# A Decimal says what the operator reads
+
+
+def in_file(call: Fill, tags: Any = TAGS, shows: Fill = lambda: None) -> Any:
+    """Return the object that *call* adds. *shows* adds the objects of another screen."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with panel(PANEL_10IN, tags=tags) as hmi:
+            with screen(1, "Test", title_bar=False):
+                call()
+            with screen(2, "Other"):
+                shows()
+    objects = [each for each in hmi.screens[0].objects if isinstance(each, StyledObject)]
+    (obj,) = [each for each in objects if each.added_by and not each.is_label]
+    return obj
+
+
+def errors_of(*calls: Fill, tags: Any = TAGS) -> list[str]:
+    """Return the errors of a panel with *calls*, without the file and the line."""
+
+    def fill() -> None:
+        with panel(PANEL_10IN, tags=tags), screen(1, "Test"):
+            for call in calls:
+                call()
+
+    return [
+        re.sub(r" at \S*test_ea9_tag_numbers.py:\d+( \(.*?\))?", "", each)
+        for each in report(fill).errors
+    ]
+
+
+# Each call with a number, and the path of the number in the object.
+PLACES: dict[str, tuple[Callable[[Any, str], object], Callable[[Any], object]]] = {
+    "visible": (lambda n, tag: text("X", visible=when(tag, ">", n)), lambda o: o.visibility.value),
+    "trend": (lambda n, tag: trend(tag=tag, limits=(0, n)), lambda o: o.range.maximum),
+    "up_down": (
+        lambda n, tag: up_down("U", tag=tag, step=1, limits=(0, n)),
+        lambda o: o.range.maximum,
+    ),
+    "step": (lambda n, tag: up_down("U", tag=tag, step=n), lambda o: o.add_amount),
+    "values": (lambda n, tag: recipe_button("R", values={tag: n}), lambda o: o.numbers[0]),
+    "recipes": (
+        lambda n, tag: recipe_table_button("R", sheet="A", recipes={"Rye": {tag: n}}),
+        lambda o: o.recipes.recipes[0][1][0],
+    ),
+}
+
+
+@pytest.mark.parametrize("place", PLACES)
+@pytest.mark.parametrize(
+    ("value", "number"),
+    [("50.5", 505), ("50.0", 500), ("50", 50), ("0.05", 5), ("5E+1", 50), ("12.34", 1234)],
+)
+def test_a_decimal_is_the_number_in_the_tag(place: str, value: str, number: int) -> None:
+    add, get = PLACES[place]
+    places = {"50.5": 1, "50.0": 1, "0.05": 2, "12.34": 2}.get(value, 0)
+    # Without this object, the operator reads the number in the tag on the scale of a trend.
+    shows = partial(numeric_display, "Shows", tag="Level", decimals=places)
+    obj = in_file(lambda: add(Decimal(value), "Level"), shows=shows)
+    assert get(obj) == number and type(get(obj)) is int
+    # The file has the same as with the number itself.
+    assert obj == in_file(lambda: add(number, "Level"))
+
+
+@pytest.mark.parametrize("place", [each for each in PLACES if each != "visible"])
+def test_a_decimal_stays_the_same_number_for_a_floating_point_tag(place: str) -> None:
+    add, get = PLACES[place]
+    assert get(in_file(lambda: add(Decimal("50.5"), "Flow"))) == 50.5
+
+
+def test_a_negative_decimal_and_a_tag_object() -> None:
+    level = next(tag for tag in TAGS if tag.tag_name == "Level")
+    obj = in_file(lambda: text("X", visible=when(level, "<", Decimal("-5.0"))), tags=None)
+    assert obj.visibility.value == -50
+    obj = in_file(
+        lambda: trend(tags=[level], limits=(Decimal("-40.0"), Decimal("0.0"))),
+        tags=None,
+        shows=partial(numeric_display, "Shows", tag=level, decimals=1),
+    )
+    assert (obj.range.minimum, obj.range.maximum) == (-400, 0)
+
+
+@pytest.mark.parametrize("place", PLACES)
+@pytest.mark.parametrize(
+    ("value", "says"),
+    [
+        (
+            50.5,
+            'holds whole numbers, -32768 to 32767. Pass a whole number. Or pass what the operator reads, Decimal("50.5").',
+        ),
+        (
+            "50.5",
+            'Pass a whole number, without quotes. Or pass what the operator reads, Decimal("50.5").',
+        ),
+        (
+            Decimal(50.1),
+            'Write the number in quotes, with only the digits that the operator reads, such as Decimal("50.1").',
+        ),
+        # The advice is not a number that causes the same error.
+        (0.1 + 0.2, 'Or pass what the operator reads, such as Decimal("50.5").'),
+        (
+            Decimal(str(0.1 + 0.2)),
+            "It has 17 digits after the point. Write the number in quotes, with only the digits that the operator "
+            'reads, such as Decimal("50.5").',
+        ),
+        (Decimal("0.00000000001"), 'the digits that the operator reads, such as Decimal("50.5").'),
+        (Decimal("NaN"), "Pass a finite number."),
+        (Decimal("sNaN"), "Pass a finite number."),
+        (Decimal("-Infinity"), "Pass a finite number."),
+    ],
+)
+def test_a_number_that_is_not_clear_gets_one_error(place: str, value: Any, says: str) -> None:
+    (error,) = errors_of(lambda: PLACES[place][0](value, "Level"))
+    assert error.endswith(says) and "for 'Level'" in error
+
+
+def test_a_decimal_needs_the_type_of_its_tag() -> None:
+    def hot(tag: str) -> Fill:
+        return lambda: text("X", visible=when(tag, ">", Decimal("50.5")))
+
+    (error,) = errors_of(hot("Level"), tags=None)
+    assert error.endswith(
+        "so it cannot tell which number the tag has. Pass the tag to panel(tags=...)."
+    )
+    # The error about the name is enough.
+    (error,) = errors_of(hot("Levle"))
+    assert "There is no tag with that name" in error
+    (error,) = errors_of(lambda: recipe_button("R", values={"Name": Decimal("50.5")}))
+    assert "a tag of the type Ascii_String" in error
+
+
+def test_a_point_does_not_move_for_a_discrete_tag() -> None:
+    add, get = PLACES["values"]
+    for value in ("1", "1.0"):
+        assert get(in_file(partial(add, Decimal(value), "Show"))) == 1
+    for wrong in (0.5, "0.5", Decimal("0.5")):
+        (error,) = errors_of(partial(add, wrong, "Show"))
+        assert "Discrete" in error and "what the operator reads" not in error
+
+
+@pytest.mark.parametrize("value", [Decimal("1E+400"), "9" * 400 + ".5"])
+@pytest.mark.parametrize("tags", [TAGS, None])
+def test_a_number_that_no_float_holds_is_an_error(value: Any, tags: Any) -> None:
+    assert errors_of(lambda: PLACES["values"][0](value, "Level"), tags=tags)
+
+
+def test_an_error_names_the_recipe() -> None:
+    def table(value: Any) -> Fill:
+        recipes = {"Rye": {"Level": 5}, "Oat": {"Level": value}}
+        return lambda: recipe_table_button("R", sheet="A", recipes=recipes)
+
+    (error,) = errors_of(table(50.5))
+    assert "recipes has 50.5 for 'Level' in 'Oat'. The tag is of the type" in error
+    (error,) = errors_of(DISPLAY, table(Decimal("50")))
+    assert "recipes has Decimal(\"50\") for 'Level' in 'Oat'. The operator reads" in error
+
+
+def test_a_decimal_for_lines_of_two_kinds_is_an_error() -> None:
+    (error,) = errors_of(lambda: trend(tags=["Level", "Flow"], limits=(0, Decimal("50.0"))))
+    assert "not the same number in each tag: 500 in 'Level', 50 in 'Flow'" in error
+    # The tag with whole numbers does not make this one an error: the scale is for both.
+    obj = in_file(lambda: trend(tags=["Level", "Flow"], limits=(-12.5, 87.5)))
+    assert (obj.range.minimum, obj.range.maximum) == (-12.5, 87.5)
+
+
+def test_a_decimal_that_does_not_fit_the_tag_is_an_error() -> None:
+    for add, _ in PLACES.values():
+        if errors := errors_of(lambda add=add: add(Decimal("5000.0"), "Level")):
+            assert "50000" in errors[0]
+        else:
+            assert add is PLACES["trend"][0]  # A scale can be larger than the numbers of its tag.
+
+
+@pytest.mark.parametrize("place", PLACES)
+def test_a_decimal_must_have_the_decimals_of_the_objects_that_show_its_tag(place: str) -> None:
+    def call(value: str) -> Fill:
+        return lambda: PLACES[place][0](Decimal(value), "Level")
+
+    assert errors_of(DISPLAY, call("50.0")) == []
+    for value, advice in (
+        ("50", 'Write Decimal("50.0").'),
+        ("50.00", 'Write Decimal("50.0").'),
+        ("50.25", "Write a number with 1 digit after the point."),
+    ):
+        for calls in ((DISPLAY, call(value)), (call(value), DISPLAY)):
+            (error,) = errors_of(*calls)
+            assert f"has Decimal(\"{value}\") for 'Level'" in error
+            assert "The operator reads 'Level' with 1 decimal in numeric_display \"Shows\"" in error
+            assert error.endswith(advice)
+    two = partial(numeric_display, "Two", tag="Level", decimals=2)
+    assert errors_of(DISPLAY, two, call("50.0")) == errors_of(DISPLAY, two, call("50.00")) == []
+    (error,) = errors_of(DISPLAY, two, call("50"))
+    assert error.endswith('Write Decimal("50.0") or Decimal("50.00").')
+
+
+def test_a_decimal_is_not_in_the_list_and_gets_no_warning() -> None:
+    def fill() -> None:
+        ENTRY()
+        text("X", visible=when("Level", ">", Decimal("5.0")))
+        up_down("U", tag="Level", step=Decimal("0.5"), limits=(0, Decimal("90.0")))
+        recipe_button("R", values={"Level": Decimal("3.0"), "Speed": 7})
+        text("Y", visible=when("Level", ">", 700))
+
+    printed, lines = listed(fill)
+    assert [line for line in lines if line.startswith("  ")] == [
+        "  line N: when('Level', '>', 700) means 70.0"
+    ]
+    assert 'write what the operator reads, such as Decimal("50.5"): when(' in printed
+    # As a number in the tag, 8 is very likely wrong.
+    raw, meant = (partial(text, "X", visible=when("Level", ">", n)) for n in (80, Decimal("8.0")))
+    assert len(said(ENTRY, raw)) == 1 and said(ENTRY, meant) == ()
+
+
+def test_limits_that_the_operator_reads_accept_a_decimal() -> None:
+    limits: Any = (0, Decimal("99.5"))
+    one = in_file(partial(ENTRY, limits=limits))
+    assert one == in_file(partial(ENTRY, limits=(0, 99.5))) and type(one.range.maximum) is float
+
+
+def test_an_alarm_accepts_a_decimal() -> None:
+    tags = {tag.tag_name: tag for tag in TAGS}
+
+    def compared(value: Any) -> tuple[Any, list[str]]:
+        alarm = MicroAlarm("Hot", when("Word", ">", value))
+        return next((each[1][:3] for each in comparisons([alarm], tags)), None), [
+            *problems_of(alarm, tags)
+        ]
+
+    assert compared(Decimal("90.0")) == compared(900) == (("Word", Condition.GREATER, 900), [])
+    assert compared(50.5)[1][0].endswith('Decimal("50.5").')
+    assert compared("50.5")[1][0].endswith('Decimal("50.5").')
+    assert compared(Decimal(50.1))[1][0].endswith('such as Decimal("50.1").')
+    with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Main"):
+        numeric_display("W", tag="Word", decimals=1)
+    for value, fits in (("90.0", True), ("90", False)):
+        found = [
+            ("Alarm 'Hot'", *each)
+            for _, each in comparisons([MicroAlarm("Hot", when("Word", ">", Decimal(value)))], tags)
+        ]
+        if fits:
+            assert project.checked(hmi.screens, tags, lambda *_: None, alarms=found)
+        else:
+            with pytest.raises(
+                ValueError, match=r"Alarm 'Hot': condition has Decimal.*Write Decimal\(\"90.0\"\)"
+            ):
+                project.checked(hmi.screens, tags, lambda *_: None, alarms=found)
+
+
+def test_the_values_of_a_preview_accept_a_decimal(tmp_path: Path) -> None:
+    with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Main"):
+        DISPLAY()
+    (one, _), (two, _) = (
+        hmi.save_preview(tmp_path / str(n), values={"Level": value})[:1] * 2
+        for n, value in enumerate((Decimal("50.5"), 505))
+    )
+    assert one.read_bytes() == two.read_bytes()
+    with pytest.raises(ValueError, match=r'on screen 1\. Write Decimal\("50.0"\)'):
+        hmi.save_preview(tmp_path / "c", values={"Level": Decimal("50")})
+    # A number with more digits than the usual precision of `decimal`.
+    with pytest.raises(ValueError, match=r'Write Decimal\("10{40}\.0"\)'):
+        hmi.save_preview(tmp_path / "c", values={"Level": Decimal("1E+40")})
+
+
+def test_the_same_check_finds_each_argument_that_takes_a_decimal() -> None:
+    """A number of a type that is not in `PLACES` of `_decimals.py` would refuse a `Decimal`."""
+    paths = {path for each in IN_TAG.values() for path in each}
+    for cls in CLASSES.values():
+        if not hasattr(cls, "POINT"):
+            assert set(cls.IN_TAG) <= paths, cls
+
+
+# What each argument of `PLACES` in `_decimals.py` can have at each of its places, and the code of that place in the
+# list if the number is 50. A `Decimal` that is the lowest or the highest number has another number beside it.
+SPOTS: dict[str, dict[str, tuple[Callable[[Any], Any], str]]] = {
+    "limits": {
+        "lowest": (lambda n: (n, 800), "limits=(50, 800)"),
+        "highest": (lambda n: (0, n), "limits=(0, 50)"),
+    },
+    "step": {"": (lambda n: n, "step=50")},
+    "values": {"": (lambda n: {"Level": n}, "'Level': 50 in values")},
+    "recipes": {
+        "Rye": (lambda n: {"Rye": {"Level": n}}, "'Level': 50 in recipes['Rye']"),
+        "Oat": (lambda n: {"Oat": {"Level": n}}, "'Level': 50 in recipes['Oat']"),
+    },
+    "visible": {"": (lambda n: when("Level", ">", n), "when('Level', '>', 50)")},
+}
+# What each function needs besides.
+NEEDS: dict[str, dict[str, Any]] = {
+    "trend": {"tag": "Level", "limits": (0, 800)},
+    "up_down": {"label": "U", "tag": "Level", "step": 1},
+    "recipe_button": {"text": "R", "values": {"Level": 0}},
+    "recipe_table_button": {
+        "text": "T",
+        "sheet": "A",
+        "recipes": {"Rye": {"Level": 0}, "Oat": {"Level": 0}},
+    },
+}
+
+
+def spots_of(function: str) -> list[tuple[str, str]]:
+    parameters = [*inspect.signature(KINDS[function].function).parameters, "visible"]
+    return [(name, spot) for name in IN_TAG if name in parameters for spot in SPOTS[name]]
+
+
+def pairs() -> list[Any]:
+    """Return each two places that one call can have."""
+    return [
+        pytest.param(function, one, two, id=f"{function}-{' '.join(one)}-{' '.join(two)}")
+        for function in NEEDS
+        for one, two in permutations(spots_of(function), 2)
+        if {one, two} != {("limits", "lowest"), ("limits", "highest")}  # They cannot be equal.
+    ]
+
+
+def test_the_pairs_have_every_place_that_accepts_a_decimal() -> None:
+    assert SPOTS.keys() == IN_TAG.keys()
+    for name, kind in KINDS.items():
+        own = set(inspect.signature(kind.function).parameters) & set(IN_TAG)
+        assert bool(own and not hasattr(kind.cls, "POINT")) == (name in NEEDS), name
+
+
+@pytest.mark.parametrize(("function", "meant", "plain"), pairs())
+def test_a_decimal_says_nothing_about_an_equal_number_in_another_place(
+    function: str, meant: tuple[str, str], plain: tuple[str, str]
+) -> None:
+    """The plain 50 is in the list, or has a warning of its own, as if the `Decimal` were not there."""
+    options = dict(NEEDS[function])
+    for (name, spot), number in ((meant, Decimal("5.0")), (plain, 50)):
+        value = SPOTS[name][spot][0](number)
+        options[name] = options[name] | value if name == "recipes" else value
 
     def fill() -> None:
         DISPLAY()
-        rows: Any = {Row.OAT: {"Level": 50}}
+        KINDS[function].function(**options)
+
+    lines = "\n".join(listed(fill)[1])
+    assert SPOTS[plain[0]][plain[1]][1] in lines or "uses 50 as a number" in "".join(said(fill))
+    assert SPOTS[meant[0]][meant[1]][1] not in lines
+
+
+def test_a_decimal_says_nothing_about_the_other_end_of_a_range() -> None:
+    five, ninety = Decimal("5.0"), Decimal("90.0")
+    for limits, code in (
+        ((five, 900), 'limits=(Decimal("5.0"), 900) means 5.0 to 90.0'),
+        ((50, ninety), 'limits=(50, Decimal("90.0")) means 5.0 to 90.0'),
+    ):
+
+        def fill(limits: Any = limits) -> None:
+            DISPLAY()
+            trend(tag="Level", limits=limits)
+
+        assert listed(fill)[1][1:] == [f"  line N: trend {code}"]
+    # 100 is very likely 100.0, and the advice does not change the 5.0.
+    (warning,) = said(ENTRY, partial(trend, tag="Level", limits=(five, 100)))
+    assert "If you mean 5.0 to 100.0, pass 50 to 1000." in warning
+
+
+def test_a_decimal_says_nothing_about_a_number_in_settings() -> None:
+    focus = {
+        "object_style": "no_keypad",
+        "focus.enabled": True,
+        "focus.tag": "Level",
+        "focus.condition": "greater",
+        "focus.value": 50,
+    }
+
+    def fill() -> None:
+        DISPLAY()
+        numeric_entry("E", tag="Speed", settings=focus, visible=when("Level", "<", Decimal("5.0")))
+
+    assert listed(fill)[1][1:] == ["  line N: focus.value=50 means 5.0"]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        partial(
+            up_down,
+            "U",
+            tag="Level",
+            step=Decimal("1.0"),
+            limits=(0, 100),
+            visible=when("Level", "<", Decimal("10.0")),
+        ),
+        partial(trend, tag="Level", limits=(0, 100), visible=when("Level", "<", Decimal("10.0"))),
+    ],
+)
+def test_a_decimal_does_not_end_the_warning_about_another_number(call: Fill) -> None:
+    (warning,) = said(ENTRY, call)
+    assert "uses 0 to 100 as numbers in the tag 'Level'" in warning
+
+
+# What another screen shows for the tag, and the digits after the point of the `Decimal` that the operator reads there.
+SHOWN: dict[str, tuple[list[Fill], tuple[int, ...]]] = {
+    "nothing": ([], (0, 1, 2)),
+    "0 decimals": ([partial(numeric_display, "D", tag="Level")], (0,)),
+    "1 decimal": ([DISPLAY], (1,)),
+    "2 decimals": ([partial(numeric_display, "D", tag="Level", decimals=2)], (2,)),
+    "0 or 2 decimals": (
+        [
+            partial(numeric_display, "D", tag="Level"),
+            partial(numeric_display, "E", tag="Level", decimals=2),
+        ],
+        (0, 2),
+    ),
+    "scaled": ([partial(numeric_display, "D", tag="Level", settings=SCALED)], ()),
+    "scaled with 1 decimal": (
+        [partial(numeric_display, "D", tag="Level", decimals=1, settings=SCALED)],
+        (),
+    ),
+    "point from a tag": (
+        [partial(numeric_display, "D", tag="Level", settings=by_tag("Point"))],
+        (),
+    ),
+    "1 decimal and a point from a tag": (
+        [DISPLAY, partial(numeric_display, "D", tag="Level", settings=by_tag("Point"))],
+        (1,),
+    ),
+    "1 decimal and scaled": (
+        [DISPLAY, partial(numeric_display, "D", tag="Level", settings=SCALED)],
+        (1,),
+    ),
+    "a gauge": ([partial(gauge, "G", tag="Level", limits=(0, 1000))], (0,)),
+    "a trend": ([partial(trend, tag="Level", limits=(0, 1000))], (0,)),
+    "a trend and 1 decimal": ([partial(trend, tag="Level", limits=(0, 1000)), DISPLAY], (1,)),
+    "only buttons": ([partial(up_down, "U", tag="Level", step=1)], (0, 1, 2)),
+}
+WRITTEN = {0: "50", 1: "50.0", 2: "50.00"}
+
+
+@pytest.mark.parametrize("shown", SHOWN)
+@pytest.mark.parametrize("place", [*PLACES, "preview", "alarm"])
+def test_a_decimal_matches_an_object_that_shows_its_tag(
+    place: str, shown: str, tmp_path: Path
+) -> None:
+    calls, fits = SHOWN[shown]
+    if place == "trend" and shown in ("nothing", "only buttons"):
+        fits = (0,)  # The scale of the trend shows the number in the tag.
+
+    def errors(value: Decimal, first: bool) -> list[str]:
+        """Return the errors. If *first*, the place is before the objects that show the tag."""
+        if place in PLACES:
+            call = partial(PLACES[place][0], value, "Level")
+            return errors_of(*([call, *calls] if first else [*calls, call]))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Test"):
+                text_display("T", tag="Level", states={50: "A"})
+                for call in calls:
+                    call()
+            tags = {tag.tag_name: tag for tag in TAGS}
+            _, (_, condition, number, meant, old) = next(
+                comparisons([MicroAlarm("Hot", when("Word", ">", value))], tags)
+            )
+            assert meant is not None
+            alarm = "Alarm", "Level", condition, number, meant._replace(tag="Level"), old
+            try:
+                if place == "preview":
+                    hmi.save_preview(tmp_path, values={"Level": value})
+                else:
+                    project.checked(hmi.screens, tags, lambda *_: None, alarms=[alarm])
+            except ValueError as error:
+                return str(error).splitlines()
+        return []
+
+    for digits, value in WRITTEN.items():
+        for first in (False, True):
+            found = errors(Decimal(value), first)
+            assert len(found) == (digits not in fits), (value, found)
+            if not found:
+                continue
+            assert f"has Decimal('{value}') for" in found[0] or f'has Decimal("{value}") for' in found[0]  # fmt: skip
+            if fits:
+                advice = " or ".join(f'Decimal("{WRITTEN[each]}")' for each in fits)
+                assert f" Write {advice}." in found[0]
+            else:
+                assert found[0].endswith(" Write the number in the tag, without Decimal().")
+
+
+def test_only_a_scaled_object_contradicts_a_decimal_for_a_floating_point_tag(
+    tmp_path: Path,
+) -> None:
+    show = partial(numeric_display, "D", tag="Flow")
+    scaled = partial(show, settings=SCALED)
+    for place in (each for each in PLACES if each not in ("visible", "trend")):
+        for value in ("50", "50.25"):
+            call = partial(PLACES[place][0], Decimal(value), "Flow")
+            for shows in ([show], [partial(show, decimals=1)], [show, scaled], [scaled, show], []):
+                assert errors_of(*shows, call) == []
+            (error,) = errors_of(scaled, call)
+            assert "scales the number. Write the number in the tag, without Decimal()." in error
+    with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Main"):
+        scaled()
+    with pytest.raises(ValueError, match="scales the number"):
+        hmi.save_preview(tmp_path, values={"Flow": Decimal("50.5")})
+
+
+@pytest.mark.parametrize("shows", [SCALED, by_tag("Point")])
+def test_zero_is_the_same_number_unless_an_object_scales_it(shows: dict[str, Any]) -> None:
+    show = partial(numeric_display, "D", tag="Level", settings=shows)
+    found = errors_of(show, partial(text, "X", visible=when("Level", ">", Decimal("0.0"))))
+    assert len(found) == (shows is SCALED)
+
+
+def test_lines_with_different_decimals_need_a_trend_each() -> None:
+    two = partial(numeric_display, "Two", tag="Speed", decimals=2)
+
+    def both(value: str) -> Fill:
+        return lambda: trend(tags=["Level", "Speed"], limits=(0, Decimal(value)))
+
+    for value in ("100", "100.0", "100.00"):
+        (error,) = errors_of(DISPLAY, two, both(value))
+        assert (
+            f"limits has Decimal(\"{value}\") for 'Level' and 'Speed'. The operator reads" in error
+        )
+        assert "'Level' with 1 decimal in" in error and "'Speed' with 2 decimals in" in error
+        assert error.endswith(" Make a trend for each tag.")
+    # If no object but the trend shows a tag, the other tag decides.
+    assert errors_of(DISPLAY, both("100.0")) == []
+    (error,) = errors_of(DISPLAY, both("100"))
+    assert error.endswith('Write Decimal("100.0").')
+    one = partial(numeric_display, "One", tag="Speed", decimals=1)
+    assert errors_of(DISPLAY, two, one, both("100.0")) == []
+    # The advice fits both tags.
+    (error,) = errors_of(DISPLAY, two, one, both("100.00"))
+    assert error.endswith('Write Decimal("100.0").')
+
+
+@pytest.mark.parametrize("number", [-5.5, Decimal("-5.5")])
+def test_an_error_quotes_what_the_author_wrote(number: Any) -> None:
+    last = errors_of(partial(trend, tag="Level", limits=(0, number)))[-1]
+    assert f"limits is (0, {number!r})" in last
+    last = errors_of(partial(up_down, "U", tag="Level", step=number))[-1]
+    assert f"step is {number!r}. Pass a number above 0." in last
+
+
+def test_a_message_about_a_step_does_not_mix_two_numbers() -> None:
+    limits = (0, Decimal("1.0"))
+    (error,) = errors_of(partial(up_down, "U", tag="Level", step=Decimal("1.5"), limits=limits))
+    assert error.endswith(
+        "step is Decimal('1.5'). It is larger than the distance between limits, (0, Decimal('1.0')). "
+        "In the tag, step is 15 and limits is (0, 10)."
+    )
+    (error,) = errors_of(partial(up_down, "U", tag="Level", step=15, limits=(0, 10)))
+    assert error.endswith("distance between limits, (0, 10).")
+
+
+def test_a_display_without_decimals_can_lack_them() -> None:
+    call = partial(text, "X", visible=when("Level", ">", Decimal("50.5")))
+    (error,) = errors_of(partial(numeric_display, "D", tag="Level"), call)
+    assert " Or pass decimals=1 to that numeric_display. If you mean 505 in the tag" in error
+    assert errors_of(partial(numeric_display, "D", tag="Level", decimals=1), call) == []
+    for scale in (gauge, trend):
+        label = {} if scale is trend else {"label": "S"}
+        (error,) = errors_of(partial(scale, tag="Level", limits=(0, 1000), **label), call)
+        assert "decimals=" not in error
+
+
+def test_the_name_of_a_recipe_can_be_an_enum() -> None:
+    class Row(StrEnum):
+        OAT = "Oat"
+        RYE = "Rye"
+
+    def fill() -> None:
+        DISPLAY()
+        rows: Any = {Row.OAT: {"Level": 50}, Row.RYE: {"Level": Decimal("7.0")}}
         recipe_table_button("T", sheet="B", recipes=rows)
 
-    assert "'Level': 50 in recipes['Oat'] means 5.0" in "\n".join(listed(fill)[1])
+    lines = "\n".join(listed(fill)[1])
+    assert "'Level': 50 in recipes['Oat'] means 5.0" in lines and "Rye" not in lines
+
+
+# One button copies the number of a tag to another tag, and the operator reads that one
+
+
+def copies(*pairs: tuple[str, str]) -> list[Fill]:
+    """Return a button for each pair, the tag that it reads and the tag that it writes."""
+    return [partial(recipe_button, "Load", values_from={to: source}) for source, to in pairs]
+
+
+# The numbers go from Level to Speed, which an object shows with 1 decimal.
+COPIES: dict[str, list[Fill]] = {
+    "once": copies(("Level", "Speed")),
+    "twice": copies(("Level", "Other"), ("Other", "Speed")),
+    "a circle": copies(("Level", "Other"), ("Other", "Speed"), ("Speed", "Level")),
+}
+FAR = partial(numeric_display, "Far", tag="Speed", decimals=1)
+COPY_TAGS = [Tag(name, T.UNSIGNED_INT_16) for name in ("Level", "Speed", "Other")]
+
+
+@pytest.mark.parametrize("way", COPIES)
+@pytest.mark.parametrize("place", [*PLACES, "preview", "alarm"])
+def test_a_number_that_a_button_copies_is_read_as_the_other_tag(
+    place: str, way: str, tmp_path: Path
+) -> None:
+    def result(value: Any) -> str:
+        """Return the errors, or the warnings if there is none."""
+        with warnings.catch_warnings(record=True) as found:
+            warnings.simplefilter("always")
+            try:
+                with panel(PANEL_10IN, tags=COPY_TAGS) as hmi:
+                    with screen(1, "Test"):
+                        if place in PLACES:
+                            PLACES[place][0](value, "Level")
+                    with screen(2, "Copies"):
+                        for call in COPIES[way]:
+                            call()
+                    with screen(3, "Far"):
+                        FAR()
+                if place == "preview":
+                    hmi.save_preview(tmp_path, values={"Level": value})
+                tags = {tag.tag_name: tag for tag in COPY_TAGS}
+                hot = [MicroAlarm("Hot", when("Level", ">", value))] if place == "alarm" else []
+                alarms = [(call, *each) for call, each in comparisons(hot, tags)]
+                project.checked(hmi.screens[:1], tags, lambda *_: None, alarms=alarms)
+            except ValueError as error:
+                return str(error)
+        return "\n".join(str(each.message) for each in found)
+
+    # The step of the up_down is 1, and that is a number to check.
+    assert (
+        re.sub(r".*: up_down step=1 \(line \d+\) means 0\.1\.", "", result(Decimal("50.0"))) == ""
+    )
+    for wrong in ("50", "50.00"):
+        error = result(Decimal(wrong))
+        assert (
+            "The number of 'Level' goes to 'Speed'. The operator reads 'Level' with 1 decimal"
+            in error
+        )
+        assert 'Write Decimal("50.0").' in error
+    if place != "preview":  # The picture shows what the number means.
+        assert "50" in (warning := result(50)) and "means " in warning and "5.0" in warning
+
+
+def test_the_list_says_where_the_number_goes() -> None:
+    def fill() -> None:
+        FAR()
+        recipe_button("Set", values={"Level": 50})
+        recipe_button("Load", values_from={"Speed": "Level"})
+
+    assert "Level (its number goes to 'Speed') shows with 1 decimal:" in listed(fill)[1]
+
+
+def test_objects_of_several_copies_with_different_decimals() -> None:
+    """One of the objects must match, as for several objects of one tag."""
+    two = partial(numeric_display, "Two", tag="Word", decimals=2)
+    ways = copies(("Level", "Speed"), ("Level", "Word"))
+    tags = [Tag(name, T.UNSIGNED_INT_16) for name in ("Level", "Speed", "Word")]
+    for value, fits in (("50", False), ("50.0", True), ("50.00", True)):
+        call = partial(recipe_button, "Set", values={"Level": Decimal(value)})
+        assert (errors_of(FAR, two, *ways, call, tags=tags) == []) == fits
+    # Speed and Word get the same number, but nothing copies the number of Speed to Word.
+    call = partial(recipe_button, "Set", values={"Speed": Decimal("50.00")})
+    (error,) = errors_of(FAR, two, *ways, call, tags=tags)
+    assert "2 decimals" not in error
+
+
+def test_a_step_is_added_to_the_number_of_another_tag() -> None:
+    def errors(value: Any) -> list[str]:
+        call = partial(up_down, "U", tag="Other", step=value, settings={"read_tag": "Speed"})
+        return errors_of(FAR, call, tags=COPY_TAGS)
+
+    assert errors(Decimal("0.5")) == []
+    (error,) = errors(Decimal("5"))
+    assert "The number of 'Other' comes from 'Speed'." in error and 'Write Decimal("5.0")' in error
+
+    def fill() -> None:
+        numeric_display("Far", tag="Level", decimals=1)
+        up_down("U", tag="Speed", step=5, settings={"read_tag": "Level"})
+
+    start, lines = listed(fill)
+    assert "Speed (its number comes from 'Level') shows with 1 decimal:" in lines
+    assert any("step=5 means 0.5" in line for line in lines)
+
+
+# A writer that gets only some of the screens
 
 
 @pytest.mark.parametrize("raw", [False, True])
@@ -375,49 +1047,129 @@ def test_the_writer_reads_a_tag_as_the_whole_panel(raw: bool) -> None:
             project.checked(hmi.screens[:1], tags, lambda *_: None)
         return [str(each.message) for each in found]
 
-    assert written(1000) == []
+    assert written(Decimal("100.0")) == written(1000) == []
     # The panel did not know the type of the tag, and the writer does.
     (warning,) = [each for each in written(1000, None) if "Please check what" in each]
     ways = "0 to 1000 with 0 decimals or 0.0 to 100.0 with 1 decimal"
     assert (ways if raw else "means 0.0 to 100.0") in warning
 
 
-# One button copies the number of a tag to another tag, and the operator reads that one
+@pytest.mark.skipif(sys.platform != "win32", reason="The writers need Windows for tags")
+@pytest.mark.parametrize("micro", [False, True])
+def test_a_file_can_have_some_of_the_screens(micro: bool, tmp_path: Path) -> None:
+    with panel(PANEL_EA3_6IN if micro else PANEL_10IN, tags=COPY_TAGS) as hmi:
+        with screen(1, "One"):
+            trend(tag="Level", limits=(0, Decimal("100.0")))
+        with screen(2, "Two"):
+            recipe_button("Load", values_from={"Speed": "Level"})
+        with screen(3, "Three"):
+            FAR()
+    if not micro:
+        write_ea9(tmp_path / "some.eap9", hmi.screens[:1], tags=COPY_TAGS)
+        return
+
+    def write(value: Any) -> None:
+        alarm = MicroAlarm("Hot", when("Level", ">", value))
+        write_micro(tmp_path / "some.mgp", hmi.screens[:1], tags=COPY_TAGS, alarms=[alarm])
+
+    write(Decimal("50.0"))
+    with pytest.raises(ValueError, match=r"goes to 'Speed'.* Write Decimal\(\"50.0\"\)"):
+        write(Decimal("50"))
+    with pytest.warns(LayoutWarning, match="means 5.0"):
+        write(50)
 
 
-def copies(*pairs: tuple[str, str]) -> list[Fill]:
-    """Return a button for each pair, the tag that it reads and the tag that it writes."""
-    return [partial(recipe_button, "Load", values_from={to: source}) for source, to in pairs]
+def test_the_advice_for_the_screens_of_two_panels_works() -> None:
+    tags = {tag.tag_name: tag for tag in TAGS}
+
+    def written(value: Any) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with panel(PANEL_10IN, tags=TAGS) as one, screen(1, "One"):
+                trend(tag="Level", limits=(0, value))
+            with panel(PANEL_10IN, tags=TAGS) as two, screen(2, "Two"):
+                DISPLAY()
+            project.checked((*one.screens, *two.screens), tags, lambda *_: None)
+
+    # The first panel would refuse Decimal("100.0"), so the error does not say to write it.
+    with pytest.raises(
+        ValueError, match="do not all come from one panel.* write the number in the tag"
+    ) as caught:
+        written(Decimal("100"))
+    assert "Write Decimal" not in str(caught.value)
+    written(1000)
 
 
-@pytest.mark.parametrize(
-    "ways",
-    [
-        copies(("Level", "Speed")),
-        copies(("Level", "High"), ("High", "Speed")),
-        copies(("Level", "High"), ("High", "Speed"), ("Speed", "Level")),
-    ],
-)
-def test_the_list_says_where_the_number_goes(ways: list[Fill]) -> None:
-    def fill() -> None:
-        numeric_display("Far", tag="Speed", decimals=1)
-        recipe_button("Set", values={"Level": 50})
-        for call in ways:
-            call()
+@pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
+def test_the_advice_beside_an_old_project_works(tmp_path: Path) -> None:
+    with panel(PANEL_10IN, tags=TAGS) as first, screen(1, "Old"):
+        DISPLAY()
+    write_ea9(tmp_path / "old.eap9", first)
+    old = read_ea9(tmp_path / "old.eap9")
 
-    lines = listed(fill)[1]
-    assert "Level (its number goes to 'Speed') shows with 1 decimal:" in lines
-    assert any("50 in values means 5.0" in line for line in lines)
+    def written(value: Any) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with panel(PANEL_10IN, tags=TAGS) as hmi, screen(10, "New"):
+                trend(tag="Level", limits=(0, value))
+            write_ea9(tmp_path / "both.eap9", (*old.screens, *hmi.screens), tags=TAGS)
+
+    with pytest.raises(ValueError, match="do not all come from one panel") as caught:
+        written(Decimal("100"))
+    assert "Write Decimal" not in str(caught.value)
+    written(1000)
 
 
-def test_a_step_is_added_to_the_number_of_another_tag() -> None:
-    def fill() -> None:
-        numeric_display("Far", tag="Level", decimals=1)
-        up_down("U", tag="Speed", step=5, settings={"read_tag": "Level"})
+@pytest.mark.parametrize("decimals", [None, 2])
+def test_the_writer_uses_the_display_as_it_is(tmp_path: Path, decimals: int | None) -> None:
+    def changed(value: Any) -> Screen:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "One", title_bar=False):
+                DISPLAY()
+                text("Hot", visible=when("Level", ">", value))
+        (one,) = hmi.screens
+        objects = [
+            replace(each, fractional_digits=decimals) if isinstance(each, NumericDisplay) else each
+            for each in one.objects
+        ]
+        return replace(one, objects=tuple(objects))
 
-    lines = listed(fill)[1]
-    assert "Speed (its number comes from 'Level') shows with 1 decimal:" in lines
-    assert any("step=5 means 0.5" in line for line in lines)
+    with pytest.raises(ValueError, match=f"with {decimals or 0} decimals"):
+        write_ea9(tmp_path / "one.eap9", [changed(Decimal("50.0"))], tags=TAGS)
+
+
+@pytest.mark.parametrize("label", ["", "State"])
+@pytest.mark.parametrize("size", [PANEL_10IN, PANEL_EA3_4IN], ids=["cm5", "micro"])
+def test_the_list_has_the_condition_of_a_text_display_and_no_number_of_its_states(
+    size: Any, label: str
+) -> None:
+    states = {60: "One", 250: "Two"}
+
+    def means(**options: Any) -> list[str]:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with panel(size, tags=TAGS) as hmi, screen(1, "One", title_bar=False):
+                DISPLAY()
+                text_display(label, tag="Level", states=states, **options)
+        return re.findall(r"means \S+", "\n".join(hmi.warnings))
+
+    assert means() == []
+    assert means(visible=when("Level", ">", 55)) == ["means 5.5"]
+    assert means(visible=when("Level", ">", Decimal("5.5"))) == []
+    with pytest.raises(ValueError, match=r'Write Decimal\("5.0"\)'):
+        means(visible=when("Level", ">", Decimal("5")))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
+def test_the_warning_about_many_alarms_names_no_page(tmp_path: Path) -> None:
+    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "One"):
+        numeric_display("Shows", tag="Word", decimals=1)
+    alarms = [MicroAlarm(f"Hot {n}", when("Word", ">", 500 + n)) for n in range(5)]
+    with pytest.warns(LayoutWarning, match="Please check what") as found:
+        write_micro(tmp_path / "one.mgp", hmi, TAGS, alarms=alarms)
+    (told,) = [str(each.message) for each in found if "Please check what" in str(each.message)]
+    assert "2 more" in told and "index.html" not in told
 
 
 # Two objects that show one tag

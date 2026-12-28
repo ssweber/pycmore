@@ -11,11 +11,13 @@ import re
 import struct
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Literal, NamedTuple, get_args
 
 from ..tags import Tag, TagDataType
 from ._calls import COMPARISONS, When, tag_name
 from ._checks import _bit_value, _similar, better, is_old, range_problem, two_tags
+from ._decimals import Meant, number_in
 from ._object import Visibility
 from ._panels import PanelSize
 from ._schema import NUMBER, Condition
@@ -65,7 +67,7 @@ class MicroAlarm:
     `condition` is a comparison of `when`, such as ``when("Tank_Level", ">=", 90)``. For a Discrete tag, write
     ``when("Pump_Fault", "==", 1)`` for on and ``when("Door_Closed", "==", 0)`` for off. The tag is of the
     type Discrete, Unsigned_int_16 or BCD_int_16. The number is the one in the tag, so pass 900 for a tag that shows
-    90.0.
+    90.0, or ``Decimal("90.0")``.
 
     `backlight` is a color for the screen: ``"blue"``, ``"red"``, ``"purple"``, ``"green"``, ``"cyan"``,
     ``"yellow"``, ``"off"`` for a black screen, or ``"normal"`` for the usual color. With two of them, such as
@@ -161,6 +163,8 @@ class _Compared(NamedTuple):
     tag: str
     condition: Condition
     value: int
+    meant: Meant | None = None
+    """The `Decimal` of the condition."""
     old: bool = False
     """Whether `read_micro` returned the alarm."""
 
@@ -196,6 +200,12 @@ def _compared(condition: object, tags: Mapping[str, Tag]) -> _Compared | str:
             f"type {', '.join(TYPES[:-1])} or {TYPES[-1]}. Let the PLC compare the number, and pass the "
             "Discrete tag with the result."
         )
+    value, problem = number_in(given := value, tag)
+    if problem:
+        return f"its number is {shown(given)}. {problem}"
+    meant = None
+    if isinstance(given, Decimal):
+        meant = Meant("condition", name, given, value, ("condition",))
     if isinstance(value, bool) and tag.data_type == TagDataType.DISCRETE:
         value = int(value)
     if problem := NUMBER.check(value):
@@ -208,7 +218,7 @@ def _compared(condition: object, tags: Mapping[str, Tag]) -> _Compared | str:
         # `range_problem` refused a comparison that is true for both states or for none.
         assert bit is not None
         return _Compared(name, Condition.EQUAL, bit)
-    return _Compared(name, COMPARISONS[word], int(value))
+    return _Compared(name, COMPARISONS[word], int(value), meant)
 
 
 def alarm_problems(alarms: Sequence[MicroAlarm], tags: Mapping[str, Tag]) -> Iterator[str]:
@@ -287,7 +297,7 @@ def with_alarms(
 def _record(alarm: MicroAlarm, tags: Mapping[str, Tag], numbers: Mapping[str, int]) -> bytes:
     compared = _compared(alarm.condition, tags)
     assert not isinstance(compared, str)  # `alarm_problems` checked it.
-    name, condition, value, _ = compared
+    name, condition, value, *_ = compared
     if tags[name].data_type == TagDataType.DISCRETE:
         event = (0, _ON * value, 0)
         value = 0

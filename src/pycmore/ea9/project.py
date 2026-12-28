@@ -63,6 +63,7 @@ from ._checks import (
 from ._checks import tag_problems as object_tag_problems
 from ._container import EA9, MICRO, Container, Format, format_container, parse_container
 from ._convert import screen_fonts, screen_pictures, screen_to_record
+from ._decimals import Meant
 from ._devices import FilePlan, ProjectDevices, first_plc, plan_file, standard_rows, target_project
 from ._fonts import EA9_FONTS, PanelFonts, _read_list, add_fonts
 from ._images import Picture, add_pictures
@@ -388,7 +389,7 @@ def checked(
     notes: Iterable[str] = (),
     *,
     micro: bool = False,
-    alarms: Iterable[tuple[str, str, Condition, float, bool]] = (),
+    alarms: Iterable[tuple[str, str, Condition, float, Meant | None, bool]] = (),
     more: Iterable[str] = (),
 ) -> tuple[Screen, ...]:
     """Check *screens*, give the warnings about them, and return them as the file needs them.
@@ -400,11 +401,13 @@ def checked(
     """
     check(screens, False)
     given = {each for screen in screens for each in screen.warned}
-    found, to_check, _ = number_warnings(screens, tags, given, alarms)
+    found, to_check, wrong_points, _ = number_warnings(screens, tags, given, alarms)
+    if wrong_points:
+        raise ValueError("\n".join(wrong_points))
     numbers = [each.text for each in found]
     if to_check:
         advice = " If you pass the tags to panel() too, index.html of save_preview() lists all numbers of the screens."
-        numbers.append(to_check.short(advice))
+        numbers.append(to_check.short(advice if to_check.on_screens else ""))
     addresses = [text for text in address_warnings(screens, tags) if text not in given]
     for text in (*notes, *numbers, *addresses, *more):
         warnings.warn(text, LayoutWarning, stacklevel=3)

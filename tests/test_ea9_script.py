@@ -2403,7 +2403,7 @@ def test_a_trigger_becomes_the_condition_of_the_object(
         ),
         (
             triggered((0x3074, 1), (0x26AA, 5), (0x56AB, 1.5), tag="W"),
-            "The tag 'W' is of the type Signed_int_16, which holds whole numbers.",
+            "visible has 1.5 for 'W'. The tag is of the type Signed_int_16, which holds whole numbers,",
             'visible=when("W", ">=", 1.5)',
         ),
     ],

@@ -240,8 +240,12 @@ def test_a_whole_number_must_fit_its_tag(kind: TagDataType, low: int, high: int)
     assert recipe({tag: low}).numbers == (low,)
     assert recipe({tag: float(high)}).numbers == (high,)
     said = f"The tag is of the type {kind}. Pass a whole number, {low} to {high}."
-    for wrong in (low - 1, high + 1, 1.5):
+    for wrong in (low - 1, high + 1):
         assert problem({tag: wrong}) == f"values has {wrong} for 'N'. {said}"
+    assert problem({tag: 1.5}) == (
+        f"values has 1.5 for 'N'. The tag is of the type {kind}, which holds whole numbers, {low} to {high}. "
+        'Pass a whole number. Or pass what the operator reads, Decimal("1.5").'
+    )
 
 
 @pytest.mark.parametrize(
