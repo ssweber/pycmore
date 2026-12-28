@@ -7,8 +7,10 @@ role of a theme.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, fields, replace
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, fields, replace
+from difflib import get_close_matches
 from typing import TypeVar
 
 from ._fonts import LAST_SIZE, Font
@@ -71,12 +73,27 @@ _OTHER_WORDS = {
 }
 """The role that somebody means with another common word. No function accepts these words."""
 
+TYPO = 0.86
+"""The cutoff of `get_close_matches` that a typo such as ``stopp`` reaches, but not a word such as ``step``."""
 
-def meant_role(word: object, roles: Iterable[str]) -> str | None:
+CLOSE = 0.75
+"""A lower cutoff. A word such as ``cleaning`` does not reach it for ``warning``, which has another meaning."""
+
+
+def meant_role(word: object, roles: Sequence[str]) -> str | None:
     """Return the one of *roles* that somebody means with *word*, or None if that is not clear."""
-    known = word.strip().lower() if isinstance(word, str) else ""
-    known = _OTHER_WORDS.get(known, known)
-    return known if known in roles else None
+    if not isinstance(word, str):
+        return None
+    word = word.strip().lower()
+    known = {role.lower(): role for role in roles}
+    # A role of the theme can have one of the other words as its name.
+    if found := known.get(word) or known.get(_OTHER_WORDS.get(word, "")):
+        return found
+    # pycmore checks a button with the role `stop`, so a hint must not turn a Step button into a Stop.
+    typos = get_close_matches(word, known, cutoff=TYPO)
+    close = get_close_matches(word, known, n=len(known), cutoff=CLOSE)
+    found = next((name for name in close if name in typos or name not in ("start", "stop")), None)
+    return None if found is None else known[found]
 
 
 def role_advice(role: object, roles: Sequence[str]) -> str:
@@ -172,6 +189,15 @@ class Theme:
     `note_font` is Arial 10. As long as *smallest_label* is 12 or less, only a `note_font` with less than 10
     points gets a warning. The buttons of an alarm list get 9 to 11 points if the list is narrow. That gets no
     warning.
+
+    *roles* has the roles of your own, for a meaning that no other role has:
+
+        theme = replace(PLANT_LIGHT, roles={"cleaning": Colors(text=15, back=60)})
+        lamp("CIP", tag="CIP_Active", role="cleaning")
+
+    Every argument that accepts ``success`` accepts them too. A name has only the letters A to Z, digits and ``_``.
+    It cannot be the name of a field of the theme. The theme copies your dictionary. To add or change a role later,
+    call `replace` as above and do not change ``theme.roles``.
     """
 
     page: Colors  # The background of a screen.
@@ -203,11 +229,15 @@ class Theme:
     alarm_button_font: Font | None = None  # `AlarmMessage2` chooses the font if this is None.
     smallest_label: int = SMALLEST
     smallest_text: int = SMALLEST
+    # A dictionary has no hash. Two equal themes still have the same one.
+    roles: Mapping[str, Colors] = field(default_factory=dict, hash=False)
 
     def __post_init__(self) -> None:
         for item in fields(self):
             value = getattr(self, item.name)
-            if item.name == "frame":
+            if item.name == "roles":
+                object.__setattr__(self, "roles", _held_roles(value))
+            elif item.name == "frame":
                 object.__setattr__(self, "frame", _held_frame("theme", value))
             elif item.name == "border":
                 Colors(value, value)
@@ -247,9 +277,9 @@ class Theme:
         type_name = type(obj).__name__
         if not isinstance(obj, StyledObject):
             raise TypeError(f"A {type_name} has no role.")
-        if role not in obj.ROLES:
+        if role not in (known := self.known_roles(obj.ROLES)):
             raise ValueError(
-                f"{type_name} {obj.name!r}: role is {shown(role)}. {role_advice(role, obj.ROLES)}"
+                f"{type_name} {obj.name!r}: role is {shown(role)}. {role_advice(role, known)}"
             )
         theme = self.with_fonts()
         values = obj.look(theme, role)
@@ -275,9 +305,40 @@ class Theme:
         text = max(0, 15, key=lambda color: contrast(color, back))
         return replace(self, label=found or Colors(text, back))
 
+    def known_roles(self, roles: Sequence[str]) -> tuple[str, ...]:
+        """Return *roles*, and also `Theme.roles` if *roles* has those for a state of the machine.
+
+        Every check of a role asks this method, so an object accepts all roles of the theme or none.
+        """
+        return (*roles, *self.roles) if set(STATES) <= set(roles) else tuple(roles)
+
     def colors(self, role: str) -> Colors:
         """Return the colors of *role*."""
+        if role in self.roles:
+            return self.roles[role]
         return getattr(self, role) or self.title  # Only `current` can be None.
+
+
+def _held_roles(roles: object) -> dict[str, Colors]:
+    """Return a copy of *roles* for a `Theme`. Raise if a name or a value is not allowed."""
+    example = '{"cleaning": Colors(text=15, back=60)}'
+    if not isinstance(roles, Mapping):
+        raise TypeError(f"Pass roles of a theme as a dictionary, such as {example}.")
+    used = {item.name: str(item.type) for item in fields(Theme)}
+    for name, colors in roles.items():
+        if not isinstance(name, str) or not re.fullmatch("[A-Za-z0-9_]+", name):
+            raise ValueError(
+                f"{shown(name)} cannot be the name of a role. Use only the letters A to Z, digits and _."
+            )
+        if kind := used.get(name.lower()):
+            what = "color" if kind.startswith("Colors") else "field"
+            raise ValueError(
+                f"{shown(name)} cannot be a role of your own, because the theme has a {what} with that name. "
+                f"Change that {what} of the theme instead, or choose another name."
+            )
+        if not isinstance(colors, Colors):
+            raise TypeError(f"Pass the role {name} of a theme as Colors, as in {example}.")
+    return dict(roles)
 
 
 def least_size(theme: Theme, name: str) -> int:

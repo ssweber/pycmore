@@ -2251,7 +2251,7 @@ def _copy(item: Item) -> Item:
 
 
 def _restore(items: Iterable[Item], before: Iterable[Item]) -> None:
-    """Give each of *items* what `_Writer.fitted` and `_fit_frames` can change, from its copy in *before*."""
+    """Undo what `_Writer.fitted` and `_fit_frames` changed in each of *items*. *before* has the copies from before."""
     for item, first in zip(items, before, strict=True):
         item.rect, item.font, item.arguments = first.rect, first.font, first.arguments
         item.settings = {**first.settings}

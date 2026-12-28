@@ -267,7 +267,7 @@ class StyledObject:
     SETTINGS: ClassVar[tuple[Prop, ...]]
     """A row for each field, in the order of the properties in the file."""
     ROLES: ClassVar[tuple[str, ...]]
-    """The roles that `Theme.style` accepts for the type. There is at least one."""
+    """The roles of the type. There is at least one. `Theme.known_roles` adds those that a user has defined."""
     PRESSABLE: ClassVar[bool] = False
     """True if an operator presses the object, so that the layout warns if it is too small for a finger."""
     SHAPE: ClassVar[bool] = False

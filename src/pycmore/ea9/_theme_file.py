@@ -3,6 +3,7 @@
 `docs/guides/screens.md` has an example. The docstring of `panel` says which file pycmore reads.
 The key `theme` names one of the themes of pycmore. Each other key is a field of `Theme` and changes that
 theme. The table `panel_4in` has the same keys except `theme`, and changes the theme again for a 4 inch panel.
+Its table `roles` adds to the roles above it, or changes the colors of one.
 
 The table `programs` is not part of the theme. It names the folders of the installed C-more programs, and
 `read_programs` returns them. `panel` and `read_programs` report a misplaced or misspelled table with the
@@ -23,7 +24,7 @@ from typing import Any
 from . import themes
 from ._fonts import Font
 from ._values import shown
-from .themes import LIMITS, PLANT_LIGHT, Colors, Theme, meant_role
+from .themes import BUTTONS, CLOSE, LIMITS, PLANT_LIGHT, TYPO, Colors, Theme, meant_role
 
 _THEMES = {
     "plant_light": PLANT_LIGHT,
@@ -33,6 +34,7 @@ _THEMES = {
 }
 _SMALL = "panel_4in"
 _PROGRAMS = "programs"
+_ROLES = "roles"
 #: The keys of the table `programs`. They are the keys of `pycmore.live._editors.EDITORS`.
 PROGRAM_KEYS = ("cm5", "ea9", "micro")
 # The first word of the type of each field, such as "Font" for `Font | None`.
@@ -143,9 +145,16 @@ def _key_problems(found: _Loaded) -> list[tuple[int, str, bool]]:
 
 def _means_programs(name: str, value: object) -> bool:
     """Return whether the unknown key *name* looks like the table `programs`."""
+    if _has_colors(value):
+        return False
     if get_close_matches(name.lower(), [_PROGRAMS], n=1):
         return True
     return isinstance(value, dict) and not value.keys().isdisjoint(PROGRAM_KEYS)
+
+
+def _has_colors(value: object) -> bool:
+    """Return whether *value* is a table with a color, so that its key can be a role of the user's own."""
+    return isinstance(value, dict) and not value.keys().isdisjoint(("text", "back"))
 
 
 def _program_problems(found: _Loaded, value: object) -> list[tuple[int, str]]:
@@ -277,9 +286,14 @@ def _applied(path: Path, found: _Loaded, small: bool) -> ThemeFile:
         for name, value in part.items():
             if name not in _TYPES:
                 continue
-            line = _line(text, (*above, *inside, name))
+            keys = (*above, *inside, name)
+            line = _line(text, keys)
             try:
-                changed = replace(theme, **{name: _value(name, value)})
+                if name == _ROLES:
+                    changed, wrong = _with_roles(theme, value, text, keys)
+                    problems += wrong
+                else:
+                    changed = replace(theme, **{name: _value(name, value)})
             except (TypeError, ValueError) as error:
                 problems.append((line, f"{name} is not valid. {error}"))
                 continue
@@ -289,11 +303,38 @@ def _applied(path: Path, found: _Loaded, small: bool) -> ThemeFile:
     return ThemeFile(theme, path, places, _placed(path, problems))
 
 
+def _with_roles(
+    theme: Theme, roles: object, text: str, keys: _Keys
+) -> tuple[Theme, list[tuple[int, str]]]:
+    """Return *theme* with the *roles* of the table that *keys* lead to, and the line and the text of each mistake."""
+    header = f"[{'.'.join(keys)}]"
+    if not isinstance(roles, dict):
+        return theme, [(_line(text, keys), f"Write {header} and the keys below it.")]
+    problems = []
+    for name, value in roles.items():
+        line = _line(text, (*keys, name))
+        if name in _TYPES or name == "theme":
+            # In TOML, every key below a header belongs to it. So a key of the theme can get here by accident.
+            above = [key for key in keys[:-1] if (name, key) != ("theme", _SMALL)]
+            place = f"directly below [{'.'.join(above)}]" if above else "above the first header"
+            what = f"{name} is a key of the theme, and cannot be a role of your own"
+            problems.append((line, f"{what}. To change it, write it {place}, not below {header}."))
+            continue
+        try:
+            theme = replace(theme, roles={**theme.roles, name: _table("Colors", value)})
+        except (TypeError, ValueError) as error:
+            problems.append((line, f"The role {name} is not valid. {error}"))
+    return theme, problems
+
+
 def _value(name: str, value: Any) -> Any:
     """Return *value* from the file as the field *name* holds it."""
-    if _TYPES[name] not in _TABLES:
-        return value
-    cls, example = _TABLES[_TYPES[name]]
+    return _table(_TYPES[name], value) if _TYPES[name] in _TABLES else value
+
+
+def _table(kind: str, value: Any) -> Any:
+    """Return the `Colors` or the `Font` that the file writes as the table *value*. *kind* is a key of `_TABLES`."""
+    cls, example = _TABLES[kind]
     allowed = [item.name for item in fields(cls)]
     needed = {item.name for item in fields(cls) if item.default is MISSING}
     extra = [key for key in value if key not in allowed] if isinstance(value, dict) else []
@@ -319,10 +360,18 @@ def _unknown(name: str, value: object, inside: bool, header: str) -> str:
         return f"Write {name} below the header {programs}."
     if name == _PROGRAMS:
         return f"{programs} is for every panel. Do not write it inside {header}."
+    names = [*_TYPES] if inside else ["theme", _SMALL, *_TYPES]
+    if _has_colors(value):
+        typos = get_close_matches(name.lower(), names, n=1, cutoff=TYPO)
+        meant = meant_role(name, BUTTONS) or (typos[0] if typos else None)
+        guess = f"Did you mean {meant}? If not, write" if meant else "Write"
+        roles = f"{header[:-1]}.{_ROLES}]" if inside else header.replace(_SMALL, _ROLES)
+        return f"{shown(name)} is not a key of this file. {guess} a role of your own below the header {roles}."
     if name.startswith("panel_") and isinstance(value, dict):
         return f"[{name}] is not a table of this file. Only 4 inch panels have one, {header}."
-    names = [*_TYPES] if inside else ["theme", _SMALL, *_TYPES]
-    close = [meant] if (meant := meant_role(name, names)) else get_close_matches(name, names, n=1)
+    close = (
+        [meant] if (meant := meant_role(name, names)) else get_close_matches(name, names, 1, CLOSE)
+    )
     if _means_programs(name, value):
         close = [_PROGRAMS]
     if name == "font":

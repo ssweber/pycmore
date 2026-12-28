@@ -7,7 +7,7 @@ from dataclasses import KW_ONLY, dataclass, field
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
-from .._calls import Call, Common, adds
+from .._calls import Call, Common, adds, current_theme
 from .._draw import (
     Box,
     Canvas,
@@ -359,14 +359,19 @@ def _is_stop(text: str, on: str | None, tag: str | None, action: object) -> bool
 
 
 def _checked_stop(call: Call, role: str) -> str:
-    """Return the role for a Stop with the role *role*. Warn if it is one of a state, and report a word like "fault"."""
-    if role in STATES:
+    """Return the role for a Stop with the role *role*. Report a word like "fault".
+
+    Warn if the role is one of a state or of the user's own.
+    """
+    theme = current_theme()
+    known = theme.known_roles(STATES)
+    if role in known:
         call.warnings.append(
-            f"has the role {role!r}. So pycmore does not check whether something covers this button. If it stops "
-            'something, pass role="stop".'
+            f'has the role {role!r}. If this button stops something, pass role="stop". Only then does pycmore check '
+            "everything that can cover it, also a popup."
         )
-    elif meant_role(role, STATES) == "danger":
-        call.wrong("role", role, role_advice("stop", BUTTONS))
+    elif meant_role(role, known) == "danger":
+        call.wrong("role", role, role_advice("stop", theme.known_roles(BUTTONS)))
         return "stop"
     return role
 

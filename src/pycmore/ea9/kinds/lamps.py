@@ -7,7 +7,7 @@ from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
 from .. import _blocks
-from .._calls import Call, Common, adds, panel_context
+from .._calls import Call, Common, adds, current_theme, panel_context
 from .._draw import (
     WHITE,
     Box,
@@ -342,6 +342,7 @@ def lamp(
     - ``warning``: suspended, or close to a limit.
     - ``danger``: a fault, or aborted.
     - ``light``: on, and nothing to do, such as a finished batch.
+    - A role of your own, if the theme has one in its `roles`.
 
     Each text has at most 500 characters, or 40 on a C-more Micro. C-more continues a long text on the next
     line, and cuts off what does not fit. pycmore gives a warning about such a text. Pass ``width=`` and
@@ -385,7 +386,7 @@ def lamp(
     call.other_type = "Only a lamp with a text has it."
     call.text("on", on, "on.text")
     call.text("off", off, "off.text")
-    if role not in STATES:
-        call.wrong("role", role, role_advice(role, STATES))
+    if role not in (known := current_theme().known_roles(STATES)):
+        call.wrong("role", role, role_advice(role, known))
         role = "success"
     call.place(role)

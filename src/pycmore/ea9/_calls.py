@@ -848,8 +848,8 @@ class Call:
             self.set("name", name, {"name": name})
         if visible is not None:
             self._visible(visible)
-        if role not in self.cls.ROLES:
-            self.wrong("role", role, role_advice(role, self.cls.ROLES))
+        if role not in (known := current_theme().known_roles(self.cls.ROLES)):
+            self.wrong("role", role, role_advice(role, known))
         obj = with_fields(self.cls("?", NO_RECT, given=self.given), self._defaults)
         rules = {prop.path: prop.rule for prop in self.cls.SETTINGS}
         for argument, value, fields in self._arguments:

@@ -1149,9 +1149,10 @@ def _set_zones(call: Call, zones: object, limits: tuple[float, float] | None) ->
         return
     count = len(call.problems)
     spans: list[tuple[float, float, str]] = []
+    known = current_theme().known_roles(STATES)
     for role, value in zones.items():
-        if role not in STATES:
-            reason = f"{shown(role)} is not a role of a zone. {role_advice(role, STATES)}"
+        if role not in known:
+            reason = f"{shown(role)} is not a role of a zone. {role_advice(role, known)}"
             call.wrong("zones", zones, reason)
             continue
         several = isinstance(value, Sequence) and value and not are_limits(value)

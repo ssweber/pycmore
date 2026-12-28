@@ -407,7 +407,7 @@ A role says what a color means. The words are those of Bootstrap, and only `star
 | `secondary` | any other button | gray |
 | `start`, `stop` | the buttons that start and stop something, such as a pump | green, red |
 
-Pass `role="stop"` to every button that stops something, also to the Stop of a single pump. Only for such a button does pycmore give a warning if something can cover it. `danger` is red too, but it is for a fault.
+Pass `role="stop"` to every button that stops something, also to the Stop of a single pump. Only for such a button does pycmore check everything that can cover it, also a popup. `danger` is red too, but it is for a fault.
 
 ```python
 from pycmore import Tag, TagDataType
@@ -904,10 +904,26 @@ hmi.save_preview("preview", state="on")
 
 - **A theme** is for every object of the panel. To give one screen another theme, pass `theme=` to `screen`. A theme has the frame, the fonts, and the colors of each role, such as `success` for a lamp. The [table of colors](../reference/api/screen-settings.md#colors) shows the numbers for `Colors`.
 - **`value_font`** is for number and text displays and entries. A gauge, a bar, a slider and a clock use `button_font`. So the gauge gets its larger digits from `font=` here. The numbers of a scale use `note_font`. [`Theme`](../reference/api/screens.md#pycmore.screens.Theme) says what each font is for.
-- **A `Style`** is for the objects that you pass it to. It has `frame`, `font` and `label_font`. Every function that adds an object accepts `style=`. For only a font, pass `font=large`, which is short for `style=Style(font=large)`. `row`, `column`, `grid`, `group`, `screen` and `panel` do not. `partial` makes a function that passes the style each time.
+- **A `Style`** is for the objects that you pass it to. It has `frame`, `font` and `label_font`. Every function that adds an object accepts `style=`. For only a font, pass `font=large`, which is short for `style=Style(font=large)`. `row`, `column`, `grid`, `group`, `screen` and `panel` do not accept `style=`. `partial` makes a function that passes the style each time.
 - **`settings=`** replaces a value of the `Style`, and a `Style` replaces a value of the theme. An argument such as `font=` replaces a value of the `Style` too.
 - Back and Next have the frame of the theme. For flat ones on a `screen`, leave out `back=` and `next=`, and put `screen_button("Back", to="Menu", style=flat)` in a `title_bar` block. `pages` always adds its own Back and Next. To make those flat, set `frame="none"` in the theme.
 - A font in a theme is for every panel size. For a 4 inch panel, make a second theme with a smaller font.
+
+### A role of your own
+
+Name a role of your own only if none of the [roles](#the-roles) fits what you mean:
+
+```python
+theme = replace(PLANT_LIGHT, roles={"cleaning": Colors(text=15, back=60)})
+
+with panel(PANEL_7IN, theme, tags=tags) as hmi:
+    with screen(1, "Cleaning"):
+        lamp("CIP", tag="Run", role="cleaning")
+```
+
+You can use it wherever you can use `success`. In `pycmore.toml`, write `cleaning = { text = 15, back = 60 }` below the header `[roles]`. Every key below that header is a role, so put this table after the other keys of the theme.
+
+A role of your own is only a color. So pass `role="stop"` to each Stop, because only then does pycmore check everything that can cover it. To change its color, set `stop=` in the theme.
 
 ### Text sizes
 

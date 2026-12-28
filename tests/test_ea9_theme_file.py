@@ -120,6 +120,7 @@ def test_each_field_of_a_theme_is_a_key(name: str, folder: Path) -> None:
         "Font": (Font("Georgia", 40, italic=True), '{name="Georgia",size=40,italic=true}'),
         "FrameName": (replace(PLANT_LIGHT, frame="aqua").frame, "'aqua'"),
         "int": (9, "9"),
+        "Mapping[str,": ({"cip": Colors(1, 2)}, "{ cip = { text = 1, back = 2 } }"),
     }[_theme_file._TYPES[name]]
     (folder / "pycmore.toml").write_text(f"{name} = {text}", encoding="utf-8")
     hmi = run(folder / "hmi.py")
@@ -278,6 +279,136 @@ theme = "classic"
     ]
 
 
+# The roles of your own
+
+
+def test_the_file_adds_roles_and_a_4_inch_panel_can_change_them(folder: Path) -> None:
+    text = """\
+theme = "plant_dark"
+
+[roles]
+cleaning = { text = 15, back = 60 }
+rinsing = { text = 0, back = 61 }
+
+[panel_4in.roles]
+rinsing = { text = 0, back = 62 }
+draining = { text = 0, back = 63 }
+"""
+    (folder / "pycmore.toml").write_text(text, encoding="utf-8")
+    large, small = (theme_of(run(folder / "hmi.py", size)) for size in (PANEL_7IN, PANEL_4IN))
+    cleaning = Colors(15, 60)
+    assert large.roles == {"cleaning": cleaning, "rinsing": Colors(0, 61)}
+    assert small.roles == {
+        "cleaning": cleaning,
+        "rinsing": Colors(0, 62),
+        "draining": Colors(0, 63),
+    }
+    assert large == replace(PLANT_DARK, roles=large.roles).with_fonts()
+
+
+def test_a_pyproject_toml_has_roles_too(folder: Path) -> None:
+    text = "[tool.pycmore.roles.cleaning]\ntext = 15\nback = 60\n"
+    (folder / "pyproject.toml").write_text(text, encoding="utf-8")
+    assert theme_of(run(folder / "hmi.py")).roles == {"cleaning": Colors(15, 60)}
+
+
+def test_each_mistake_in_a_role_has_its_line(folder: Path) -> None:
+    text = """\
+[roles]
+cleaning = { text = 15, back = 60 }
+"clean up" = { text = 15, back = 60 }
+rinsing = { text = 15 }
+draining = { text = 15, back = 200 }
+success = { text = 15, back = 60 }
+frame = "raised"
+theme = "classic"
+
+[panel_4in.roles]
+border = 8
+theme = "classic"
+"""
+    help = "is a key of the theme, and cannot be a role of your own. To change it, write it"
+    assert mistakes(folder, text) == [
+        "3: The role clean up is not valid. 'clean up' cannot be the name of a role. Use only the letters "
+        "A to Z, digits and _.",
+        "4: The role rinsing is not valid. Write it as { text = 0, back = 90 }.",
+        "5: The role draining is not valid. A color number is 200. It must be 0 to 127.",
+        f"6: success {help} above the first header, not below [roles].",
+        f"7: frame {help} above the first header, not below [roles].",
+        f"8: theme {help} above the first header, not below [roles].",
+        f"11: border {help} directly below [panel_4in], not below [panel_4in.roles].",
+        f"12: theme {help} above the first header, not below [panel_4in.roles].",
+    ]
+    (folder / "pycmore.toml").unlink()
+    assert mistakes(folder, "[tool.pycmore.roles]\nborder = 8", "pyproject.toml") == [
+        f"2: border {help} directly below [tool.pycmore], not below [tool.pycmore.roles]."
+    ]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "cleaning",
+        "rinsing",
+        "stopped",
+        "changeover",
+        "manual",
+        "step",
+        "progress",
+        "panel_red",
+    ],
+)
+@pytest.mark.parametrize(
+    ("file", "header", "roles"),
+    [
+        ("pycmore.toml", "", "[roles]"),
+        ("pycmore.toml", "[panel_4in]", "[panel_4in.roles]"),
+        ("pyproject.toml", "[tool.pycmore]", "[tool.pycmore.roles]"),
+        ("pyproject.toml", "[tool.pycmore.panel_4in]", "[tool.pycmore.panel_4in.roles]"),
+    ],
+)
+def test_a_role_in_the_wrong_place_says_where_to_write_it(
+    name: str, file: str, header: str, roles: str, folder: Path
+) -> None:
+    help = f"{name!r} is not a key of this file. Write a role of your own below the header {roles}."
+    assert mistakes(folder, f"{header}\n{name} = {{ text = 15, back = 60 }}", file) == [
+        f"2: {help}"
+    ]
+    assert mistakes(folder, f"{header}\n{name} = {{ back = 60 }}", file) == [f"2: {help}"]
+    # The role as a header of its own.
+    table = f"[{header[1:-1]}.{name}]" if header else f"[{name}]"
+    assert mistakes(folder, f"\n{table}\ntext = 15\nback = 60", file) == [f"2: {help}"]
+
+
+@pytest.mark.parametrize(
+    ("name", "meant"),
+    [
+        ("sucess", "success"),
+        ("Waring", "warning"),
+        ("Success", "success"),
+        ("run", "success"),
+        ("fault", "danger"),
+    ],
+)
+def test_a_typo_in_the_name_of_a_color_gets_a_hint_too(name: str, meant: str, folder: Path) -> None:
+    assert mistakes(folder, f"{name} = {{ text = 15, back = 60 }}") == [
+        f"1: {name!r} is not a key of this file. Did you mean {meant}? "
+        "If not, write a role of your own below the header [roles]."
+    ]
+
+
+@pytest.mark.parametrize("value", ["60", "[15, 60]", "{}", "{ Text = 15, Back = 60 }"])
+def test_a_role_with_a_wrong_value_gets_no_hint_of_another_role(value: str, folder: Path) -> None:
+    (mistake,) = mistakes(folder, f"cleaning = {value}")
+    assert "Did you mean" not in mistake and "roles" in mistake
+
+
+def test_a_role_in_the_wrong_place_is_no_mistake_in_the_program_folders(folder: Path) -> None:
+    text = "progress = { text = 15, back = 60 }"
+    (folder / "pycmore.toml").write_text(text, encoding="utf-8")
+    assert _theme_file.read_programs(str(folder / "hmi.py")).problems == ()
+
+
 FONT = '{ name = "Verdana", size = 16, bold = true }'
 
 
@@ -319,6 +450,9 @@ FONT = '{ name = "Verdana", size = 16, bold = true }'
             "'neutral' is not a key of this file. Did you mean secondary?",
         ),
         ("panel_4in = 1", "Write [panel_4in] and the keys below it."),
+        ("roles = 1", "Write [roles] and the keys below it."),
+        ("[panel_4in]\nroles = 1", "Write [panel_4in.roles] and the keys below it."),
+        ("[role]\ncip = 1", "'role' is not a key of this file. Did you mean roles?"),
         ("[panel_7in]\nborder = 1", "[panel_7in] is not a table of this file. Only 4 inch panels"),
         ("[tool.pycmore]\nborder = 1", "have no header such as [tool.pycmore]. Remove it."),
         ("[pycmore]\nborder = 1", "have no header such as [tool.pycmore]. Remove it."),
@@ -329,7 +463,7 @@ FONT = '{ name = "Verdana", size = 16, bold = true }'
         ),
         (
             "[panel_4in]\npanel_4in = 1",
-            "'panel_4in' is not a key of this file. Did you mean panel?",
+            "'panel_4in' is not a key of this file. Use one of page, title, ",
         ),
     ],
 )

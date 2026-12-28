@@ -1423,7 +1423,7 @@ def with_free_names(parts: Iterable[StyledObject], taken: set[str]) -> Iterator[
 
 def _role_of(obj: StyledObject, make: Make) -> str:
     """Return the role of *obj*, the object of *make* or one of its `parts`."""
-    return make.role if make.role in obj.ROLES else obj.ROLES[0]
+    return make.role if make.role in make.theme.known_roles(obj.ROLES) else obj.ROLES[0]
 
 
 def _theme_below(make: Make, rect: Rect, drawn: list[tuple[StyledObject, str]]) -> Theme | None:

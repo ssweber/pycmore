@@ -392,7 +392,7 @@ def test_each_button_accepts_every_role_for_a_button(kind: str) -> None:
 def test_a_wrong_role_lists_each_role_of_a_button_with_its_meaning(kind: str) -> None:
     found = problem(partial(EACH_BUTTON[kind], role="stopp"))
 
-    assert "role is 'stopp'. Pass one of secondary (any other button), primary (the main" in found
+    assert "role is 'stopp'. Did you mean 'stop'? Pass one of secondary (any other" in found
     assert all(f"{role} ({MEANINGS[role]})" in found for role in BUTTONS)
 
 

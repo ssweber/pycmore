@@ -437,16 +437,18 @@ def _set_states(call: Call, states: object, roles: object) -> None:
         reason = 'Pass a mapping from a number of states to a role, as {3: "danger"}.'
         call.wrong("roles", roles, reason)
         return
+    theme = current_theme()
+    known = theme.known_roles(STATES)
     for number, role in roles.items():
         if type(number) is not int or number not in states:
             reason = f"It has {shown(number)}, which is not a number of states."
             call.wrong("roles", roles, reason)
             return
-        if role not in STATES:
-            reason = f"It has the role {shown(role)}. {role_advice(role, STATES)}"
+        if role not in known:
+            reason = f"It has the role {shown(role)}. {role_advice(role, known)}"
             call.wrong("roles", roles, reason)
             return
-    colors = [current_theme().colors(roles.get(number, "reading")) for number in states]
+    colors = [theme.colors(roles.get(number, "reading")) for number in states]
     call.default("text_colors", tuple(color.text for color in colors))
     call.default("back_colors", tuple(color.back for color in colors))
 

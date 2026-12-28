@@ -13,7 +13,7 @@ from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
 from .. import _blocks
-from .._calls import Call, Common, adds
+from .._calls import Call, Common, adds, current_theme
 from .._draw import Canvas, decimal, hex_color
 from .._object import ProjectContents, StyledObject
 from .._schema import (
@@ -588,11 +588,12 @@ def _role(call: Call, tag: object, role: str | None, common: Common[Any]) -> str
     if tag is None:
         return "panel" if role is None else role
     call.tag(tag)
-    if role is None or role in STATES:
+    known = current_theme().known_roles(STATES)
+    if role is None or role in known:
         return role or "success"
     # The type also accepts "panel", for a shape without a tag.
     reason = "It is for a shape without tag=. " if role == "panel" else ""
-    call.wrong("role", role, f"{reason}{role_advice(role, STATES)}")
+    call.wrong("role", role, f"{reason}{role_advice(role, known)}")
     return "success"
 
 

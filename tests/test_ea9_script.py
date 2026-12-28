@@ -1346,6 +1346,21 @@ def test_a_color_that_no_theme_changes_decides_no_color_of_the_old_theme() -> No
     assert not {19, 20} & {n for c in used if isinstance(c, Colors) for n in (c.text, c.back)}
 
 
+def test_the_two_marked_themes_have_no_color_and_no_font_in_common() -> None:
+    writer = _script._Writer(project_of((push("Go", (10, 10, 100, 40)),)), {1}, Path("screens.py"))
+    (one, marks), (two, others) = writer.marked_theme(0), writer.marked_theme(1)
+
+    assert not marks.keys() & others.keys()
+    # Each field with a color or a font has a mark for each of its parts, and `roles` has none.
+    values = [getattr(one, f.name) for f in fields(one)]
+    assert (
+        len(marks)
+        == len(others)
+        == 1 + sum(2 if isinstance(value, Colors) else isinstance(value, Font) for value in values)
+    )
+    assert one.roles == two.roles == {}
+
+
 def test_a_text_without_a_frame_does_not_decide_the_frame_of_the_old_theme() -> None:
     texts = [StaticText(f"T{n}", Rect(120 * n, 60, 90, 30), frame=Frame.NONE) for n in range(3)]
     old = _old_theme(push("Go", (10, 10, 100, 40), frame=Frame.THREE_D_1), *texts)

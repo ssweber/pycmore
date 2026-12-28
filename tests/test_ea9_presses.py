@@ -257,9 +257,7 @@ def test_a_window_shows_the_state_of_its_own_bit() -> None:
 # ---------------------------------------------------------------- a Stop with the role of a state
 
 
-UNCHECKED = (
-    "So pycmore does not check whether something covers this button. If it stops something, pass"
-)
+UNCHECKED = "If this button stops something, pass"
 
 
 @pytest.mark.parametrize("role", STATES)
