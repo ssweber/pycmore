@@ -1,5 +1,5 @@
 site_name: pycmore
-site_description: Change the tags, messages and alarms of a project that is open in C-more Programming Software, and read and write C-more's import and export files from Python
+site_description: Write the screens of AutomationDirect C-more panels in Python, and edit the tags, messages and alarms of an open project
 repo_url: https://github.com/ssweber/pycmore
 site_url: https://pyrung.com/pycmore/
 docs_dir: docs_build
@@ -12,12 +12,12 @@ nav:
   - Getting Started:
       - Quickstart: getting-started/quickstart.md
   - Guides:
+      - Screens from Python: guides/screens.md
+      - Screen examples: guides/examples.md
       - The pycmore command: guides/command.md
       - Command details: guides/command-details.md
       - CLICK nicknames: guides/nicknames.md
       - Screen pictures: guides/screenshots.md
-      - Screens from Python: guides/screens.md
-      - Screen examples: guides/examples.md
       - Files from Python: guides/files.md
   - Known limits: limits.md
   - API Reference:

@@ -4,7 +4,7 @@ Write the screens of a panel as Python code, look at a preview, and import them 
 
 **This is early work.** The module `pycmore.screens` can change in any release. One project of test screens has run on a CM5-T4W. Nobody has run one on another panel.
 
-You need Windows, Python 3.11 or later and C-more 9.03. For a C-more Micro, you need C-more Micro 4.51 instead, and for an EA9 panel the [EA9 editor 6.80](#import-into-an-ea9-project). pycmore makes tags of a CLICK, a Productivity or a Do-more, and internal tags. It writes the tags of another PLC only if your project has them. Install pycmore with `pip install "pycmore[click]"`.
+You need Windows, Python 3.11 or later and C-more 9.03. For a C-more Micro, you need C-more Micro 4.51 instead, and for an EA9 panel the [EA9 editor 6.80](#import-into-an-ea9-project). pycmore makes tags of a CLICK, a Productivity or a Do-more, and internal tags. It writes the tags of another PLC only if your project has them. Install pycmore 0.2 or later with `pip install "pycmore[click]"`.
 
 ## A complete example
 

@@ -8,7 +8,7 @@ Issues = "https://github.com/ssweber/pycmore/issues"
 
 [project]
 name = "pycmore"
-description = "Change the tags, messages and alarms of a project that is open in AutomationDirect C-more 9.03, and read and write C-more's import and export files from Python."
+description = "Write the screens of AutomationDirect C-more panels (CM5, EA9, C-more Micro) in Python, and edit the tags, messages and alarms of an open project."
 authors = [
     { name="ssweber", email="57631333+ssweber@users.noreply.github.com" },
 ]
@@ -17,7 +17,7 @@ license = "MPL-2.0"
 requires-python = ">=3.11,<4.0"
 dynamic = ["version"]
 
-keywords = ["automationdirect", "c-more", "click", "cm5", "hmi", "plc"]
+keywords = ["automationdirect", "c-more", "click", "cm5", "ea9", "hmi", "plc", "screens"]
 
 classifiers = [
     "Development Status :: 3 - Alpha",

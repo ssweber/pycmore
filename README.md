@@ -1,94 +1,78 @@
 # pycmore
 
-**Edit your C-more project as text.** Pull the tags, messages and alarms out of the project that you have open, change them in any editor or with an AI agent, and push them back.
+**Write the screens of your C-more panel in Python.** Say what goes on a screen, look at it in your browser, and import it into your project. pycmore picks the places, sizes, colors and fonts, and warns you if a text does not fit.
 
-It can also bring your CLICK nicknames over as tags, and save a picture of every screen. From Python, it reads and writes the files that C-more imports and exports.
+It works for CM5, EA9 and C-more Micro panels, with the same functions. A C-more Micro has [fewer of them](https://pyrung.com/pycmore/guides/screens/#c-more-micro).
 
-You stay in charge: pycmore never saves your project. You check the changes in C-more, and save when you're happy.
+```python
+from pycmore import Device
+from pycmore.screens import PANEL_7IN, button, lamp, numeric_display, numeric_entry
+from pycmore.screens import panel, row, screen, text_display, write_ea9
 
-pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clicknick/), which adds tools to the CLICK software, and [pyrung](https://pyrung.com/pyrung/), which lets you write and test ladder logic in Python.
+plc = Device("click")
+tags = [
+    plc.tag("Start", "C1"),
+    plc.tag("Stop", "C2"),
+    plc.tag("Valve_Open", "Y1"),
+    plc.tag("State", "DS1"),
+    plc.tag("Level", "DS2"),
+    plc.tag("Setpoint", "DS3"),
+]
+
+with panel(PANEL_7IN, tags=tags) as hmi:
+    with screen(1, "Fill tank"):
+        with row():
+            text_display(
+                "State",
+                tag="State",
+                states={0: "Stopped", 1: "Filling", 2: "Too full"},
+                roles={1: "success", 2: "danger"},
+                grow=1,
+            )
+            lamp("Valve", tag="Valve_Open", on="OPEN", off="CLOSED")
+        with row():
+            numeric_display("Level, %", tag="Level", limits=(0, 100), grow=1)
+            numeric_entry("Fill to, %", tag="Setpoint", limits=(0, 90), grow=1)
+        with row(grow=1):
+            button("Start", tag="Start", role="start", grow=1)
+            button("Stop", tag="Stop", role="stop", grow=1)
+
+hmi.save_preview("preview", values={"State": 1, "Valve_Open": True, "Level": 62, "Setpoint": 80})
+write_ea9("tank.eap9", hmi)
+```
+
+![The preview: the state Filling in green, an open valve, two numbers, Start and Stop](https://raw.githubusercontent.com/ssweber/pycmore/main/docs/guides/images/readme.svg)
+
+Run the script, and open `preview/index.html` in your browser. When you like the screen, `pycmore convert-screens tank.eap9` makes a file that C-more 9.03 imports. [Screens from Python](https://pyrung.com/pycmore/guides/screens/) has every step up to the running panel.
+
+You stay in charge: pycmore never saves your project and never transfers one to a panel. You check the changes in C-more, and save when you're happy.
 
 Documentation: https://pyrung.com/pycmore/
 
+## What it does
+
+- **New screens**: buttons, lamps, numbers, gauges, trends, recipes, alarm lists and more. [Guide](https://pyrung.com/pycmore/guides/screens/), [examples](https://pyrung.com/pycmore/guides/examples/)
+- **Old projects**: `pycmore write-script` turns an `.eap9` project or a C-more Micro `.mgp` project into a Python script. Tidy up the script, and import the new screens. It cannot read the screens of a `.cmpv` project. [Guide](https://pyrung.com/pycmore/guides/screens/#start-from-an-old-project)
+- **Tags, messages and alarms**: `pycmore pull` copies them from the open project into text files. Edit the files, by hand or with an AI agent, and `pycmore push` writes them back. [Guide](https://pyrung.com/pycmore/guides/command/)
+- **CLICK nicknames**: use them as tags in your screens, or add them to the open project with `pycmore add-nicknames`. [Guide](https://pyrung.com/pycmore/guides/nicknames/)
+- **Screen pictures**: `pycmore screenshot` saves every screen of a project that is open in C-more 9.03. [Guide](https://pyrung.com/pycmore/guides/screenshots/)
+- **Files from Python**: read and write the files that C-more imports and exports. [Guide](https://pyrung.com/pycmore/guides/files/), [formats](https://pyrung.com/pycmore/formats/)
+
+pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clicknick/), which adds tools to the CLICK software, and [pyrung](https://pyrung.com/pyrung/), which lets you write and test ladder logic in Python.
+
 ## Install
 
-With [uv](https://docs.astral.sh/uv/getting-started/installation/):
+Install it in the environment of your Python scripts. You need Python 3.11 or later, and pycmore 0.2 or later for the screens:
 
 ```bash
-uv tool install "pycmore[click]"
+pip install "pycmore[click]"
 ```
 
-Works with C-more Programming Software 9.03 on Windows, and CLICK PLCs. The Python code also makes the tags of a Productivity and a Do-more, and `pycmore push` writes [the tags of more PLCs](https://pyrung.com/pycmore/limits/#what-you-need). To use pycmore from your own Python code, on any system: `pip install "pycmore[click]"`. Requires Python 3.11 or later.
+If you only want the `pycmore` command, use [uv](https://docs.astral.sh/uv/getting-started/installation/): `uv tool install "pycmore[click]"`.
 
-## Quick example
+pycmore works with C-more Programming Software 9.03, the EA9 editor 6.80 and C-more Micro 4.51 on Windows. It makes the tags of a CLICK, a Productivity and a Do-more. For another PLC, it uses [the tags that your project has](https://pyrung.com/pycmore/guides/screens/#a-modbus-device-or-another-plc). You need Windows. Only the preview and [the files from Python](https://pyrung.com/pycmore/guides/files/) work on any system.
 
-Open your project in C-more, then copy its tags, messages and alarms into a folder:
-
-```text
-> pycmore pull plant
-Pulled plant.cmpv into plant:
-  4 tags
-  1 message
-  1 event
-Wrote AGENTS.pycmore.md, AGENTS.md and CLAUDE.md for AI agents.
-```
-
-Edit `tags.csv`, `messages.json` or `events.json` in that folder. This line in `tags.csv` adds a tag:
-
-```csv
-113,"DEV001","Tank High","Discrete",1,0,"C100",0,0
-```
-
-See what would change, then write it into the open project:
-
-```text
-> pycmore diff plant
-tags: 1 to add, 0 to update, 4 unchanged
-messages: 0 to add, 0 to update, 1 unchanged
-events: 0 to add, 0 to update, 1 unchanged
-  + tag Tank High
-      data_type: Discrete
-      address: C100
-      device_name: DEV001
-      protocol_id: 113
-> pycmore push plant
-Wrote to plant.cmpv: 1 tag added.
-Backup of EA_.mdb: plant\.pycmore\backups\plant-EA_-20261217-093000.mdb
-C-more's Tag Name Database opened and closed with OK.
-Save the project in C-more to keep the changes.
-```
-
-Look it over in C-more, then save there. Changed your mind? `pycmore undo plant` takes the push back out. The [quickstart](https://pyrung.com/pycmore/getting-started/quickstart/) adds an alarm too.
-
-## From Python
-
-pycmore also reads and writes the files that C-more imports and exports:
-
-```python
-from pycmore import AlarmAction, Device, Event, TagTrigger, write_events_xls, write_tags_csv
-
-pump_fault = Device("click").tag("Pump Fault", "C10")
-alarm = Event(
-    number=1,
-    name="Pump fault",
-    trigger=TagTrigger.for_tag(pump_fault),  # starts when the tag goes ON
-    actions=[AlarmAction(["Pump fault", "Pumpenstörung"])],  # languages 1 and 2
-)
-
-write_tags_csv("tags.csv", [pump_fault])
-write_events_xls("events.xls", [alarm])
-```
-
-Import `tags.csv` in C-more's Tag Name Database, then `events.xls` in the Event Manager with the Simple (Alarm Only) layout.
-
-## What's included
-
-- **The command**: `pull`, `diff` and `push` change an open project. `status`, `list` and `get` show it. [Guide](https://pyrung.com/pycmore/guides/command/)
-- **CLICK nicknames**: `pycmore add-nicknames` adds tags from a nickname CSV of CLICK or ClickNick, and moves the tags whose address changed. [Guide](https://pyrung.com/pycmore/guides/nicknames/)
-- **Screen pictures**: `pycmore screenshot` saves one screen or every screen of the open project as PNG files. [Guide](https://pyrung.com/pycmore/guides/screenshots/)
-- **Screens from Python** (early work): write screens as Python code, look at a preview, and import them in C-more. [Guide](https://pyrung.com/pycmore/guides/screens/)
-- **Files from Python**: read and write the files of the Tag Name Database, the Event Manager, the Message Database and Language Edit. [Guide](https://pyrung.com/pycmore/guides/files/)
-- **File formats**: the columns and limits of each file. [Notes](https://pyrung.com/pycmore/formats/)
+**This is early work.** We tried the objects in the simulators of C-more 9.03 and C-more Micro, but not every object in both. One project of test screens ran on a CM5-T4W, and nobody has run one on another panel. Try yours on a copy of a project first. The functions for screens can change in any release.
 
 See also the [known limits](https://pyrung.com/pycmore/limits/).
 

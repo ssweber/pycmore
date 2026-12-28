@@ -1,26 +1,32 @@
 # pycmore
 
-**Edit your C-more project as text.** Pull the tags, messages and alarms out of the project that you have open, change them in any editor or with an AI agent, and push them back.
+**Write the screens of your C-more panel in Python.** Say what goes on a screen, look at it in your browser, and import it into your project. pycmore picks the places, sizes, colors and fonts, and warns you if a text does not fit.
 
-It can also bring your CLICK nicknames over as tags, and save a picture of every screen. From Python, it reads and writes the files that C-more imports and exports.
+It works for CM5, EA9 and C-more Micro panels, with the same functions. A C-more Micro has [fewer of them](guides/screens.md#c-more-micro). pycmore can also turn an old EA9 or C-more Micro project into a Python script.
 
-You stay in charge: pycmore never saves your project. You check the changes in C-more, and save when you're happy.
+![The preview of a screen: the state Filling in green, an open valve, two numbers, Start and Stop](guides/images/readme.svg)
+
+pycmore also edits the tags, messages and alarms of the project that you have open, as text files that you or an AI agent can change.
+
+You stay in charge: pycmore never saves your project and never transfers one to a panel. You check the changes in C-more, and save when you're happy.
 
 pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clicknick/), which adds tools to the CLICK software, and [pyrung](https://pyrung.com/pyrung/), which lets you write and test ladder logic in Python. [CLICK nicknames](guides/nicknames.md) shows how to add the tags of your PLC to the panel.
 
 ## Start here
 
-The [quickstart](getting-started/quickstart.md) adds a tag and an alarm to an open project. You need C-more Programming Software 9.03 on Windows.
+- To make your first screen, follow [the complete example](guides/screens.md#a-complete-example).
+- To bring over the screens of an old project, read [Start from an old project](guides/screens.md#start-from-an-old-project).
+- To add a tag and an alarm to an open project, follow the [quickstart](getting-started/quickstart.md).
 
 ## Guides
 
 | | |
 |---|---|
+| [Screens from Python](guides/screens.md) | Write screens as Python code, look at a preview and import them. Early work |
+| [Screen examples](guides/examples.md) | Input and output pages, pumps, tanks, valves and more, to copy and change |
 | [The pycmore command](guides/command.md) | Every command, the workspace files, how to take a push back |
 | [CLICK nicknames](guides/nicknames.md) | Add and move C-more tags from a CLICK nickname CSV |
 | [Screen pictures](guides/screenshots.md) | Save one screen or every screen as PNG files |
-| [Screens from Python](guides/screens.md) | Write screens as Python code, look at a preview and import them. Early work |
-| [Screen examples](guides/examples.md) | Input and output pages, pumps, tanks, valves and more, to copy and change |
 | [Files from Python](guides/files.md) | Write files that C-more imports, and read the files that it exports |
 
 ## Reference

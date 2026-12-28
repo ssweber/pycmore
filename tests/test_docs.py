@@ -33,7 +33,7 @@ from typing import Any
 
 import pytest
 
-from pycmore import read_events_xls, read_tags_csv, screens
+from pycmore import screens
 from pycmore.cli import EXIT_OK, Env, main
 from pycmore.ea9._images import PictureFile, png_of
 from pycmore.ea9._theme_file import read_programs
@@ -54,7 +54,6 @@ PAGES = [p for p in PAGES if p.name != "prd.md" and "research" not in p.parts]
 FENCE = re.compile(r"^```(\w+)\n(.*?)^```$", re.MULTILINE | re.DOTALL)
 PROMPT = "> pycmore "
 TRANSCRIPT_PAGES = [
-    "README.md",
     "docs/getting-started/quickstart.md",
     "docs/guides/command.md",
     "docs/guides/command-details.md",
@@ -311,15 +310,19 @@ def test_the_event_file_of_the_command_page_is_valid(tmp_path: Path) -> None:
     assert "1 event added" in run(["push", str(tmp_path / "ws")], system, db)
 
 
-def test_readme_example_writes_files_that_pycmore_reads_back(
+def test_the_readme_example_writes_its_picture_and_a_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
+    if sys.platform != "win32":  # The writer needs Windows for the tags. The preview does not.
+        monkeypatch.setattr(screens, "write_ea9", lambda *args, **options: None)
     run_python(ROOT / "README.md")
-    assert list(read_tags_csv("tags.csv")) == ["Pump Fault"]
-    alarm = read_events_xls("events.xls")[1].alarm
-    assert alarm is not None
-    assert alarm.texts[:2] == ("Pump fault", "Pumpenstörung")
+    compare_picture(DOCS / "guides" / "images" / "readme.svg", Path("preview/1 - Fill tank.svg"))
+    if sys.platform != "win32":
+        return
+    project = screens.read_ea9("tank.eap9")
+    assert [screen.title for screen in project.screens] == ["Fill tank"]
+    assert set(project.tags) == {"Start", "Stop", "Valve_Open", "State", "Level", "Setpoint"}
 
 
 def run_python(page: Path, *, pyrung: bool = False) -> None:
@@ -446,11 +449,16 @@ def test_the_pictures_are_those_of_the_examples(
     run_python(page)
     images = page.parent / "images"
     for name, saved in PICTURES[page].items():
-        picture = Path(saved).read_text(encoding="utf-8")
-        if os.environ.get("PYCMORE_WRITE_PICTURES") == "1":
-            images.mkdir(exist_ok=True)
-            (images / name).write_text(picture, encoding="utf-8")
-        assert (images / name).read_text(encoding="utf-8") == picture, name
+        compare_picture(images / name, Path(saved))
+
+
+def compare_picture(image: Path, saved: Path) -> None:
+    """Check that *image* of the docs is the picture *saved*, or write it if the variable says so."""
+    picture = saved.read_text(encoding="utf-8")
+    if os.environ.get("PYCMORE_WRITE_PICTURES") == "1":
+        image.parent.mkdir(exist_ok=True)
+        image.write_text(picture, encoding="utf-8")
+    assert image.read_text(encoding="utf-8") == picture, image.name
 
 
 def test_the_functions_of_the_examples_work_in_one_panel(
