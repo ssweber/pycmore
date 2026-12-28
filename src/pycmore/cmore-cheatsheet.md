@@ -1,6 +1,6 @@
 # C-more screens cheat sheet
 
-The screens of a CM5, an EA9 panel or a C-more Micro in Python. More: [the guide](https://pyrung.com/pycmore/guides/screens/) and [examples to copy](https://pyrung.com/pycmore/guides/examples/). `python -m pydoc pycmore.screens.button` prints the help of `button`.
+Screens for a CM5, an EA9 panel or a C-more Micro in Python. More: [the guide](https://pyrung.com/pycmore/guides/screens/) and [examples to copy](https://pyrung.com/pycmore/guides/examples/). `python -m pydoc pycmore.screens.button` prints the help of `button`.
 
 ## A complete script
 
@@ -32,8 +32,8 @@ hmi.save_preview("preview", values={"Run": True, "Speed": 850})
 write_ea9("pump.eap9", hmi, workspace="plant")
 ```
 
-- `Device`, `Tag` and `read_tags_csv` are in `pycmore`, and all other names of pycmore in `pycmore.screens`.
-- Always pass `tags=`, so that pycmore finds a wrong name. The short examples below leave it out.
+- `Device`, `Tag` and `read_tags_csv` are in `pycmore`. All other names of pycmore on this page are in `pycmore.screens`.
+- Always pass `tags=`, so that pycmore finds a wrong name.
 - `workspace=` is the folder of `pycmore pull plant`. The file then has the PLCs of your project. Without a project, leave it out.
 - `preview/index.html` has all screens and warnings. A red dashed outline marks a text that does not fit. A `LayoutWarning` says what helps, and pycmore still writes the file. A `LayoutError` ends the script.
 - `write_ea9` and `write_micro` need Windows. They replace a file without asking.
@@ -49,6 +49,7 @@ write_ea9("pump.eap9", hmi, workspace="plant")
 - Pass the panel of your project, because an import does not scale the screens. For portrait, write `PANEL_4IN.portrait`.
 - Below the title bar, a 7 inch panel has room for 4 rows of 4 buttons, and a 4 inch panel for 3 rows of 4.
 - An object to press should have at least 60 x 60 pixels, or 40 x 40 on a panel of 320 x 240.
+- On a C-more Micro, a screen can have 64 objects plus 255 texts and shapes.
 
 ## PLCs and tags
 
@@ -60,7 +61,7 @@ oven = Device("do-more", "OVEN")
 tags = [press.tag("Jog", "C1"), press.tag("Recipe", "TXT1", data_count=16)]
 tags += [oven.tag("Temp", "R5"), oven.tag("Mix_Done", "T10.Done")]
 tags += press.read_nicknames("nicknames.csv", prefix="P_")  # exported from CLICK
-project = read_tags_csv("plant/tags.csv")  # from pycmore pull, a dict by name
+project = read_tags_csv("plant/tags.csv")  # a dict by name
 tags += [project["Tank Level"]]
 ```
 
@@ -96,10 +97,10 @@ with panel(PANEL_7IN) as hmi:
 ```
 
 - `screen`, `column` and `group` place their objects from top to bottom.
-- Without `width=` and `height=`, an object has the standard size for the panel.
+- Without `width=` and `height=`, an object has the standard size for the panel. A `bar` with `look="up"` is then 320 pixels high, a `trend` 240 and a `gauge` 200. On a 4 inch panel, they have 172, 196 and 128.
 - `grow=1` fills the space that is left, and `grow=2` gets twice as much. `horizontal="stretch"` fills only the width, and `vertical="stretch"` only the height.
 - `to=`, `back=` and `next=` accept the title or the number of a screen.
-- `popup(201, "Pump 1", tag="Show_Pump1")` is a block like `screen`, for a window that is open while the bit is on. A `screen_button` to its title turns the bit on. A C-more Micro has no `popup`.
+- `popup(201, "Pump 1", tag="Show_Pump1")` is a block like `screen`, for a window that is open while the bit is on. It has a Close button. A `screen_button` to its title turns the bit on. If only the PLC does that, pass the screen as `over=`. A C-more Micro has no `popup`.
 
 ## The objects
 
@@ -110,7 +111,7 @@ The first argument is the label above the object, or the text on a button. `""` 
 | `button("Jog", tag="Jog")` | change a bit | yes |
 | `switch("Light", tag="Light")` | turn a bit on and off | no, use `button("Light", tag="Light", action="toggle", on="Light on")` |
 | `selector("Mode", tag="Mode", states={1: "Hand", 2: "Off", 4: "Auto"})` | choose one of several | yes |
-| `selector("Mode", tags={"Hand": "Hand", "Auto": "Auto"}, off="Off")` | choose with a bit for each | yes |
+| `selector("Mode", tags={"P1_Hand": "Hand", "P1_Auto": "Auto"}, off="Off")` | choose with a bit for each | yes |
 | `lamp("Pump", tag="Run", on="RUN", off="STOPPED")` | show a bit with a color | yes |
 | `valve("V1", opened="V1_Open", closed="V1_Closed")` | show two limit switches | no, use a `lamp` for each |
 | `numeric_display("Speed", tag="Speed", suffix=" rpm")` | show a number | yes |
@@ -120,14 +121,14 @@ The first argument is the label above the object, or the text on a button. `""` 
 | `thumbwheel("Count", tag="Count")` | change an unsigned number digit by digit | no, use `numeric_entry` |
 | `bar("Level", tag="Level", limits=(0, 100), look="up")` | show a level | yes |
 | `gauge("Speed", tag="Speed", limits=(0, 1800), zones={"danger": (1500, 1800)})` | show a number with a needle | yes |
-| `trend("Level", tag="Level", limits=(0, 100), minutes=10)`, `trend("Oven", tags={"PV": "Oven", "SP": "Set"}, limits=(0, 300))` | draw the last minutes | yes |
+| `trend("Level", tag="Level", limits=(0, 100), minutes=10)`, `trend("Oven", tags={"Oven_PV": "Oven", "Oven_SP": "Setpoint"}, limits=(0, 300))` | draw the last minutes | yes |
 | `text("Hall 3")` | a fixed text | yes |
 | `text_display("Step", tag="Step", states={0: "Ready", 1: "Filling"}, roles={1: "success"})` | a text for each number | yes |
 | `text_display("Guard", tag="Guard", on="Open", off="Closed")` | a text for a bit | yes |
 | `text_display("Recipe", tag="Recipe_Name")` | show the text in a tag | yes |
 | `text_entry("Batch", tag="Batch_Name")` | enter a text | yes |
 | `text_lookup("Step", tag="Step")` | show the message with the number in the tag | yes |
-| `alarm_list()`, `alarm_list(history=True)` | the active or the past alarms | no, use `MicroAlarm` |
+| `alarm_list()`, `alarm_list(history=True)` | the active or past alarms | no, use `MicroAlarm` |
 | `recipe_button("Cola", values={"Speed": 100, "Heat": True})` | write several tags | yes |
 | `recipe_button("Cola", values_from={"Speed": "Cola_Speed"})` | copy several tags | yes |
 | `recipe_table_button("Drinks", sheet="Drinks", recipes={"Cola": {"Speed": 100}, "Water": {"Speed": 140}})` | choose a recipe from a table | no, use a `recipe_button` for each |
@@ -139,33 +140,35 @@ The first argument is the label above the object, or the text on a button. `""` 
 | `box()`, `circle()`, `line()` | shapes | yes |
 | `box(tag="Run", role="success")`, `circle(tag="Run", role="success")` | a shape that a bit colors | no, use a `lamp` |
 | `brightness("Brightness")` | change the brightness | yes |
-| `clock("Time")`, `volume("Volume")`, `qr("https://example.com")` | the time, the volume, a QR code | no |
+| `clock("Time")`, `volume("Volume")`, `qr("https://example.com")` | time, volume, QR code | no |
 | `language_button("Deutsch", language=2)` | change the language | no |
 | `system_button("Screen off", action="screen_off")` | turn the screen off to clean it | no |
 
-Each also accepts `width=`, `height=`, `grow=`, `at=`, `visible=`, `style=`, `name=` and `settings=`, but a `line` has only a length. A setting is [what has no argument](https://pyrung.com/pycmore/reference/api/screen-settings/), as in `button("Jog", tag="Jog", settings={"sound": "beep"})`.
+Each also accepts `width=`, `height=`, `grow=`, `at=`, `visible=`, `style=`, `name=` and `settings=`, but a `line` has only a length. `settings=` is for [the options that have no argument of their own](https://pyrung.com/pycmore/reference/api/screen-settings/), as in `lamp("Fault", tag="Fault", settings={"on.text_blink": True})`.
 
 ## Roles
 
 | Role | Meaning |
 |---|---|
-| `success` | running, OK |
+| `success` | running or OK |
 | `info` | the operator has to do something |
-| `warning` | suspended, close to a limit |
-| `danger` | fault, aborted |
+| `warning` | suspended or close to a limit |
+| `danger` | fault or aborted |
 | `light` | on, and nothing to do |
-| `primary`, `secondary` | the main button of a screen, any other button |
-| `start`, `stop` | a button that starts or stops something |
+| `primary` | the main button of a screen |
+| `secondary` | any other button |
+| `start` | a button that starts something |
+| `stop` | a button that stops something |
 
 - The first five are for `lamp`, `text`, `box`, `circle`, `line`, `roles=` and `zones=`. A `button` accepts all nine.
-- A `lamp` has the color while its bit is on. A `button` always has it, but with `lamp=` only while that bit is on.
+- A `lamp` has the color while its bit is on. A `button` always has it. With `lamp=`, it has the color of `secondary` while that bit is off, except a `stop`.
 
 ## Buttons
 
 - `action=` is `"momentary_on"`, `"momentary_off"`, `"toggle"`, `"set_on"` or `"set_off"`. **The default is `"momentary_on"`: the bit is on only during the press.**
 - With `"toggle"`, pass `on=` too.
 - `button("Start", tag="P1_Start", lamp="P1_Run", on="Running")` writes one bit and shows another.
-- `press_delay=2` asks for a press of 2 seconds. A C-more Micro does not have it.
+- `press_delay=2` asks for a press of 2 seconds.
 
 ## Show an object only sometimes
 
@@ -177,13 +180,13 @@ with panel(PANEL_7IN) as hmi, screen(1, "Pump"):
     text("Too hot", role="danger", visible=when("Temp", ">", 80))
 ```
 
-`visible=` accepts a bit, or one comparison of a tag with a number. For "and" and "or", let the PLC calculate a bit. `when` refuses a `Floating_PT_32` tag. On a C-more Micro, a `text_display` with `states=` can compare only its own tag.
+`visible=` accepts a bit, or one comparison of a tag with a number. For "and" and "or", let the PLC calculate a bit.
 
 ## Numbers with a point
 
 Many PLCs store 50.5 as 505. With `decimals=1`, an object shows it as 50.5. Its `limits=` and `zones=` are what the operator reads.
 
-**`when`, `trend`, `up_down`, `recipe_button` and `save_preview(values=)` use the number in the tag: 505.** Or pass what the operator reads: `Decimal("50.5")`, with `from decimal import Decimal`.
+**`when`, `trend`, `up_down`, `recipe_button`, `recipe_table_button` and `save_preview(values=)` use the number in the tag: 505.** Or pass what the operator reads: `decimal.Decimal("50.5")`.
 
 ## Fonts and colors
 
@@ -198,42 +201,38 @@ with panel(PANEL_7IN, theme) as hmi:
 ```
 
 - The themes are `PLANT_LIGHT`, `PLANT_LIGHT_PLAIN_BUTTONS`, `PLANT_DARK` and `CLASSIC`.
-- `font=` is for an object with a text, and for a block such as `panel`, `screen`, `row` or `group`.
-- CM5 and EA9 panels have fonts such as Arial, Tahoma and Verdana. A C-more Micro has Arial and the KOYO and DSEG fonts.
+- `font=` is for an object with a text, or for a block such as `panel` or `row`.
+- `Colors` uses the numbers 0 to 127 of [this table](https://pyrung.com/pycmore/reference/api/screen-settings/#colors).
+- A C-more Micro has only Arial and the KOYO and DSEG fonts.
 - The frames `simple`, `raised` and `double` are for every panel.
-
-## Limits
-
-| | CM5, EA9 | C-more Micro |
-|---|---|---|
-| Screen number | 1 to 999 | 1 to 999 |
-| Screen title | can be empty | 1 to 32 characters |
-| Objects on a screen | no limit in pycmore | 64, and 255 texts and shapes |
-| Tag name | 128 characters | 40, in capitals |
-| Text in a tag | 128 characters | 40 |
-| Lines of a `trend` | 16 | 8 |
 
 ## Messages and alarms of a C-more Micro
 
 ```python
 tags = [Tag("STEP", "Unsigned_int_16"), Tag("LEVEL", "Unsigned_int_16")]
-with panel(PANEL_EA3_4IN, tags=tags) as hmi, screen(101, "Tank"):
+with panel(PANEL_EA3_4IN, tags=tags) as hmi, screen(1, "Tank"):
     text_lookup("Step", tag="STEP")
 
-messages = {1: "Filling", 2: "Heating"}  # 1 to 255
-alarms = [MicroAlarm("Tank full", when("LEVEL", ">=", 90), backlight="red")]  # at most 16
+messages = {1: "Filling", 2: "Heating"}
+alarms = [MicroAlarm("Tank full", when("LEVEL", ">=", 90), backlight="red")]
 write_micro("tank.mgp", hmi, messages=messages, alarms=alarms)
 ```
+
+A `MicroAlarm` accepts only a `Discrete`, `Unsigned_int_16` or `BCD_int_16` tag, so no `DS` of a CLICK.
 
 A CM5 or an EA9 panel shows the messages and the alarms of your project. `write_ea9` writes none.
 
 ## Into your project
 
-1. Run `pycmore add-screens pump.eap9 plant` and `pycmore push plant`. They add the tags that your project lacks. Save the project.
-2. Only for a CM5, run `pycmore convert-screens pump.eap9`. It makes `pump.cmpv`.
-3. In C-more, choose File > Import > Project Data and open the file: `.cmpv` for a CM5, `.eap9` for the EA9 editor, `.mgp` for C-more Micro. Tick Screen Data and Tag Name Database, and nothing else. Select all screens and press OK.
+1. Open a copy of the project file, because C-more can save by itself.
+2. Run `pycmore add-screens pump.eap9 plant` and `pycmore push plant`. They add the tags that your project lacks. Save the project.
+3. Only for a CM5, run `pycmore convert-screens pump.eap9`. It makes `pump.cmpv`.
+4. In C-more, choose File > Import > Project Data and open the file. Tick Screen Data and Tag Name Database, and nothing else. Without the second tick, new tags get no address. Select all screens and press OK.
+5. To start the panel with a new screen such as 101, set the Start Screen Number under Setup > Panel Manager, in C-more 9.03 under Home > Panel Manager.
 
-For a new C-more Micro panel, the `.mgp` file is the whole project. For a new CM5 or EA9 panel, first make a project for your panel type in C-more.
+For a new C-more Micro panel, the `.mgp` file is the whole project. Its Start Screen Number is 1, so give your first screen the number 1.
+
+For a new CM5 or EA9 panel, first make a project for your panel type in C-more. It has an empty screen 1, so do step 5.
 
 ## What costs time
 
@@ -242,13 +241,10 @@ For a new C-more Micro panel, the `.mgp` file is the whole project. For a new CM
 - **Alarms of a C-more Micro.** An import leaves them behind. Type them under Setup > Alarm Control Setup.
 - **Recipe tables.** An import into C-more 9.03 keeps an old table with the same name.
 - **Passwords.** pycmore writes none. Set them in C-more after each import.
-- **Stop.** pycmore knows a Stop only by `role="stop"`. Then it warns if something can cover it. While a `popup` is open, no button below it works, so put a Stop into the window.
+- **Stop.** pycmore knows a Stop only by `role="stop"`. Then it warns if something can cover it. No button below an open `popup` works without `modal=False`, so put a Stop into the window.
 - **Outputs.** If a button and the PLC program both write `Y1`, the press has no lasting effect. Let the button write a bit such as `C1`.
 - **A number without a text.** `text_display` is then empty. Give each number that the PLC can write a text, also 0.
-- **A `text_lookup` on a C-more Micro** is empty if it is too low.
-- **The numbers of a `selector`** are 1, 2, 4, 8 and so on.
 - **A `valve`** shows MOVING if both switches are off, and also if both are on.
-- **Objects that lie on each other** may not work on a C-more Micro if two can show at a time.
 - **A label with two lines** can take more room on a C-more Micro than its lines need.
 - **A `trend` on a C-more Micro** is empty each time that its screen opens.
 

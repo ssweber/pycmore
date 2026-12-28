@@ -695,6 +695,11 @@ def _write_guide(
             f"tell whether {'it names' if one else 'they name'} {GUIDE_FILE}, the guide for AI "
             f"agents. Save {'it' if one else 'them'} in UTF-8."
         )
+    for name in done.kept:
+        lines.append(
+            f"pycmore did not write its cheat sheet, because {folder / name} is a file of yours. "
+            "Rename it to get the sheet."
+        )
     if done.error:
         lines.append(f"pycmore could not write the guide for AI agents: {done.error}.")
     return lines

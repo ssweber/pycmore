@@ -137,6 +137,7 @@ def test_the_written_sheet_is_the_file_of_the_package_with_a_note() -> None:
     source = Path(agents_module.__file__).with_name(CHEATSHEET_FILE).read_text("utf-8")
     title, note, *rest = cheatsheet().split("\n\n")
     assert note.startswith("> pycmore writes this file again at each `pull` and `write-script`.")
+    assert note.endswith(" <!-- pycmore:cheatsheet -->")
     assert "\n\n".join([title, *rest]) == source
     page = Path(__file__).parents[1] / "docs" / "guides" / "cheatsheet.md"
     assert page.read_text("utf-8") == f'--8<-- "src/pycmore/{CHEATSHEET_FILE}"\n'
@@ -227,7 +228,13 @@ def test_pull_writes_the_guide_once(editor: Editor, tmp_path: Path) -> None:
     assert first[GUIDE_FILE].decode("utf-8") == guide(editor)
     assert first[CHEATSHEET_FILE].decode("utf-8") == cheatsheet()
     # `Program` runs each command twice, and the JSON output is from the second run.
-    assert result["agents"] == {"files": [], "unlinked": [], "not_utf8": [], "error": None}
+    assert result["agents"] == {
+        "files": [],
+        "unlinked": [],
+        "not_utf8": [],
+        "kept": [],
+        "error": None,
+    }
     assert contents(program.workspace) == first
 
 
@@ -301,14 +308,28 @@ def test_a_cheat_sheet_of_the_user_stays(tmp_path: Path) -> None:
     (program.workspace / CHEATSHEET_FILE).write_text("# My own notes\n", "utf-8", newline="\n")
     code, result, text = program("pull", "DIR")
     assert code == EXIT_OK
-    assert "cmore-cheatsheet.md is not a file of pycmore. Give it another name." in text
-    assert CHEATSHEET_FILE in result["agents"]["error"]
+    path = program.workspace / CHEATSHEET_FILE
+    assert (
+        f"pycmore did not write its cheat sheet, because {path} is a file of yours. "
+        "Rename it to get the sheet." in text
+    )
+    assert "could not write" not in text
+    assert (result["agents"]["kept"], result["agents"]["error"]) == ([CHEATSHEET_FILE], None)
     found = contents(program.workspace)
     assert (list(found), found[CHEATSHEET_FILE]) == (FILES, b"# My own notes\n")
 
 
-def test_an_old_cheat_sheet_of_pycmore_is_replaced(tmp_path: Path) -> None:
-    old = cheatsheet().replace("## Roles", "## Old roles")
+@pytest.mark.parametrize(
+    "note",
+    [
+        "> pycmore wrote this file. <!-- pycmore:cheatsheet -->",
+        # A sheet without the marker has this note.
+        "> pycmore writes this file again at each `pull` and `write-script`. Keep your own notes in another file.",
+    ],
+)
+def test_an_old_cheat_sheet_of_pycmore_is_replaced(tmp_path: Path, note: str) -> None:
+    title, _, *rest = cheatsheet().split("\n\n")
+    old = "\n\n".join([title, note, *rest])
     (tmp_path / CHEATSHEET_FILE).write_text(old, "utf-8")
     assert write_guide(tmp_path, CM5, seeds=False).files == OURS
     assert (tmp_path / CHEATSHEET_FILE).read_bytes().decode("utf-8") == cheatsheet()

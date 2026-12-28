@@ -500,7 +500,7 @@ If the last OK failed, both fields are missing. Auto Save may still save the cha
 
 `list --json` and `pull --json` give the records that they leave out, with the reasons, in `left_out`. For a C-more Micro project, `note` in `list events --json` and `notes` in `pull --json` say why there are no events.
 
-In `pull --json` and `write-script --json`, `agents` says what pycmore did with [the guide for AI agents](command.md#work-with-an-ai-agent). `files` lists the files that it wrote or changed. `unlinked` lists each `AGENTS.md` or `CLAUDE.md` that does not name the guide. `not_utf8` lists each one that is not UTF-8 text. `error` is `null`, or says why pycmore could not write the guide or the cheat sheet. The command still exits with 0 then. With `--no-agents`, `agents` is `null`.
+In `pull --json` and `write-script --json`, `agents` says what pycmore did with [the guide for AI agents](command.md#work-with-an-ai-agent). `files` lists the files that it wrote or changed. `unlinked` lists each `AGENTS.md` or `CLAUDE.md` that does not name the guide. `not_utf8` lists each one that is not UTF-8 text. `kept` lists a `cmore-cheatsheet.md` of your own, which pycmore did not replace. `error` is `null`, or says why pycmore could not write the guide or the cheat sheet. The command still exits with 0 then. With `--no-agents`, `agents` is `null`.
 
 `status --json` lists in `found` each C-more that pycmore found, with its window handle and pid. `hidden` lists the pid of each C-more without a main window. `silent` lists the pid of each C-more that does not answer. When `status` fails, `error.details` lists them.
 

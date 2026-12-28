@@ -1,6 +1,6 @@
 # Screens from Python
 
-Write the screens of a panel as Python code, look at a preview, and import them into your C-more project. The [cheat sheet](cheatsheet.md) has every object, the limits and what costs time on one page.
+Write the screens of a panel as Python code, look at a preview, and import them into your C-more project. The [cheat sheet](cheatsheet.md) has the panels, every object and what costs time on one page.
 
 **This is early work.** The module `pycmore.screens` can change in any release. One project of test screens has run on a CM5-T4W. Nobody has run one on another panel.
 

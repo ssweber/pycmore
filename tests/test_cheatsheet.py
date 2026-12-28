@@ -1,24 +1,26 @@
-"""Check each sentence, table and call of the cheat sheet, `src/pycmore/cmore-cheatsheet.md`.
+"""Check `src/pycmore/cmore-cheatsheet.md`, the cheat sheet for screens.
 
-A test names the sentences that it checks with `checks`, by a part of the sentence. `RECORDED` names
-the evidence for the other facts: a test in another file, often one that runs C-more, or a sentence of
-the notes in `docs/research/`. `ADVICE` has the sentences that state no fact about pycmore or C-more.
-`test_each_sentence_has_a_check` fails for a sentence that is in none of the three, and for a part that is
-not in the sheet. So if you change a sentence, look at its check too.
+`PROOF` has each sentence of the sheet, word for word, with what proves it. So every edit of a sentence fails
+until somebody has looked at the proof. For a proof in another file, the test checks only that its words are
+still there. Many of these are tests that run C-more, or notes about a run.
 
-`test_docs.py` runs the examples.
+The other tests run each call of the table of objects, and compare the panels, the roles and the names with the
+code. `test_docs.py` runs the examples.
+
+Nothing checks the column "What it is for", the headings and the comments in the examples. Read them yourself
+when you change them or review a change.
 """
 
 from __future__ import annotations
 
 import ast
+import decimal
 import inspect
 import re
 import sys
 import typing
 import warnings
 from collections.abc import Callable
-from dataclasses import fields
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -28,17 +30,18 @@ import pytest
 import pycmore
 from pycmore import _agents, screens
 from pycmore.cli import _parser
-from pycmore.ea9 import _micro, _micro_alarms, _micro_messages
-from pycmore.ea9._fonts import EA9_FONTS, MICRO_FONTS
+from pycmore.ea9 import _micro_alarms
+from pycmore.ea9._fonts import MICRO_FONTS
 from pycmore.ea9._images import PictureFile, png_of
 from pycmore.ea9._object import StyledObject
-from pycmore.ea9._schema import LAST_SCREEN, ActionName, FrameName
-from pycmore.ea9.kinds import FUNCTIONS, trends
+from pycmore.ea9._palette import PALETTE
+from pycmore.ea9._schema import ActionName, FrameName
+from pycmore.ea9.kinds import FUNCTIONS
 from pycmore.ea9.micro import _micro_problems
 from pycmore.ea9.svg import to_svg
-from pycmore.ea9.themes import BUTTONS, STATES
+from pycmore.ea9.themes import BUTTONS, MEANINGS, STATES
 from pycmore.screens import PLANT_LIGHT, LayoutError, PanelSize, Theme
-from pycmore.tags import MAX_STRING_CHARS, MAX_TAG_NAME, Device, DeviceKind, Tag, TagDataType
+from pycmore.tags import Device, DeviceKind, Tag, TagDataType
 
 ROOT = Path(__file__).resolve().parents[1]
 SHEET = ROOT / "src" / "pycmore" / _agents.CHEATSHEET_FILE
@@ -58,140 +61,276 @@ LEFT_OUT = set(
     "check_languages read_ea9 read_micro write_script".split()
 )
 
-# The evidence for a fact that no test here can show. Most of these are about what C-more does.
-MICRO_NOTES = "docs/research/micro-screens.md"
-IMPORT_NOTES = "docs/research/screen-import-tags.md"
-RECORDED = {
-    "The file then has the PLCs of your project": (
-        "tests/test_ea9_devices.py",
-        "def test_the_plcs_of_a_project_keep_their_numbers",
-    ),
-    "It makes `pump.cmpv`": (
-        "tests/test_cli_convert.py",
-        "def test_it_writes_the_result_next_to_the_source",
-    ),
-    "`add-screens` and `push` bring the messages": (
-        "tests/test_cli_add_screens_programs.py",
-        "def test_a_message_that_the_project_lacks_goes_into_messages_json",
-    ),
-    "Its `limits=` and `zones=` are what the operator reads": (
-        "tests/test_simulator_live.py",
-        "def test_the_zones_of_a_gauge_with_decimals_are_what_the_operator_sees",
-    ),
-    "an import does not scale the screens": (IMPORT_NOTES, "did not scale the objects"),
-    "The import adds every one to your project": (
-        "tests/test_ea9_import_live.py",
-        "def test_an_import_into_an_ea9_project",
-    ),
-    "for a window that is open while the bit is on": (
-        "tests/test_simulator_live.py",
-        "def test_a_screen_button_in_a_window_changes_the_panel",
-    ),
-    "the bit is on only during the press": (
-        "tests/test_simulator_live.py",
-        "def test_the_action_of_a_button_changes_its_tag",
-    ),
-    "`press_delay=2` asks for a press of 2 seconds": (
-        "tests/test_simulator_live.py",
-        "def test_a_press_that_is_shorter_than_press_delay_does_nothing",
-    ),
-    "They add the tags that your project lacks": (
-        "tests/test_cli_add_screens_live.py",
-        "def test_an_import_does_what_add_screens_said",
-    ),
-    "the `.mgp` file is the whole project": (
-        "tests/test_micro_project_live.py",
-        "def test_ea1_pgm_keeps_every_setting_and_tag",
-    ),
-    "The new screen gets another number": (
-        IMPORT_NOTES,
-        "Both programs gave the screens 1 and 2 of the file the free numbers 3 and 4.",
-    ),
-    "your buttons then open the old screen": (
-        IMPORT_NOTES,
-        "A button to screen 2 still went to screen 2, the old one.",
-    ),
-    "An import only adds screens": (
-        "tests/test_ea9_import_live.py",
-        "def test_an_import_into_a_c_more_9_03_project_changes_the_buttons",
-    ),
-    "Never tick it in C-more Micro": (
-        MICRO_NOTES,
-        "the messages 1, 2 and 3 of the import became 10, 11 and 12",
-    ),
-    "your message gets another one without a warning": (MICRO_NOTES, "EA1-PGM gave no warning."),
-    "An import leaves them behind": (
-        "tests/test_micro_project_live.py",
-        "def test_an_import_leaves_the_alarms_behind",
-    ),
-    "An import into C-more 9.03 keeps an old table with the same name": (
-        "docs/research/ea9-architecture.md",
-        "sheet with that name, C-more keeps it, shows no message",
-    ),
-    "While a `popup` is open, no button below it works": (
-        "tests/test_simulator_live.py",
-        "def test_a_modal_window_blocks_the_screen_and_takes_the_keypad",
-    ),
-    "`text_display` is then empty": (
-        "tests/test_simulator_live.py",
-        "def test_a_text_display_shows_the_text_of_a_bit_and_of_a_number",
-    ),
-    "is empty if it is too low": (
-        "tests/test_simulator_micro_labels_live.py",
-        "def test_a_lookup_shows_only_the_lines_that_have_room",
-    ),
-    "shows MOVING if both switches are off, and also if both are on": (
-        "tests/test_simulator_live.py",
-        "def test_a_valve_shows_each_state_of_its_two_switches",
-    ),
-    "can take more room on a C-more Micro than its lines need": (
-        "tests/test_simulator_micro_labels_live.py",
-        "def test_a_label_of_several_lines_takes_the_height_that_pycmore_calculates",
-    ),
-    "is empty each time that its screen opens": (
-        "tests/test_simulator_micro_trends_live.py",
-        "def test_the_graph_of_a_micro_starts_again_when_its_screen_opens",
-    ),
-}
-ADVICE = [
-    "The screens of a CM5, an EA9 panel or a C-more Micro",
-    "[examples to copy]",
-    "The short examples below leave it out",
-    "Without a project, leave it out",
-    "Pass only the tags that the screens need",
-    'For "and" and "or", let the PLC calculate a bit',
-    "Many PLCs store 50.5 as 505",
-    "Save the project",
-    "choose File > Import > Project Data",
-    "Tick Screen Data and Tag Name Database, and nothing else",
-    "Select all screens and press OK",
-    "first make a project for your panel type",
-    "Use free numbers",
-    "Type them under Setup > Alarm Control Setup",
-    "Set them in C-more after each import",
-    "If a button and the PLC program both write `Y1`",
-    "Let the button write a bit such as `C1`",
-    "Give each number that the PLC can write a text",
-    "is no emergency stop",
-    "Test each screen on the panel",
-]
-CHECKED: list[str] = []
+# Below each sentence of the sheet are its proofs: a test of this file, or another file and words in it.
+# `ADVICE` is only for a sentence that states no fact about pycmore or C-more.
+PROOF = """
+Screens for a CM5, an EA9 panel or a C-more Micro in Python.
+    ADVICE
+More: [the guide](https://pyrung.com/pycmore/guides/screens/) and [examples to copy](https://pyrung.com/pycmore/guides/examples/).
+    ADVICE
+`python -m pydoc pycmore.screens.button` prints the help of `button`.
+    tests/test_screens.py: def test_every_name_has_a_docstring_without_private_modules
+`Device`, `Tag` and `read_tags_csv` are in `pycmore`.
+    test_the_sheet_names_every_public_name
+All other names of pycmore on this page are in `pycmore.screens`.
+    test_the_sheet_names_every_public_name
+Always pass `tags=`, so that pycmore finds a wrong name.
+    test_a_wrong_name
+`workspace=` is the folder of `pycmore pull plant`.
+    test_the_commands_exist
+    tests/test_ea9_devices.py: def test_a_bit_of_an_unknown_plc_goes_from_the_workspace_to_the_file
+The file then has the PLCs of your project.
+    tests/test_ea9_devices.py: def test_the_plcs_of_a_project_keep_their_numbers
+Without a project, leave it out.
+    test_the_writers_accept_every_call
+`preview/index.html` has all screens and warnings.
+    test_the_page_of_the_preview
+A red dashed outline marks a text that does not fit.
+    test_the_page_of_the_preview
+A `LayoutWarning` says what helps, and pycmore still writes the file.
+    test_a_writer_replaces_a_file_also_after_a_warning
+A `LayoutError` ends the script.
+    test_a_writer_replaces_a_file_also_after_a_warning
+`write_ea9` and `write_micro` need Windows.
+    test_the_writers_need_windows
+They replace a file without asking.
+    test_a_writer_replaces_a_file_also_after_a_warning
+
+Pass the panel of your project, because an import does not scale the screens.
+    docs/research/screen-import-tags.md: did not scale the objects
+    docs/research/screen-import-tags.md: a screen for 480 x 272 pixels into a project for 272 x 480 without a message
+For portrait, write `PANEL_4IN.portrait`.
+    test_the_panels
+Below the title bar, a 7 inch panel has room for 4 rows of 4 buttons, and a 4 inch panel for 3 rows of 4.
+    test_the_room_for_buttons
+An object to press should have at least 60 x 60 pixels, or 40 x 40 on a panel of 320 x 240.
+    test_the_size_to_touch
+On a C-more Micro, a screen can have 64 objects plus 255 texts and shapes.
+    test_the_most_objects_on_a_screen_of_a_micro
+
+`Device` makes a `"click"`, `"click serial"`, `"productivity"`, `"productivity serial"` or `"do-more"` (also for a BRX).
+    test_the_devices
+For any other PLC, use `read_tags_csv`.
+    tests/test_ea9_devices.py: def test_a_bit_of_an_unknown_plc_goes_from_the_workspace_to_the_file
+The second argument is the name of the PLC in C-more.
+    test_the_devices
+    tests/test_ea9_devices.py: def test_a_wrong_device_gets_the_line_to_write
+Without it, the name is `DEV001`.
+    test_the_devices
+The types are `Discrete`, `Signed_int_16`, `Signed_int_32`, `Unsigned_int_16`, `Unsigned_int_32`, `BCD_int_16`, `BCD_int_32`, `Floating_PT_32` and `Ascii_String`.
+    test_the_data_types
+Pass only the tags that the screens need.
+    ADVICE
+The import adds every one to your project.
+    docs/research/screen-import-tags.md: **Tags that no object uses** are imported too.
+
+`screen`, `column` and `group` place their objects from top to bottom.
+    test_the_blocks_that_place_from_top_to_bottom
+Without `width=` and `height=`, an object has the standard size for the panel.
+    tests/test_ea9_layout.py: def test_an_object_has_its_standard_size_until_it_grows
+A `bar` with `look="up"` is then 320 pixels high, a `trend` 240 and a `gauge` 200.
+    test_the_standard_heights
+On a 4 inch panel, they have 172, 196 and 128.
+    test_the_standard_heights
+`grow=1` fills the space that is left, and `grow=2` gets twice as much.
+    tests/test_ea9_layout.py: def test_grow_divides_and_fills
+`horizontal="stretch"` fills only the width, and `vertical="stretch"` only the height.
+    tests/test_ea9_sizes.py: def test_stretch_in_a_grid
+`to=`, `back=` and `next=` accept the title or the number of a screen.
+    test_a_screen_has_a_title_and_a_number
+`popup(201, "Pump 1", tag="Show_Pump1")` is a block like `screen`, for a window that is open while the bit is on.
+    test_the_popup
+    tests/test_simulator_live.py: def test_a_screen_button_in_a_window_changes_the_panel
+It has a Close button.
+    test_the_popup
+A `screen_button` to its title turns the bit on.
+    tests/test_ea9_popup_windows.py: def test_a_screen_button_to_a_popup_turns_its_bit_on
+If only the PLC does that, pass the screen as `over=`.
+    test_the_popup
+A C-more Micro has no `popup`.
+    test_the_popup
+
+The first argument is the label above the object, or the text on a button.
+    test_the_first_argument
+`""` is no label.
+    test_the_first_argument
+Every call works on a CM5 and an EA9 panel.
+    test_each_call_works_where_the_table_says
+Each also accepts `width=`, `height=`, `grow=`, `at=`, `visible=`, `style=`, `name=` and `settings=`, but a `line` has only a length.
+    test_every_object_accepts_the_common_arguments
+`settings=` is for [the options that have no argument of their own](https://pyrung.com/pycmore/reference/api/screen-settings/), as in `lamp("Fault", tag="Fault", settings={"on.text_blink": True})`.
+    test_the_settings
+
+The first five are for `lamp`, `text`, `box`, `circle`, `line`, `roles=` and `zones=`.
+    test_the_roles
+A `button` accepts all nine.
+    test_the_roles
+A `lamp` has the color while its bit is on.
+    test_when_a_role_shows
+A `button` always has it.
+    test_when_a_role_shows
+With `lamp=`, it has the color of `secondary` while that bit is off, except a `stop`.
+    test_when_a_role_shows
+
+`action=` is `"momentary_on"`, `"momentary_off"`, `"toggle"`, `"set_on"` or `"set_off"`.
+    test_the_actions
+**The default is `"momentary_on"`: the bit is on only during the press.**
+    test_the_actions
+    tests/test_simulator_live.py: def test_a_press_that_is_shorter_than_press_delay_does_nothing
+With `"toggle"`, pass `on=` too.
+    test_the_actions
+`button("Start", tag="P1_Start", lamp="P1_Run", on="Running")` writes one bit and shows another.
+    test_the_actions
+`press_delay=2` asks for a press of 2 seconds.
+    tests/test_simulator_live.py: def test_a_press_that_is_shorter_than_press_delay_does_nothing
+
+`visible=` accepts a bit, or one comparison of a tag with a number.
+    test_visible
+For "and" and "or", let the PLC calculate a bit.
+    ADVICE
+
+Many PLCs store 50.5 as 505.
+    ADVICE
+With `decimals=1`, an object shows it as 50.5.
+    test_decimals
+Its `limits=` and `zones=` are what the operator reads.
+    test_decimals
+    tests/test_simulator_live.py: def test_the_zones_of_a_gauge_with_decimals_are_what_the_operator_sees
+**`when`, `trend`, `up_down`, `recipe_button`, `recipe_table_button` and `save_preview(values=)` use the number in the tag: 505.** Or pass what the operator reads: `decimal.Decimal("50.5")`.
+    test_the_number_in_the_tag
+
+The themes are `PLANT_LIGHT`, `PLANT_LIGHT_PLAIN_BUTTONS`, `PLANT_DARK` and `CLASSIC`.
+    test_the_themes_and_the_font_argument
+`font=` is for an object with a text, or for a block such as `panel` or `row`.
+    test_the_themes_and_the_font_argument
+`Colors` uses the numbers 0 to 127 of [this table](https://pyrung.com/pycmore/reference/api/screen-settings/#colors).
+    test_the_colors
+    docs/gen_reference.py: Return the colors 0 to 127 as an HTML table
+A C-more Micro has only Arial and the KOYO and DSEG fonts.
+    test_the_fonts_of_a_micro
+The frames `simple`, `raised` and `double` are for every panel.
+    test_the_frames
+
+A `MicroAlarm` accepts only a `Discrete`, `Unsigned_int_16` or `BCD_int_16` tag, so no `DS` of a CLICK.
+    test_messages_and_alarms
+    tests/test_micro_alarms.py: def test_only_the_types_that_ea1_pgm_offers_are_accepted
+A CM5 or an EA9 panel shows the messages and the alarms of your project.
+    docs/research/ea9-architecture.md: A message object and an alarm list then show those.
+`write_ea9` writes none.
+    test_messages_and_alarms
+
+Open a copy of the project file, because C-more can save by itself.
+    docs/limits.md: it seemed to save one open project by itself, twice
+    docs/limits.md: **Auto Save of EA9 can write the change into your `.eap9` file before that, with no question.**
+Run `pycmore add-screens pump.eap9 plant` and `pycmore push plant`.
+    test_the_commands_exist
+They add the tags that your project lacks.
+    tests/test_cli_add_screens_live.py: def test_an_import_does_what_add_screens_said
+Save the project.
+    docs/limits.md: pycmore never saves your project.
+Only for a CM5, run `pycmore convert-screens pump.eap9`.
+    test_the_commands_exist
+    docs/research/ea9-architecture.md: C-more refuses an `.eap9` there
+    docs/research/ea9-architecture.md: The EA9 editor 6.80 imports our `.eap9` file without a conversion.
+It makes `pump.cmpv`.
+    tests/test_cli_convert.py: def test_it_writes_the_result_next_to_the_source
+In C-more, choose File > Import > Project Data and open the file.
+    docs/research/screen-import-tags.md: The import was File > Import > Project Data
+    docs/research/micro-screens.md: EA1-PGM 4.51 imported messages with File > Import > Project Data
+Tick Screen Data and Tag Name Database, and nothing else.
+    docs/research/ea9-architecture.md: if only Screen Data and Tag Name Database are ticked
+    docs/research/micro-screens.md: Without the tick, the project kept its own messages and got none.
+Without the second tick, new tags get no address.
+    docs/research/ea9-architecture.md: | Not ticked | None | C-more adds an internal tag with no address |
+Select all screens and press OK.
+    devtools/import_screens.py: OK stays disabled after the script selected the screens.
+To start the panel with a new screen such as 101, set the Start Screen Number under Setup > Panel Manager, in C-more 9.03 under Home > Panel Manager.
+    docs/research/micro-screens.md: The panel starts with the screen of the Start Screen Number
+    docs/research/micro-screens.md: The menu items are from the menus in the three EXE files, and Home > Panel Manager from a picture of C-more 9.03.
+    docs/guides/screens.md: It is under Home in C-more 9.03 and under Setup in the other two programs.
+For a new C-more Micro panel, the `.mgp` file is the whole project.
+    tests/test_micro_project_live.py: def test_ea1_pgm_keeps_every_setting_and_tag
+Its Start Screen Number is 1, so give your first screen the number 1.
+    docs/research/micro-screens.md: The Panel Manager showed the Start Screen Number 1 for a file of `write_micro` that had only the screens 101 and 102.
+For a new CM5 or EA9 panel, first make a project for your panel type in C-more.
+    docs/guides/screens.md: is only for an import, because it is always a project for a 7 inch panel
+It has an empty screen 1, so do step 5.
+    docs/guides/screens.md: A new project has an empty screen 1 already.
+
+**A screen number that is taken.** The new screen gets another number.
+    docs/research/screen-import-tags.md: Both programs gave the screens 1 and 2 of the file the free numbers 3 and 4.
+    docs/research/ea9-architecture.md: C-more gives an imported screen another number if its number is taken.
+In the EA9 editor and in C-more Micro, your buttons then open the old screen.
+    docs/research/screen-import-tags.md: A button to screen 2 still went to screen 2, the old one.
+Use free numbers, such as 101.
+    ADVICE
+An import only adds screens, so first delete those of the last import.
+    tests/test_ea9_import_live.py: def test_an_import_into_a_c_more_9_03_project_changes_the_buttons
+    docs/research/micro-screens.md: After that, EA1-PGM imported the same file again, deleted the renamed screens
+**Message Database.** Never tick it in C-more Micro.
+    docs/research/micro-screens.md: the messages 1, 2 and 3 of the import became 10, 11 and 12
+If a number is taken, your message gets another one without a warning.
+    docs/research/micro-screens.md: EA1-PGM gave no warning.
+`add-screens` and `push` bring the messages.
+    tests/test_cli_add_screens_programs.py: def test_a_message_that_the_project_lacks_goes_into_messages_json
+**Alarms of a C-more Micro.** An import leaves them behind.
+    tests/test_micro_project_live.py: def test_an_import_leaves_the_alarms_behind
+Type them under Setup > Alarm Control Setup.
+    docs/research/micro-screens.md: The project has 16 alarms, which Setup > Alarm Control Setup shows.
+**Recipe tables.** An import into C-more 9.03 keeps an old table with the same name.
+    docs/research/ea9-architecture.md: sheet with that name, C-more keeps it, shows no message
+**Passwords.** pycmore writes none.
+    test_a_password
+Set them in C-more after each import.
+    test_a_password
+**Stop.** pycmore knows a Stop only by `role="stop"`.
+    test_a_covered_stop
+Then it warns if something can cover it.
+    test_a_covered_stop
+No button below an open `popup` works without `modal=False`, so put a Stop into the window.
+    tests/test_simulator_live.py: def test_a_modal_window_blocks_the_screen_and_takes_the_keypad
+    tests/test_simulator_live.py: def test_a_touch_on_an_empty_part_of_a_modeless_window_presses_nothing
+**Outputs.** If a button and the PLC program both write `Y1`, the press has no lasting effect.
+    docs/guides/screens.md: If the PLC program writes it too, the press has no effect or only a short one.
+Let the button write a bit such as `C1`.
+    docs/guides/screens.md: give each button a bit of its own, such as C1
+**A number without a text.** `text_display` is then empty.
+    test_a_number_without_a_text
+    tests/test_simulator_live.py: def test_a_text_display_shows_the_text_of_a_bit_and_of_a_number
+Give each number that the PLC can write a text, also 0.
+    ADVICE
+**A `valve`** shows MOVING if both switches are off, and also if both are on.
+    tests/test_simulator_live.py: def test_a_valve_shows_each_state_of_its_two_switches
+**A label with two lines** can take more room on a C-more Micro than its lines need.
+    tests/test_simulator_micro_labels_live.py: def test_a_label_of_several_lines_takes_the_height_that_pycmore_calculates
+**A `trend` on a C-more Micro** is empty each time that its screen opens.
+    tests/test_simulator_micro_trends_live.py: def test_the_graph_of_a_micro_starts_again_when_its_screen_opens
+**A button on a screen is no emergency stop.** Test each screen on the panel.
+    ADVICE
+"""
 
 
-def checks(*parts: str) -> Callable[[Any], Any]:
-    """Say that the test below checks each sentence of the sheet that has one of *parts*."""
-    CHECKED.extend(parts)
-    return lambda test: test
+def proofs() -> dict[str, list[str]]:
+    """Return the proofs of each sentence in `PROOF`."""
+    found: dict[str, list[str]] = {}
+    for line in filter(None, PROOF.splitlines()):
+        if line.startswith("    "):
+            found[[*found][-1]].append(line.strip())
+        else:
+            found[line] = []
+    return found
 
 
 def sentences() -> list[str]:
-    """Return each sentence of the sheet that is not in a table, a heading or an example."""
+    """Return each sentence of the sheet that is not in a table, a heading or an example.
+
+    The bold words at the start of a point belong to its first sentence.
+    """
     found = []
     for line in PROSE.splitlines():
         if line and not line.startswith(("#", "|")):
-            line = re.sub(r"^- \*\*[^*]+\.\*\* ", "", line)  # The topic of the point.
             line = re.sub(r"^(- |\d\. )", "", line)
-            found += re.split(r"(?<=\.)(?:\*\*)? +(?=[A-Z*`])", line)
+            found += re.split(r"(?<=\.) +(?=[A-Z*`]|pycmore)", line)
     return found
 
 
@@ -210,6 +349,13 @@ def quoted(text: str) -> list[str]:
 def sentence(part: str) -> str:
     (found,) = [each for each in sentences() if part in each]
     return found
+
+
+def same(sheet: object, code: object, what: str) -> None:
+    """Check that the sheet says *sheet* where pycmore has *code*."""
+    assert sheet == code, (
+        f"Correct {what} in {SHEET.name}, or in the code. The sheet has {sheet}, and pycmore has {code}."
+    )
 
 
 def built(
@@ -253,62 +399,67 @@ def pictures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 # ---------------------------------------------------------------- the whole sheet
 
 
-def test_each_sentence_has_a_check() -> None:
-    known = [*CHECKED, *RECORDED, *ADVICE]
-    found = sentences()
-    assert [each for each in found if not any(part in each for part in known)] == []
-    assert [part for part in known if not any(part in each for each in found)] == []
+def test_each_sentence_has_its_proof() -> None:
+    there, known = sentences(), proofs()
+    lines = [f"In the sheet, but not in PROOF: {each}" for each in there if each not in known]
+    for each, proof in known.items():
+        if each not in there:
+            lines.append(f"In PROOF, but not in the sheet: {each} Its proof: {'; '.join(proof)}")
+    lines.append(
+        "Look at the proof of each sentence that you changed. If it still shows what the sentence says, copy the "
+        "sentence into PROOF. Otherwise name a proof that shows it, or correct the sentence."
+    )
+    assert len(lines) == 1, "\n".join(lines)
 
 
-@pytest.mark.parametrize("part", RECORDED)
-def test_the_evidence_exists(part: str) -> None:
-    file, words = RECORDED[part]
-    text = (ROOT / file).read_text(encoding="utf-8")
-    assert " ".join(words.split()) in " ".join(text.split())
+@pytest.mark.parametrize("sentence", proofs())
+def test_the_proof_exists(sentence: str) -> None:
+    found = proofs()[sentence]
+    assert found, f"Name what proves this sentence in PROOF, or write ADVICE: {sentence}"
+    for proof in found:
+        file, _, words = proof.partition(": ")
+        if words:
+            text = (ROOT / file).read_text(encoding="utf-8")
+            there = " ".join(words.split()) in " ".join(text.split())
+        else:
+            there = proof == "ADVICE" or proof.startswith("test_") and proof in globals()
+        assert there, (
+            f"There is no {proof!r} any more. It was the proof of this sentence of {SHEET.name}: {sentence} "
+            "Name another proof in PROOF, or correct the sentence."
+        )
 
 
 def test_the_sheet_is_short() -> None:
-    assert len([word for word in TEXT.split() if re.search(r"\w", word)]) <= MAX_WORDS
+    count = len([word for word in TEXT.split() if re.search(r"\w", word)])
+    assert count < MAX_WORDS, f"{SHEET.name} has {count} words. Cut it below {MAX_WORDS}."
 
 
-@checks("`Device`, `Tag` and `read_tags_csv` are in `pycmore`")
 def test_the_sheet_names_every_public_name() -> None:
-    used = set(re.findall(r"\w+", TEXT))
-    assert set(screens.__all__) - used == LEFT_OUT
+    used = set(re.findall(r"\w+", " ".join([*CODE, *quoted(PROSE)])))
+    missing = set(screens.__all__) - used
+    assert missing == LEFT_OUT, (
+        f"Add these names to {SHEET.name} or to LEFT_OUT: {sorted(missing - LEFT_OUT)}. "
+        f"Remove these from LEFT_OUT: {sorted(LEFT_OUT - missing)}."
+    )
     code = "\n".join([*CODE, *(call for row in objects() for call in quoted(row[0]))])
     names = {node.id for node in ast.walk(ast.parse(code)) if isinstance(node, ast.Name)}
     other = {name for name in names if name in pycmore.__all__ and name not in screens.__all__}
-    assert other == {"Device", "Tag", "read_tags_csv"}
+    same({"Device", "Tag", "read_tags_csv"}, other, "the names to import from pycmore")
 
 
-@checks("prints the help of `button`")
-def test_the_help_exists() -> None:
-    assert "pydoc pycmore.screens.button" in TEXT and inspect.getdoc(screens.button)
-
-
-@checks(
-    "`workspace=` is the folder of `pycmore pull plant`",
-    "Run `pycmore add-screens pump.eap9 plant` and `pycmore push plant`",
-    "run `pycmore convert-screens pump.eap9`",
-)
 def test_the_commands_exist() -> None:
     found = [each.split()[1:] for each in quoted(PROSE) if each.startswith("pycmore ")]
     assert len(found) == 4
-    known = {_parser().parse_args(argv).command for argv in found}
-    assert known == {"pull", "add-screens", "push", "convert-screens"}
+    for argv in found:
+        _parser().parse_args(argv)  # It exits if there is no such command.
 
 
-@checks(
-    "A `LayoutWarning` says what helps, and pycmore still writes the file",
-    "A `LayoutError` ends",
-    "They replace a file without asking",
-)
 @pytest.mark.parametrize("micro", [False, True], ids=["write_ea9", "write_micro"])
 def test_a_writer_replaces_a_file_also_after_a_warning(micro: bool) -> None:
     writer = screens.write_micro if micro else screens.write_ea9
     size, file = (MICRO, Path("mine.mgp")) if micro else (CM5, Path("mine.eap9"))
     hmi, said = built("text('Temperature', width=20, height=20)", size)
-    assert len(said) == 1
+    assert len(said) == 1 and "Make it" in said[0]
     file.write_bytes(b"mine")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -318,7 +469,6 @@ def test_a_writer_replaces_a_file_also_after_a_warning(micro: bool) -> None:
         built("lamp('A', tag='A', role='primary')", size)
 
 
-@checks("`write_ea9` and `write_micro` need Windows")
 def test_the_writers_need_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
     tags = [Tag("A", "Discrete")]
@@ -331,7 +481,6 @@ def test_the_writers_need_windows(monkeypatch: pytest.MonkeyPatch) -> None:
             writer(file, hmi)
 
 
-@checks("Always pass `tags=`, so that pycmore finds a wrong name")
 def test_a_wrong_name() -> None:
     call = "button('A', tag='Strat')"
     assert accepts(call, CM5) and not accepts(call, CM5, tags=[Tag("Start", "Discrete")])
@@ -340,7 +489,6 @@ def test_a_wrong_name() -> None:
 # ---------------------------------------------------------------- panels
 
 
-@checks("For portrait, write `PANEL_4IN.portrait`")
 def test_the_panels() -> None:
     writers = {
         "CM5: `write_ea9`": "",
@@ -357,12 +505,12 @@ def test_the_panels() -> None:
                 family = re.match(r"PANEL_(EA\d_)?", name)
                 assert family and (family[1] or "") == writers[first]
                 assert SIZES[name].micro == ("write_micro" in first)
-    assert found == {name: (size.width, size.height) for name, size in SIZES.items()}
+    sizes = {name: (size.width, size.height) for name, size in SIZES.items()}
+    same(found, sizes, "the table of the panels")
     portrait = screens.PANEL_4IN.portrait
     assert (portrait.width, portrait.height) == (272, 480)
 
 
-@checks("a 7 inch panel has room for 4 rows of 4 buttons, and a 4 inch panel for 3 rows of 4")
 @pytest.mark.parametrize(
     ("name", "rows"),
     [("PANEL_7IN", 4), ("PANEL_EA9_7IN", 4), ("PANEL_4IN", 3), ("PANEL_EA3_4IN", 3)],
@@ -381,7 +529,6 @@ def test_the_room_for_buttons(name: str, rows: int) -> None:
     assert "needs" in warned(rows + 1, 4)[0] and "needs" in warned(rows, 5)[0]
 
 
-@checks("at least 60 x 60 pixels, or 40 x 40 on a panel of 320 x 240")
 def test_the_size_to_touch() -> None:
     assert {(size.touch, (size.width, size.height) == (320, 240)) for size in SIZES.values()} == {
         (60, False),
@@ -389,18 +536,35 @@ def test_the_size_to_touch() -> None:
     }
 
 
+def test_the_most_objects_on_a_screen_of_a_micro() -> None:
+    """The parts of the title bar count too, so the screen has none."""
+
+    def problems(count: int, add: Callable[..., None]) -> list[str]:
+        with screens.panel(MICRO) as hmi, screens.screen(1, "Test", title_bar=False):
+            for n in range(count):
+                add(n, at=(n % 30 * 16, n // 30 * 16, 16, 16))
+        return [*_micro_problems(hmi.screens, fitted=True)]
+
+    def button(n: int, **options: Any) -> None:
+        screens.button("", tag=f"T{n}", **options)
+
+    def text(n: int, **options: Any) -> None:
+        screens.text("A", **options)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for add, most in ((button, 64), (text, 255)):
+            assert problems(most, add) == []
+            (problem,) = problems(most + 1, add)
+            assert f"The most in C-more Micro is {most}." in problem
+
+
 # ---------------------------------------------------------------- tags
 
 
-@checks(
-    "`Device` makes a",
-    "For any other PLC, use `read_tags_csv`",
-    "The second argument is the name of the PLC",
-    "the name is `DEV001`",
-)
 def test_the_devices() -> None:
     kinds = re.findall(r'`"([^"]+)"`', sentence("`Device` makes a"))
-    assert kinds == [*typing.get_args(DeviceKind)]
+    same(kinds, [*typing.get_args(DeviceKind)], "the kinds of `Device`")
     parameters = [*inspect.signature(Device).parameters.values()]
     assert (parameters[1].name, parameters[1].default) == ("name", "DEV001")
     # "also for a BRX"
@@ -408,42 +572,32 @@ def test_the_devices() -> None:
         Device("brx")  # ty: ignore[invalid-argument-type]
 
 
-@checks("The types are")
 def test_the_data_types() -> None:
-    assert set(quoted(sentence("The types are"))) == {each.value for each in TagDataType}
+    types = {each.value for each in TagDataType}
+    same(set(quoted(sentence("The types are"))), types, "the types of a tag")
 
 
 # ---------------------------------------------------------------- places
 
 
-@checks(
-    "place their objects from top to bottom",
-    "an object has the standard size for the panel",
-    "`grow=1` fills the space that is left, and `grow=2` gets twice as much",
-    "fills only the width",
-)
-def test_the_places() -> None:
-    for block in ("column()", 'group("G")'):
-        a, b = (
-            built(f"with {block}:\n  button('A', tag='A')\n  button('B', tag='B')")[0]
-            .screens[0]
-            .objects[-2:]
-        )
-        assert a.rect.bottom <= b.rect.y and a.rect.x == b.rect.x
-    hmi = built("button('A', tag='A', grow=1); button('B', tag='B', grow=2)")[0]
-    a, b = hmi.screens[0].objects[-2:]
-    assert a.rect.bottom <= b.rect.y
-    assert abs(b.rect.height - 2 * a.rect.height) <= 2 and a.rect.height > 80
-    plain = last("button('A', tag='A')").rect
-    wide = last("button('A', tag='A', horizontal='stretch')").rect
-    assert wide.width > plain.width and wide.height == plain.height
-    high = last("with row(grow=1): button('A', tag='A', vertical='stretch')").rect
-    assert high.height > plain.height and high.width == plain.width
-    small = last("button('A', tag='A')", screens.PANEL_4IN).rect
-    assert small.width < plain.width
+def test_the_blocks_that_place_from_top_to_bottom() -> None:
+    for block in ("if True", "with column()", "with group('G')"):  # The first one is the screen.
+        code = f"{block}:\n  button('A', tag='A')\n  button('B', tag='B')"
+        a, b = built(code)[0].screens[0].objects[-2:]
+        assert a.rect.x == b.rect.x and a.rect.bottom <= b.rect.y, block
 
 
-@checks("`to=`, `back=` and `next=` accept the title or the number of a screen")
+def test_the_standard_heights() -> None:
+    objects = ("bar('A', tag='A', limits=(0, 9), look='up')", "trend('A', tag='A', limits=(0, 9))")
+    objects += ("gauge('A', tag='A', limits=(0, 9))",)
+    for name, size in SIZES.items():
+        found = [last(code, size).rect.height for code in objects]
+        if min(size.width, size.height) >= 480:
+            same([320, 240, 200], found, f"the standard heights on {name}")
+        elif name in ("PANEL_4IN", "PANEL_EA3_4IN"):
+            same([172, 196, 128], found, f"the standard heights on {name}")
+
+
 @pytest.mark.parametrize("size", [CM5, MICRO])
 def test_a_screen_has_a_title_and_a_number(size: PanelSize) -> None:
     def screens_of(target: int | str) -> tuple[Any, ...]:
@@ -457,27 +611,23 @@ def test_a_screen_has_a_title_and_a_number(size: PanelSize) -> None:
     assert screens_of(7) == screens_of("Pumps")
 
 
-@checks(
-    "is a block like `screen`",
-    "A `screen_button` to its title turns the bit on",
-    "A C-more Micro has no `popup`",
-)
-def test_a_popup() -> None:
+def test_the_popup() -> None:
     call = next(each for each in quoted(PROSE) if each.startswith("popup("))
 
-    def windows(size: PanelSize, button: str) -> tuple[Any, ...]:
+    def window(size: PanelSize, more: str = "") -> Any:
         with screens.panel(size) as hmi:
             with screens.screen(1, "Pumps"):
-                exec(button, dict(NAMES))
-            with eval(call, dict(NAMES)):
+                pass
+            with eval(f"{call[:-1]}{more})", dict(NAMES)):
                 screens.text("Speed")
-        return hmi.screens
+        return hmi.screens[1]
 
-    by_title = windows(CM5, 'screen_button("Pump 1", to="Pump 1")')[0].objects
-    by_bit = windows(CM5, 'button("Pump 1", tag="Show_Pump1", action="set_on")')[0].objects
-    assert "Show_Pump1" in repr(by_title) and by_title[-1] == by_bit[-1]
-    with pytest.raises(LayoutError, match="popup"):
-        windows(MICRO, 'text("Pumps")')
+    texts = [obj.on.text for obj in window(CM5, ", over='Pumps'").objects if hasattr(obj, "on")]
+    assert texts == ["Close"]
+    with pytest.raises(LayoutError, match="no button on a screen turns 'Show_Pump1' on"):
+        window(CM5)
+    with pytest.raises(LayoutError, match="Use a screen with back= instead"):
+        window(MICRO, ", over='Pumps'")
 
 
 # ---------------------------------------------------------------- the objects
@@ -497,14 +647,13 @@ def function_of(call: str) -> str:
     return call.partition("(")[0]
 
 
-@checks("Every call works on a CM5 and an EA9 panel")
 @pytest.mark.parametrize("row", objects(), ids=lambda row: row[0])
 def test_each_call_works_where_the_table_says(row: list[str]) -> None:
     cell, _, micro = row
     for call in calls(cell):
         for size in (CM5, EA9):
             assert built(call, size)[1] == []
-        assert accepts(call, MICRO) == (micro == "yes"), call
+        same(micro == "yes", accepts(call, MICRO), f'the column "C-more Micro" of {call}')
         if micro == "yes":
             assert built(call, MICRO)[1] == []
 
@@ -558,55 +707,62 @@ def test_the_writers_accept_every_call(micro: bool) -> None:
 
 
 def test_the_table_has_every_function() -> None:
-    assert {function_of(call) for row in objects() for call in calls(row[0])} == set(FUNCTIONS)
+    names = {function_of(call) for row in objects() for call in calls(row[0])}
+    same(names, set(FUNCTIONS), "the table of the objects")
 
 
-@checks('`""` is no label', "The first argument is the label above the object")
 def test_the_first_argument() -> None:
     assert last('lamp("Pump", tag="Run")').label.text == "Pump"
     assert not last('lamp("", tag="Run")').label.shown
     assert last('button("Jog", tag="Jog")').on.text == "Jog"
 
 
-@checks("Each also accepts", "A setting is [what has no argument]")
-def test_every_object_accepts_the_common_arguments() -> None:
+@pytest.mark.parametrize("size", [CM5, EA9, MICRO])
+def test_every_object_accepts_the_common_arguments(size: PanelSize) -> None:
     *words, line = quoted(sentence("Each also accepts"))
     assert line == "line"
     values = {
-        "width=": "300",
-        "height=": "300",
+        "width=": "230",
+        "height=": "210",
         "grow=": "1",
-        "at=": "(0, 0, 300, 300)",
+        "at=": "(0, 0, 230, 210)",
         "visible=": "'Show'",
         "style=": "Style()",
         "name=": "'X1'",
         "settings=": "{}",
     }
     assert words == [*values]
-    for row in objects():
-        for call in calls(row[0]):
+    for cell, _, micro in objects():
+        for call in calls(cell) if micro == "yes" or not size.micro else ():
             for word, value in values.items():
                 if call == "line()" and word in ("height=", "grow="):
-                    assert not accepts(f"line({word}{value})", CM5)
+                    assert not accepts(f"line({word}{value})", size)
                 elif word not in call:
+                    if size.micro and "states=" in call and call.startswith("text_display"):
+                        value = value.replace("'Show'", "when('Step', '!=', 2)")
                     # Every call has an argument before this one, except `alarm_list()` and `line()`.
                     code = f"{call[:-1]}{'' if call.endswith('()') else ', '}{word}{value})"
-                    assert accepts(code, CM5), code
-    button = next(each for each in quoted(PROSE) if 'settings={"sound"' in each)
-    assert last(button).sound is not None
+                    assert accepts(code, size), code
+
+
+def test_the_settings() -> None:
+    call = next(each for each in quoted(PROSE) if "settings={" in each)
+    for size in (CM5, EA9, MICRO):
+        assert last(call, size).on.text_blink
+    with pytest.raises(LayoutError, match="Use action= instead"):
+        built("button('A', tag='A', settings={'action': 'toggle'})")
 
 
 # ---------------------------------------------------------------- roles and buttons
 
 
-@checks(
-    "The first five are for `lamp`, `text`, `box`, `circle`, `line`, `roles=` and `zones=`",
-    "A `button` accepts all nine",
-)
 def test_the_roles() -> None:
-    rows = [role for row in table("| Role | Meaning |") for role in quoted(row[0])]
-    assert rows[:5] == [*STATES]
-    assert sorted(rows) == sorted(BUTTONS) and len(rows) == 9
+    meanings = {quoted(role)[0]: meaning for role, meaning in table("| Role | Meaning |")}
+    words = {role: text.removesuffix(", such as a pump") for role, text in MEANINGS.items()}
+    same(meanings, words, "the table of the roles")
+    rows = [*meanings]
+    same(rows[:5], [*STATES], "the first five roles")
+    assert set(rows) == set(BUTTONS) and len(rows) == 9
     for role in rows:
         assert accepts(f"button('A', tag='A', role='{role}')", CM5)
         for code in (
@@ -621,30 +777,26 @@ def test_the_roles() -> None:
             assert accepts(code, CM5) == (role in STATES), code
 
 
-@checks("A `lamp` has the color while its bit is on", "A `button` always has it, but with `lamp=`")
+@pytest.mark.parametrize("role", BUTTONS)
 @pytest.mark.parametrize("size", [CM5, MICRO])
-def test_when_a_role_shows(size: PanelSize) -> None:
-    color = PLANT_LIGHT.colors("danger").back
+def test_when_a_role_shows(size: PanelSize, role: str) -> None:
+    color, other = (PLANT_LIGHT.colors(each).back for each in (role, "secondary"))
 
-    def shown(code: str) -> tuple[bool, bool]:
-        obj = last(code, size)
-        return obj.off.back_color == color, obj.on.back_color == color
+    def shown(code: str) -> tuple[int, int]:
+        obj = last(code.format(role), size)
+        return obj.off.back_color, obj.on.back_color
 
-    assert shown("lamp('A', tag='A', role='danger')") == (False, True)
-    assert shown("button('A', tag='A', role='danger')") == (True, True)
-    assert shown("button('A', tag='A', role='danger', lamp='B')") == (False, True)
+    if role in STATES:
+        off, on = shown("lamp('A', tag='A', role='{}')")
+        assert off != color and on == color
+    assert shown("button('A', tag='A', role='{}')") == (color, color)
+    off = color if role == "stop" else other
+    assert shown("button('A', tag='A', role='{}', lamp='B', on='B')") == (off, color)
 
 
-@checks(
-    "`action=` is",
-    'The default is `"momentary_on"`',
-    'With `"toggle"`, pass `on=` too',
-    "writes one bit and shows another",
-    "A C-more Micro does not have it",
-)
 def test_the_actions() -> None:
     names = re.findall(r'`"(\w+)"`', sentence("`action=` is"))
-    assert sorted(names) == sorted(typing.get_args(ActionName))
+    same(sorted(names), sorted(typing.get_args(ActionName)), "the words for `action=`")
     default = last("button('A', tag='A')")
     assert default == last("button('A', tag='A', action='momentary_on')")
     toggle = last("button('A', tag='A', action='toggle')")
@@ -652,25 +804,15 @@ def test_the_actions() -> None:
     hmi, said = built("button('A', tag='A', action='toggle')")
     assert "looks the same while 'A' is on and off" in said[0]
     pair = next(each for each in quoted(PROSE) if "lamp=" in each and each.startswith("button("))
-    assert {"P1_Start", "P1_Run"} <= set(re.findall(r"\w+", repr(last(pair))))
-    delayed = "button('A', tag='A', press_delay=2)"
-    assert (accepts(delayed, CM5), accepts(delayed, MICRO)) == (True, False)
+    obj = last(pair)
+    assert (obj.tag, obj.lamp) == ("P1_Start", "P1_Run")
 
 
-@checks(
-    "`visible=` accepts a bit, or one comparison of a tag with a number",
-    "`when` refuses",
-    "a `text_display` with `states=` can compare only its own tag",
-)
 def test_visible() -> None:
-    tags = [Tag("Bit", "Discrete"), Tag("Real", "Floating_PT_32"), Tag("Word", "Signed_int_16")]
+    tags = [Tag("Bit", "Discrete"), Tag("Word", "Signed_int_16")]
     for size in (CM5, MICRO):
-        assert accepts("text('A', visible='Bit')", size, tags=tags)
-        assert accepts("text('A', visible=when('Word', '>', 1))", size, tags=tags)
-        assert not accepts("text('A', visible=when('Real', '>', 1))", size, tags=tags)
-        states = "text_display('A', tag='Word', states={{1: 'a'}}, visible=when('{}', '!=', 2))"
-        assert accepts(states.format("Word"), size)
-        assert accepts(states.format("Other"), size) == (size == CM5)
+        for condition in ("'Bit'", "when('Word', '>', 1)"):
+            assert accepts(f"text('A', visible={condition})", size, tags=tags)
 
 
 # ---------------------------------------------------------------- numbers
@@ -685,14 +827,12 @@ def picture_of(code: str, value: object) -> str:
     return first.read_text(encoding="utf-8")
 
 
-@checks("With `decimals=1`, an object shows it as 50.5")
 def test_decimals() -> None:
     assert "50.5<" in picture_of("numeric_display('A', tag='Level', decimals=1)", 505)
     entry = last("numeric_entry('A', tag='Level', decimals=1, limits=(0, 100))", tags=TANK)
     assert (entry.range.minimum, entry.range.maximum) == (0, 100)
 
 
-@checks("use the number in the tag: 505", 'Or pass what the operator reads: `Decimal("50.5")`')
 @pytest.mark.parametrize(
     "call",
     [
@@ -700,11 +840,14 @@ def test_decimals() -> None:
         "trend('A', tag='Level', limits=(0, {}))",
         "up_down('A', tag='Level', step={0}, limits=(0, {0}))",
         "recipe_button('A', values={{'Level': {}}})",
+        "recipe_table_button('A', sheet='A', recipes={{'B': {{'Level': {}}}}})",
     ],
 )
 def test_the_number_in_the_tag(call: str) -> None:
     named = quoted(sentence("use the number in the tag: 505"))
-    assert named == ["when", "trend", "up_down", "recipe_button", "save_preview(values=)"]
+    functions = ["when", "trend", "up_down", "recipe_button", "recipe_table_button"]
+    assert named[:-1] == [*functions, "save_preview(values=)"]
+    assert Decimal("50.5") == eval(named[-1], {"decimal": decimal})
     shown = "numeric_display('N', tag='Level', decimals=1);"
     raw = last(shown + call.format(505), tags=TANK)
     code = "from decimal import Decimal\n" + shown + call.format('Decimal("50.5")')
@@ -715,25 +858,25 @@ def test_the_number_in_the_tag(call: str) -> None:
 # ---------------------------------------------------------------- looks
 
 
-@checks("The themes are", "`font=` is for an object with a text, and for a block")
 def test_the_themes_and_the_font_argument() -> None:
     themes = {name for name, value in NAMES.items() if isinstance(value, Theme)}
-    assert set(quoted(sentence("The themes are"))) == themes
+    same(set(quoted(sentence("The themes are"))), themes, "the themes")
     for name in quoted(sentence("`font=` is for an object with a text"))[1:]:
         assert "font" in inspect.signature(NAMES[name]).parameters
     assert accepts("button('A', tag='A', font=Font('Arial', 20))", CM5)
 
 
-@checks(
-    "CM5 and EA9 panels have fonts such as", "A C-more Micro has Arial and the KOYO and DSEG fonts"
-)
-def test_the_fonts() -> None:
-    names = re.findall(r"Arial|Tahoma|Verdana", sentence("CM5 and EA9 panels have fonts"))
-    assert set(names) <= set(EA9_FONTS.text) and len(names) == 3
-    assert {re.sub(r"\d.*", "", name) for name in MICRO_FONTS.text} == {"Arial", "KOYO", "DSEG"}
+def test_the_colors() -> None:
+    assert len(PALETTE) == 128 and screens.Colors(0, 127)
+    with pytest.raises(ValueError, match="0 to 127"):
+        screens.Colors(0, 128)
 
 
-@checks("The frames `simple`, `raised` and `double` are for every panel")
+def test_the_fonts_of_a_micro() -> None:
+    names = set(re.findall(r"Arial|KOYO|DSEG", sentence("A C-more Micro has only")))
+    same(names, {re.sub(r"\d.*", "", name) for name in MICRO_FONTS.text}, "the fonts of a Micro")
+
+
 def test_the_frames() -> None:
     frames = quoted(sentence("The frames `simple`"))
     assert set(frames) <= set(typing.get_args(FrameName))
@@ -743,51 +886,17 @@ def test_the_frames() -> None:
                 assert built(call.format(f"style=Style(frame='{frame}')"), size)[1] == []
 
 
-# ---------------------------------------------------------------- limits and files
+# ---------------------------------------------------------------- messages and files
 
 
-def test_the_limits() -> None:
-    rows = {row[0]: row[1:] for row in table("| | CM5, EA9 | C-more Micro |")}
-    assert rows == {
-        "Screen number": [f"1 to {LAST_SCREEN}"] * 2,
-        "Screen title": ["can be empty", f"1 to {_micro.MAX_TITLE} characters"],
-        "Objects on a screen": [
-            "no limit in pycmore",
-            f"{_micro.MAX_DYNAMIC}, and {_micro.MAX_STATIC} texts and shapes",
-        ],
-        "Tag name": [f"{MAX_TAG_NAME} characters", f"{_micro.MAX_TAG_NAME}, in capitals"],
-        "Text in a tag": [f"{MAX_STRING_CHARS} characters", str(_micro.MAX_STRING)],
-        "Lines of a `trend`": [str(trends._MOST_LINES), str(trends._MICRO_LINES)],
-    }
-
-    def titled(title: str, size: PanelSize) -> bool:
-        try:
-            with screens.panel(size), screens.screen(1, title):
-                screens.text("A")
-        except LayoutError:
-            return False
-        return True
-
-    assert (titled("", CM5), titled("", MICRO)) == (True, False)
-    assert (titled("x" * 32, MICRO), titled("x" * 33, MICRO)) == (True, False)
-    many = "for n in range({}): button('', tag=f'T{{n}}', at=(n % 30 * 16, n // 30 * 16, 16, 16))"
-    assert accepts(many.format(300), CM5)
-    assert (accepts(many.format(64), MICRO), accepts(many.format(65), MICRO)) == (True, False)
-
-
-@checks("A CM5 or an EA9 panel shows the messages and the alarms of your project", "writes none")
-def test_messages_and_alarms_of_a_micro() -> None:
-    (code,) = [each for each in CODE if "MicroAlarm" in each]
-    assert f"# 1 to {_micro_messages.MAX_NUMBER}\n" in code
-    assert f"# at most {_micro_alarms.MAX_ALARMS}\n" in code
-    assert {"messages", "alarms"} <= inspect.signature(screens.write_micro).parameters.keys()
+def test_messages_and_alarms() -> None:
+    first, *types, last_type = quoted(sentence("A `MicroAlarm` accepts only"))
+    assert (first, last_type) == ("MicroAlarm", "DS")
+    same(types, [each.value for each in _micro_alarms.TYPES], "the types for a `MicroAlarm`")
+    assert Device("click").tag("A", "DS1").data_type not in types
     assert not {"messages", "alarms"} & inspect.signature(screens.write_ea9).parameters.keys()
 
 
-@checks(
-    "`preview/index.html` has all screens and warnings",
-    "A red dashed outline marks a text that does not fit",
-)
 def test_the_page_of_the_preview() -> None:
     hmi, said = built("button('A very long text for a button', tag='A', width=60, height=60)")
     hmi.save_preview("preview")
@@ -799,32 +908,15 @@ def test_the_page_of_the_preview() -> None:
     assert "stroke-dasharray" not in to_svg(fits, CM5)
 
 
-@checks("`.cmpv` for a CM5, `.eap9` for the EA9 editor, `.mgp` for C-more Micro")
-def test_the_file_of_each_program() -> None:
-    from pycmore.live._editors import CM5 as cm5
-    from pycmore.live._editors import EA9 as ea9
-    from pycmore.live._editors import MICRO as micro
-
-    found = {".cmpv": cm5, ".eap9": ea9, ".mgp": micro}
-    assert {suffix: suffix in repr(editor) for suffix, editor in found.items()} == dict.fromkeys(
-        found, True
-    )
-
-
 # ---------------------------------------------------------------- what costs time
 
 
-@checks("pycmore writes none")
-def test_no_function_has_a_password() -> None:
-    for name in screens.__all__:
-        if callable(NAMES[name]) and not isinstance(NAMES[name], type):
-            assert "password" not in inspect.signature(NAMES[name]).parameters
+def test_a_password() -> None:
     call = "button('A', tag='A', action='set_on', settings={'password': True})"
     with pytest.raises(LayoutError, match="set the password in C-more after the import"):
         built(call)
 
 
-@checks('pycmore knows a Stop only by `role="stop"`', "Then it warns if something can cover it")
 def test_a_covered_stop() -> None:
     def said(role: str) -> str:
         stop = f"button('Stop', tag='S', {role}at=(0, 0, 200, 80), visible='A');"
@@ -834,30 +926,6 @@ def test_a_covered_stop() -> None:
     assert "can lie above" not in said("")
 
 
-@checks("are 1, 2, 4, 8 and so on")
-def test_the_numbers_of_a_selector() -> None:
-    call = "selector('A', tag='A', states={})"
-    assert accepts(call.format({1: "a", 2: "b", 4: "c", 8: "d"}), CM5)
-    with pytest.raises(LayoutError, match="So the numbers must be 1, 2, 4"):
-        built(call.format({1: "a", 2: "b", 3: "c"}))
-
-
-@checks("may not work on a C-more Micro if two can show at a time")
-def test_objects_on_each_other_on_a_micro() -> None:
-    pair = "button('A', tag='A', at=(0, 0, 200, 80){}); button('B', tag='B', at=(0, 0, 200, 80){})"
-    assert "they share 200 x 80 pixels" in built(pair.format("", ""), MICRO)[1][0]
-    one = pair.format(", visible='V'", ", visible=when('V', '==', 0)")
-    assert built(one, MICRO)[1] == []
-
-
-def test_a_low_lookup_and_a_number_without_a_text() -> None:
-    low = built("text_lookup('A', tag='A', height=30)", MICRO)[1]
-    assert low and "Make it larger" in low[0]
+def test_a_number_without_a_text() -> None:
     states = "text_display('A', tag='Level', states={1: 'Filling'})"
     assert ">Filling<" in picture_of(states, 1) and ">Filling<" not in picture_of(states, 3)
-
-
-def test_the_theme_example_uses_fields_that_exist() -> None:
-    (code,) = [each for each in CODE if "replace(PLANT_LIGHT" in each]
-    words = set(re.findall(r"(\w+)=", code))
-    assert {"value_font", "success"} <= words & {each.name for each in fields(Theme)}

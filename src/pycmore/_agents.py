@@ -53,14 +53,21 @@ SEEDS = {
 }
 
 _NOTE = "> pycmore writes this file again at each `pull` and `write-script`."
+# A cheat sheet with one of these is a file of pycmore, so pycmore replaces it. The first one ends the note in
+# each sheet. The second one is the note of a sheet without that marker. Never change them.
+SHEET_MARKER = "<!-- pycmore:cheatsheet -->"
+_SHEET_MARKERS = (
+    SHEET_MARKER,
+    "> pycmore writes this file again at each `pull` and `write-script`.",
+)
 _SHEET = f"[{CHEATSHEET_FILE}]({CHEATSHEET_FILE})"
 _HEAD = f"""\
 # Work on {{what}} with pycmore
 
 {_NOTE} Keep your own notes in `AGENTS.md`.
 
-**Read {_SHEET} before you write or change a screen.** It has every object, the limits of
-each panel and what goes wrong most often.
+**Read {_SHEET} before you write or change a screen.** It has every object, the
+sizes of the panels and what goes wrong most often.
 """
 
 _FOLDER = """\
@@ -382,7 +389,7 @@ def guide(editor: Editor | None) -> str:
 def cheatsheet() -> str:
     """Return the text of `cmore-cheatsheet.md`: the file of this package with a note below its title."""
     title, rest = Path(__file__).with_name(CHEATSHEET_FILE).read_text("utf-8").split("\n", 1)
-    return f"{title}\n\n{_NOTE} Keep your own notes in another file.\n{rest}"
+    return f"{title}\n\n{_NOTE} Keep your own notes in another file. {SHEET_MARKER}\n{rest}"
 
 
 @dataclass
@@ -391,12 +398,14 @@ class Written:
 
     `files` lists the files that it wrote or changed. `unlinked` lists the files of the user that
     do not name the guide. `not_utf8` lists the files of the user that are not UTF-8 text, so pycmore
-    cannot tell whether they name it. `error` says which file it could not read or write, and why.
+    cannot tell whether they name it. `kept` lists a `cmore-cheatsheet.md` of the user, which pycmore did not
+    replace. `error` says which file it could not read or write, and why.
     """
 
     files: list[str] = field(default_factory=list)
     unlinked: list[str] = field(default_factory=list)
     not_utf8: list[str] = field(default_factory=list)
+    kept: list[str] = field(default_factory=list)
     error: str | None = None
 
 
@@ -424,7 +433,7 @@ def write_guide(folder: Path, editor: Editor | None, *, seeds: bool) -> Written:
     """Write `AGENTS.pycmore.md` and `cmore-cheatsheet.md` into *folder*, and bring the user's `AGENTS.md`
     and `CLAUDE.md` up to date.
 
-    With *seeds*, write each of these two that does not exist. A `cmore-cheatsheet.md` without the note of
+    With *seeds*, write each of these two that does not exist. A `cmore-cheatsheet.md` without a marker of
     pycmore is a file of the user, so it stays as it is. This function never raises `OSError`, because the
     command that calls it has done its work already.
     """
@@ -433,8 +442,8 @@ def write_guide(folder: Path, editor: Editor | None, *, seeds: bool) -> Written:
     try:
         _replace(path, guide(editor), done)
         path = folder / CHEATSHEET_FILE
-        if path.is_file() and _NOTE.encode() not in path.read_bytes():
-            done.error = f"{path} is not a file of pycmore. Give it another name"
+        if path.is_file() and not any(m.encode() in path.read_bytes() for m in _SHEET_MARKERS):
+            done.kept.append(path.name)
         else:
             _replace(path, cheatsheet(), done)
         for name in (AGENTS_FILE, CLAUDE_FILE):
