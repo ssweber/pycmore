@@ -116,7 +116,7 @@ class Bench:
         *,
         overwrite: bool = False,
         exe: str | Path | None = None,
-        timeout: float = 120.0,
+        timeout: float = 300.0,
         before_write: Callable[[Conversion], object] | None = None,
         settings: Settings = FAST,
     ) -> Conversion:
@@ -509,7 +509,7 @@ def test_the_public_function_passes_its_arguments_on(
         "before_write": None,
     }
     assert (second[2]["overwrite"], second[2]["exe"]) == (True, None)
-    assert second[2]["settings"].timeout == 120
+    assert second[2]["settings"].timeout == 300
 
 
 # ---------------------------------------------------------------- windows of C-more

@@ -2707,9 +2707,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--timeout",
         type=_seconds,
-        default=120.0,
+        default=300.0,
         metavar="SECONDS",
-        help="the longest that one step in C-more may take (default: 120)",
+        help="the longest that one step in C-more may take (default: 300)",
     )
     return parser
 

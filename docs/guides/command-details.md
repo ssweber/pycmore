@@ -11,7 +11,7 @@ Every option, rule and exit code of the `pycmore` command. [The pycmore command]
 | `--force` | `add-screens` | Go on if the screens do not fit on the panel. It does not skip the check of the tags. |
 | `--no-agents` | `pull`, `write-script` | Do not write [the guide for AI agents](command.md#work-with-an-ai-agent), and do not change `AGENTS.md` or `CLAUDE.md`. |
 | `--exe PATH` | `convert-screens` | Use this `EA-PGM.exe` of C-more 9.03. You need it only if pycmore does not [find C-more](screens.md#where-c-more-is-installed). |
-| `--timeout SECONDS` | `convert-screens` | Set the longest that one step in C-more may take. The default is 120. |
+| `--timeout SECONDS` | `convert-screens` | Set the longest that one step in C-more may take. The default is 300. |
 | `--dry-run` | `push`, `undo`, `add-nicknames`, `add-screens` | Show the changes and write nothing. `push --dry-run` fails if a push would refuse now. |
 | `--backup-dir DIR` | `push`, `undo` | Put the backup in this folder, not in the workspace. |
 | `--device NAME` | `add-nicknames` | Name the CLICK device that the nicknames belong to. |

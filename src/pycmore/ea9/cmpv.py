@@ -214,7 +214,7 @@ def convert_ea9(
     *,
     overwrite: bool = False,
     exe: str | Path | None = None,
-    timeout: float = 120.0,
+    timeout: float = 300.0,
     before_write: Callable[[Conversion], object] | None = None,
 ) -> Conversion:
     """Convert *source*, an `.eap9` file from `write_ea9`, into the `.cmpv` file *target*.

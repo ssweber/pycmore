@@ -128,7 +128,7 @@ def test_the_options_reach_convert_ea9(bench: Bench) -> None:
     run(bench, bench.source, bench.target, convert=convert)
     run(bench, bench.source, "--force", "--exe", "x.exe", "--timeout", "7.5", convert=convert)
     assert calls == [
-        {"overwrite": False, "exe": None, "timeout": 120.0},
+        {"overwrite": False, "exe": None, "timeout": 300.0},
         {"overwrite": True, "exe": "x.exe", "timeout": 7.5},
     ]
 
