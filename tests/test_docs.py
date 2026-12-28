@@ -9,6 +9,8 @@ that the page tells the reader to add to `tags.csv`, except on the page about sc
 about screens gives a `LayoutError` or a `LayoutWarning`, the ```text block after it has the message.
 A ```toml block is the file `pycmore.toml` of the blocks after it, unless it starts with `[programs]`.
 
+The page of the cheat sheet includes a file of the package, so that file has a test of its own.
+
 The previews of the screens that a page builds are in `docs/guides/images/`. If you change such a
 screen, run this file with PYCMORE_WRITE_PICTURES=1 to write the pictures again.
 """
@@ -63,6 +65,7 @@ TRANSCRIPT_PAGES = [
 ]
 SCREENS_PAGE = DOCS / "guides" / "screens.md"
 EXAMPLES_PAGE = DOCS / "guides" / "examples.md"
+CHEATSHEET = ROOT / "src" / "pycmore" / "cmore-cheatsheet.md"
 # Each picture of these pages, and the file that the examples of the page save.
 PICTURES = {
     SCREENS_PAGE: {
@@ -409,6 +412,27 @@ def test_python_examples_run(page: Path, tmp_path: Path, monkeypatch: pytest.Mon
     if page == SCREENS_PAGE:
         prepare_screens(tmp_path, monkeypatch)
     run_python(page)
+
+
+def test_the_examples_of_the_cheat_sheet_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first example imports what it uses. The others leave the imports from `pycmore.screens` out."""
+    pytest.importorskip("pyclickplc")
+    monkeypatch.chdir(tmp_path)
+    write_nicknames(tmp_path / "nicknames.csv")
+    prepare_screens(tmp_path, monkeypatch)
+    first, *others = [text for language, text in blocks(CHEATSHEET) if language == "python"]
+    namespace: dict[str, Any] = {}
+    assert said_by(compile(first, "first", "exec"), namespace) == []
+    assert "RUN" in Path("preview/101 - Pump.svg").read_text(encoding="utf-8")
+    assert "850" in Path("preview/101 - Pump.svg").read_text(encoding="utf-8")
+    namespace |= {name: getattr(screens, name) for name in screens.__all__}
+    assert len(others) == 5
+    for number, text in enumerate(others, start=2):
+        assert said_by(compile(text, f"example {number}", "exec"), namespace) == [], text
+    if sys.platform == "win32":
+        assert Path("pump.eap9").is_file() and Path("tank.mgp").is_file()
 
 
 def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:

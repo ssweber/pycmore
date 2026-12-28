@@ -16,6 +16,7 @@ SECTIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         "Guides",
         (
             ("Screens from Python", "guides/screens.md"),
+            ("Screens cheat sheet", "guides/cheatsheet.md"),
             ("Screen examples", "guides/examples.md"),
             ("The pycmore command", "guides/command.md"),
             ("Command details", "guides/command-details.md"),

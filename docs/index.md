@@ -23,6 +23,7 @@ pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clickn
 | | |
 |---|---|
 | [Screens from Python](guides/screens.md) | Write screens as Python code, look at a preview and import them. Early work |
+| [Screens cheat sheet](guides/cheatsheet.md) | Every object with a short call, the limits and what costs time, on one page |
 | [Screen examples](guides/examples.md) | Input and output pages, pumps, tanks, valves and more, to copy and change |
 | [The pycmore command](guides/command.md) | Every command, the workspace files, how to take a push back |
 | [CLICK nicknames](guides/nicknames.md) | Add and move C-more tags from a CLICK nickname CSV |

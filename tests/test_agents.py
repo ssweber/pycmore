@@ -17,10 +17,12 @@ from pycmore import AlarmAction, Event, Message, Tag, TagDataType, TagTrigger, s
 from pycmore import _agents as agents_module
 from pycmore._agents import (
     AGENTS_FILE,
+    CHEATSHEET_FILE,
     CLAUDE_FILE,
     GUIDE_FILE,
     MARKER,
     SEEDS,
+    cheatsheet,
     guide,
     with_line,
     write_guide,
@@ -35,7 +37,8 @@ from pycmore.tags import Device
 from tests.live_fakes import _tag
 from tests.test_cli_programs import Program
 
-FILES = [GUIDE_FILE, AGENTS_FILE, CLAUDE_FILE]
+FILES = [GUIDE_FILE, CHEATSHEET_FILE, AGENTS_FILE, CLAUDE_FILE]
+OURS = [GUIDE_FILE, CHEATSHEET_FILE]
 # The key "ea9" as an id would skip the test, because tests/conftest.py takes it for the marker.
 PROGRAMS = pytest.mark.parametrize("editor", EDITORS.values(), ids=lambda e: e.product)
 GUIDES = pytest.mark.parametrize(
@@ -99,8 +102,8 @@ def test_the_guide_fits_the_program(editor: Editor) -> None:
     assert ("convert-screens" in text) == (editor == CM5)
     assert "exit code 4" in text
     assert ("PANEL_EA9_7IN" in text) == (editor == EA9)
-    assert ("screen(1," in text) == (editor == CM5)
-    assert ("The buttons to it then open the old screen" in text) == (editor == EA9)
+    assert "screen(101," in text  # A project often has a screen 1 already.
+    assert ("such as `Speed(1)`" in text) == (editor == EA9)
     assert ("Language Edit" in text, "also enables an alarm" in text) == (
         editor == CM5,
         editor != MICRO,
@@ -108,6 +111,35 @@ def test_the_guide_fits_the_program(editor: Editor) -> None:
     assert "\n\nNeither command saves the project." in text
     assert len(text.splitlines()) <= 135
     assert not re.search(r"\{\w*\}", text)  # `format` replaced every name.
+
+
+@GUIDES
+def test_the_guide_names_the_cheat_sheet_first(editor: Editor | None) -> None:
+    links = re.findall(r"\]\(([^)]+)\)", guide(editor))
+    assert links[0] == CHEATSHEET_FILE
+    # Each heading of the sheet that the guide names is there.
+    text = " ".join(guide(editor).split())
+    named = re.findall(r'"([A-Z][^"]+)" (?:in \[cmore|says what to)', text)
+    assert named == (["Into your project", "What costs time"] if editor else [])
+    assert all(f"\n## {heading}\n" in cheatsheet() for heading in named)
+
+
+def test_the_guide_does_not_repeat_the_cheat_sheet() -> None:
+    def parts(text: str) -> set[str]:
+        prose = " ".join(re.sub(r"```.*?```", "", text, flags=re.DOTALL).split())
+        return {each for each in re.split(r"(?<=[.:]) ", prose) if len(each.split()) > 5}
+
+    for editor in (*EDITORS.values(), None):
+        assert parts(guide(editor)) & parts(cheatsheet()) == set()
+
+
+def test_the_written_sheet_is_the_file_of_the_package_with_a_note() -> None:
+    source = Path(agents_module.__file__).with_name(CHEATSHEET_FILE).read_text("utf-8")
+    title, note, *rest = cheatsheet().split("\n\n")
+    assert note.startswith("> pycmore writes this file again at each `pull` and `write-script`.")
+    assert "\n\n".join([title, *rest]) == source
+    page = Path(__file__).parents[1] / "docs" / "guides" / "cheatsheet.md"
+    assert page.read_text("utf-8") == f'--8<-- "src/pycmore/{CHEATSHEET_FILE}"\n'
 
 
 @PROGRAMS
@@ -193,6 +225,7 @@ def test_pull_writes_the_guide_once(editor: Editor, tmp_path: Path) -> None:
     assert code == EXIT_OK
     assert list(first) == FILES
     assert first[GUIDE_FILE].decode("utf-8") == guide(editor)
+    assert first[CHEATSHEET_FILE].decode("utf-8") == cheatsheet()
     # `Program` runs each command twice, and the JSON output is from the second run.
     assert result["agents"] == {"files": [], "unlinked": [], "not_utf8": [], "error": None}
     assert contents(program.workspace) == first
@@ -201,7 +234,7 @@ def test_pull_writes_the_guide_once(editor: Editor, tmp_path: Path) -> None:
 def test_pull_names_the_files_that_it_wrote(tmp_path: Path) -> None:
     text = Program(tmp_path, CM5)("pull", "DIR")[2]
     assert text.splitlines()[-1] == (
-        "Wrote AGENTS.pycmore.md, AGENTS.md and CLAUDE.md for AI agents."
+        "Wrote AGENTS.pycmore.md, cmore-cheatsheet.md, AGENTS.md and CLAUDE.md for AI agents."
     )
 
 
@@ -262,6 +295,25 @@ def test_a_guide_that_cannot_be_written_does_not_fail_the_pull(tmp_path: Path) -
 # ---------------------------------------------------------------------------- the user's files
 
 
+def test_a_cheat_sheet_of_the_user_stays(tmp_path: Path) -> None:
+    program = Program(tmp_path, CM5)
+    program.workspace.mkdir()
+    (program.workspace / CHEATSHEET_FILE).write_text("# My own notes\n", "utf-8", newline="\n")
+    code, result, text = program("pull", "DIR")
+    assert code == EXIT_OK
+    assert "cmore-cheatsheet.md is not a file of pycmore. Give it another name." in text
+    assert CHEATSHEET_FILE in result["agents"]["error"]
+    found = contents(program.workspace)
+    assert (list(found), found[CHEATSHEET_FILE]) == (FILES, b"# My own notes\n")
+
+
+def test_an_old_cheat_sheet_of_pycmore_is_replaced(tmp_path: Path) -> None:
+    old = cheatsheet().replace("## Roles", "## Old roles")
+    (tmp_path / CHEATSHEET_FILE).write_text(old, "utf-8")
+    assert write_guide(tmp_path, CM5, seeds=False).files == OURS
+    assert (tmp_path / CHEATSHEET_FILE).read_bytes().decode("utf-8") == cheatsheet()
+
+
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
 @pytest.mark.parametrize("bom", ["", "\ufeff"])
 def test_only_the_marked_line_changes(
@@ -281,7 +333,7 @@ def test_only_the_marked_line_changes(
     done = write_guide(tmp_path, CM5, seeds=True)
     assert (done.files, done.unlinked, done.error) == (FILES, [], None)
     found = contents(tmp_path)
-    del found[GUIDE_FILE]
+    del found[GUIDE_FILE], found[CHEATSHEET_FILE]
     assert found == text(AGENTS_LINE, CLAUDE_LINE)
     assert write_guide(tmp_path, CM5, seeds=True).files == []
 
@@ -314,7 +366,7 @@ def test_text_of_the_user_on_the_marked_line_stays(
     content = f"# Mine\n{line}\nMore\n".encode()
     (tmp_path / name).write_bytes(content)
     done = write_guide(tmp_path, CM5, seeds=False)
-    assert (done.files, done.unlinked) == ([GUIDE_FILE], [] if names_the_guide else [name])
+    assert (done.files, done.unlinked) == (OURS, [] if names_the_guide else [name])
     assert (tmp_path / name).read_bytes() == content
     # A marker on a line of its own still gets the link.
     ours = agents_module._LINES[name]
@@ -339,12 +391,13 @@ def test_a_folder_of_pyrung_without_the_line_stays_as_it_is(tmp_path: Path) -> N
     code, result, text = program("pull", "DIR")
     assert (code, result["agents"]["unlinked"]) == (EXIT_OK, [AGENTS_FILE])
     assert text.splitlines()[-2:] == [
-        "Wrote AGENTS.pycmore.md for AI agents.",
+        "Wrote AGENTS.pycmore.md and cmore-cheatsheet.md for AI agents.",
         "AGENTS.md does not name AGENTS.pycmore.md, the guide for AI agents. If you add a line "
         "with only <!-- pycmore:guidance --> there, pycmore writes a link into that line the next time.",
     ]
     assert contents(program.workspace) == {
         GUIDE_FILE: guide(CM5).encode("utf-8"),
+        CHEATSHEET_FILE: cheatsheet().encode("utf-8"),
         **{name: text.encode("utf-8") for name, text in old.items()},
     }
     # The user does what the output says.
@@ -400,7 +453,7 @@ def test_the_guide_finds_each_comment_about_what_pycmore_could_not_write() -> No
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="write_micro needs Jet for tags")
-def test_write_script_writes_only_the_guide(
+def test_write_script_writes_only_the_guide_and_the_sheet(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def run(*argv: str) -> tuple[int, dict]:
@@ -418,8 +471,11 @@ def test_write_script_writes_only_the_guide(
     code, result = run("line3.mgp", "line3.py")
     assert (code, contents(tmp_path)) == (1, {})  # It refused, because the script exists.
     code, result = run("line3.mgp", "line3.py", "--force")
-    assert (code, result["agents"]["files"]) == (EXIT_OK, [GUIDE_FILE])
-    assert contents(tmp_path) == {GUIDE_FILE: guide(None).encode("utf-8")}
+    assert (code, result["agents"]["files"]) == (EXIT_OK, OURS)
+    assert contents(tmp_path) == {
+        GUIDE_FILE: guide(None).encode("utf-8"),
+        CHEATSHEET_FILE: cheatsheet().encode("utf-8"),
+    }
 
     # In a workspace, the guide is that of the workspace.
     program = Program(tmp_path, MICRO)

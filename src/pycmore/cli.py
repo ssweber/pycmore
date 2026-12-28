@@ -2597,7 +2597,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--no-agents",
         action="store_true",
-        help="do not write AGENTS.pycmore.md, the guide for AI agents, or change AGENTS.md and CLAUDE.md",
+        help="do not write AGENTS.pycmore.md and cmore-cheatsheet.md for AI agents, or change AGENTS.md and CLAUDE.md",
     )
     p = commands.add_parser(
         "restore",
@@ -2687,7 +2687,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--no-agents",
         action="store_true",
-        help="do not write AGENTS.pycmore.md, the guide for AI agents, or change AGENTS.md and CLAUDE.md",
+        help="do not write AGENTS.pycmore.md and cmore-cheatsheet.md for AI agents, or change AGENTS.md and CLAUDE.md",
     )
     p = commands.add_parser(
         "convert-screens",

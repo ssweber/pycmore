@@ -76,12 +76,13 @@ plant/
   messages.json
   events.json
   AGENTS.pycmore.md
+  cmore-cheatsheet.md
   AGENTS.md
   CLAUDE.md
   .pycmore/
 ```
 
-Edit the first three files, and leave `.pycmore` alone. pycmore keeps its records and its backups there. The next three files are for [an AI agent](#work-with-an-ai-agent). Use one folder for each project.
+Edit the first three files, and leave `.pycmore` alone. pycmore keeps its records and its backups there. The next four files are for [an AI agent](#work-with-an-ai-agent), and `cmore-cheatsheet.md` is also for you. Use one folder for each project.
 
 `tags.csv` has the format of C-more's own tag export, so you can also open it in a spreadsheet. [Tags](../formats/tags.md#columns) describes the columns. Save it in Windows-1252, as it was. If you have a Modbus device, import the file into the spreadsheet with the column `Address` as text. If you just open it, the spreadsheet removes the zeros at the start of an address such as `00012`. Then it is another address.
 
@@ -112,12 +113,13 @@ pycmore works on events whose trigger is one tag and whose only action is an Ala
 
 ## Work with an AI agent
 
-`pull` writes `AGENTS.pycmore.md`, a guide for an AI agent that opens the folder. It says which files to edit, what each command does, how to write a screen, and that an agent pushes only if you asked for it. The guide fits the program that you pulled from.
+`pull` writes `AGENTS.pycmore.md`, a guide for an AI agent that opens the folder. It says which files to edit, what each command does, and that an agent pushes only if you asked for it. The guide fits the program that you pulled from. Beside it, `pull` writes `cmore-cheatsheet.md`, the [cheat sheet](cheatsheet.md) for writing screens. The guide tells the agent to read it first.
 
-- pycmore writes `AGENTS.pycmore.md` again at each pull. Put your own notes for the agent in `AGENTS.md`.
+- pycmore writes both files again at each pull. Put your own notes for the agent in `AGENTS.md`.
 - If there is no `AGENTS.md` or no `CLAUDE.md`, `pull` writes a short one that names the guide.
 - In an `AGENTS.md` or a `CLAUDE.md` that exists, pycmore changes only its own line. That is a line with only `<!-- pycmore:guidance -->`, or the whole line that an older pycmore wrote. If you add text to that line, pycmore leaves it as it is. If your file does not name the guide, `pull` tells you. To get the link, add a line with only that marker, and pull again.
-- `write-script` writes the guide next to the script. It creates no `AGENTS.md` and no `CLAUDE.md`, because they would also count for the other projects below that folder.
+- If you have a `cmore-cheatsheet.md` of your own in the folder, pycmore leaves it as it is and tells you.
+- `write-script` writes both files next to the script. It creates no `AGENTS.md` and no `CLAUDE.md`, because they would also count for the other projects below that folder.
 - With `--no-agents`, `pull` and `write-script` write and change none of these files.
 
 ## Look at the changes

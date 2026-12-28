@@ -1,6 +1,6 @@
 # Screens from Python
 
-Write the screens of a panel as Python code, look at a preview, and import them into your C-more project.
+Write the screens of a panel as Python code, look at a preview, and import them into your C-more project. The [cheat sheet](cheatsheet.md) has every object, the limits and what costs time on one page.
 
 **This is early work.** The module `pycmore.screens` can change in any release. One project of test screens has run on a CM5-T4W. Nobody has run one on another panel.
 
@@ -16,7 +16,7 @@ Pulled plant.cmpv into plant:
   4 tags
   1 message
   1 event
-Wrote AGENTS.pycmore.md, AGENTS.md and CLAUDE.md for AI agents.
+Wrote AGENTS.pycmore.md, cmore-cheatsheet.md, AGENTS.md and CLAUDE.md for AI agents.
 ```
 
 If you only want to try pycmore, you need no project. Skip this step, and leave out `workspace="plant"` at the end of the script. Also skip `add-screens` and `push` below. The file then has a CLICK with the name `DEV001` on Ethernet, without an IP address. Pass `ip=` to `Device`, or set the address in C-more.

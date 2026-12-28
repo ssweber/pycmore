@@ -1,8 +1,10 @@
-"""Write the guide for AI agents, `AGENTS.pycmore.md`, into a folder that pycmore writes to.
+"""Write the guide for AI agents, `AGENTS.pycmore.md`, into a folder that pycmore writes to, and the
+cheat sheet for screens, `cmore-cheatsheet.md`, next to it.
 
-`pull` and `write-script` write the guide. It has no text of the project, so nothing that somebody
-typed in C-more can reach an agent as an instruction. The text depends only on the program of the
-workspace, or on there being no workspace.
+`pull` and `write-script` write both. They have no text of the project, so nothing that somebody
+typed in C-more can reach an agent as an instruction. The text of the guide depends only on the program
+of the workspace, or on there being no workspace. The sheet is the same in every folder. It is a file of
+this package, and the documentation site shows the same file.
 
 `AGENTS.md` and `CLAUDE.md` belong to the user. `pull` writes a short one if there is none. In one that
 exists, pycmore replaces only a line that has nothing but `MARKER`, or a line that an older pycmore wrote.
@@ -19,6 +21,7 @@ from pathlib import Path
 from .live._editors import CM5, EA9, MICRO, Editor
 
 GUIDE_FILE = "AGENTS.pycmore.md"
+CHEATSHEET_FILE = "cmore-cheatsheet.md"
 AGENTS_FILE = "AGENTS.md"
 CLAUDE_FILE = "CLAUDE.md"
 MARKER = "<!-- pycmore:guidance -->"
@@ -49,10 +52,15 @@ SEEDS = {
     CLAUDE_FILE: f"@{AGENTS_FILE}\n{CLAUDE_LINE}\n",
 }
 
-_HEAD = """\
-# Work on {what} with pycmore
+_NOTE = "> pycmore writes this file again at each `pull` and `write-script`."
+_SHEET = f"[{CHEATSHEET_FILE}]({CHEATSHEET_FILE})"
+_HEAD = f"""\
+# Work on {{what}} with pycmore
 
-> pycmore writes this file again at each `pull` and `write-script`. Keep your own notes in `AGENTS.md`.
+{_NOTE} Keep your own notes in `AGENTS.md`.
+
+**Read {_SHEET} before you write or change a screen.** It has every object, the limits of
+each panel and what goes wrong most often.
 """
 
 _FOLDER = """\
@@ -167,18 +175,13 @@ You write screens as Python code. {python} This example runs in this folder on W
 ```python
 {example}```
 
-- Pass only the tags that your screens need, by name in `names`. One tag that pycmore cannot write stops
-  `{writer}`, also if no screen uses it. pycmore writes internal tags, the tags of a Productivity or a Do-more and most
-  tags of a CLICK, but not `SC5`, for example. If a screen needs a tag that pycmore cannot write, tell the user.
+- Write the names of the tags that your screens need into `names`. pycmore cannot write every tag, for example `SC5`
+  of a CLICK. If `{writer}` refuses a tag that a screen needs, tell the user.
 - Never change the device or the protocol of a tag in `tags.csv` because of an error. A push would move it to another PLC.
-- Use the panel of the project, such as {panels}. If you do not know it, ask the user.
-- **`{writer}` replaces a file without asking.** Never give it the name of a file of the user.
-
-`save_preview` saves one SVG file for each screen in the folder `preview`, and one page with all of them. Open
-`preview/index.html` in a browser and look at it. A red dashed outline marks a text that does not fit. Python
-also prints a `LayoutWarning` for it, which says what helps. Correct each one, then show the user the picture. One
-warning only asks you to check numbers such as 505 for 50.5. If the PLC program does not show what is right, ask the user.
-
+- If you do not know the panel of the project, ask the user.
+- Never give `{writer}` the name of a file of the user.
+- Look at `preview/index.html` after each run, and correct each `LayoutWarning`. Then show the user the preview. One
+  warning only asks you to check numbers such as 505 for 50.5. If the PLC program does not show what is right, ask the user.
 """
 
 _PYTHON = """\
@@ -189,11 +192,6 @@ fails, use one of these files in place of `python`:
 - In a project with its own environment: often `.venv\\Scripts\\python.exe` in the folder of that project.
 
 If neither has pycmore, ask the user before you install anything."""
-_HELP = f"""\
-`python -m pydoc pycmore.screens.button` prints the help of `button`. Do the same for the other functions.
-[Screens from Python]({DOCS}/guides/screens/) shows what each one is for, and [the examples]({DOCS}/guides/examples/) are whole screens.
-"""
-
 _EA9_EXAMPLE = """\
 from pycmore import Tag, read_tags_csv
 from pycmore.screens import PANEL_7IN, button, lamp, numeric_display
@@ -206,7 +204,7 @@ tags = [project[name] for name in names]
 tags += [Tag("Example_Jog", "Discrete"), Tag("Example_Speed", "Signed_int_16")]
 
 with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Example"):
+    with screen(101, "Example"):
         with row():
             button("Jog", tag="Example_Jog")
             lamp("Jogging", tag="Example_Jog")
@@ -237,58 +235,25 @@ hmi.save_preview("preview")
 write_micro("example.mgp", hmi, alarms=alarms, workspace=".")
 """
 
-_IMPORT = """\
+_IMPORT = f"""\
 ### Get the screens into the project
 
-pycmore does not import screens. The user does that in C-more. Go on only if they want the screens there:
+pycmore does not import screens. The user does that in {{product}}. Go on only if they want the screens there.
+"Into your project" in {_SHEET} has the steps, and "What costs time" says what to
+check first. Also keep to these rules:
 
-1. Run `pycmore add-screens example.eap9 .`. It compares the tags of the file with the project, and adds
-   the missing ones to `tags.csv`.
-2. If `tags.csv` has tags that are not in the project yet, push them first. Ask the user before you run
-   `pycmore push .`. Then they save the project.
-3. Run `pycmore convert-screens example.eap9`. It writes `example.cmpv`. It starts a second C-more that
-   the user does not see. That C-more can connect to the panel whose address C-more saved last, so ask
-   the user first.
-4. The user chooses File > Import > Project Data and opens `example.cmpv`. They tick Screen Data and Tag
-   Name Database, and nothing else. They select all screens and press OK. A second import adds the screens
-   again, so they delete the old ones first.
+- Run `pycmore add-screens {{file}} .` before each import. If something would go wrong, it says what you can do.
+- Ask the user before you run `pycmore push .`. They save the project after it.
 """
-_MICRO_IMPORT = """\
-### Get the screens into the project
-
-pycmore does not import screens. The user does that in C-more Micro. Go on only if they want the screens there:
-
-1. Run `pycmore add-screens example.mgp .`. It compares the tags and the messages of the file with the project,
-   and adds the missing ones to `tags.csv` and `messages.json`. If something would go wrong, it says what you
-   can do.
-2. If the workspace has records that are not in the project yet, push them first. Ask the user before you run
-   `pycmore push .`.
-3. The user saves the project, chooses File > Import > Project Data and opens the `.mgp` file of your script.
-4. They tick Screen Data and Tag Name Database, and nothing else. They select all screens and press OK.
-
-- An import leaves the alarms behind. The user types them under Setup > Alarm Control Setup.
-- Give each new screen a number that the project does not use. If a number is taken, the buttons to that screen
-  open the old one. Before a second import, the user deletes the screens of the first one.
-- The user must not tick Message Database. C-more Micro would add messages a second time, under other numbers.
+_CM5_IMPORT = """\
+- `pycmore convert-screens example.eap9` starts a second C-more that the user does not see. That C-more can
+  connect to the panel whose address C-more saved last, so ask the user first.
 """
 _EA9_IMPORT = """\
-### Get the screens into the project
-
-The user imports screens in the EA9 editor, which opens the `.eap9` file as it is. Go on only if they want that:
-
-1. Give each new screen a number that the project does not use. If a number is taken, the editor gives the
-   screen another one without a message. The buttons to it then open the old screen with that number. Before
-   a second import, the user deletes the screens of the first one.
-2. Run `pycmore add-screens example.eap9 .`. It compares the tags of the file with the project, and adds the
-   missing ones to `tags.csv`. If a tag would go wrong, it says what you can do. Then ask the user before you run
-   `pycmore push .`.
-3. The user saves the project, chooses File > Import > Project Data and opens `example.eap9`.
-4. They tick Screen Data and Tag Name Database. Without the second one, the new tags have no address in the PLC,
-   and the editor does not say so. They select all screens and press OK.
-5. If the Tag Name Database then has a tag such as `Speed(1)`, they close the project without saving. Correct the address.
-6. They look at each new screen and save the project. The editor draws some texts up to 5% wider than the preview.
-
-This was tested in the EA9 editor 6.80, and not on a panel. Tell the user that. [The guide]({docs}/guides/screens/#import-into-an-ea9-project) has more.
+- If the Tag Name Database has a tag such as `Speed(1)` after the import, the user closes the project without
+  saving. Correct the address.
+- The user looks at each new screen before they save. The editor draws some texts up to 5% wider than the preview.
+- This was tested in the EA9 editor 6.80, and not on a panel. Tell the user that. [The guide]({docs}/guides/screens/#import-into-an-ea9-project) has more.
 """
 
 _NEVER = """\
@@ -316,8 +281,7 @@ the tags or messages of the project that they have open, run `pycmore pull plant
 2. Run the script with Python, from any folder. It saves one SVG file for each screen in `preview tidy`, and
    writes `<old name> tidy.eap9` or `<old name> tidy.mgp`. Both are next to the script. The old project stays
    as it is.
-3. Open the previews in a browser and look at them. A red dashed outline marks a text that does not fit.
-   Python also prints a `LayoutWarning` for it, which says what helps. One warning asks you to check numbers
+3. Look at the previews in a browser, and correct each `LayoutWarning`. One warning asks you to check numbers
    such as 505 for 50.5. They are those of the old project, so change one only if you change the decimals or
    if the user asks for it. The warning stays.
 4. Search the script for `Missing:`, `Different in the old project:`, `The old file has no`, `In the old project,` and
@@ -338,7 +302,6 @@ end of the script.
 That script uses the folder `preview` and the name `<old name> new.eap9` or `<old name> new.mgp`.
 Give it a new name. `--force` replaces a script, and your changes with it.
 
-{_HELP}
 ### Get the screens into the project
 
 pycmore does not import screens. The user does that. For an `.eap9` file, follow
@@ -354,7 +317,6 @@ does this in C-more Micro:
 
 - The old `.mgp` project still has its alarms, so nobody has to type them again. An import leaves the alarms of
   the script behind. If you changed one, the user changes it under Setup > Alarm Control Setup too.
-- Before a second import, the user deletes the screens of the first one.
 - If the script has `messages`, read
   [Messages of an old Micro project]({DOCS}/guides/screens/#messages-of-an-old-micro-project) before the import.
   Otherwise the panel can show wrong texts.
@@ -402,24 +364,25 @@ def guide(editor: Editor | None) -> str:
         commands += _ENABLES
     commands += _CODES.format(**names)
     micro = editor == MICRO
-    example, panels = _EA9_EXAMPLE, "`PANEL_4IN` or `PANEL_10IN`"
-    if micro:
-        example, panels = _MICRO_EXAMPLE, "`PANEL_EA3_4IN` or `PANEL_EA3_6IN`"
-    elif editor == EA9:
-        # A project has a screen 1 already, and the editor does not change the buttons to a new number.
-        example = example.replace("PANEL_7IN", "PANEL_EA9_7IN").replace("screen(1,", "screen(101,")
-        panels = "`PANEL_EA9_6IN` or `PANEL_EA9_10IN`"
+    example = _MICRO_EXAMPLE if micro else _EA9_EXAMPLE
+    if editor == EA9:
+        example = example.replace("PANEL_7IN", "PANEL_EA9_7IN")
     screens = _SCREEN.format(
         python=_PYTHON,
         example=example,
         writer="write_micro" if micro else "write_ea9",
-        panels=panels,
     )
-    imports = {CM5.key: _IMPORT, EA9.key: _EA9_IMPORT, MICRO.key: _MICRO_IMPORT}[editor.key]
-    imports = imports.format(docs=DOCS)
+    imports = _IMPORT.format(**names, file="example.mgp" if micro else "example.eap9")
+    imports += {CM5.key: _CM5_IMPORT, EA9.key: _EA9_IMPORT.format(docs=DOCS)}.get(editor.key, "")
     never = _NEVER.format(except_undo=". Only `undo` does, and only those that the last push added")
     head = _HEAD.format(what=_PROJECTS[editor.key])
-    return "\n".join((head, folder, commands, screens + _HELP, imports, never))
+    return "\n".join((head, folder, commands, screens, imports, never))
+
+
+def cheatsheet() -> str:
+    """Return the text of `cmore-cheatsheet.md`: the file of this package with a note below its title."""
+    title, rest = Path(__file__).with_name(CHEATSHEET_FILE).read_text("utf-8").split("\n", 1)
+    return f"{title}\n\n{_NOTE} Keep your own notes in another file.\n{rest}"
 
 
 @dataclass
@@ -458,20 +421,22 @@ def with_line(name: str, text: str) -> str:
 
 
 def write_guide(folder: Path, editor: Editor | None, *, seeds: bool) -> Written:
-    """Write `AGENTS.pycmore.md` into *folder*, and bring the user's `AGENTS.md` and `CLAUDE.md` up to
-    date.
+    """Write `AGENTS.pycmore.md` and `cmore-cheatsheet.md` into *folder*, and bring the user's `AGENTS.md`
+    and `CLAUDE.md` up to date.
 
-    With *seeds*, write each of these two that does not exist. This function never raises `OSError`,
-    because the command that calls it has done its work already.
+    With *seeds*, write each of these two that does not exist. A `cmore-cheatsheet.md` without the note of
+    pycmore is a file of the user, so it stays as it is. This function never raises `OSError`, because the
+    command that calls it has done its work already.
     """
     done = Written()
     path = folder / GUIDE_FILE
     try:
-        text = guide(editor).encode("utf-8")
-        # Git can change the line ends. That is no reason to write the file again.
-        if not path.is_file() or path.read_bytes().replace(b"\r\n", b"\n") != text:
-            path.write_bytes(text)
-            done.files.append(GUIDE_FILE)
+        _replace(path, guide(editor), done)
+        path = folder / CHEATSHEET_FILE
+        if path.is_file() and _NOTE.encode() not in path.read_bytes():
+            done.error = f"{path} is not a file of pycmore. Give it another name"
+        else:
+            _replace(path, cheatsheet(), done)
         for name in (AGENTS_FILE, CLAUDE_FILE):
             path = folder / name
             agents = folder / AGENTS_FILE
@@ -487,6 +452,15 @@ def write_guide(folder: Path, editor: Editor | None, *, seeds: bool) -> Written:
     except OSError as err:
         done.error = f"{path}: {err.strerror or err}"
     return done
+
+
+def _replace(path: Path, text: str, done: Written) -> None:
+    """Write *text* to *path*, a file of pycmore, if it has another text."""
+    content = text.encode("utf-8")
+    # Git can change the line ends. That is no reason to write the file again.
+    if not path.is_file() or path.read_bytes().replace(b"\r\n", b"\n") != content:
+        path.write_bytes(content)
+        done.files.append(path.name)
 
 
 def _update(path: Path, done: Written) -> None:
