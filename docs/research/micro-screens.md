@@ -58,7 +58,10 @@ press changed the tags as in C-more 9.03.
 `text_display` with `on=` and `off=` adds an `IndicatorLight`, so it works on a C-more Micro. The most is 40
 characters there, and `MicroType.limits` has that number.
 
-These functions are errors on a C-more Micro: `text_display` for a number, `selector` with a
+`text_display` with `states=` adds a `MultiStateIndicator`, which EA1-PGM does not have.
+`MultiStateIndicator.parts` builds a `StaticText` for each number and one for the label. `IN_PARTS` in `_micro.py` lists the settings that these texts cannot have.
+
+These functions are errors on a C-more Micro: `selector` with a
 Discrete tag for each button and without `off=`, `switch`, `slider`, `thumbwheel`,
 `alarm_list`, `clock`, `language_button`,
 `recipe_table_button`, `popup`, `valve`, `qr`, `system_button` and

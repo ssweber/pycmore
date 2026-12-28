@@ -24,6 +24,7 @@ from .._schema import (
     content_rows,
     rows,
 )
+from ..themes import STATES
 
 if TYPE_CHECKING:
     from .._settings import TextSettings
@@ -47,7 +48,7 @@ class StaticText(StyledObject):
         *VISIBILITY,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("label", "title", "page")
+    ROLES: ClassVar[tuple[str, ...]] = ("label", "title", "page", *STATES)
     DRAWN: ClassVar[frozenset[str]] = frozenset({"transparent"})
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({"advanced"})
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"STATIC TEXT"})
@@ -97,22 +98,28 @@ _ALIGNMENTS = {
 #: The fields that a text for the label of an object takes from the object.
 KEPT = ("locked", "visibility", "added_by", "known_tags", "in_stack")
 
+LABEL_SPACE = 4
+"""The pixels that `label_height` adds to the lines of a label."""
+
 
 def label_height(label: Label | None, *, micro: bool = False) -> int:
     """Return the height that a `StaticText` for *label* needs, or 0 without a label."""
     if label is None:
         return 0
     lines = text_lines(label.text, label.font, kerned=False)
-    return (lines.micro_height if micro else lines.line_height) * len(lines.lines) + 4
+    return (lines.micro_height if micro else lines.line_height) * len(lines.lines) + LABEL_SPACE
 
 
 def without_label(
-    rect: Rect, label: Label | None, *, micro: bool = False
+    rect: Rect, label: Label | None, *, micro: bool = False, edges: int = 0
 ) -> tuple[Rect, Rect | None]:
-    """Return the rectangles for an object and for a `StaticText` with its *label*, both inside *rect*."""
+    """Return the rectangles for an object and for a `StaticText` with its *label*, both inside *rect*.
+
+    *edges* is the height that the `StaticText` needs for a frame, besides `LABEL_SPACE`.
+    """
     if label is None:
         return rect, None
-    high = max(1, min(label_height(label, micro=micro), rect.height - 1))
+    high = max(1, min(label_height(label, micro=micro) + edges, rect.height - 1))
     rest = max(1, rect.height - high)
     upper, lower = (rest, high) if label.position == LabelPosition.BOTTOM else (high, rest)
     first = Rect(rect.x, rect.y, rect.width, upper)
@@ -154,7 +161,10 @@ def text(
     It has no standard width, so it is as wide as its container unless you give it
     ``width=``. In a row that is too long, it is as wide as its longest line. Its standard height has
     room for one line, or for as many as the line breaks in the text make. For a text that C-more breaks at a
-    space, pass ``height=``. *role* is ``label``, ``title`` or ``page``. ``font=`` replaces the font of the theme.
+    space, pass ``height=``. ``font=`` replaces the font of the theme.
+
+    *role* is ``label``, ``title`` or ``page``, or a role of `lamp` for a text that stands for a state:
+    ``text("Too hot", role="danger", visible=when("Temperature", ">", 90))``.
 
     The background has the color of the area below the text. Pass
     ``settings={"transparent": True}`` to show what is behind the text, such as a picture.

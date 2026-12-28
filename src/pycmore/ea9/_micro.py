@@ -8,7 +8,9 @@ file, and `ea9_record` does the reverse. All three work from the table and name 
 To write another type for C-more Micro, add its row to `TYPES`. `devtools/micro_bindings.py` prints the
 settings of a type. If EA9 needs a setting that EA1-PGM does not have, `MicroType.values` can say so. If a
 setting decides what a press does or when an object shows, find out first what its numbers mean in EA1-PGM.
-`_UNPROVEN` is for a setting for which nobody knows it. A row is not enough for two things:
+`_UNPROVEN` is for a setting for which nobody knows it. If C-more Micro does not have the type, but objects of
+another type can take its place, add its row to `IN_PARTS` instead, and write `StyledObject.parts` for it. A row
+is not enough for two things:
 
 - A setting that EA1-PGM needs and that no EA9 object has. `micro_record` must calculate it.
 - A setting whose values in an array have other numbers in C-more Micro. `values` is only for a setting
@@ -27,7 +29,7 @@ from ..tags import Tag, TagDataType
 from ._fonts import Font, FontName, cell, koyo_font
 from ._object import StyledObject, get_field, with_fields
 from ._records import ObjectRecord, Property
-from ._schema import LABEL, Alignment, Choice, FillEffect, Frame, Justify, listed
+from ._schema import LABEL, Alignment, Choice, Each, FillEffect, Frame, Justify, listed
 from ._values import cut, shown, word_list
 
 MAX_TAG_NAME = MICRO_LIMITS.tag_name
@@ -789,6 +791,32 @@ TYPES: Mapping[str, MicroType] = {
 }
 """The types of C-more Micro, by the name of the EA9 type."""
 
+_NO_BLINKING = "A text cannot blink there. Leave it out."
+IN_PARTS: Mapping[str, MicroType] = {
+    "MultiStateIndicator": MicroType(
+        "StaticText",
+        frozenset(),
+        values={
+            0x26A1: {1: None},
+            **dict.fromkeys((0xB2A0, 0x325B), _EFFECTS),
+            **dict.fromkeys((0x929F, 0x92A1), {False: None}),
+        },
+        advice={
+            0x26A1: "For a number without a text, only the label can show. Leave it out, and add a text to states= "
+            "for each number.",
+            0x929F: _NO_BLINKING,
+            0x92A1: _NO_BLINKING,
+            0x11FE: "Leave it out.",
+        },
+    ),
+}
+"""The types that C-more Micro does not have, and that `StyledObject.parts` builds there from objects of another type.
+
+`MicroType.name` is that type. A function of `pycmore.screens` can add such an object, and `write_micro` refuses one
+that nobody split into its parts. A row has only the settings that the parts cannot have with every value. A caller
+can set every other one. For an array, `MicroType.values` has the values that each of its items can have.
+"""
+
 
 @dataclass(frozen=True)
 class Refusal:
@@ -891,10 +919,10 @@ def refusals(
 
     Pass True for *fitted* if *obj* comes from `StyledObject.fitted`. That method can write the settings
     of `MicroType.calculated`, which a caller cannot set. Pass True for *in_call* if `StyledObject.parts` will
-    add the objects for the settings of `MicroType.apart`.
+    add the objects for the settings of `MicroType.apart`, or for a type of `IN_PARTS`.
     """
     type_name = type(obj).__name__
-    kind = TYPES.get(type_name)
+    kind = TYPES.get(type_name) or (IN_PARTS.get(type_name) if in_call else None)
     if kind is None:
         reason = f"pycmore cannot write {_named(type_name)} for C-more Micro. {obj.MICRO_ADVICE}"
         yield Refusal(None, None, reason)
@@ -942,15 +970,20 @@ def refusals(
             continue
         values = _values(kind, prop.id)
         # A value that EA1-PGM has for other types has no effect on a type without the setting.
-        there = prop.id in kind.values or kind.has(prop.id)
-        if values is not None and value in values and (there or values[value] is None):
+        there = prop.id in kind.values or kind.has(prop.id) or type_name in IN_PARTS
+        rule, each = prop.rule, (value,)
+        if isinstance(rule, Each) and prop.id in kind.values:
+            rule, each = rule.rule, [one for one in value if one is not None]
+        if values is not None and all(
+            one in values and (there or values[one] is None) for one in each
+        ):
             continue
         if advice := kind.advice.get(prop.id):
             yield Refusal(prop.path, value, f"C-more Micro does not have that. {advice}")
         elif reason := missing(type(obj), prop.path):
             yield Refusal(prop.path, value, reason)
         elif values is not None:
-            enum = prop.rule.enum if isinstance(prop.rule, Choice) else None
+            enum = rule.enum if isinstance(rule, Choice) else None
             choices = ", ".join(str(int(choice)) for choice in values)
             if enum is not None:
                 choices = listed(enum, values)

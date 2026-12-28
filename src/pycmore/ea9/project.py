@@ -528,6 +528,7 @@ def _screen_problems(
                 yield f"{where}: {field} is not valid. {problem}"
         names: dict[str, str] = {}
         found: list[str] = []
+        wrong: dict[int, bool] = {}
         for obj in screen.objects:
             if isinstance(obj, RawObject):
                 yield (
@@ -542,6 +543,13 @@ def _screen_problems(
                     "Case does not count. Rename one."
                 )
             names.setdefault(folded, f"{type(obj).__name__} {obj.name!r}")
+            if (whole := obj.whole) is not None and whole.placed is not None:
+                if id(whole) not in wrong:
+                    said = list(_object_problems(whole.placed, contents))
+                    wrong[id(whole)] = bool(said)
+                    yield from (f"{where}, {whole.placed.described()}: {each}" for each in said)
+                if wrong[id(whole)]:
+                    continue  # Its parts would have the same fault once more.
             # A label comes after the object that it belongs to, and has the same condition.
             said = found if obj.is_label else []
             found = list(_object_problems(obj, contents))

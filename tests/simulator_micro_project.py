@@ -2,7 +2,7 @@
 `tests/test_simulator_micro_words_live.py`, `tests/test_simulator_micro_alarms_live.py`,
 `tests/test_simulator_micro_dials_live.py`, `tests/test_simulator_micro_drawings_live.py`,
 `tests/test_simulator_micro_pictures_live.py`, `tests/test_simulator_micro_panel_live.py`,
-`tests/test_simulator_micro_overlaps_live.py` and
+`tests/test_simulator_micro_overlaps_live.py`, `tests/test_simulator_micro_states_live.py` and
 `tests/test_simulator_micro_trends_live.py` run.
 
 Together they have each function of `pycmore.screens` that a C-more Micro accepts. The Screen List of the simulator of
@@ -878,7 +878,7 @@ def write(folder: Path, size: Any = PANEL_EA3_4IN, make: Callable[[Any], Any] = 
     """Write a project for C-more Micro to *folder*, which it also stores as its own folder.
 
     *make* is `build`, `build_controls`, `build_values`, `build_words`, `build_texts`, `build_alarms`,
-    `build_dials`, `build_drawings`, `build_overlaps`, `build_panel` or `build_trends`.
+    `build_dials`, `build_drawings`, `build_overlaps`, `build_panel`, `build_states` or `build_trends`.
     """
     path = folder / "simulator.mgp"
     write_micro(
@@ -1115,4 +1115,37 @@ def build_overlaps(size: Any = PANEL_EA3_4IN) -> Any:
             up_down("Step", tag="Level", step=1, at=(350, 176, 120, 92), name="Step")
             button("Under 5", tag="Under", at=(200, 204, 130, 64), name="Under a number", **toggle)
             numeric_display("Shown", tag="Level", at=(200, 204, 130, 64), name="Number")
+    return hmi
+
+
+DISPLAYS, LOOK_ALIKES = "Displays", "Same looks"
+WORDS_OF_STATES = {-2: "Jam", 0: "Off", 2: "Stopped", 6: "Running", 9: "Fault", 11: "Held"}
+ROLES_OF_STATES = {-2: "warning", 0: "light", 6: "success", 9: "danger", 11: "info"}
+"""The number 2 has no role."""
+WITHOUT_TEXT = (1, 7, -1)
+
+
+def build_states(size: Any = PANEL_EA3_4IN) -> Any:
+    """Return the `hmi` with displays of a text for each number, and a text that looks the same for each number."""
+    place: Any = {"width": 148, "height": 70, "font": Font("Arial", 16, bold=True)}
+    states: Any = {"states": WORDS_OF_STATES, "roles": ROLES_OF_STATES}
+    with panel(size, PLANT_LIGHT, tags=[Tag("State", _T.SIGNED_INT_16)]) as hmi:
+        with screen(2, DISPLAYS, title_bar=False), row():
+            numeric_entry("Number", tag="State", name="Entry")
+            with column():
+                text_display("Label", tag="State", name="Labeled", **states, **place)
+                text_display("", tag="State", name="Plain", **states, **place)
+                text_display(
+                    "", tag="State", name="Seen", visible=when("State", ">", 2), **states, **place
+                )
+        with screen(3, LOOK_ALIKES, title_bar=False), grid(3):
+            for number, words in WORDS_OF_STATES.items():
+                look = PLANT_LIGHT.colors(ROLES_OF_STATES.get(number, "reading"))
+                colors = {"content.text_color": look.text, "content.back_color": look.back}
+                text(
+                    words,
+                    name=f"Same {number}",
+                    settings={"frame": "simple", **colors},
+                    **place,
+                )
     return hmi

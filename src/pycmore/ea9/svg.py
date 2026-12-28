@@ -10,6 +10,7 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import fields, replace
 from functools import cache
+from itertools import pairwise
 from typing import Any
 
 from ..tags import Tag, TagDataType
@@ -285,9 +286,27 @@ def _with_values(objects: Iterable[Any], values: Mapping[str, Any]) -> list[Any]
                 lowest, obj = len(found), replace(obj, above=0, in_stack=False)
             elif obj.in_stack and shows:
                 obj = replace(obj, in_stack=False)
-            elif obj.in_stack:
+            elif obj.in_stack and not obj.is_label:
                 found[lowest] = replace(found[lowest], above=found[lowest].above + 1)
         found.append(obj)
+    return found
+
+
+def _in_state_on(objects: Iterable[Any]) -> list[Any]:
+    """Return *objects* with the second text of each `text_display` of a C-more Micro in place of the first.
+
+    A CM5 has one object for these texts, and its state ``on`` is the second one.
+    """
+    found = list(objects)
+    for n, (first, second) in enumerate(pairwise(objects)):
+        if not isinstance(first, StyledObject) or not isinstance(second, StyledObject):
+            continue
+        # Two displays in one place can be equal, so only the same `Whole` says that both are of one display.
+        if first.whole is None or first.whole.placed is None or first.whole is not second.whole:
+            continue
+        if second.in_stack and not first.in_stack:
+            found[n] = replace(first, in_stack=True, above=0)
+            found[n + 1] = replace(second, in_stack=False, above=first.above)
     return found
 
 
@@ -466,6 +485,8 @@ def to_svg(
         screen = replace(screen, objects=tuple(objects))
     if values:
         screen = replace(screen, objects=tuple(_with_values(screen.objects, values)))
+    if state == "on":
+        screen = replace(screen, objects=tuple(_in_state_on(screen.objects)))
     panel = Box(0, 0, size.width, size.height)
     boxes = [
         _raw(obj.record)[0] if isinstance(obj, RawObject) else _box(obj) for obj in screen.objects

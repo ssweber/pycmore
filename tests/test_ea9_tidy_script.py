@@ -21,7 +21,8 @@ from pycmore.ea9.kinds import ShowPopupWindow
 from pycmore.ea9.kinds.buttons import ButtonAction, PushButton
 from pycmore.ea9.micro import ScreenProject
 from pycmore.ea9.objects import ChangeScreen, NumericDisplay, Screen, StaticText
-from pycmore.screens import PANEL_EA3_4IN, Font
+from pycmore.ea9.themes import STATES
+from pycmore.screens import PANEL_EA3_4IN, PLANT_LIGHT, Font
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
@@ -123,6 +124,27 @@ def test_the_docstring_lists_each_role_that_pycmore_guessed() -> None:
     top = text.partition('\n"""')[0]
     for name, _, role in roles:
         assert f'- button "{name}": {role}' in top
+
+
+def _script_of_text(role: str, *, more: int = 0, transparent: bool = False) -> str:
+    """Return the script of a text with the colors of *role*. *more* is added to the number of its back color."""
+    colors = PLANT_LIGHT.colors(role)
+    look = Caption("Held", colors.text, colors.back + more, font=Font("Arial", 12))
+    place = Rect(10, 200, 100, 30)
+    return tidy((*BODY, StaticText("Word", place, content=look, transparent=transparent)))
+
+
+@pytest.mark.parametrize("role", [role for role in STATES if role != "light"])
+def test_a_text_with_the_colors_of_a_state_gets_its_role(role: str) -> None:
+    code = _script_of_text(role)
+    assert f'text("Held", role="{role}"' in code
+    assert f'- text "Held": {role}' in code
+    assert "role=" not in _script_of_text(role, more=1)
+    assert "role=" not in _script_of_text(role, transparent=True)
+
+
+def test_a_black_text_on_white_gets_no_role() -> None:
+    assert "role=" not in _script_of_text("light")
 
 
 def _project(screens: Iterable[Screen], tags: Iterable[Tag]) -> ScreenProject:

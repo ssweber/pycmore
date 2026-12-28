@@ -27,6 +27,8 @@
 - `pycmore pull`, `diff`, `push` and `undo` now work without a folder name inside a workspace: `cd plant`, then `pycmore push`.
 - `LanguageKey` now has a fourth field, `index`, for an object with several texts, such as a selector. [Guide](https://pyrung.com/pycmore/guides/files/#translate-a-project)
 - `trend` now also works on a C-more Micro. The graph is empty each time that its screen opens, and it has at most 24 points and 8 lines. [Guide](https://pyrung.com/pycmore/guides/screens/#other-objects-on-a-c-more-micro)
+- `text_display` with `states=` now also works on a C-more Micro. [Guide](https://pyrung.com/pycmore/guides/screens/#more-objects)
+- `text` now accepts the roles of a state, such as `role="danger"`, on every panel. [Guide](https://pyrung.com/pycmore/guides/screens/#the-roles)
 - `screen_list` and `brightness` now also work on a C-more Micro. A Micro has no list with a button for each screen, so pass `settings={"object_type": "popup", "content.text": "Screens"}` there for one button that opens the list. [Guide](https://pyrung.com/pycmore/guides/screens/#other-objects-on-a-c-more-micro)
 - `picture` and `picture_button` now also work on a C-more Micro. `read_micro` reads the pictures of an old project, and `pycmore write-script` saves them as PNG files. [Guide](https://pyrung.com/pycmore/guides/screens/#your-own-pictures-on-a-c-more-micro)
 - `bar` on a C-more Micro can have a line at a target, at a fixed number or at the number in a tag. The bar can change its color above the target. [Guide](https://pyrung.com/pycmore/guides/screens/#other-objects-on-a-c-more-micro)

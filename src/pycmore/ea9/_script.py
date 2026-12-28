@@ -31,7 +31,7 @@ from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import astuple, dataclass, field, fields, replace
 from itertools import combinations, islice, zip_longest
 from pathlib import Path
 from statistics import median_low
@@ -132,7 +132,7 @@ from .kinds.up_downs import IncDecValue, StepOperation, UpDownStyle
 from .micro import NOT_VALID, Loss, ScreenProject, blank_head, write_micro
 from .objects import ChangeScreen, RawObject, Screen, ScreenObject
 from .project import _count_uses, write_ea9
-from .themes import PLANT_LIGHT, Colors, Theme
+from .themes import PLANT_LIGHT, STATES, Colors, Theme
 
 __all__ = ["Script", "made_script", "write_script"]
 
@@ -1159,6 +1159,13 @@ class _Writer:
         kind, has = type(obj).__name__, self.meanings[id(obj)]
         if kind in _BUTTONS and (role := start_or_stop(has)):
             return role
+        if isinstance(obj, StaticText):
+            if obj.transparent:
+                return None
+            look = has["content.text_color"], has["content.back_color"]
+            role = next((r for r in STATES if look == astuple(self.standard.colors(r))), None)
+            # Black on white is also the usual look of a label on a white page.
+            return None if role == "light" else role
         color = hue(has[_LIT[kind]]) if kind in _LIT else None
         if color == "green" and _LIT[kind] == "on.back_color":
             return None  # The default.

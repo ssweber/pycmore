@@ -27,6 +27,7 @@ from ._draw import drawn_frame, frame_growth
 from ._fonts import Font, panel_fonts
 from ._layout import Flaw, Leaf, Options
 from ._micro import (
+    IN_PARTS,
     missing,
     nearest_frame,
     refusals,
@@ -887,6 +888,11 @@ class Call:
         # frame and the fonts do not depend on it, so measure a copy with the look. `look` can fail
         # if an argument has a problem. Then measure the object without the look.
         styled = obj if self.problems else _styled(obj, current_theme(), str(role))
+        if _blocks.is_micro() and type(obj).__name__ in IN_PARTS and not self.problems:
+            # The panel checks only the parts, and they do not know the whole.
+            if found := [*styled.problems(project)]:
+                self.problems += found
+                styled = obj
         if not refused:
             self._check_tags(obj)
         if not self.problems:

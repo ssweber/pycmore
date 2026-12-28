@@ -508,6 +508,10 @@ def text_display(
     text, which is then wrong. All of this was seen in C-more's simulator, and not on a panel.
 
     **A C-more Micro** shows the text of a tag only in a KOYO font, so pycmore replaces the font of the theme there.
+    With *states*, pycmore adds a `text` for each number, and ``visible=`` can use only *tag*. For a number that
+    is not in *states*, a C-more Micro shows only the label. A CM5 also shows an empty gray box. A screen of a
+    C-more Micro can have at most 255 texts and shapes. Each number counts as one, and so do the label and each
+    part of the title bar.
 
     For the texts of the message database, use `text_lookup`.
     """

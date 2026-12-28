@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -12,6 +13,7 @@ import pytest
 
 from pycmore.ea9 import project
 from pycmore.ea9._fonts import Font
+from pycmore.ea9._overlaps import pairs_of
 from pycmore.ea9._schema import UNKNOWN, Alignment, Condition, LabelPosition
 from pycmore.ea9.build import (
     PANEL_4IN,
@@ -28,10 +30,11 @@ from pycmore.ea9.build import (
 )
 from pycmore.ea9.kinds import IndicatorLight, MultiStateIndicator, OtherNumber
 from pycmore.ea9.kinds.states import StateNumber
+from pycmore.ea9.micro import read_micro, write_micro
 from pycmore.ea9.objects import Caption, Label, Screen, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
-from pycmore.ea9.themes import CLASSIC, PLANT_LIGHT
+from pycmore.ea9.themes import CLASSIC, PLANT_LIGHT, STATES
 from pycmore.tags import Tag, TagDataType
 
 from .ea9_reports import report
@@ -343,14 +346,277 @@ def test_a_cmore_micro_has_a_text_for_a_bit() -> None:
     assert "It has 41 characters. The most is 40 on a C-more Micro." in found
 
 
-def test_the_advice_for_a_number_on_a_cmore_micro_works() -> None:
-    found = problem(size=PANEL_EA3_4IN, tag="Step", states=STEPS)
+def on_micro(label: str = "Step", **arguments: Any) -> list[Any]:
+    """Return the objects that a call for `STEPS` with *arguments* adds on a C-more Micro."""
+    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "Test", title_bar=False):
+        given: dict[str, Any] = {"tag": "Step", "states": STEPS, **arguments}
+        text_display(label, **given)
+    assert hmi.warnings == ()
+    return list(hmi.screens[0].objects)
 
-    assert 'such as text("Filling", visible=when("Step", "==", 1)).' in found
-    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "Test"), stack():
-        for number, words in STEPS.items():
-            text(words, visible=when("Step", "==", number))
-    assert len(hmi.screens[0].objects) >= 3
+
+def test_a_cmore_micro_has_a_text_for_each_number_and_one_for_the_label() -> None:
+    objects = on_micro(roles={2: "danger"})
+
+    found = [(obj.name, obj.content.text, obj.visibility.value) for obj in objects]
+    assert found == [
+        ("TD_Step", "Step", None),
+        ("TD_Step_Text1", "Filling", 1),
+        ("TD_Step_Text2", "Heating", 2),
+        ("TD_Step_Text3", "Mixing", 3),
+    ]
+    label, *states = objects
+    assert all(
+        obj.visibility == Visibility(True, "Step", Condition.EQUAL, n)
+        for n, obj in enumerate(states, 1)
+    )
+    # The label is above the others, which share one place and never show together.
+    (rect,) = {obj.rect for obj in states}
+    assert (label.rect.bottom, label.rect.width) == (rect.y, rect.width)
+    apart = {n: replace(obj, whole=None) for n, obj in enumerate(objects)}
+    assert not list(pairs_of(apart, micro=True))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
+def test_a_project_for_a_cmore_micro_keeps_the_texts_in_their_order(tmp_path: Path) -> None:
+    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "Test"):
+        text_display("Step", tag="Step", states=STEPS, roles={2: "danger"})
+    write_micro(tmp_path / "steps.mgp", hmi)
+    names = [obj.name for obj in read_micro(tmp_path / "steps.mgp").screens[0].objects]
+    texts = ["TD_Step", *(f"TD_Step_Text{n}" for n in STEPS)]
+    assert names[-4:] == texts
+
+
+def test_each_text_on_a_cmore_micro_has_the_look_that_a_cm5_shows() -> None:
+    arguments: dict[str, Any] = {
+        "roles": {1: "success", 3: "info"},
+        "style": Style(font=Font("Arial", 14, bold=True)),
+        "settings": {"alignment": "top_left", "frame": "raised"},
+    }
+    cm5, states = added(size=PANEL_4IN, **arguments), on_micro(**arguments)[1:]
+
+    for n, obj in enumerate(states):
+        look = obj.content
+        assert (look.text, look.text_color, look.back_color, look.font, look.alignment) == (
+            cm5.texts[n],
+            cm5.text_colors[n],
+            cm5.back_colors[n],
+            cm5.fonts[n],
+            cm5.alignment,
+        )
+        assert obj.frame == cm5.frame
+
+
+def test_a_negative_number_and_a_long_name_give_good_names() -> None:
+    assert on_micro(states={-2: "Jam"})[-1].name == "TD_Step_TextMinus2"
+    names = [obj.name for obj in on_micro(name="N" * 40)]
+    assert len(set(names)) == len(names) and max(map(len, names)) == 40
+    assert names[1:] == [f"{'N' * 34}_Text{n}" for n in STEPS]
+
+
+def test_visible_on_a_cmore_micro_leaves_only_the_numbers_that_count() -> None:
+    objects = on_micro(visible=when("Step", ">", 1))
+
+    assert [obj.content.text for obj in objects] == ["Step", "Heating", "Mixing"]
+    assert objects[0].name == "TD_Step"
+    assert objects[0].visibility == Visibility(True, "Step", Condition.GREATER, 1)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        (
+            {"visible": "Bit"},
+            "visible= uses the tag 'Bit'. On a C-more Micro, it can use only the tag of the text_display. "
+            "Pass visible=when('Step', '!=', 0), and let your PLC write 0 while the operator must not see the text.",
+        ),
+        (
+            {"visible": when("Step", ">", 9)},
+            "Pass a condition that is true for at least one of these numbers, or leave visible= out.",
+        ),
+        (
+            {"settings": {"other_number": "last_text"}},
+            "For a number without a text, only the label can show. Leave it out, and add a text to states= for each number.",
+        ),
+        ({"settings": {"text_blinks": (True, False, False)}}, "A text cannot blink there. Leave it out."),
+        ({"settings": {"back_blinks": (True, True, True)}}, "A text cannot blink there. Leave it out."),
+        ({"settings": {"locked": True}}, "C-more Micro does not have that. Leave it out."),
+        ({"settings": {"back_effects": ("solid", "mixed_1", "solid")}}, "it can be only one of 'solid', 'horizontal_1'"),
+        ({"settings": {"fonts": (Font("Arial", 20),)}}, "fonts has 1 entry, and the number of texts is 3."),
+        ({"states": {40000: "Go"}}, "There is a text for 40000."),
+    ],
+)  # fmt: skip
+def test_the_error_names_what_cannot_work_on_a_cmore_micro(
+    arguments: dict[str, Any], expected: str
+) -> None:
+    assert expected in problem(
+        **{"size": PANEL_EA3_4IN, "tag": "Step", "states": STEPS, **arguments}
+    )
+
+
+def test_settings_that_a_cmore_micro_has_work() -> None:
+    settings = {
+        "text_blinks": (False,) * 3,
+        "other_number": "nothing",
+        "back_effects": ("horizontal_1",) * 3,
+    }
+    assert {obj.content.back_effect for obj in on_micro(settings=settings)[1:]} == {16}
+
+
+def test_write_micro_refuses_the_object_of_a_cm5(tmp_path: Path) -> None:
+    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "Test"):
+        text("A")
+    (page,) = hmi.screens
+    screens = [replace(page, objects=(*page.objects, replace(added(), name="Other")))]
+    with pytest.raises(ValueError, match="Add a StaticText for each number, with a `visibility`"):
+        write_micro(tmp_path / "steps.mgp", screens)
+
+
+def test_texts_that_do_not_fit_on_a_cmore_micro_give_one_warning() -> None:
+    long = {number: f"{word} " * 12 for number, word in STEPS.items()}
+
+    def fill(**place: Any) -> Any:
+        with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "Test", title_bar=False):
+            text_display("Step", tag="Step", states=long, **place)
+        return hmi
+
+    errors, (warning,) = report(fill)
+    assert errors == ()
+    assert warning.count("C-more cuts off the text") == 3
+    assert (
+        match := re.search(r"Make it at least (\d+) pixels high, or use a shorter text", warning)
+    )
+    # That height is enough, and one pixel less is not.
+    assert report(lambda: fill(height=int(match[1]))) == ((), ())
+    _, (warning,) = report(lambda: fill(height=int(match[1]) - 1))
+    assert "C-more cuts off the text" in warning
+
+
+def test_the_layout_of_a_cmore_micro_sees_one_object() -> None:
+    def displays(second: tuple[int, int, int, int]) -> None:
+        with panel(PANEL_EA3_4IN, tags=TAGS), screen(1, "Test", title_bar=False):
+            text_display("One", tag="Step", states=STEPS, at=(0, 0, 200, 80))
+            text_display("Two", tag="Wide", states=STEPS, at=second)
+
+    assert report(lambda: displays((210, 0, 200, 80))) == ((), ())
+    _, (warning,) = report(lambda: displays((150, 0, 200, 80)))
+    assert "lies above text_display" in warning
+
+
+def test_a_stack_of_a_cmore_micro_knows_when_the_display_shows() -> None:
+    def fill() -> None:
+        with panel(PANEL_EA3_4IN, tags=TAGS), screen(1, "Test"), stack():
+            text_display("Step", tag="Step", states=STEPS, visible=when("Step", ">=", 1))
+            text("Off", role="light", visible=when("Step", "<", 1))
+
+    assert report(fill) == ((), ())
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"), [({}, "Filling"), ({"Step": 3}, "Mixing"), ({"Step": 7}, None)]
+)
+def test_the_preview_of_a_cmore_micro_shows_one_text(
+    values: dict[str, Any], expected: str | None
+) -> None:
+    svg = to_svg(Screen(1, "T", tuple(on_micro())), PANEL_EA3_4IN, values=values)
+    found = [word for word in re.findall(r"<text[^>]*>([^<]*)</text>", svg) if word.strip()]
+    assert found == ["Step", *([expected] if expected else [])]
+
+
+@pytest.mark.parametrize("label", ["Step", ""])
+@pytest.mark.parametrize("state", ["off", "on"])
+@pytest.mark.parametrize("states", [STEPS, {4: "Only"}], ids=len)
+@pytest.mark.parametrize("stacked", [False, True])
+def test_the_preview_of_a_state_is_the_same_on_each_panel(
+    label: str, state: Any, states: dict[int, str], stacked: bool
+) -> None:
+    def picture(size: Any) -> tuple[list[str], bool]:
+        with panel(size, tags=TAGS) as hmi, screen(1, "Test", title_bar=False), stack():
+            if stacked:
+                text("Upper", visible="Bit")
+            text_display(label, tag="Step", states=states)
+        svg = to_svg(hmi.screens[0], size, state=state)
+        return sorted(re.findall(r"<text[^>]*>([^<]*)</text>", svg)), "a stack of 2 objects" in svg
+
+    assert picture(PANEL_EA3_4IN) == picture(PANEL_4IN)
+
+
+def test_the_preview_keeps_two_displays_in_one_place_apart() -> None:
+    def shown(size: Any, state: Any, values: dict[str, Any] | None, *wide: str) -> list[str]:
+        with panel(size, tags=TAGS) as hmi, screen(1, "Test", title_bar=False), stack():
+            text_display("", tag="Step", states={4: "Only"})
+            text_display("", tag="Wide", states=dict(enumerate(wide, 5)))
+        svg = to_svg(hmi.screens[0], size, state=state, values=values)
+        return [word for word in re.findall(r"<text[^>]*>([^<]*)</text>", svg) if word.strip()]
+
+    for state in ("off", "on"):
+        for size in (PANEL_EA3_4IN, PANEL_4IN):
+            assert shown(size, state, None, "Other") == ["Other"]
+        assert shown(PANEL_EA3_4IN, state, {"Wide": 5}, "Other", "More") == ["Other"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
+@pytest.mark.parametrize(
+    ("data_type", "expected"),
+    [
+        (TagDataType.FLOATING_PT_32, "tag is 'Later', a tag of the type Floating_PT_32."),
+        (TagDataType.DISCRETE, "tag is 'Later', a tag of the type Discrete."),
+        (TagDataType.UNSIGNED_INT_16, "There is a text for -1."),
+    ],
+)
+def test_a_tag_that_arrives_late_has_one_message_about_the_display(
+    tmp_path: Path, data_type: TagDataType, expected: str
+) -> None:
+    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Test"):
+        text_display("Step", tag="Later", states={-1: "Back", **STEPS})
+
+    with pytest.raises(ValueError, match="Later") as caught:
+        write_micro(tmp_path / "steps.mgp", hmi, [Tag("Later", data_type)])
+    (line,) = str(caught.value).splitlines()
+    assert "MultiStateIndicator 'TD_Later' from text_display \"Step\"" in line
+    assert expected in line
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
+def test_too_many_numbers_name_the_displays_that_add_them(tmp_path: Path) -> None:
+    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Test", title_bar=False):
+        for n, count in enumerate((60, 90, 70, 80)):
+            place = 10 + 110 * n, 70, 100, 80
+            text_display(f"D{n}", tag=f"T{n}", states=dict.fromkeys(range(count), "x"), at=place)
+
+    tags = [Tag(f"T{n}", TagDataType.SIGNED_INT_16) for n in range(4)]
+    with pytest.raises(ValueError, match="texts and shapes") as caught:
+        write_micro(tmp_path / "steps.mgp", hmi, tags)
+    (line,) = str(caught.value).splitlines()
+    assert "it has 304 texts and shapes. The most in C-more Micro is 255." in line
+    counts = [int(n) for n in re.findall(r"(\d+) by text_display", line)]
+    assert len(counts) > 1 and counts == [91, 81, 71, 61][: len(counts)]
+    assert line.endswith("Pass fewer numbers, or move objects to another screen.")
+
+
+def test_the_preview_of_a_cmore_micro_counts_a_display_as_one_object() -> None:
+    def left_out(size: Any, *, stacked: bool) -> list[str]:
+        with panel(size, tags=TAGS) as hmi, screen(1, "Test", title_bar=False):
+            text("First")
+            with stack():
+                if stacked:
+                    text_display("Step", tag="Step", states=STEPS, visible=when("Step", ">", 1))
+                text_display("Wide", tag="Wide", states=STEPS)
+        svg = to_svg(hmi.screens[0], size, values={"Bit": 1})
+        return re.findall(r"The picture leaves out \d+ of the objects", svg)
+
+    for stacked in (False, True):
+        micro, cm5 = (left_out(size, stacked=stacked) for size in (PANEL_EA3_4IN, PANEL_4IN))
+        assert micro == cm5 and len(cm5) == stacked
+
+
+@pytest.mark.parametrize("role", STATES)
+def test_a_text_accepts_each_role_of_a_state(role: str) -> None:
+    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+        text("Held", role=role)
+    obj: Any = hmi.screens[0].objects[-1]
+    look, colors = obj.content, PLANT_LIGHT.colors(role)
+    assert (look.text_color, look.back_color) == (colors.text, colors.back)
 
 
 def _without(**changes: Any) -> Callable[[], Any]:

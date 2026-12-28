@@ -131,12 +131,18 @@ def test_an_object_without_a_label_has_no_problem_in_any_frame(name: str, size: 
             # A C-more Micro does not have the type, or not a selector with a Discrete tag for each button.
             assert "cannot write" in labeled.errors[0] or name == "selector-tags"
             continue
-        found, (obj,) = said(lambda: _call(function, form, ""), SIZES[size], **options)
+        found, (obj, *parts) = said(lambda: _call(function, form, ""), SIZES[size], **options)
         assert found.errors == () and set(found.warnings) <= set(labeled.warnings)
-        assert obj.shown_label() is None and obj.label.text is None
-        assert obj.rect.height >= min(60, before[0].rect.height)
+        if parts:  # On a C-more Micro, the label is an object of its own.
+            assert len(parts) == len(before) - 2
+        else:
+            assert obj.shown_label() is None and obj.label.text is None
+        height, usual = (
+            each.whole.rect.height if each.whole else each.rect.height for each in (obj, before[0])
+        )
+        assert height >= min(60, usual)
         if function != "trend":  # Its height depends on the screen.
-            assert obj.rect.height <= before[0].rect.height
+            assert height <= usual
 
 
 def test_the_space_of_the_label_goes_away() -> None:
@@ -297,8 +303,13 @@ def test_pycmore_accepts_what_it_advises(name: str, size: str) -> None:
         # A problem or a warning about the argument starts with its name.
         about = re.compile(rf"(: |\) |has ){re.escape(argument)}(=| is | has )")
         found = [each for each in told(inside, call) if about.search(each)]
-        # It can say what else the call needs.
-        return all("It needs a tag. Add" in each or "looks the same" in each for each in found)
+        # It can say what else the call needs, or which tag works there.
+        others = (
+            "It needs a tag. Add",
+            "looks the same",
+            "it can use only the tag of the text_display. Pass visible=",
+        )
+        return all(any(other in each for other in others) for each in found)
 
     for inside in (nullcontext, row):
         wrong = re.compile(rf": (\S+)= is not an argument of {function}\. (.*)")

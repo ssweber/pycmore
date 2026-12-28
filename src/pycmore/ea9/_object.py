@@ -174,6 +174,8 @@ class Whole:
     """The change of the whole object after which every part fits, as `Canvas.way`. It is None if every part fits."""
     flaws: tuple[str, ...] = ()
     """What does not fit in the parts after the first one. The warning about the object says it."""
+    placed: StyledObject | None = field(default=None, compare=False, repr=False)
+    """The object itself, if C-more Micro does not have its type. `write_micro` then checks its tag and its numbers."""
 
 
 @dataclass(frozen=True)
@@ -380,13 +382,12 @@ class StyledObject:
     seen: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
     """The values of tags that the preview shows, by the name of the tag. The file does not hold them."""
     is_label: bool = field(default=False, compare=False, repr=False)
-    """True if `parts` made the object from the label of another one.
+    """True if `parts` made the object, such as from the label of another one, and it is not the first of them.
 
-    It has the condition of the first of the `parts`. So a check of the condition leaves it out, because the user
-    wrote only one object. The file does not hold it.
+    The user wrote only one object, so a check of the condition leaves this one out. The file does not hold it.
     """
     whole: Whole | None = field(default=None, compare=False, repr=False)
-    """What the caller placed, if `parts` returned this object for a `LineTrendGraph` of a C-more Micro.
+    """What the caller placed, if `parts` returned this object as one of several that share a place.
 
     A message about the size then says the size of that object. The file does not hold this field.
     """

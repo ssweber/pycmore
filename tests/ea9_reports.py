@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 import warnings
 from collections.abc import Callable, Iterable
@@ -17,6 +18,8 @@ from pycmore.ea9._panels import PanelSize
 from pycmore.ea9.objects import Screen, StaticText
 from pycmore.ea9.svg import to_svg
 
+WAY = "Do something"
+"""The advice in the flaws that `cut_texts` compares."""
 CUT = re.compile(
     "C-more (breaks the|cuts off the|has no room for|leaves out a part of|shows only the icons|"
     "shows an empty box)"
@@ -35,20 +38,31 @@ def cut_texts(screens: Iterable[Screen], size: PanelSize, warned: Iterable[str])
     """Return the warnings about texts by the call that added the object.
 
     Check for each object that the preview has a red mark if there is such a warning, and none if there is
-    not. That must be so in the picture of each state.
+    not. That must be so in the picture of each state. Objects that share a `whole` have one warning, with the
+    size of the whole. Each of them has the mark if it has a flaw of its own, and the warning says that flaw.
     """
     cut = [text for text in warned if CUT.search(text)]
     found: dict[str, str] = {}
     named: set[str] = set()
     for screen in screens:
-        for obj in screen.objects:
+        for _, same in itertools.groupby(
+            screen.objects, lambda obj: getattr(obj, "whole", None) or id(obj)
+        ):
+            parts = tuple(same)
+            obj = parts[0]
             assert isinstance(obj, StyledObject)
             call = obj.added_by or "the screen itself"
-            alone = replace(screen, objects=(obj,))
-            red = {"#ff0000" in to_svg(alone, size, state=state) for state in ("off", "on")}
+            red = [
+                {
+                    "#ff0000" in to_svg(replace(screen, objects=(part,)), size, state=state)
+                    for state in ("off", "on")
+                }
+                for part in parts
+            ]
             # A warning names the object and its size. A group is a rectangle and a label, and the user does
             # not know the size of the label.
-            of = f" is {obj.rect.width} x {obj.rect.height} pixels. "
+            rect = obj.whole.rect if obj.whole else obj.rect
+            of = f" is {rect.width} x {rect.height} pixels. "
             if grouped := call.startswith("group "):
                 of = " has too little room for its label. "
             words = f"Screen {screen.number} ", call.rpartition(" at ")[0]
@@ -60,7 +74,15 @@ def cut_texts(screens: Iterable[Screen], size: PanelSize, warned: Iterable[str])
             ]
             if grouped and not isinstance(obj, StaticText):
                 said = []
-            assert red == {bool(said)}, (call, said)
+            if obj.whole is None:
+                assert red == [{bool(said)}], (call, said)
+            else:
+                kept = [part for part in parts if isinstance(part, StyledObject)]
+                flaws = [part.text_flaws(micro=size.micro, way=WAY) for part in kept]
+                assert red == [{bool(each)} for each in flaws], (call, flaws)
+                own = [flaw.removesuffix(f" {WAY}.") for each in flaws for _, flaw in each]
+                missing = [flaw for flaw in own if not any(flaw in text for text in said)]
+                assert bool(said) == bool(own) and not missing, (call, said, missing)
             found.update((call, text) for text in said)
             named.update(said)
     assert set(cut) == named, "A warning is about no object."

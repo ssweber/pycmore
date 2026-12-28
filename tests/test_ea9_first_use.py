@@ -22,7 +22,7 @@ from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._checks import needed_tag_problems
 from pycmore.ea9._fonts import MICRO_FONTS, Font
-from pycmore.ea9._micro import TYPES
+from pycmore.ea9._micro import IN_PARTS, TYPES
 from pycmore.ea9._object import StyledObject, Visibility, get_field, with_fields
 from pycmore.ea9._panels import PANEL_7IN
 from pycmore.ea9._rect import Rect
@@ -1001,7 +1001,7 @@ def test_an_odd_value_of_a_setting_is_a_problem_and_not_a_crash(name: str, size:
     cls = CLASSES[name]
     tried: list[dict[str, Any]] = [*refused_together(cls, ODD)]
     # A C-more Micro refuses the whole object if it does not have the type.
-    if not size.micro or name in TYPES:
+    if not size.micro or name in {*TYPES, *IN_PARTS}:
         tried += [{path: value} for path, value in each_value(cls, ODD)]
     for settings in tried:
         try:
@@ -1015,7 +1015,7 @@ def test_an_odd_value_of_a_setting_is_a_problem_and_not_a_crash(name: str, size:
 @pytest.mark.parametrize(("function", "form"), SHORTEST)
 def test_a_micro_refuses_a_type_that_it_does_not_have(function: str, form: int) -> None:
     arguments = _good(function, form)
-    if type(_add(function, arguments)).__name__ in TYPES:
+    if type(_add(function, arguments)).__name__ in {*TYPES, *IN_PARTS}:
         pytest.skip("C-more Micro has this type.")
     first = [arguments.pop(name) for name in ("text", "label", "file") if name in arguments]
     with pytest.raises(LayoutError, match="for C-more Micro") as caught:
@@ -1055,7 +1055,7 @@ def reported(fill: Callable[[], object], size: Any = PANEL_7IN) -> set[str]:
         pytest.param(size, name, id=f"{'micro' if size.micro else 'ea9'}-{name}")
         for size in (PANEL_7IN, PANEL_EA3_4IN)
         for name in (*CALLS, "switch", "text_entry")
-        if not size.micro or name in TYPES or name == "IndicatorButton"
+        if not size.micro or name in {*TYPES, *IN_PARTS, "IndicatorButton"}
     ],
 )
 def test_no_advice_depends_on_a_refused_setting(name: str, size: Any) -> None:

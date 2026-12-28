@@ -528,14 +528,13 @@ def _add_switch(**common: Any) -> None:
     switch("S", tag="BIT", **common)
 
 
-# A call of each function for each of its types that has no row in `_micro.TYPES`. A key starts with
+# A call of each function for each of its types that has no row in `_micro.TYPES` or `_micro.IN_PARTS`. A key starts with
 # the name of the function.
 WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
     "switch": _add_switch,
     "slider": partial(build.slider, "S", tag="W", limits=(0, 9)),
     "thumbwheel": partial(build.thumbwheel, "S", tag="W"),
     "alarm_list": build.alarm_list,
-    "text_display for a number": partial(build.text_display, "S", tag="W", states={1: "Go"}),
     "clock": partial(build.clock, "S"),
     "clock with hands": partial(build.clock, "S", look="analog"),
     "qr": partial(build.qr, "S"),
@@ -561,13 +560,14 @@ def test_each_function_and_type_without_a_row_is_tested() -> None:
     missing = {
         name
         for name, kind in KINDS.items()
-        if not {cls.__name__ for cls in kind.classes} <= {*_micro.TYPES, "AnimationBitmap"}
+        if not {cls.__name__ for cls in kind.classes}
+        <= {*_micro.TYPES, *_micro.IN_PARTS, "AnimationBitmap"}
     }
     assert missing == {name.partition(" ")[0] for name in WITHOUT_A_ROW}
     types = {type(_on_another_panel(add)).__name__ for add in WITHOUT_A_ROW.values()}
     # tests/test_ea9_popup_windows.py has the test of `popup`, which is a block. The next test has the picture.
     others = {"ShowPopupWindow", "AnimationBitmap"}
-    assert types | others == CLASSES.keys() - _micro.TYPES.keys()
+    assert types | others == CLASSES.keys() - _micro.TYPES.keys() - _micro.IN_PARTS.keys()
 
 
 def test_a_picture_with_a_condition_has_another_type_than_on_a_cm5() -> None:
@@ -605,7 +605,6 @@ def test_a_type_without_a_row_is_named(name: str) -> None:
         "recipe_table_button": "Use a recipe_button for each recipe",
         "valve": "Use two lamps instead",
         "switch": 'Use button(action="toggle") instead.',
-        "text_display for a number": "In a stack, add a text for each number instead",
     }
     advice = others.get(name, "Remove it.")
     for number, (each,) in enumerate(errors):

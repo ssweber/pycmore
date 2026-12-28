@@ -810,7 +810,12 @@ def _screen(
                 # The first part says what does not fit in the others.
                 rect, more = whole.rect, [("", flaw) for flaw in whole.flaws]
                 if obj.is_label:
-                    flaws, more = [each for each in flaws if isinstance(each[1], FontFlaw)], []
+                    flaws = [
+                        each
+                        for each in flaws
+                        if isinstance(each[1], FontFlaw) and each[1] not in whole.flaws
+                    ]
+                    more = []
                 advice = f" {whole.way}."
                 flaws = [(start, flaw.removesuffix(advice)) for start, flaw in flaws] + more
                 if any(not isinstance(flaw, FontFlaw) for _, flaw in flaws) and whole.way:

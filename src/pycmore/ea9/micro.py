@@ -97,7 +97,7 @@ from ._program import PROGRAMS, Program
 from ._records import ObjectRecord, ProjectRecord, ScreenRecord, parse_project
 from ._schema import FontRef, Names, PictureRef, TagRef, single
 from ._source import tag_database
-from ._values import character_problem, shown
+from ._values import character_problem, shown, some_of
 from .kinds import CLASSES
 from .kinds.recipe_table_buttons import CallRecipe, RecipeSheet
 from .objects import RawObject, Screen, ScreenObject
@@ -1196,6 +1196,7 @@ def _micro_problems(screens: Iterable[Screen], fitted: bool) -> Iterator[str]:
         if reason := title_problem(screen.title):
             yield f"{where}: {reason}"
         counts: Counter[bool] = Counter()
+        displays: Counter[str] = Counter()
         for obj in screen.objects:
             if isinstance(obj, RawObject):  # `_screen_problems` refuses it.
                 continue
@@ -1204,12 +1205,21 @@ def _micro_problems(screens: Iterable[Screen], fitted: bool) -> Iterator[str]:
                 yield f"{where}, {obj.described()}: {refusal}"
             if name in TYPES:
                 counts[TYPES[name].static] += 1
+            if obj.whole is not None and (placed := obj.whole.placed) is not None:
+                displays[placed.added_by or placed.described()] += 1
         for static, most, what in (
             (True, MAX_STATIC, "texts and shapes"),
             (False, MAX_DYNAMIC, "objects that are not texts or shapes"),
         ):
             if counts[static] > most:
-                yield f"{where}: it has {counts[static]} {what}. The most in C-more Micro is {most}."
+                reason = f"it has {counts[static]} {what}. The most in C-more Micro is {most}."
+                if static and displays:
+                    each = [f"{count} by {name}" for name, count in displays.most_common()]
+                    reason += (
+                        f" A text_display with states= adds one for each number and one for its label: {some_of(each)}. "
+                        "Pass fewer numbers, or move objects to another screen."
+                    )
+                yield f"{where}: {reason}"
 
 
 def _converted(screen: Screen, record: ScreenRecord, tags: Mapping[str, Tag]) -> ScreenRecord:

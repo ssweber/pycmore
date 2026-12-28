@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
+from itertools import count as numbers_from
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from ...tags import TagDataType
-from .._draw import Face, text_lines
+from .._calls import NAME_LENGTH
+from .._draw import Face, FontFlaw, micro_text_edges, text_lines
 from .._fonts import Font
-from .._object import Caption, Label, ProjectContents, StyledObject
+from .._object import Caption, Label, ProjectContents, StyledObject, Visibility, Whole
+from .._rect import Rect
 from .._schema import (
     COLOR,
     COMPARED,
@@ -26,6 +30,7 @@ from .._schema import (
     VISIBILITY,
     WHOLE_NUMBERS,
     Alignment,
+    Condition,
     Each,
     Int,
     LanguageText,
@@ -36,7 +41,9 @@ from .._schema import (
     rows,
     tag_row,
 )
+from .._values import shown
 from ..themes import STATES
+from .texts import LABEL_SPACE, StaticText, label_height, label_text, without_label
 
 if TYPE_CHECKING:
     from ..themes import Theme
@@ -58,6 +65,7 @@ _WHOLE = TagTypes(
 
 # The look of an object whose number has no text, as in the simulator of C-more 9.03.
 _OTHER_FONT, _OTHER_BACK = Font("Arial", 9), 12
+_MOST_PIXELS = 1000  # The most pixels that `_way_to_fit` adds to a side.
 
 
 class OtherNumber(IntEnum):
@@ -116,6 +124,8 @@ class MultiStateIndicator(StyledObject):
     - a number two times, or one that the tag cannot hold
     - a Floating_PT_32 tag, because C-more finds no text for a number such as 1.5
     - a `number_type` other than 1
+
+    C-more Micro does not have the type. `parts` has the objects that take its place there.
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -142,8 +152,8 @@ class MultiStateIndicator(StyledObject):
     )
     ROLES: ClassVar[tuple[str, ...]] = ("reading", *STATES)
     MICRO_ADVICE: ClassVar[str] = (
-        "In a stack, add a text for each number instead, such as "
-        'text("Filling", visible=when("Step", "==", 1)).'
+        "Add a StaticText for each number, with a `visibility` that compares the tag with that number. "
+        "text_display() in a `panel` block does that."
     )
     DRAWN: ClassVar[frozenset[str]] = frozenset(
         {"alignment", "texts", "text_colors", "back_colors", "fonts"}
@@ -212,6 +222,8 @@ class MultiStateIndicator(StyledObject):
         numbers = self.numbers or ()
         if len(set(numbers)) < len(numbers):
             yield "numbers has a number two times. Pass each number one time."
+        if project.micro and self.visibility.enabled and (why := self._condition_problem()):
+            yield why
         tag = self.known_tag(project, "tag")
         if tag is None:
             return
@@ -221,6 +233,106 @@ class MultiStateIndicator(StyledObject):
                 f"There is a text for {wrong[0]}. The tag {self.tag!r} is of the type {tag.data_type}, "
                 f"which holds {low} to {high}. Remove that number, or use another tag."
             )
+
+    def _condition_problem(self) -> str | None:
+        """Return why the texts of a C-more Micro cannot have the condition of the object, or None.
+
+        Each of them has a condition already, and an object can have only one.
+        """
+        if self.visibility.tag != self.tag:
+            free = next(n for n in numbers_from() if n not in (self.numbers or ()))
+            return (
+                f"visible= uses the tag {self.visibility.tag!r}. On a C-more Micro, it can use only the tag of the "
+                f"text_display. Pass visible=when({shown(self.tag)}, '!=', {free}), and let your PLC write {free} "
+                "while the operator must not see the text."
+            )
+        if not self._seen_numbers():
+            return (
+                "visible= is false for each number of states=, so no text would ever show. Pass a condition that "
+                "is true for at least one of these numbers, or leave visible= out."
+            )
+        return None
+
+    def _seen_numbers(self) -> list[int]:
+        """Return the positions of the numbers for which the condition of the object is true."""
+        condition = self.visibility
+        return [
+            n
+            for n, number in enumerate(self.numbers or ())
+            if not condition.enabled or condition.is_true(number)
+        ]
+
+    def text_height(self, height: int, width: int | None, project: ProjectContents) -> int:
+        if not self.micro:
+            return super().text_height(height, width, project)
+        label = self.shown_label()
+        strip = label_height(label, micro=True) + self._label_edges() if label else 0
+        texts = (self._text(n, self.rect) for n in range(len(self.texts or ())))
+        return (
+            max((t.text_height(height - strip, width, project) for t in texts), default=0) + strip
+        )
+
+    def parts(self) -> tuple[StyledObject, ...]:
+        """Return the object, or for a C-more Micro a text for each number.
+
+        Each text shows only while the tag has its number, so no two of them ever show at the same time. For any
+        other number, only the label shows. A CM5 shows an empty gray box then. An object for that box would lie
+        below each text, and nobody has tried on a panel whether the texts stay whole.
+        """
+        if not self.micro:
+            return (self,)
+        found, label = [], self.shown_label()
+        rect, strip = without_label(self.rect, label, micro=True, edges=self._label_edges())
+        if label is not None and strip is not None:
+            # A CM5 draws its frame around the label too.
+            found.append(replace(label_text(self, label, strip), frame=self.frame))
+        for order, n in enumerate(self._seen_numbers()):
+            # Without a value of the tag, the preview shows the first text, as for a CM5.
+            found.append(replace(self._text(n, rect), in_stack=self.in_stack or order > 0))
+        kept = {"above": self.above, "description": self.description, "is_label": False}
+        found[0] = replace(found[0], name=self.name, **kept)
+        way = _way_to_fit(found, self.rect)
+        flaws = [
+            flaw if isinstance(flaw, FontFlaw) else f"{start}{flaw}".removesuffix(f" {way}.")
+            for part in found[1:]
+            for start, flaw in part.text_flaws(micro=True, way=way)
+        ]
+        whole = Whole(self.rect, way, tuple(dict.fromkeys(flaws)), self)
+        return tuple(replace(part, whole=whole) for part in found)
+
+    def _label_edges(self) -> int:
+        """Return the height that the frame of the label needs besides `LABEL_SPACE`."""
+        _, edges = micro_text_edges(self.shown_frame(), None, groove=True, height=0)
+        return max(0, edges - LABEL_SPACE)
+
+    def _text(self, n: int, rect: Rect) -> StaticText:
+        """Return the text at the position *n* as an object in *rect*."""
+
+        def entry(values: Sequence[Any] | None) -> Any:
+            return None if values is None else values[n]
+
+        number = entry(self.numbers)
+        look = Caption(
+            entry(self.texts),
+            entry(self.text_colors),
+            entry(self.back_colors),
+            entry(self.back_effects),
+            entry(self.fonts),
+            self.alignment,
+        )
+        end = f"_Text{number}" if number >= 0 else f"_TextMinus{-number}"
+        return StaticText(
+            self.name[: NAME_LENGTH - len(end)] + end,
+            rect,
+            frame=self.frame,
+            content=look,
+            visibility=Visibility(True, self.tag, Condition.EQUAL, number, from_when=True),
+            locked=self.locked,
+            added_by=self.added_by,
+            known_tags=self.known_tags,
+            is_label=True,
+            micro=True,
+        )
 
     def states(self) -> dict[str, str]:
         numbers = self.numbers or (0,)
@@ -266,6 +378,31 @@ class MultiStateIndicator(StyledObject):
         return (
             f"It has a text for each of these numbers: {', '.join(map(str, numbers[:10]))}{more}."
         )
+
+
+def _way_to_fit(parts: Sequence[StyledObject], rect: Rect) -> str | None:
+    """Return the change of a display at *rect* after which each of its *parts* fits, or None if they fit."""
+
+    def flawed(parts: Sequence[StyledObject], wider: int, higher: int) -> list[StyledObject]:
+        found = []
+        for part in parts:
+            size = replace(
+                part.rect, width=part.rect.width + wider, height=part.rect.height + higher
+            )
+            flaws = replace(part, rect=size).text_flaws(micro=True)
+            if any(not isinstance(flaw, FontFlaw) for _, flaw in flaws):
+                found.append(part)
+        return found
+
+    if not (cut := flawed(parts, 0, 0)):
+        return None
+    sizes = range(1, _MOST_PIXELS + 1)
+    for side, wider, higher in ((rect.height, 0, 1), (rect.width, 1, 0)):
+        more = bisect_left(sizes, True, key=lambda n: not flawed(cut, n * wider, n * higher))
+        if more < len(sizes):
+            what = "high" if higher else "wide"
+            return f"Make it at least {side + sizes[more]} pixels {what}, or use a shorter text or a smaller font"
+    return "Use a shorter text or a smaller font"
 
 
 def _uneven(name: str, found: int, count: int) -> str:

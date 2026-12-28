@@ -55,6 +55,7 @@ THEME = replace(PLANT_LIGHT, roles={"cleaning": CLEANING})
 # Each call that accepts a role for a state, with the role as its argument.
 CALLS: dict[str, Callable[[Any], None]] = {
     "lamp": lambda role: lamp("L", tag="T", role=role),
+    "text": lambda role: text("CIP", role=role),
     "box": lambda role: box(tag="T", role=role),
     "box without a tag": lambda role: box(role=role),
     "circle": lambda role: circle(tag="T", role=role),
@@ -68,8 +69,8 @@ CALLS: dict[str, Callable[[Any], None]] = {
     "recipe_button": lambda role: recipe_button("R", values={"T": True}, role=role),
     "screen_button": lambda role: screen_button("Go", to=1, role=role),
 }
-# A C-more Micro has no switch, no text for each number of a tag, and no shape that shows a tag.
-NOT_ON_MICRO = {"switch", "text_display", "box", "circle", "line"}
+# A C-more Micro has no switch, and no shape that shows a tag.
+NOT_ON_MICRO = {"switch", "box", "circle", "line"}
 
 
 def last(hmi: Any) -> Any:

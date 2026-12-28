@@ -32,7 +32,7 @@ from pycmore.ea9._convert import screen_from_record
 from pycmore.ea9._draw import Face, text_lines
 from pycmore.ea9._fonts import Font, _font_map, _read_list
 from pycmore.ea9._images import Picture, data_address, decode_picture, parse_images
-from pycmore.ea9._micro import TYPES
+from pycmore.ea9._micro import IN_PARTS, TYPES
 from pycmore.ea9._object import (
     Caption,
     Label,
@@ -786,7 +786,7 @@ def test_the_red_marks_of_the_preview_and_the_warnings_agree(function: str, form
     all_looks = _looks(function, form)
     compared = cut = translated = 0
     for size, theme in ((PANEL_7IN, raised), (PANEL_4IN, thick), (PANEL_EA3_4IN, thick)):
-        if size.micro and _type(function, form).__name__ not in TYPES:
+        if size.micro and _type(function, form).__name__ not in {*TYPES, *IN_PARTS}:
             continue
         for look, rect in itertools.product(all_looks, sizes):
             screens: list[Screen] = []
