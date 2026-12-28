@@ -186,7 +186,7 @@ def test_cmore_shows_each_value_of_a_recipe_as_the_caller_wrote_it(tmp_path: Pat
     owner = "live test of the recipe buttons"
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
         with cd.StartTurn(lock.path):
-            convert_ea9(source, converted)
+            convert_ea9(source, converted, timeout=cr.STEP_TIMEOUT)
         with cd.cmore_session(owner, desktop_factory=es.SheetDesktop, held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())
             s.start()

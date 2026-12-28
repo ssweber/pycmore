@@ -62,7 +62,7 @@ def test_push_numbers_the_first_tag_as_the_import_does(tmp_path: Path, program: 
         micro_state.guard(guard) if micro else nullcontext(),
         cd.cmore_session("the first tag", editor=editor, held=lock, **factory) as (desktop, pid),
     ):
-        s = cr.Session(desktop, pid, out, cr.Settings(timeout=240), False, editor)
+        s = cr.Session(desktop, pid, out, cr.Settings(), False, editor)
         if micro:
             micro_new_project.new_project(s, "EA3-T4CL", False, "AutomationDirect CLICK Ethernet")
         else:

@@ -224,7 +224,7 @@ class FakeDatabases(FakeCmore):
             def ok() -> None:
                 self.close(dialog)
 
-            self.show(cr.BOX_TITLE, texts=("Import Completed.",), buttons={"OK": (2, ok)})
+            self.show(kind.box_title, texts=("Import Completed.",), buttons={"OK": (2, ok)})
         elif outcome == "box":
             self.show(cr.BOX_TITLE, texts=(GUI_185,), buttons={"OK": (2, None)})
         else:
@@ -651,6 +651,16 @@ def test_roundtrip_exports_imports_exports_and_accepts(tmp_path: Path, candidate
     assert json.loads((out / "result.json").read_text(encoding="utf-8")) == result
     assert fake.shutdowns == 1
     assert not (tmp_path / "cmore.lock").exists()
+
+
+def test_an_import_knows_the_title_of_the_box_in_the_ea9_editor(
+    tmp_path: Path, candidate: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(cr.KINDS, "messages", cr.EA9_KINDS["messages"])
+    result, _ = trip(tmp_path, FakeDatabases(), candidate, "messages")
+    assert result["verdict"] == cr.ACCEPTED, result["error"]
+    box = {"title": "C-more Programming Software", "text": "Import Completed."}
+    assert result["import"]["boxes"] == [box]
 
 
 def test_roundtrip_records_the_crash_of_ea_pgm(tmp_path: Path, candidate: Path) -> None:

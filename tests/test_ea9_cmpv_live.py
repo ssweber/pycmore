@@ -30,10 +30,9 @@ from pycmore.ea9 import cmpv
 from pycmore.ea9.cmpv import ConversionError, convert_ea9
 from pycmore.ea9.project import write_ea9
 from pycmore.live import _hidden
-from pycmore.live._session import Settings
 from pycmore.live._win32 import Win32System
 from tests.ea9_candidates import build_ea9_project
-from tests.test_cmore_runner import EA9_SAMPLE, _ea_pgm_pids, cd
+from tests.test_cmore_runner import EA9_SAMPLE, _ea_pgm_pids, cd, cr
 from tests.test_isolation_live import open_copy, settled_files, working_files
 
 pytestmark = pytest.mark.cmore
@@ -78,7 +77,8 @@ def lock() -> Iterator[cd.CmoreLock]:
         before = temp_names()
         yield held
         assert _ea_pgm_pids() == set()
-        assert temp_names() == before
+        # A session of the test may have deleted folders of runs that have ended.
+        assert temp_names() <= before
 
 
 @pytest.fixture
@@ -99,7 +99,7 @@ def test_a_conversion_leaves_another_c_more_and_the_settings_alone(
         settings, names, windows = read_settings(), temp_names(), first.windows(first_pid)
         assert settings
 
-        result = convert_ea9(source, target)
+        result = convert_ea9(source, target, timeout=cr.STEP_TIMEOUT)
 
         assert _ea_pgm_pids() == {first_pid}
         assert working_files(first) == files
@@ -135,7 +135,7 @@ def test_a_target_that_is_open_in_another_c_more_is_refused(
                 target,
                 overwrite=True,
                 exe=_hidden.EA_PGM,
-                settings=Settings(),
+                settings=cr.Settings(),
                 desktop_factory=_hidden.Win32Desktop,
                 system=OnHiddenDesktop(),
             )
@@ -184,7 +184,7 @@ def test_a_project_for_another_panel_is_refused_with_a_picture(
     target = tmp_path / "sample.cmpv"
     target.write_bytes(b"old")
     with pytest.raises(ConversionError) as caught:
-        convert_ea9(EA9_SAMPLE, target, overwrite=True)
+        convert_ea9(EA9_SAMPLE, target, overwrite=True, timeout=cr.STEP_TIMEOUT)
     picture = caught.value.picture
     assert picture is not None
     try:

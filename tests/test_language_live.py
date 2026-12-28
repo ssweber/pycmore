@@ -45,7 +45,7 @@ def test_an_import_changes_only_the_texts_that_the_keys_name(tmp_path: Path) -> 
     owner = "live test of the index in Language Edit"
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
         with cd.StartTurn(lock.path):
-            convert_ea9(source, converted)
+            convert_ea9(source, converted, timeout=cr.STEP_TIMEOUT)
         shutil.copyfile(converted, out / "opened.cmpv")
         with cd.cmore_session(owner, held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())

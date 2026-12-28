@@ -202,7 +202,7 @@ def session(editor: cd.Editor, out: Path) -> Generator[cr.Session]:
         micro_state.guard(guard) if micro else nullcontext(),
         cd.cmore_session("tags of other PLCs", editor=editor, held=lock, **factory) as (d, pid),
     ):
-        s = cr.Session(d, pid, out, cr.Settings(timeout=240), False, editor)
+        s = cr.Session(d, pid, out, cr.Settings(), False, editor)
         s.start()
         yield s
     if micro:

@@ -123,7 +123,7 @@ def test_an_import_does_what_add_screens_said(tmp_path: Path) -> None:
         write_source(second, 105, SECOND)
         for source in (good, bad, large, first, second):
             with cd.StartTurn(lock.path):
-                convert_ea9(source, source.with_suffix(".cmpv"))
+                convert_ea9(source, source.with_suffix(".cmpv"), timeout=cr.STEP_TIMEOUT)
         with cd.cmore_session("add-screens", held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())
 

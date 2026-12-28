@@ -177,7 +177,7 @@ def exported(tmp_path: Path) -> tuple[Any, dict[str, Path]]:
     kind, owner, files = cr.KINDS["language"], "live test of the names in Language Edit", {}
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
         with cd.StartTurn(lock.path):
-            convert_ea9(source, converted)
+            convert_ea9(source, converted, timeout=cr.STEP_TIMEOUT)
         shutil.copyfile(converted, out / "opened.cmpv")
         with cd.cmore_session(owner, held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())

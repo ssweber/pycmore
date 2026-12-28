@@ -143,7 +143,7 @@ def main() -> None:
     parser.add_argument("project", type=Path)
     parser.add_argument("steps", type=parse_step, nargs="+", metavar="STEP")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--timeout", type=float, default=60)
+    parser.add_argument("--timeout", type=float, default=cr.STEP_TIMEOUT)
     args = parser.parse_args()
     suffix = args.project.suffix.lower()
     editor = next((e for e in cd.EDITORS.values() if e.suffix == suffix), None)

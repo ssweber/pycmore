@@ -198,9 +198,20 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# How long one step of the runner and of the live tests may take, in seconds. On December 28, 2026,
+# C-more 9.03 needed 101 to 109 s to open the project of ``build_ea9_project`` in
+# ``tests/ea9_candidates.py``, with no other C-more open. A second C-more and a test run beside it
+# make that longer. So the limit is almost three times as long. A step ends as soon as C-more has
+# done it, so only a run that fails waits for the limit.
+STEP_TIMEOUT = 300.0
+
+
 @dataclass
 class Settings(_session.Settings):
     """How long the runner waits.
+
+    *timeout* is ``STEP_TIMEOUT`` if you leave it out. The ``pycmore`` command has its own, shorter
+    limit.
 
     *after_close* is how long the runner waits after the last Close Project of a pipeline
     session before it checks that EA-PGM is still running. After a run fails, the
@@ -209,6 +220,7 @@ class Settings(_session.Settings):
     process ends.
     """
 
+    timeout: float = STEP_TIMEOUT
     after_close: float = 2.0
     crash_wait: float = 20.0
 
@@ -754,17 +766,20 @@ EA9_BOX_TITLE = "C-more Programming Software"
 
 
 def _ea9_kind(name: str) -> Kind:
-    """Return the kind *name* of `KINDS` with the texts of the export dialogs of the EA9 editor."""
+    """Return the kind *name* of `KINDS` with the texts of the dialogs of the EA9 editor."""
     kind = KINDS[name]
     options = tuple(
         ("Simple(Alarm)" if text == "Simple (Alarm Only)" else text, want)
         for text, want in kind.export_options
     )
-    return replace(kind, import_dialog=None, export_options=options, box_title=EA9_BOX_TITLE)
+    overwrite = kind.overwrite
+    if name == "messages":
+        overwrite = "Import Message that have the same Message #. (Message Overwrite)"
+    return replace(kind, overwrite=overwrite, export_options=options, box_title=EA9_BOX_TITLE)
 
 
-# What ``export_kind`` can export from the EA9 editor. ``import_file`` does not work there, because
-# the box at its end has the title EA9_BOX_TITLE. An export stores its folder in the user's registry.
+# What the runner can import into the EA9 editor and export from it. An import or an export stores its
+# folder in the user's registry.
 EA9_KINDS = {name: _ea9_kind(name) for name in ("events-simple", "events-all", "messages", "tags")}
 
 
@@ -1055,6 +1070,8 @@ def import_file(
     run read only the first 79 characters of each column of the log's list. The exported
     file holds the whole text.
 
+    The log of the EA9 editor has no such button. If it appears, the run stops and dumps it.
+
     When C-more refuses the whole file (``file_refused``), the import dialog stays up, and
     the runner presses its Cancel.
     """
@@ -1083,12 +1100,15 @@ def import_file(
     def is_log(w: cd.Window) -> bool:
         return w.owner == dialog.hwnd and w.title.endswith("Log View")
 
+    def is_end_box(w: cd.Window) -> bool:
+        return _is_box(w, kind.box_title)
+
     def done(windows: list[cd.Window]) -> cd.Window | None:
-        return next((w for w in windows if _is_box(w) or (is_log(w) and w.enabled)), None)
+        return next((w for w in windows if is_end_box(w) or (is_log(w) and w.enabled)), None)
 
     background = _one_of(database, dialog)
     end = s.watch(
-        step, STARTUP_PROMPTS, done, allowed=lambda w: background(w) or _is_box(w) or is_log(w)
+        step, STARTUP_PROMPTS, done, allowed=lambda w: background(w) or is_end_box(w) or is_log(w)
     )
     s._maybe_dump(f"{step}_end")
     outcome: dict[str, Any] = {
@@ -1099,10 +1119,10 @@ def import_file(
         "log": None,
         "log_file": None,
     }
-    if _is_box(end):
+    if is_end_box(end):
         text = _box_text(s, end)
         outcome["boxes"].append({"title": end.title, "text": text})
-        s.answer(step, end, Prompt("Import box", BOX_TITLE, "OK", exact=True))
+        s.answer(step, end, Prompt("Import box", kind.box_title, "OK", exact=True))
     else:
         s.click(step, end, "Export")
         s.file_dialog(step, "Save As", log_path, background=_one_of(database, dialog, end))

@@ -123,7 +123,7 @@ def test_an_import_in_ea1_pgm_keeps_each_place(tmp_path: Path, panel: str) -> No
         out = tmp_path / script
         command = [sys.executable, str(ROOT / "devtools" / f"{script}.py"), *args]
         done = subprocess.run(
-            [*command, "--out", str(out)], cwd=ROOT, capture_output=True, text=True, timeout=300
+            [*command, "--out", str(out)], cwd=ROOT, capture_output=True, text=True, timeout=600
         )
         assert done.returncode == 0, done.stderr
         result = json.loads((out / "result.json").read_text(encoding="utf-8"))

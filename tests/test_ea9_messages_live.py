@@ -83,7 +83,7 @@ def test_an_import_keeps_the_messages_and_alarms_of_the_target(tmp_path: Path) -
     owner = "live test of the import of messages and alarms"
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
         with cd.StartTurn(lock.path):
-            convert_ea9(source, converted)
+            convert_ea9(source, converted, timeout=cr.STEP_TIMEOUT)
         with cd.cmore_session(owner, held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())
             s.start()

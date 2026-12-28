@@ -60,7 +60,7 @@ def imported(tmp_path: Path, screens: list[Screen], tags: list[Tag], owner: str)
     shutil.copyfile(FIXTURES / "base" / "base_T4W.cmpv", target)
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
         with cd.StartTurn(lock.path):
-            convert_ea9(source, converted)
+            convert_ea9(source, converted, timeout=cr.STEP_TIMEOUT)
         with cd.cmore_session(owner, held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())
             s.start()

@@ -44,8 +44,7 @@ class Stopped(Exception):
 
 
 def check_lock(lock: Path) -> None:
-    """Raise Stopped if no slot of the C-more lock is free, also if a run that ended has left its slot
-    behind."""
+    """Raise Stopped if this run can take no slot of the C-more lock."""
     try:
         with cd.CmoreLock(lock, "micro_run_screens.py checks the lock", micro=True):
             pass
@@ -82,8 +81,7 @@ def run(*command: str, log: Path) -> bool:
             reason += f" {held}"
         raise Stopped(f"{reason} See {log}.") from None
     log.write_bytes(done.stdout)
-    # A test can end its own EA1-PGM after a time limit, and its slot of the lock then stays taken. The
-    # next step can use the other one.
+    # Other runs can have taken both slots of the lock since the step ended.
     check_lock(cd.default_lock_path())
     return done.returncode == 0
 

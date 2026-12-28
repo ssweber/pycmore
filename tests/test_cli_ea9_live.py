@@ -74,11 +74,6 @@ EVENTS = [
         (AlarmAction(("Off",), text_color=BLUE, back_color=WHITE, show_banner=False),),
     ),
 ]
-OVERWRITE = {
-    "tags": cr.KINDS["tags"].overwrite,
-    "messages": "Import Message that have the same Message #. (Message Overwrite)",
-    "events-simple": cr.KINDS["events-simple"].overwrite,
-}
 Tables = dict[str, list[str]]
 
 
@@ -130,7 +125,7 @@ def import_table(s: cr.Session, kind: str, path: Path) -> str:
     dialog = s.settle(step, (), target=lambda w: w.title == spec.import_dialog, background=same)
     for choice in spec.choices:
         s.choose(step, dialog, choice)
-    for option, want in (*spec.options, (OVERWRITE[kind], True)):
+    for option, want in (*spec.options, (cr.EA9_KINDS[kind].overwrite, True)):
         assert option is not None
         s.set_check(step, dialog, option, want)
     s.click(step, dialog, "Import")
@@ -195,7 +190,9 @@ def test_push_writes_the_rows_of_the_import_and_undo_takes_them_out(tmp_path: Pa
         open_project(s, imported)
         assert rows(s) == before
         for kind, path in files.items():
-            assert "Import Completed." in import_table(s, kind, path)
+            outcome = cr.import_file(s, kind, cr.EA9_KINDS[kind], path, True, out / f"{kind}.csv")
+            box = {"title": cr.EA9_BOX_TITLE, "text": cr.IMPORT_COMPLETED}
+            assert outcome["boxes"] == [box]
         # The push closes the Tag Name Database with OK, which sets Tag.Ref. Do the same here.
         on_desktop(s.desktop, lambda: press_ok_in_tag_name_database(s.desktop, s.pid))
         assert rows(s) == by_push

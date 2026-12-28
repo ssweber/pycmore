@@ -71,7 +71,7 @@ def test_an_import_keeps_every_state_and_both_tags(tmp_path: Path) -> None:
     owner = "live test of the states of a text_display"
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
         with cd.StartTurn(lock.path):
-            convert_ea9(source, converted)
+            convert_ea9(source, converted, timeout=cr.STEP_TIMEOUT)
         with cd.cmore_session(owner, held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())
             s.start()

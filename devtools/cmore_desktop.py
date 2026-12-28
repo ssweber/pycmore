@@ -38,7 +38,8 @@ anything:
 ends EA-PGM with its child processes and frees the lock. It does so also on an error.
 The lock has two slots, so two runs may go on at the same time (``CMORE_LIMIT``).
 ``StartTurn`` lets only one run start EA-PGM at a time. See ``CmoreLock`` for a run that needs
-C-more alone.
+C-more alone. If a run was killed, the next ``CmoreLock`` that needs its slot takes the slot over,
+and the next ``cmore_session`` deletes its temp folder. ``ended_runs`` says when.
 
 A session may run while the user has C-more open. Sam ruled so on 2026-12-18. The session's
 EA-PGM gets a temp folder of its own, so that its working folder is not next to the one that
@@ -84,6 +85,8 @@ from typing import Any
 from xml.etree import ElementTree
 
 import cmore_network
+import ended_runs
+from ended_runs import PROCESS_QUERY_LIMITED_INFORMATION
 
 from pycmore.live import _hidden
 from pycmore.live._editors import (  # noqa: F401
@@ -485,6 +488,8 @@ class Desktop(_hidden.Desktop):
         Raise PanelNotAllowedError, before anything starts, if EA-PGM 9.03 has saved the address
         of a panel that the user did not allow, or if the watch cannot read the connections. Raise
         AllowFileError if it cannot read which panels are allowed. ``cmore_network`` says why.
+
+        Write into *temp* that this run made it, so that a later run can delete it.
         """
         self.editor = editor
         self.copy = exe.resolve().parent if is_micro_copy(exe, editor) else None
@@ -495,6 +500,7 @@ class Desktop(_hidden.Desktop):
             if editor == CM5:
                 cmore_network.check_saved(self.saved_panels(exe), allowed, folder)
             self.watch.start(allowed, self.connections, self._end_all)
+        ended_runs.mark_temp_folder(temp)
         return super().launch(exe, temp, editor)
 
     def saved_panels(self, exe: Path) -> dict[str, str]:
@@ -767,34 +773,6 @@ def default_lock_path(repo: Path | None = None) -> Path:
 _DELETE_LOCK = "If no run is under way, delete the file."
 
 
-def _pid_runs(pid: int) -> bool:
-    """Return whether a process with the id *pid* runs on this machine."""
-    if sys.platform == "win32":
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        kernel32.OpenProcess.restype = wintypes.HANDLE
-        kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-        if not handle:
-            # Access denied means that the process exists and belongs to someone else.
-            return ctypes.get_last_error() == ERROR_ACCESS_DENIED
-        try:
-            code = wintypes.DWORD()
-            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
-                return True
-            return code.value == STILL_ACTIVE
-        finally:
-            kernel32.CloseHandle(handle)
-    try:
-        os.kill(pid, 0)  # Signal 0 only checks whether the process exists
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
 # How many runs may drive EA-PGM on this machine at the same time. A trial compared two runs with
 # single ones. Nobody has tried three.
 CMORE_LIMIT = 2
@@ -846,23 +824,49 @@ def _slots_locked(path: Path) -> Generator[None]:
         os.close(fd)
 
 
-def _held_message(path: Path) -> str:
-    """Return the text that says who holds the lock file *path*."""
-    try:
-        holder = path.read_text(encoding="utf-8").strip()
-    except OSError:
-        holder = "?"
+def _holder(line: str | None) -> int | None:
+    """Return the pid at the end of *line*, the text of a lock file, or None if it has none."""
+    found = re.search(r"\(pid (\d+), [^()]*\)$", line or "")
+    return None if found is None else int(found.group(1))
+
+
+def _look(path: Path) -> tuple[str, str | None]:
+    """Return a text that says who holds the lock file *path*, and the line in the file if that run
+    has ended.
+
+    The run has ended if the line names a pid, no process with that pid runs, and no EA-PGM that
+    the run started still runs.
+    """
+    line = _read_line(path)
+    holder = "?" if line is None else line
     message = f"C-more is in use: the lock {path} exists and says {holder!r}."
-    found = re.search(r"\(pid (\d+),", holder)
-    if found is None:
-        return f"{message} Run again once that run has ended. {_DELETE_LOCK}"
-    pid = int(found.group(1))
-    if _pid_runs(pid):
-        return f"{message} A process with pid {pid} runs. Run again once that run has ended."
+    pid = _holder(line)
+    if pid is None:
+        return f"{message} Run again once that run has ended. {_DELETE_LOCK}", None
+    if ended_runs.pid_runs(pid):
+        return f"{message} A process with pid {pid} runs. Run again once that run has ended.", None
+    if left := ended_runs.ea_pgms_of(pid):
+        return (
+            f"{message} That run has ended, but a C-more that it started still runs "
+            f"(pid {', '.join(map(str, left))}). Run again once that C-more has ended."
+        ), None
     return (
         f"{message} No process with pid {pid} runs. That run has ended without freeing the lock. "
         "Delete this file."
-    )
+    ), line
+
+
+def _delete_ended(path: Path, line: str) -> bool:
+    """Delete the lock file *path*, which a run that has ended left with *line* in it.
+
+    Print a line about it, and return whether Windows deleted the file.
+    """
+    try:
+        _delete_if(path, line)
+    except OSError:
+        return False
+    print(f"The run {line!r} has ended. Deleted its lock file {path}.", file=sys.stderr)
+    return True
 
 
 def _delete_if(path: Path, line: str) -> None:
@@ -907,8 +911,14 @@ class CmoreLock:
     text is not ``_SHARED_LINE``, its holder needs C-more alone, and ``acquire`` raises
     LockHeldError.
 
-    If a run crashes, its files stay. LockHeldError names the file of the slot and says whether
-    the process of the run still exists.
+    If a run is killed, its files stay. If ``acquire`` needs a slot whose run has ended, it deletes
+    the file, prints a line about that to stderr, and takes the slot. The file stays, and
+    LockHeldError says why, in these cases:
+
+    - The text of the file does not end with a pid.
+    - A process with that pid runs. It can be another program that got the number later.
+    - An EA-PGM that the run started still runs. ``acquire`` does not end it.
+    - Windows cannot delete the file, because another process has it open.
     """
 
     def __init__(self, path: Path, owner: str, *, alone: bool = False, micro: bool = False) -> None:
@@ -934,19 +944,22 @@ class CmoreLock:
         """Create the lock files that this run needs. Return a text about each holder that is in
         the way, or an empty list if the run has its files."""
         if not self._create(self.path, _SHARED_LINE) and _read_line(self.path) != _SHARED_LINE:
-            return [_held_message(self.path)]
+            return [_look(self.path)[0]]
         slots = lock_slots(self.path)
         if self._micro:
             slots.reverse()
         wanted = len(slots) if self._alone else 1
         refused = []
         for slot in slots:
-            if self._create(slot, self.line):
-                self._taken.append(slot)
-                if len(self._taken) == wanted:
-                    return []
-            else:
-                refused.append(_held_message(slot))
+            if not self._create(slot, self.line):
+                message, ended = _look(slot)
+                freed = ended is not None and _delete_ended(slot, ended)
+                if not (freed and self._create(slot, self.line)):
+                    refused.append(message)
+                    continue
+            self._taken.append(slot)
+            if len(self._taken) == wanted:
+                return []
         return refused
 
     def _create(self, path: Path, line: str) -> bool:
@@ -1194,6 +1207,9 @@ def cmore_session(
     session ends C-more and raises PanelNotAllowedError. If EA-PGM 9.03 has saved the address of such
     a panel, or if the list of allowed panels cannot be read, nothing starts.
 
+    Before anything else, the session deletes the temp folders of sessions whose run was killed.
+    ``ended_runs.remove_temp_folders`` says which ones.
+
     Only one run at a time starts EA-PGM. The session waits for its ``StartTurn``, and gives it
     back once EA-PGM shows its first dialog. If the turn does not come in time, it raises
     StartTimeoutError, and nothing starts.
@@ -1221,6 +1237,7 @@ def cmore_session(
         desktop.watch = watch
         return desktop
 
+    ended_runs.remove_temp_folders()
     session = _hidden.hidden_session(watched, exe=exe, editor=editor)
     try:
         with lock, turn, closing(session), session as started:
@@ -1303,9 +1320,6 @@ VK_HOME = 0x24
 VK_DOWN = 0x28
 WS_OVERLAPPEDWINDOW = 0x00CF0000
 JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION = 1
-PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-ERROR_ACCESS_DENIED = 5
-STILL_ACTIVE = 259
 
 
 def is_error(result: int) -> bool:

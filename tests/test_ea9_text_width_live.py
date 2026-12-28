@@ -68,9 +68,9 @@ def pictures(folder: Path, pages: Sequence[Screen]) -> dict[int, Picture]:
     write_ea9(folder / "texts.eap9", pages, TAGS)
     with cd.CmoreLock(cd.default_lock_path(), OWNER) as lock:
         with cd.StartTurn(lock.path):
-            convert_ea9(folder / "texts.eap9", folder / "texts.cmpv")
+            convert_ea9(folder / "texts.eap9", folder / "texts.cmpv", timeout=cr.STEP_TIMEOUT)
         with cd.cmore_session(OWNER, held=lock) as (desktop, pid):
-            session = cr.Session(desktop, pid, folder, cr.Settings(timeout=240))
+            session = cr.Session(desktop, pid, folder, cr.Settings())
             session.start()
             session.open(folder / "texts.cmpv")
             shots_in = str(folder / "shots")

@@ -172,7 +172,7 @@ def test_an_import_brings_each_value_of_a_sheet(
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
         for path in (first, second, bad, clash):
             with cd.StartTurn(lock.path):
-                convert_ea9(path, path.with_suffix(".cmpv"))
+                convert_ea9(path, path.with_suffix(".cmpv"), timeout=cr.STEP_TIMEOUT)
         with cd.cmore_session(owner, desktop_factory=es.SheetDesktop, held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())
             s.start()

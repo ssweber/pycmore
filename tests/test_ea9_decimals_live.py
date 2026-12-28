@@ -102,7 +102,7 @@ def test_cmore_keeps_the_limits_of_the_number_in_the_tag(tmp_path: Path) -> None
     owner = "live test of the decimals"
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
         with cd.StartTurn(lock.path):
-            assert convert_ea9(source, converted).screens == (51, 52)
+            assert convert_ea9(source, converted, timeout=cr.STEP_TIMEOUT).screens == (51, 52)
         with cd.cmore_session(owner, held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())
             s.start()

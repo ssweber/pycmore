@@ -90,7 +90,7 @@ def main() -> None:
     result = {"git": cr.git_state(), "panel": args.panel, "turned": args.turned, "plc": args.plc}
     with cd.cmore_session(f"new {args.panel} project", editor=editor) as (desktop, pid):
         result["ea_pgm"] = desktop.file_version(editor.exe)
-        s = cr.Session(desktop, pid, out, cr.Settings(timeout=40), False, editor)
+        s = cr.Session(desktop, pid, out, cr.Settings(), False, editor)
         turned = f"{args.turned} deg" if args.turned else "Default"
         new_project(s, args.name, args.panel, turned, args.plc)
         s.save_as(saved)

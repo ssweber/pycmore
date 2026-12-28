@@ -80,7 +80,7 @@ def main() -> None:
             cd.cmore_session("new Micro project", editor=cd.MICRO, held=lock) as (desktop, pid),
         ):
             result["ea1_pgm"] = desktop.file_version(cd.MICRO.exe)
-            s = cr.Session(desktop, pid, out, cr.Settings(timeout=25), False, cd.MICRO)
+            s = cr.Session(desktop, pid, out, cr.Settings(), False, cd.MICRO)
             new_project(s, args.panel, args.portrait, args.plc)
             s.save_as(saved)
             s.close()

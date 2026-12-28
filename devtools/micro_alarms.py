@@ -200,7 +200,7 @@ def run(project: Path, alarms: Iterable[MicroAlarm], out: Path) -> Path:
             ),
         ):
             result["ea1_pgm"] = desktop.file_version(cd.MICRO.exe)
-            session = cr.Session(desktop, pid, out, cr.Settings(timeout=30), False, cd.MICRO)
+            session = cr.Session(desktop, pid, out, cr.Settings(), False, cd.MICRO)
             session.start()
             session.open(copy)
             make(session, alarms)

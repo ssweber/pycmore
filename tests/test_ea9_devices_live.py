@@ -147,7 +147,7 @@ def test_an_import_uses_no_tag_of_another_plc(
                 files[name] = tmp_path / f"{name}_run.mgp"
                 micro_folder.copy_project(path, files[name], tmp_path)
         with cd.cmore_session("several PLCs", editor=editor, held=lock) as (desktop, pid):
-            s = cr.Session(desktop, pid, tmp_path, cr.Settings(timeout=150), False, editor)
+            s = cr.Session(desktop, pid, tmp_path, cr.Settings(), False, editor)
             s.start()
             if editor == cd.CM5:
                 for name, path in files.items():

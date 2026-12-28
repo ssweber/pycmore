@@ -102,7 +102,7 @@ def test_an_import_into_an_ea9_project(tmp_path: Path) -> None:
     out = tmp_path / "out"
     out.mkdir()
     with cd.cmore_session("live test of an import into EA9", editor=cd.EA9) as (desktop, pid):
-        s = cr.Session(desktop, pid, out, cr.Settings(timeout=90), False, cd.EA9)
+        s = cr.Session(desktop, pid, out, cr.Settings(), False, cd.EA9)
         s.start()
         s.open(tmp_path / "mine.eap9")
         imports.import_screens(s, tmp_path / "new.eap9", True)

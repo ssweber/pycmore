@@ -34,7 +34,7 @@ def export(project: Path, out: Path, *options: str) -> None:
         pytest.fail(f"This test needs C-more Micro 4.51, and there is no {cd.MICRO.exe}.")
     script = ROOT / "devtools" / "micro_export_tables.py"
     command = [sys.executable, str(script), str(project), "--out", str(out), *options]
-    done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=300)
+    done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=600)
     assert done.returncode == 0, done.stderr
     result = json.loads((out / "result.json").read_text(encoding="utf-8"))
     assert result["changed_outside"]["files"] == []

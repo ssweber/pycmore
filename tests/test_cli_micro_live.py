@@ -120,7 +120,7 @@ def ea1_pgm(out: Path) -> Generator[cr.Session]:
             desktop_factory=ImportDesktop,
         ) as (desktop, pid),
     ):
-        s = cr.Session(desktop, pid, out, cr.Settings(timeout=60), False, cd.MICRO)
+        s = cr.Session(desktop, pid, out, cr.Settings(), False, cd.MICRO)
         s.start()
         yield s
 

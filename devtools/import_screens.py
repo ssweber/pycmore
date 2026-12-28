@@ -115,7 +115,7 @@ def main() -> None:
     }
     with cd.cmore_session("import screens") as (desktop, pid):
         result["ea_pgm"] = desktop.file_version(cd.CM5.exe)
-        s = cr.Session(desktop, pid, out, cr.Settings(timeout=25))
+        s = cr.Session(desktop, pid, out, cr.Settings())
         s.start()
         s.open(base)
         files = screen_files(s)

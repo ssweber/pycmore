@@ -123,7 +123,7 @@ def main() -> None:
             ),
         ):
             result["ea1_pgm"] = desktop.file_version(cd.MICRO.exe)
-            session = cr.Session(desktop, pid, out, cr.Settings(timeout=30), False, cd.MICRO)
+            session = cr.Session(desktop, pid, out, cr.Settings(), False, cd.MICRO)
             session.start()
             session.open(target)
             if args.delete_messages:

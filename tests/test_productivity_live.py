@@ -124,7 +124,7 @@ def test_a_click_and_a_productivity_on_one_screen(tmp_path: Path, program: str) 
                 files[name] = tmp_path / f"{name}_run.mgp"
                 micro_folder.copy_project(path, files[name], tmp_path)
         with cd.cmore_session("a Productivity", editor=editor, held=lock) as (desktop, pid):
-            s = cr.Session(desktop, pid, tmp_path, cr.Settings(timeout=150), False, editor)
+            s = cr.Session(desktop, pid, tmp_path, cr.Settings(), False, editor)
             s.start()
             if editor == cd.CM5:
                 for name, path in files.items():

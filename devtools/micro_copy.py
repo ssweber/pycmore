@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from cmore_desktop import CmoreLock
+from ended_runs import is_plain
 from micro_state import PROGRAM
 
 from pycmore.live._hidden import DesktopError, _remove_temp_folder
@@ -32,23 +33,13 @@ _REMOVE_TIMEOUT = 30.0
 _CREATE_NEW = 1
 
 
-def _is_plain(path: Path, kind: int) -> bool:
-    """Return whether *path* is of the *kind* `stat.S_IFDIR` or `stat.S_IFREG`, and no link or junction."""
-    try:
-        info = path.lstat()
-    except OSError:
-        return False
-    link = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-    return stat.S_IFMT(info.st_mode) == kind and not link
-
-
 def _is_copy(folder: Path) -> bool:
     """Return whether `copied_program` made *folder*. Its name and its marker file say so."""
     marker = folder / _MARKER
-    if not (_NAME.fullmatch(folder.name) and _is_plain(folder, stat.S_IFDIR)):
+    if not (_NAME.fullmatch(folder.name) and is_plain(folder, stat.S_IFDIR)):
         return False
     try:
-        return _is_plain(marker, stat.S_IFREG) and marker.read_bytes() == _MARKER_TEXT.encode()
+        return is_plain(marker, stat.S_IFREG) and marker.read_bytes() == _MARKER_TEXT.encode()
     except OSError:  # Another run deletes the copy at this moment.
         return False
 

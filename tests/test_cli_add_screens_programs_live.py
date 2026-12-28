@@ -168,13 +168,13 @@ def test_an_import_after_add_screens_adds_no_second_tag(tmp_path: Path, editor: 
             if not cm5:
                 return path
             with cd.StartTurn(lock.path):
-                convert_ea9(path, path.with_suffix(".cmpv"))
+                convert_ea9(path, path.with_suffix(".cmpv"), timeout=cr.STEP_TIMEOUT)
             return path.with_suffix(".cmpv")
 
         opens = ready(project)
         with cd.cmore_session(owner, editor=editor, held=lock) as (desktop, pid):
             # On a busy computer, the EA9 editor needed 107 s to open such a project.
-            s = cr.Session(desktop, pid, out, cr.Settings(timeout=240), False, editor)
+            s = cr.Session(desktop, pid, out, cr.Settings(), False, editor)
 
             def run(*argv: str | Path) -> dict[str, Any]:
                 code, result = cli(desktop, *map(str, argv), "--pid", str(pid))

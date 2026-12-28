@@ -10,12 +10,14 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -25,6 +27,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
 import cmore_desktop as cd  # noqa: E402
+import ended_runs  # noqa: E402
 
 from pycmore.live import _hidden  # noqa: E402
 
@@ -813,6 +816,7 @@ def test_a_run_that_must_be_alone_takes_every_slot_or_none(tmp_path: Path) -> No
         assert lock_files(tmp_path) == ["cmore.lock", "cmore2.lock"]
 
 
+DEVTOOLS = str(Path(cd.__file__).parent)
 CRASH_WITH_A_SLOT = """
 import os, pathlib, sys
 sys.path.insert(0, sys.argv[1])
@@ -822,30 +826,156 @@ os._exit(7)
 """
 
 
-def test_a_crash_of_both_runs_leaves_two_slots_that_name_them(tmp_path: Path) -> None:
+def crash(path: Path, owner: str) -> str:
+    """Take a slot of the lock *path* in a process that then ends without freeing it. Return the line in the
+    slot."""
+    command = [sys.executable, "-c", CRASH_WITH_A_SLOT, DEVTOOLS, str(path), owner]
+    before = {slot: cd._read_line(slot) for slot in cd.lock_slots(path)}
+    assert subprocess.run(command).returncode == 7
+    [line] = [new for slot in before if (new := cd._read_line(slot)) != before[slot]]
+    assert line is not None
+    return line
+
+
+@pytest.mark.parametrize("kind", [{}, {"alone": True}, {"micro": True}])
+def test_a_run_takes_over_the_slots_of_runs_that_have_ended(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: dict[str, bool]
+) -> None:
     path = tmp_path / "cmore.lock"
-    devtools = str(Path(cd.__file__).parent)
-    pids = []
-    for owner in ("run one", "run two"):
-        command = [sys.executable, "-c", CRASH_WITH_A_SLOT, devtools, str(path), owner]
-        assert subprocess.run(command).returncode == 7
-        pids.append((tmp_path / f"cmore{len(pids) + 1}.lock").read_text(encoding="utf-8"))
-    with pytest.raises(cd.LockHeldError) as caught:
-        cd.CmoreLock(path, "run three").acquire()
-    message = str(caught.value)
-    for number, line in enumerate(pids, start=1):
-        assert f"cmore{number}.lock exists and says {line.strip()!r}" in message
-    assert message.count("No process with pid") == 2
-    assert message.count("Delete this file") == 2
-    # The user deletes the file of one slot. The other slot still keeps old code out.
-    (tmp_path / "cmore1.lock").unlink()
-    with cd.CmoreLock(path, "run three"):
-        pass
-    assert lock_files(tmp_path) == ["cmore.lock", "cmore2.lock"]
-    (tmp_path / "cmore2.lock").unlink()
-    with cd.CmoreLock(path, "run four", alone=True):
-        pass
+    with cd.CmoreLock(path, "keeps the first slot"):  # So the two runs end in different slots.
+        two = crash(path, "run two")
+    one = crash(path, "run one")
+    assert lock_files(tmp_path) == ["cmore.lock", "cmore1.lock", "cmore2.lock"]
+    with cd.CmoreLock(path, "run three", **kind) as lock:
+        lines = [cd._read_line(slot) for slot in cd.lock_slots(path)]
+        with pytest.raises(cd.LockHeldError) if "alone" in kind else nullcontext():
+            with cd.CmoreLock(path, "run four"):  # It takes the other slot over.
+                pass
+    assert (
+        lines
+        == {
+            "": [lock.line, two],
+            "alone": [lock.line, lock.line],
+            "micro": [one, lock.line],
+        }["".join(kind)]
+    )
+    said = capsys.readouterr().err.splitlines()
+    assert len(said) == 2
+    for number, line in ((1, one), (2, two)):
+        text = (
+            f"The run {line!r} has ended. Deleted its lock file {tmp_path / f'cmore{number}.lock'}."
+        )
+        assert text in said
     assert lock_files(tmp_path) == []
+
+
+def test_only_one_of_many_runs_takes_over_a_slot(tmp_path: Path) -> None:
+    path = tmp_path / "cmore.lock"
+    for _ in range(3):
+        with cd.CmoreLock(path, "keeps the first slot"):
+            dead = crash(path, "dead run")
+            start = threading.Barrier(4)
+
+            def worker(number: int, start: threading.Barrier = start) -> cd.CmoreLock | None:
+                lock = cd.CmoreLock(path, f"run {number}")
+                start.wait(timeout=30)
+                try:
+                    lock.acquire()
+                except cd.LockHeldError:
+                    return None
+                return lock
+
+            with ThreadPoolExecutor(4) as pool:
+                [taken] = [lock for lock in pool.map(worker, range(4)) if lock is not None]
+            assert cd._read_line(tmp_path / "cmore2.lock") == taken.line != dead
+            taken.release()
+    assert lock_files(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "someone else",
+        "run (pid , 2026-12-17T10:00:00)",
+        "run (pid {dead}, 2026-12-17T10:00:00) and more",
+        "run (pid {live}, 2026-12-17T10:00:00)",
+    ],
+)
+def test_a_run_leaves_a_slot_alone_that_may_be_in_use(tmp_path: Path, text: str) -> None:
+    process = subprocess.Popen([sys.executable, "-c", "pass"])
+    process.wait()
+    text = text.format(dead=process.pid, live=os.getpid())
+    path = tmp_path / "cmore.lock"
+    (tmp_path / "cmore1.lock").write_text(text, encoding="utf-8")
+    with cd.CmoreLock(path, "run two"):
+        with pytest.raises(cd.LockHeldError, match=r"cmore1.lock.*cmore2.lock") as caught:
+            cd.CmoreLock(path, "run three").acquire()
+    live = f"(pid {os.getpid()}," in text
+    advice = f"A process with pid {os.getpid()} runs" if live else "If no run is under way"
+    assert advice in str(caught.value)
+    assert (tmp_path / "cmore1.lock").read_text(encoding="utf-8") == text
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows keeps an open file")
+def test_a_slot_of_an_ended_run_that_windows_cannot_delete_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cd, "_DELETE_TIMEOUT", 0.1)
+    path = tmp_path / "cmore.lock"
+    crash(path, "dead run")
+    with (tmp_path / "cmore1.lock").open(encoding="utf-8"):
+        with cd.CmoreLock(path, "live run"):  # It takes the second slot.
+            with pytest.raises(cd.LockHeldError) as caught:
+                cd.CmoreLock(path, "tester").acquire()
+    dead, live = str(caught.value).split(" C-more is in use: ")
+    assert "cmore1.lock" in dead and dead.endswith("without freeing the lock. Delete this file.")
+    assert "cmore2.lock" in live and "elete" not in live
+    assert "If no run is under way" not in dead
+    assert capsys.readouterr().err == ""
+
+
+CRASH_WITH_A_CHILD = """
+import os, pathlib, subprocess, sys
+sys.path.insert(0, sys.argv[1])
+import cmore_desktop as cd
+cd.CmoreLock(pathlib.Path(sys.argv[2]), "dead run").acquire()
+code = "import os, time; print(os.getpid(), flush=True); time.sleep(120)"
+child = subprocess.Popen([sys._base_executable, "-c", code], stdout=subprocess.PIPE, text=True)
+print(child.stdout.readline(), flush=True)
+os._exit(7)
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="EA-PGM runs only on Windows")
+def test_a_slot_stays_taken_while_an_ea_pgm_of_the_ended_run_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A Python stands in for EA-PGM.
+    program = Path(sys._base_executable).name.casefold()  # ty: ignore[missing-attribute]
+    monkeypatch.setattr(ended_runs, "PROGRAMS", {program})
+    path = tmp_path / "cmore.lock"
+    command = [sys.executable, "-c", CRASH_WITH_A_CHILD, DEVTOOLS, str(path)]
+    done = subprocess.run(command, stdout=subprocess.PIPE, text=True)
+    assert done.returncode == 7
+    child, run = int(done.stdout), cd._holder(cd._read_line(tmp_path / "cmore1.lock"))
+    assert run is not None
+    lock = cd.CmoreLock(path, "alone", alone=True)
+    try:
+        with pytest.raises(cd.LockHeldError) as caught:
+            lock.acquire()
+        message = str(caught.value)
+        assert f"a C-more that it started still runs (pid {child})" in message
+        assert "elete" not in message
+        assert ended_runs.pid_runs(child)
+    finally:
+        os.kill(child, signal.SIGTERM)
+    end = time.monotonic() + 30
+    while ended_runs.ea_pgms_of(run):
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    with lock:
+        pass
 
 
 def test_the_lock_gives_up_when_another_run_does_not_let_go(
@@ -939,19 +1069,6 @@ def test_a_release_that_failed_can_be_repeated(
         assert lock.held
     lock.release()
     assert lock_files(tmp_path) == [] and not lock.held
-
-
-def test_the_refusal_tells_the_user_to_delete_only_the_slot_of_the_dead_run(tmp_path: Path) -> None:
-    path = tmp_path / "cmore.lock"
-    command = [sys.executable, "-c", CRASH_WITH_A_SLOT, str(Path(cd.__file__).parent)]
-    assert subprocess.run([*command, str(path), "dead run"]).returncode == 7
-    with cd.CmoreLock(path, "live run"):
-        with pytest.raises(cd.LockHeldError) as caught:
-            cd.CmoreLock(path, "tester").acquire()
-    dead, live = str(caught.value).split(" C-more is in use: ")
-    assert "cmore1.lock" in dead and dead.endswith("without freeing the lock. Delete this file.")
-    assert "cmore2.lock" in live and "elete" not in live
-    assert "If no run is under way" not in dead
 
 
 # ---------------------------------------------------------------- the turn to start EA-PGM
@@ -1143,6 +1260,121 @@ def test_session_gives_ea_pgm_a_new_temp_folder_and_deletes_only_that(
     assert used[0] != used[1]
     assert [p.name for p in temp_root.iterdir()] == ["CMv9 (00ABCDEF)"]
     assert theirs.read_bytes() == b"the user's project"
+
+
+def dead_pid() -> int:
+    process = subprocess.Popen([sys.executable, "-c", "pass"])
+    process.wait()
+    return process.pid
+
+
+def old_folder(root: Path, number: int, pid: int | None) -> Path:
+    """Make the temp folder of a session. If *pid* is None, no marker file names its run."""
+    folder = root / f"pycmore-ea-{number:016x}"
+    (folder / "CMv9 (00000100)" / "Panel").mkdir(parents=True)
+    file = folder / "CMv9 (00000100)" / "EA_.mdb"
+    file.write_bytes(b"project")
+    file.chmod(0o444)
+    (folder / "log.txt").write_bytes(b"x")
+    if pid is not None:
+        ended_runs.mark_temp_folder(folder)
+        marker = folder / "pycmore-run.txt"
+        ours, theirs = (f"(pid {each})".encode() for each in (os.getpid(), pid))
+        marker.write_bytes(marker.read_bytes().replace(ours, theirs))
+    return folder
+
+
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="the runner needs Windows")
+
+
+def tidy(tmp_path: Path) -> None:
+    """Run a session, which first deletes the temp folders of ended runs."""
+    fake = FakeDesktop()
+    with cd.cmore_session(
+        "tester", lock_path=tmp_path / "lock", exe=EXE, desktop_factory=lambda: fake
+    ):
+        assert fake.temp_folder is not None
+        assert ended_runs._maker(fake.temp_folder) == os.getpid()
+
+
+@windows_only
+def test_session_deletes_the_temp_folders_of_ended_runs_only(
+    tmp_path: Path, temp_root: Path
+) -> None:
+    dead = dead_pid()
+    gone = [old_folder(temp_root, number, dead) for number in range(3)]
+    kept = [old_folder(temp_root, 10, None), old_folder(temp_root, 11, os.getpid())]
+    # The user's open project, and folders whose names no session makes.
+    for number, name in enumerate(
+        ("CMv9 (00ABCDEF)", "pycmore-ea-notes", "pycmore-convert-abcdefgh"), start=20
+    ):
+        kept.append(old_folder(temp_root, number, dead).rename(temp_root / name))
+    changed = old_folder(temp_root, 30, dead)
+    with (changed / "pycmore-run.txt").open("a", encoding="ascii") as file:
+        file.write("A note of the user.")
+    kept.append(changed)
+    before = {path: sorted(path.rglob("*")) for path in kept}
+    tidy(tmp_path)
+    assert not any(folder.exists() for folder in gone)
+    assert sorted(temp_root.iterdir()) == sorted(kept)
+    assert {path: sorted(path.rglob("*")) for path in kept} == before
+
+
+@windows_only
+@pytest.mark.parametrize("use", ["open(sys.argv[1])", "os.chdir(os.path.dirname(sys.argv[1]))"])
+def test_session_leaves_a_temp_folder_that_a_process_uses(
+    tmp_path: Path, temp_root: Path, use: str
+) -> None:
+    folder = old_folder(temp_root, 1, dead_pid())
+    files = sorted(folder.rglob("*"))
+    code = f"import os, sys; used = {use}; print('uses it', flush=True); input()"
+    command = [sys.executable, "-c", code, str(folder / "CMv9 (00000100)" / "EA_.mdb")]
+    with subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+    ) as process:
+        assert process.stdout is not None
+        assert process.stdout.readline() == "uses it\n"
+        tidy(tmp_path)
+        assert sorted(folder.rglob("*")) == files
+        process.communicate("\n")
+    tidy(tmp_path)
+    assert list(temp_root.iterdir()) == []
+
+
+@windows_only
+def test_session_leaves_the_temp_folder_of_an_ea_pgm_that_outlived_its_run(
+    tmp_path: Path, temp_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = dead_pid()
+    folder = old_folder(temp_root, 1, run)
+    # The EA-PGM with pid 70 comes from the run through a process that still runs.
+    listed = {70: (60, "EA-PGM.exe"), 60: (run, "python.exe"), 80: (81, "EA-PGM.exe")}
+    listed[81] = (80, "a pid that Windows used again")
+    monkeypatch.setattr(ended_runs, "_processes", lambda: listed)
+    assert ended_runs.ea_pgms_of(run) == [70]
+    tidy(tmp_path)
+    assert folder.is_dir()
+    del listed[70]
+    tidy(tmp_path)
+    assert not folder.exists()
+
+
+@windows_only
+def test_a_later_session_goes_on_with_a_folder_that_was_not_deleted_completely(
+    tmp_path: Path, temp_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = old_folder(temp_root, 1, dead_pid())
+
+    def refuse(folder: Path) -> None:
+        raise PermissionError("in use")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_hidden, "_delete_tree", refuse)
+        ended_runs.remove_temp_folders()
+    [left] = temp_root.iterdir()
+    assert left != folder and (left / "pycmore-run.txt").is_file()
+    tidy(tmp_path)
+    assert list(temp_root.iterdir()) == []
 
 
 def test_session_waits_for_the_working_folder_of_its_editor(
@@ -1675,3 +1907,38 @@ def test_smoke_launches_ea_pgm_hidden_dumps_it_and_ends_it(tmp_path: Path) -> No
     assert not desktop.alive(pid)
     assert pid not in desktop.cmore_processes()
     assert lock.line not in [cd._read_line(slot) for slot in cd.lock_slots(path)]
+
+
+KILLED_RUN = """
+import sys, time
+sys.path.insert(0, sys.argv[1])
+import cmore_desktop as cd
+with cd.cmore_session("a run that a test ends") as (desktop, pid):
+    print(pid, desktop.temp_folder, sep="|", flush=True)
+    time.sleep(600)
+"""
+
+
+@pytest.mark.cmore
+def test_a_run_that_was_killed_leaves_nothing_in_the_way(tmp_path: Path) -> None:
+    path = cd.default_lock_path()
+    command = [sys.executable, "-c", KILLED_RUN, DEVTOOLS]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as process:
+        assert process.stdout is not None
+        ea_pgm, folder = process.stdout.readline().strip().split("|")
+        temp = Path(folder)
+        run = ended_runs._maker(temp)
+        assert run is not None and ended_runs.ea_pgms_of(run) == [int(ea_pgm)]
+        assert list(temp.glob("CMv9 (*)"))
+        os.kill(run, signal.SIGTERM)
+    # Windows ends the EA-PGM, because the job of the run has no open handle any more.
+    end = time.monotonic() + 30
+    while ended_runs.ea_pgms_of(run):
+        assert time.monotonic() < end, "the EA-PGM of the killed run still runs"
+        time.sleep(0.1)
+    assert [cd._holder(cd._read_line(slot)) for slot in cd.lock_slots(path)].count(run) == 1
+    assert temp.is_dir()
+    with cd.cmore_session("live test after a killed run") as (desktop, pid):
+        assert desktop.alive(pid)
+        assert not temp.exists()
+    assert run not in [cd._holder(cd._read_line(slot)) for slot in cd.lock_slots(path)]

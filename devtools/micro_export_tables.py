@@ -47,7 +47,7 @@ def main() -> None:
             cd.cmore_session(owner, editor=cd.MICRO, held=lock) as (desktop, pid),
         ):
             result["ea1_pgm"] = desktop.file_version(cd.MICRO.exe)
-            settings = cr.Settings(timeout=40)
+            settings = cr.Settings()
             session = cr.Session(desktop, pid, out, settings, args.record, cd.MICRO)
             session.start()
             session.open(copy)

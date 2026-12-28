@@ -118,7 +118,7 @@ def test_an_import_adds_no_device_and_uses_the_tags_of_the_project(
         set_connection(out / "serial.eap9", "StationNumber", 9)
         for name in ("second", "ethernet", "serial"):
             with cd.StartTurn(lock.path):
-                convert_ea9(out / f"{name}.eap9", out / f"{name}.cmpv")
+                convert_ea9(out / f"{name}.eap9", out / f"{name}.cmpv", timeout=cr.STEP_TIMEOUT)
 
         with cd.cmore_session("pull", held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())
@@ -149,7 +149,7 @@ def test_an_import_adds_no_device_and_uses_the_tags_of_the_project(
             source = out / f"{name}_screens.eap9"
             write_ea9(source, screen(200, tags[0]), tags, workspace=tmp_path / name)
             with cd.StartTurn(lock.path):
-                convert_ea9(source, source.with_suffix(".cmpv"))
+                convert_ea9(source, source.with_suffix(".cmpv"), timeout=cr.STEP_TIMEOUT)
 
         with cd.cmore_session("import", held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())

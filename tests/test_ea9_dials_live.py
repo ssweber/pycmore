@@ -163,7 +163,9 @@ def test_cmore_converts_the_dials_and_keeps_their_names_places_and_tags(tmp_path
     owner = "live test of the dials"
     with cd.CmoreLock(cd.default_lock_path(), owner) as lock:
         with cd.StartTurn(lock.path):
-            assert convert_ea9(source, converted).screens == tuple(page.number for page in pages)
+            assert convert_ea9(source, converted, timeout=cr.STEP_TIMEOUT).screens == tuple(
+                page.number for page in pages
+            )
         with cd.cmore_session(owner, held=lock) as (desktop, pid):
             s = cr.Session(desktop, pid, out, cr.Settings())
             s.start()

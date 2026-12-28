@@ -115,7 +115,7 @@ def main() -> None:
             cd.cmore_session(owner, editor=cd.MICRO, held=lock) as (desktop, pid),
         ):
             result["ea1_pgm"] = desktop.file_version(cd.MICRO.exe)
-            session = cr.Session(desktop, pid, out, cr.Settings(timeout=30), False, cd.MICRO)
+            session = cr.Session(desktop, pid, out, cr.Settings(), False, cd.MICRO)
             session.start()
             session.open(copy)
             left = delete_screens(session, old[: args.first], old)

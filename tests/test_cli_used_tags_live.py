@@ -58,7 +58,7 @@ def test_push_does_not_change_the_type_of_a_tag_that_an_imported_screen_uses(
     write_ea9(source, [Screen(101, "Uses", (button,))], [USED])
     with cd.CmoreLock(cd.default_lock_path(), "live test of a used tag") as lock:
         with cd.StartTurn(lock.path):
-            convert_ea9(source, source.with_suffix(".cmpv"))
+            convert_ea9(source, source.with_suffix(".cmpv"), timeout=cr.STEP_TIMEOUT)
         with cd.cmore_session("used tag", held=lock) as (desktop, pid):
             s = session(desktop, pid, out)
 
