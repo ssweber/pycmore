@@ -97,7 +97,7 @@ with panel(PANEL_7IN) as hmi:
 ```
 
 - `screen`, `column` and `group` place their objects from top to bottom.
-- Without `width=` and `height=`, an object has the standard size for the panel. A `bar` with `look="up"` is then 320 pixels high, a `trend` 240 and a `gauge` 200. On a 4 inch panel, they have 172, 196 and 128.
+- Without `width=` and `height=`, an object has the standard size for the panel. A `bar` with `look="up"` is then 320 pixels high, a `trend` 240 and a `gauge` 200. On a 4 or 6 inch panel, they have about 172, 196 and 128.
 - `grow=1` fills the space that is left, and `grow=2` gets twice as much. `horizontal="stretch"` fills only the width, and `vertical="stretch"` only the height.
 - `to=`, `back=` and `next=` accept the title or the number of a screen.
 - `popup(201, "Pump 1", tag="Show_Pump1")` is a block like `screen`, for a window that is open while the bit is on. It has a Close button. A `screen_button` to its title turns the bit on. If only the PLC does that, pass the screen as `over=`. A C-more Micro has no `popup`.
@@ -218,13 +218,11 @@ alarms = [MicroAlarm("Tank full", when("LEVEL", ">=", 90), backlight="red")]
 write_micro("tank.mgp", hmi, messages=messages, alarms=alarms)
 ```
 
-A `MicroAlarm` accepts only a `Discrete`, `Unsigned_int_16` or `BCD_int_16` tag, so no `DS` of a CLICK.
-
 A CM5 or an EA9 panel shows the messages and the alarms of your project. `write_ea9` writes none.
 
 ## Into your project
 
-1. Open a copy of the project file, because C-more can save by itself.
+1. Open a copy of the project file, because C-more can save by itself. If it has another file name, run `pycmore pull plant --force` once.
 2. Run `pycmore add-screens pump.eap9 plant` and `pycmore push plant`. They add the tags that your project lacks. Save the project.
 3. Only for a CM5, run `pycmore convert-screens pump.eap9`. It makes `pump.cmpv`.
 4. In C-more, choose File > Import > Project Data and open the file. Tick Screen Data and Tag Name Database, and nothing else. Without the second tick, new tags get no address. Select all screens and press OK.

@@ -7,8 +7,8 @@ still there. Many of these are tests that run C-more, or notes about a run.
 The other tests run each call of the table of objects, and compare the panels, the roles and the names with the
 code. `test_docs.py` runs the examples.
 
-Nothing checks the column "What it is for", the headings and the comments in the examples. Read them yourself
-when you change them or review a change.
+Nothing checks the column "What it is for", the headings, the comments in the examples and the words around the
+names in the other tables. Read them yourself when you change them or review a change.
 """
 
 from __future__ import annotations
@@ -30,7 +30,6 @@ import pytest
 import pycmore
 from pycmore import _agents, screens
 from pycmore.cli import _parser
-from pycmore.ea9 import _micro_alarms
 from pycmore.ea9._fonts import MICRO_FONTS
 from pycmore.ea9._images import PictureFile, png_of
 from pycmore.ea9._object import StyledObject
@@ -130,7 +129,7 @@ Without `width=` and `height=`, an object has the standard size for the panel.
     tests/test_ea9_layout.py: def test_an_object_has_its_standard_size_until_it_grows
 A `bar` with `look="up"` is then 320 pixels high, a `trend` 240 and a `gauge` 200.
     test_the_standard_heights
-On a 4 inch panel, they have 172, 196 and 128.
+On a 4 or 6 inch panel, they have about 172, 196 and 128.
     test_the_standard_heights
 `grow=1` fills the space that is left, and `grow=2` gets twice as much.
     tests/test_ea9_layout.py: def test_grow_divides_and_fills
@@ -211,9 +210,6 @@ A C-more Micro has only Arial and the KOYO and DSEG fonts.
 The frames `simple`, `raised` and `double` are for every panel.
     test_the_frames
 
-A `MicroAlarm` accepts only a `Discrete`, `Unsigned_int_16` or `BCD_int_16` tag, so no `DS` of a CLICK.
-    test_messages_and_alarms
-    tests/test_micro_alarms.py: def test_only_the_types_that_ea1_pgm_offers_are_accepted
 A CM5 or an EA9 panel shows the messages and the alarms of your project.
     docs/research/ea9-architecture.md: A message object and an alarm list then show those.
 `write_ea9` writes none.
@@ -222,6 +218,9 @@ A CM5 or an EA9 panel shows the messages and the alarms of your project.
 Open a copy of the project file, because C-more can save by itself.
     docs/limits.md: it seemed to save one open project by itself, twice
     docs/limits.md: **Auto Save of EA9 can write the change into your `.eap9` file before that, with no question.**
+If it has another file name, run `pycmore pull plant --force` once.
+    tests/test_cli.py: def test_pull_replaces_a_workspace_of_another_project_only_with_force
+    docs/guides/screens.md: If the copy has another file name than the last one, run `pycmore pull plant --force` once
 Run `pycmore add-screens pump.eap9 plant` and `pycmore push plant`.
     test_the_commands_exist
 They add the tags that your project lacks.
@@ -243,7 +242,7 @@ Tick Screen Data and Tag Name Database, and nothing else.
 Without the second tick, new tags get no address.
     docs/research/ea9-architecture.md: | Not ticked | None | C-more adds an internal tag with no address |
 Select all screens and press OK.
-    devtools/import_screens.py: OK stays disabled after the script selected the screens.
+    docs/guides/screens.md: Without the second tick, new tags get no address in the PLC. Select all screens and press OK.
 To start the panel with a new screen such as 101, set the Start Screen Number under Setup > Panel Manager, in C-more 9.03 under Home > Panel Manager.
     docs/research/micro-screens.md: The panel starts with the screen of the Start Screen Number
     docs/research/micro-screens.md: The menu items are from the menus in the three EXE files, and Home > Panel Manager from a picture of C-more 9.03.
@@ -449,7 +448,7 @@ def test_the_sheet_names_every_public_name() -> None:
 
 def test_the_commands_exist() -> None:
     found = [each.split()[1:] for each in quoted(PROSE) if each.startswith("pycmore ")]
-    assert len(found) == 4
+    assert len(found) == 5
     for argv in found:
         _parser().parse_args(argv)  # It exits if there is no such command.
 
@@ -594,7 +593,9 @@ def test_the_standard_heights() -> None:
         found = [last(code, size).rect.height for code in objects]
         if min(size.width, size.height) >= 480:
             same([320, 240, 200], found, f"the standard heights on {name}")
-        elif name in ("PANEL_4IN", "PANEL_EA3_4IN"):
+        elif name == "PANEL_EA3_6IN":
+            same([172, 164, 128], found, f"the standard heights on {name}")
+        else:
             same([172, 196, 128], found, f"the standard heights on {name}")
 
 
@@ -890,10 +891,6 @@ def test_the_frames() -> None:
 
 
 def test_messages_and_alarms() -> None:
-    first, *types, last_type = quoted(sentence("A `MicroAlarm` accepts only"))
-    assert (first, last_type) == ("MicroAlarm", "DS")
-    same(types, [each.value for each in _micro_alarms.TYPES], "the types for a `MicroAlarm`")
-    assert Device("click").tag("A", "DS1").data_type not in types
     assert not {"messages", "alarms"} & inspect.signature(screens.write_ea9).parameters.keys()
 
 
