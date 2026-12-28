@@ -210,8 +210,7 @@ STEP_TIMEOUT = 300.0
 class Settings(_session.Settings):
     """How long the runner waits.
 
-    *timeout* is ``STEP_TIMEOUT`` if you leave it out. The ``pycmore`` command has its own, shorter
-    limit.
+    *timeout* is ``STEP_TIMEOUT`` if you leave it out.
 
     *after_close* is how long the runner waits after the last Close Project of a pipeline
     session before it checks that EA-PGM is still running. After a run fails, the
@@ -1070,7 +1069,7 @@ def import_file(
     run read only the first 79 characters of each column of the log's list. The exported
     file holds the whole text.
 
-    The log of the EA9 editor has no such button. If it appears, the run stops and dumps it.
+    The log of the EA9 editor has no such button. If that log appears, the run stops and dumps its window.
 
     When C-more refuses the whole file (``file_refused``), the import dialog stays up, and
     the runner presses its Cancel.

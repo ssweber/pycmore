@@ -948,12 +948,7 @@ os._exit(7)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="EA-PGM runs only on Windows")
-def test_a_slot_stays_taken_while_an_ea_pgm_of_the_ended_run_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A Python stands in for EA-PGM.
-    program = Path(sys._base_executable).name.casefold()  # ty: ignore[missing-attribute]
-    monkeypatch.setattr(ended_runs, "PROGRAMS", {program})
+def test_a_slot_stays_taken_while_a_process_of_the_ended_run_runs(tmp_path: Path) -> None:
     path = tmp_path / "cmore.lock"
     command = [sys.executable, "-c", CRASH_WITH_A_CHILD, DEVTOOLS, str(path)]
     done = subprocess.run(command, stdout=subprocess.PIPE, text=True)
@@ -965,17 +960,31 @@ def test_a_slot_stays_taken_while_an_ea_pgm_of_the_ended_run_runs(
         with pytest.raises(cd.LockHeldError) as caught:
             lock.acquire()
         message = str(caught.value)
-        assert f"a C-more that it started still runs (pid {child})" in message
+        assert f"still runs (pid {child})" in message
         assert "elete" not in message
         assert ended_runs.pid_runs(child)
     finally:
         os.kill(child, signal.SIGTERM)
     end = time.monotonic() + 30
-    while ended_runs.ea_pgms_of(run):
+    while ended_runs.left_by(run):
         assert time.monotonic() < end
         time.sleep(0.05)
     with lock:
         pass
+
+
+def test_a_slot_stays_taken_if_windows_does_not_list_the_processes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail() -> dict[int, int]:
+        raise OSError("no list")
+
+    path = tmp_path / "cmore.lock"
+    crash(path, "dead run")
+    monkeypatch.setattr(ended_runs, "_processes", fail)
+    with cd.CmoreLock(path, "live run"):  # It takes the second slot.
+        with pytest.raises(cd.LockHeldError, match="does not say .* no list"):
+            cd.CmoreLock(path, "tester").acquire()
 
 
 def test_the_lock_gives_up_when_another_run_does_not_let_go(
@@ -1348,13 +1357,13 @@ def test_session_leaves_the_temp_folder_of_an_ea_pgm_that_outlived_its_run(
     run = dead_pid()
     folder = old_folder(temp_root, 1, run)
     # The EA-PGM with pid 70 comes from the run through a process that still runs.
-    listed = {70: (60, "EA-PGM.exe"), 60: (run, "python.exe"), 80: (81, "EA-PGM.exe")}
-    listed[81] = (80, "a pid that Windows used again")
+    # Windows used pid 80 again, so 80 and 81 each seem to come from the other.
+    listed = {70: 60, 60: run, 80: 81, 81: 80}
     monkeypatch.setattr(ended_runs, "_processes", lambda: listed)
-    assert ended_runs.ea_pgms_of(run) == [70]
+    assert ended_runs.left_by(run) == [60, 70]
     tidy(tmp_path)
     assert folder.is_dir()
-    del listed[70]
+    del listed[70], listed[60]
     tidy(tmp_path)
     assert not folder.exists()
 
@@ -1910,11 +1919,11 @@ def test_smoke_launches_ea_pgm_hidden_dumps_it_and_ends_it(tmp_path: Path) -> No
 
 
 KILLED_RUN = """
-import sys, time
+import os, sys, time
 sys.path.insert(0, sys.argv[1])
 import cmore_desktop as cd
 with cd.cmore_session("a run that a test ends") as (desktop, pid):
-    print(pid, desktop.temp_folder, sep="|", flush=True)
+    print(pid, os.getpid(), desktop.temp_folder, sep="|", flush=True)
     time.sleep(600)
 """
 
@@ -1925,20 +1934,24 @@ def test_a_run_that_was_killed_leaves_nothing_in_the_way(tmp_path: Path) -> None
     command = [sys.executable, "-c", KILLED_RUN, DEVTOOLS]
     with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as process:
         assert process.stdout is not None
-        ea_pgm, folder = process.stdout.readline().strip().split("|")
-        temp = Path(folder)
-        run = ended_runs._maker(temp)
-        assert run is not None and ended_runs.ea_pgms_of(run) == [int(ea_pgm)]
-        assert list(temp.glob("CMv9 (*)"))
-        os.kill(run, signal.SIGTERM)
+        ea_pgm, run, folder = process.stdout.readline().strip().split("|")
+        temp, run = Path(folder), int(run)
+        try:
+            assert ended_runs._maker(temp) == run
+            assert int(ea_pgm) in ended_runs.left_by(run)
+            assert list(temp.glob("CMv9 (*)"))
+        finally:
+            os.kill(run, signal.SIGTERM)
     # Windows ends the EA-PGM, because the job of the run has no open handle any more.
     end = time.monotonic() + 30
-    while ended_runs.ea_pgms_of(run):
+    while ended_runs.left_by(run):
         assert time.monotonic() < end, "the EA-PGM of the killed run still runs"
         time.sleep(0.1)
-    assert [cd._holder(cd._read_line(slot)) for slot in cd.lock_slots(path)].count(run) == 1
+    holders = [cd._holder(cd._read_line(slot)) for slot in cd.lock_slots(path)]
+    assert holders.count(run) == 1
     assert temp.is_dir()
     with cd.cmore_session("live test after a killed run") as (desktop, pid):
         assert desktop.alive(pid)
         assert not temp.exists()
-    assert run not in [cd._holder(cd._read_line(slot)) for slot in cd.lock_slots(path)]
+    if holders[0] == run:  # A session takes the second slot only if another run has the first.
+        assert run not in [cd._holder(cd._read_line(slot)) for slot in cd.lock_slots(path)]

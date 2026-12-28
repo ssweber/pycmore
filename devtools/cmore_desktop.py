@@ -834,7 +834,7 @@ def _look(path: Path) -> tuple[str, str | None]:
     """Return a text that says who holds the lock file *path*, and the line in the file if that run
     has ended.
 
-    The run has ended if the line names a pid, no process with that pid runs, and no EA-PGM that
+    The run has ended if the line names a pid, no process with that pid runs, and no process that
     the run started still runs.
     """
     line = _read_line(path)
@@ -845,10 +845,14 @@ def _look(path: Path) -> tuple[str, str | None]:
         return f"{message} Run again once that run has ended. {_DELETE_LOCK}", None
     if ended_runs.pid_runs(pid):
         return f"{message} A process with pid {pid} runs. Run again once that run has ended.", None
-    if left := ended_runs.ea_pgms_of(pid):
+    try:
+        left = ended_runs.left_by(pid)
+    except OSError as error:
+        return f"{message} Windows does not say whether that run has ended: {error}", None
+    if left:
         return (
-            f"{message} That run has ended, but a C-more that it started still runs "
-            f"(pid {', '.join(map(str, left))}). Run again once that C-more has ended."
+            f"{message} That run has ended, but a process that seems to come from it still runs "
+            f"(pid {', '.join(map(str, left))}). Run again later."
         ), None
     return (
         f"{message} No process with pid {pid} runs. That run has ended without freeing the lock. "
@@ -917,7 +921,7 @@ class CmoreLock:
 
     - The text of the file does not end with a pid.
     - A process with that pid runs. It can be another program that got the number later.
-    - An EA-PGM that the run started still runs. ``acquire`` does not end it.
+    - A process that the run started still runs. ``acquire`` does not end it.
     - Windows cannot delete the file, because another process has it open.
     """
 

@@ -214,7 +214,10 @@ def start_command(temp: Path, *argv: str | Path) -> subprocess.Popen[str]:
 def test_the_command_converts_a_file(tmp_path: Path, lock: cd.CmoreLock, source: Path) -> None:
     settings = read_settings()
     process = start_command(tmp_path / "temp", source, "--json")
-    out, _ = process.communicate(timeout=300)
+    try:
+        out, _ = process.communicate(timeout=4 * cr.STEP_TIMEOUT)
+    finally:
+        process.kill()  # Its C-more ends with it. Without this, both would outlive a failed test.
     assert process.returncode == EXIT_OK, out
     result = json.loads(out)
     target = tmp_path / "station.cmpv"

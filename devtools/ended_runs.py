@@ -7,7 +7,7 @@ The EA-PGM of a run normally ends with the run. It runs in a job that Windows en
 handle of the job closes, and only the Python of the run has a handle. An EA-PGM can still outlive
 the process that the lock names. For example, a test takes the lock and starts the ``pycmore``
 command, and the command starts EA-PGM. If only the test is killed, the command goes on. So
-``ea_pgms_of`` looks for such an EA-PGM. Nothing in this module ends a process.
+``left_by`` looks for the processes that a run left. Nothing in this module ends a process.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from ctypes import wintypes
 from pathlib import Path
 
 from pycmore.live import _hidden
-from pycmore.live._editors import PROGRAMS
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 STILL_ACTIVE = 259
@@ -69,8 +68,8 @@ def pid_runs(pid: int) -> bool:
     return True
 
 
-def _processes() -> dict[int, tuple[int, str]]:
-    """Return the pid of every process, with the pid of its parent and the name of its program.
+def _processes() -> dict[int, int]:
+    """Return the pid of every process, with the pid of its parent.
 
     Windows keeps the pid of a parent that has ended. On other systems, return an empty dict.
     """
@@ -87,23 +86,28 @@ def _processes() -> dict[int, tuple[int, str]]:
     snapshot = kernel32.CreateToolhelp32Snapshot(_hidden.TH32CS_SNAPPROCESS, 0)
     if snapshot in (None, wintypes.HANDLE(-1).value):
         raise ctypes.WinError(ctypes.get_last_error())
-    found: dict[int, tuple[int, str]] = {}
+    found: dict[int, int] = {}
     try:
         entry = _hidden._ProcessEntry()
         entry.dwSize = ctypes.sizeof(entry)
         more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
         while more:
-            found[entry.th32ProcessID] = (entry.th32ParentProcessID, entry.szExeFile)
+            found[entry.th32ProcessID] = entry.th32ParentProcessID
             more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
     finally:
         kernel32.CloseHandle(snapshot)
     return found
 
 
-def ea_pgms_of(run: int) -> list[int]:
-    """Return the pid of each EA-PGM that the process *run*, or a process that it started, started.
+def left_by(run: int) -> list[int]:
+    """Return the pid of each running process that the process *run* started, also indirectly.
 
-    *run* itself may have ended. Raise OSError if Windows does not list the processes.
+    *run* itself may have ended. Such a process can be an EA-PGM or a command that will start one.
+    Raise OSError if Windows does not list the processes.
+
+    Windows knows only the pid of a parent. So the function misses a process if one between it and
+    *run* has ended. It returns a process of another program if that program's parent had the pid
+    of *run* before. Then a slot or a folder stays longer than it must.
     """
     processes = _processes()
 
@@ -111,16 +115,12 @@ def ea_pgms_of(run: int) -> list[int]:
         seen = set()  # A pid that Windows used again can make a circle of parents.
         while pid in processes and pid not in seen:
             seen.add(pid)
-            pid = processes[pid][0]
+            pid = processes[pid]
             if pid == run:
                 return True
         return False
 
-    return sorted(
-        pid
-        for pid, (_, name) in processes.items()
-        if name.casefold() in PROGRAMS and comes_from_run(pid)
-    )
+    return sorted(pid for pid in processes if comes_from_run(pid))
 
 
 def is_plain(path: Path, kind: int) -> bool:
@@ -172,7 +172,7 @@ def remove_temp_folders() -> None:
     """Delete the temp folders of sessions of the runner whose run has ended.
 
     A folder stays if its marker file does not name the run that made it, if a process with the
-    pid of that run runs, if an EA-PGM of that run runs, or if any process uses something in the
+    pid of that run runs, if a process that the run started runs, or if any process uses something in the
     folder. The function changes nothing else in the user's temp folder. It raises no OSError.
     """
     if os.name != "nt":  # Only Windows has the check below for a folder in use.
@@ -185,7 +185,7 @@ def remove_temp_folders() -> None:
     for folder in folders:
         try:
             run = _maker(folder)
-            if run is None or pid_runs(run) or ea_pgms_of(run):
+            if run is None or pid_runs(run) or left_by(run):
                 continue
             # Windows refuses to rename a folder while a process has a file in it open, or uses the
             # folder as its current folder.
