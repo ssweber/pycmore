@@ -14,7 +14,7 @@ from decimal import Decimal
 from html import escape
 from itertools import combinations, pairwise
 from pathlib import Path
-from typing import Any, NamedTuple, TypeVar
+from typing import Any, Literal, NamedTuple, TypeVar
 
 from .._common import screen_file_name
 from ..tags import Tag, TagDataType, _unique_tags, projects_of
@@ -47,9 +47,10 @@ from ._checks import (
     tag_problems,
 )
 from ._decimals import number_in
-from ._draw import FontFlaw, text_lines
+from ._draw import FontFlaw, size_flaws, text_lines
 from ._drawings import look_again
-from ._fonts import Font, FontName, panel_fonts
+from ._fonts import Font, FontName, font_problem, panel_fonts
+from ._grow import Said, with_grown_fonts
 from ._micro import nearest_frame, page_settings, refusals, title_problem
 from ._object import Caption, ProjectContents, StyledObject, with_fields
 from ._overlaps import PASSES_PRESS, STOPS_PRESS
@@ -506,6 +507,7 @@ def panel(
     tags: Mapping[str, Tag] | Iterable[Tag] | None = None,
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
+    font: Font | Literal["grow"] | None = None,
 ) -> Panel:
     """Collect the screens of a panel of *size* with the colors and fonts of *theme*:
 
@@ -534,7 +536,8 @@ def panel(
     finds nothing, the theme is `PLANT_LIGHT`. If you pass *theme*, pycmore reads no file.
 
     *gap* is the space between two neighbors. *padding* is the space inside the edges of the
-    area below the title bar. Without them, both are 16 pixels, or 8 on a 4 inch panel.
+    area below the title bar. Without them, both are 16 pixels, or 8 on a 4 inch panel. *font* is that of
+    `screen`, for each screen of the panel. With ``font="grow"``, each screen finds its own sizes.
 
     After the block, `hmi` has these:
 
@@ -591,12 +594,14 @@ def panel(
         problems += [f"panel() at {source}: {each}" for each in _font_problems(theme, size, file)]
         theme = theme.with_fonts(small=size.small)
         warnings += _theme_warnings(theme, size, file)
+    if isinstance(size, PanelSize) and (problem := font_problem(font, micro=size.micro)):
+        problems.append(f"panel() at {source}: {problem}")
     context = PanelContext(theme, PanelTags(known), file, script=source.file)
     look_again()
     block = Panel.__new__(Panel)  # `Panel` itself refuses a call.
     try:
         _blocks.PanelBlock.__init__(
-            block, size, gap=gap, padding=padding, context=context, source=source
+            block, size, gap=gap, padding=padding, context=context, source=source, font=font
         )
     except LayoutError as error:
         raise LayoutError([*error.problems, *problems]) from None
@@ -662,11 +667,16 @@ def screen(
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
     theme: Theme | None = None,
+    font: Font | Literal["grow"] | None = None,
 ) -> _blocks.ScreenBlock:
     """Collect the objects of one screen.
 
     The title bar shows *title* at the left. ``title_bar=False`` leaves the bar out. *gap*, *padding* and
     *theme* replace those of the panel for this screen.
+
+    *font* is that of `row`, for all objects of the screen. So with ``font="grow"``, all buttons of the screen have
+    one size. The title bar and the objects of a `title_bar` block keep the fonts of the theme. To change the font of
+    such an object, pass ``font=`` to it, or to a `row` in the `title_bar` block.
 
     *back* and *next* are the numbers or the titles of other screens. The title bar then has a
     `screen_button` with the text "Back" or "Next" at its right end. If a screen of the panel has *next*, the
@@ -687,7 +697,7 @@ def screen(
     If the screen has a problem, the `panel` block raises `LayoutError` when it closes. If something on
     it only does not fit, the block issues a `LayoutWarning`.
     """
-    return _screen(number, title, back, next, title_bar, gap, padding, theme=theme)
+    return _screen(number, title, back, next, title_bar, gap, padding, theme=theme, font=font)
 
 
 def pages(
@@ -784,6 +794,7 @@ def _screen(
     end: Sequence[_layout.Node] = (),  # More at the end of the title bar.
     problems: Sequence[str] = (),
     theme: Theme | None = None,
+    font: Font | Literal["grow"] | None = None,
 ) -> _blocks.ScreenBlock:
     """Return the block for `screen`, `pages` or `popup`. The errors name the line that called them."""
     problems, flaws = [*problems], []
@@ -795,6 +806,9 @@ def _screen(
     elif theme is not None:
         problems.append(wrong("theme", theme, "Pass a Theme."))
         theme = None
+    if problem := font_problem(font, micro=size.micro):
+        problems.append(problem)
+        font = None
     number, back, next = plain(number), plain(back), plain(next)
     if type(title_bar) is not bool:
         problems.append(wrong("title_bar", title_bar, "Pass True or False."))
@@ -814,6 +828,7 @@ def _screen(
         problems: list[str],
         warned: list[_layout.Warned],
     ) -> _Built:
+        placed = with_grown_fonts(placed, lambda node, rect: _said(node, rect, size))
         taken: set[str] = {name.casefold() for name in reserved}
         added = _objects(placed, taken, TITLE_HEIGHT if title_bar else 0)
         problems += _object_problems(added)
@@ -824,26 +839,8 @@ def _screen(
             warned += [_layout.warning(node, text) for text in texts]
             added[n] = node, obj
         for node, obj in () if problems else added:
-            assert isinstance(node.make, Make)
-            # The preview calls this for the same objects, so it marks each text that gets a warning.
-            way, circle_way = node.make.way, node.make.circle_way
-            flaws = obj.text_flaws(micro=size.micro, way=way, circle_way=circle_way)
-            rect = obj.rect
-            if (whole := obj.whole) is not None:
-                # The first part says what does not fit in the others.
-                rect, more = whole.rect, [("", flaw) for flaw in whole.flaws]
-                if obj.is_label:
-                    flaws = [
-                        each
-                        for each in flaws
-                        if isinstance(each[1], FontFlaw) and each[1] not in whole.flaws
-                    ]
-                    more = []
-                advice = f" {whole.way}."
-                flaws = [(start, flaw.removesuffix(advice)) for start, flaw in flaws] + more
-                if any(not isinstance(flaw, FontFlaw) for _, flaw in flaws) and whole.way:
-                    flaws.append(("", advice.strip()))
-            if flaws:
+            if flaws := _text_flaws(node, obj, micro=size.micro):
+                rect = obj.whole.rect if obj.whole else obj.rect
                 what = f"is {rect.width} x {rect.height} pixels."
                 if all(isinstance(flaw, FontFlaw) for _, flaw in flaws):
                     what = "has characters that its font does not have."
@@ -904,7 +901,7 @@ def _screen(
         depth=3,
     )
     block.known_as = (number if isinstance(number, int) else None, *filter(None, (title, also)))
-    block.theme = theme
+    block.theme, block.font = theme, font
     block.flaws += flaws
     for argument, to in (("back", back), ("next", next)):
         if type(to) in (int, str) and finds(to, block.known_as):
@@ -1141,6 +1138,7 @@ def group(
     horizontal: str | None = None,
     vertical: str | None = None,
     on_top: bool = False,
+    font: Font | Literal["grow"] | None = None,
 ) -> _blocks.ContainerBlock:
     """Place the objects of the block from top to bottom on a panel, with *label* above them:
 
@@ -1154,7 +1152,7 @@ def group(
 
     A group accepts the options of `column`. In a row it is as wide as its widest object or its
     label. A group can be in another group. Without *padding*, it leaves 12 pixels inside its edge, or 8 on
-    a 4 inch panel.
+    a 4 inch panel. *font* is that of `row`. The label of the group keeps the `button_font` of the theme.
 
     C-more gets a Rectangle for the panel and a StaticText for the label. The panel comes before the
     objects, so C-more draws it behind them. A group has no ``visible=``, because that would hide
@@ -1162,12 +1160,12 @@ def group(
     """
     source = _blocks.call_source(1, "group")
     theme = current_theme()
-    font = theme.button_font
+    label_font = theme.button_font
     problems: list[str] = []
     held = held_text("label", label, problems) if label is not None else None
     if held is None and not problems or held and not held.strip():
         problems.append(wrong("label", label, 'Pass a text, or "" for a panel without a label.'))
-    caption = Caption(text=held, font=font, alignment=Alignment.LEFT)
+    caption = Caption(text=held, font=label_font, alignment=Alignment.LEFT)
     title = apply(
         StaticText("?", NO_RECT),
         "label",
@@ -1175,7 +1173,7 @@ def group(
         lambda old: replace(old, content=caption),
         problems,
     )
-    lines = text_lines(held, font, kerned=False)
+    lines = text_lines(held, label_font, kerned=False)
 
     if padding is None:
         padding = SMALL_GROUP_PADDING if _blocks.is_small() else GROUP_PADDING
@@ -1219,6 +1217,7 @@ def group(
         padding,
         backdrop=leaf((panel, "GR", "panel"), None, []),
         first=() if held == "" else (leaf((title, "ST", "label"), label_height, problems, *inset),),
+        font=font,
     )
 
 
@@ -1231,6 +1230,7 @@ def stack(
     horizontal: str | None = None,
     vertical: str | None = None,
     on_top: bool = False,
+    font: Font | Literal["grow"] | None = None,
 ) -> _blocks.ContainerBlock:
     """Place the objects of the block in one spot, one above the other:
 
@@ -1264,7 +1264,7 @@ def stack(
     """
     options = _layout.Options(width, height, grow, at, horizontal, vertical, on_top)
     source = _blocks.call_source(1, "stack")
-    return _blocks.ContainerBlock("stack", options, source, None, 0, finish=_stacked)
+    return _blocks.ContainerBlock("stack", options, source, None, 0, finish=_stacked, font=font)
 
 
 def _stacked(nodes: tuple[_layout.Node, ...]) -> tuple[_layout.Node, ...]:
@@ -1353,6 +1353,48 @@ def _check_screen(number: object, title: object, title_bar: bool, problems: list
         content = Caption(text=held or _BLANK)
         apply(bar, "title", title, lambda old: replace(old, content=content), problems)
     return held
+
+
+def _text_flaws(node: _layout.Leaf, obj: StyledObject, *, micro: bool) -> list[tuple[str, str]]:
+    """Return the `StyledObject.text_flaws` of *obj*, an object of *node*, for one warning about its call."""
+    assert isinstance(node.make, Make)
+    # The preview calls this for the same objects, so it marks each text that gets a warning.
+    way, circle_way = node.make.way, node.make.circle_way
+    flaws = obj.text_flaws(micro=micro, way=way, circle_way=circle_way)
+    if (whole := obj.whole) is None:
+        return flaws
+    # The first part says what does not fit in the others.
+    more = [("", flaw) for flaw in whole.flaws]
+    if obj.is_label:
+        flaws = [
+            each for each in flaws if isinstance(each[1], FontFlaw) and each[1] not in whole.flaws
+        ]
+        more = []
+    advice = f" {whole.way}."
+    flaws = [(start, flaw.removesuffix(advice)) for start, flaw in flaws] + more
+    if any(not isinstance(flaw, FontFlaw) for _, flaw in flaws) and whole.way:
+        flaws.append(("", advice.strip()))
+    return flaws
+
+
+def _said(node: _layout.Leaf, rect: Rect, size: PanelSize) -> Said:
+    """Return everything that a panel of *size* says about the object of *node* in *rect*."""
+    make: Any = node.make
+    refused, warned = _layout.size_messages(
+        node, rect.width, rect.height, touch=size.touch, micro=size.micro
+    )
+    # pycmore knows only the name of the tag. The number can then have the most digits of any type.
+    project = make.obj.from_call[1]
+    styled = make(rect)
+    cut = bool(refused) or node.any_type and styled.standard_width(1, project) > rect.width
+    found = [*refused, *warned]
+    for obj in styled.parts():
+        problems = _object_problems([(node, obj)])
+        _, texts = obj.with_placed_warnings()
+        flaws = _text_flaws(node, obj, micro=size.micro)
+        cut = cut or bool(problems or size_flaws(flaw for _, flaw in flaws))
+        found += [*problems, *texts, *map("".join, flaws)]
+    return Said(frozenset(found), cut)
 
 
 def _object_problems(objects: list[tuple[_layout.Leaf, StyledObject]]) -> list[str]:

@@ -197,13 +197,14 @@ The first five layers read and write a file. Each of them uses only the ones abo
 | 4. Objects | `kinds/`, `objects.py` | One module for each family of object types, and the screen | We support an object type |
 | 5. Project | `project.py` | Tags, fonts, colors, images, the base project | We support a shared resource |
 
-The builder has four more modules:
+The builder has five more modules:
 
 | Module in `pycmore/ea9/` | What it does |
 | --- | --- |
 | `_layout.py` | Calculates the rectangles from rows, columns, grids and stacks, and finds overlaps. |
 | `_blocks.py` | Has the `with` blocks, such as `row`, and `place`, which adds an object to the open block. |
 | `_calls.py` | Has what the functions of the object types share, such as how they read `settings=`. |
+| `_grow.py` | Finds the size for `font="grow"`, after the layout has placed the objects. |
 | `build.py` | Has `panel`, `screen`, `pages` and `group`. It also exports the functions of `kinds/`, such as `button`. |
 
 The builder uses the schema and the objects, and never the container, the records or the project. The modules in

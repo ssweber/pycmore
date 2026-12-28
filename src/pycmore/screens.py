@@ -11,6 +11,9 @@ call them `**common`. All but the last four also work for `row`, `column`, `grid
 - `vertical=`: `"top"`, `"center"`, `"bottom"` or `"stretch"`, inside a row or a cell.
 - `at=(x, y, width, height)`: an exact place, counted from the corner of the block around it.
 - `on_top=True`: the object may lie over others.
+- `font=`: a `Font` for the text of the object, or `"grow"` for the largest size that fits. On a block such
+  as `row`, it is for each object inside. `screen` and `panel` accept it too. The label above an object
+  keeps its font.
 - `visible=`: a Discrete tag, or a condition of `when`. The object shows while it is on or true.
 - `name=`: the name of the object in C-more.
 - `style=`: a `Style`, with a frame and fonts for this object in place of those of the theme.
@@ -24,7 +27,6 @@ Some functions also have one of these. Each works in `settings=` too, under the 
 - `label=`: a label above an object that shows a text of its own, such as a `button`.
 - `press_delay=`: how many seconds an operator must press before the object reacts, from 0.5 to 10
   in steps of 0.5. Without it, the object reacts at once.
-- `font=`: the font of a `text`. For the font of another object, use `style=`.
 
 A choice is always a word in quotes, such as `action="toggle"` or `settings={"sound": "beep"}`.
 """

@@ -734,6 +734,13 @@ class StyledObject:
             if not self.writes(path) or effect.get(name) is Press.ANY
         }
 
+    def keeps_font(self, project: ProjectContents) -> str | None:
+        """Return why ``font="grow"`` does not change the font of the object, as a sentence, or None if it does.
+
+        A type overrides this if the checks of pycmore cannot tell which size is too large.
+        """
+        return None
+
     def known_tag(self, project: ProjectContents, path: str) -> Tag | None:
         """Return the tag of the field at *path*, or None if *project* does not have it.
 

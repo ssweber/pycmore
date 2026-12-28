@@ -14,13 +14,14 @@ import re
 import struct
 import unicodedata
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from difflib import get_close_matches
 from enum import StrEnum
 from functools import cache
+from typing import Any
 
 from ._records import _Cursor, _encode_text
-from ._values import character_problem, shown
+from ._values import character_problem, cut, shown
 
 _COUNT = 70  # The offset of the number of fonts.
 _SECTION = b"EA-PRJ  "
@@ -30,6 +31,14 @@ _BOLD, _ITALIC = 1, 2
 _REGULAR = 0x10
 LAST_SIZE = 500
 """The largest size in points. The EA9 editor refuses a larger one."""
+SIZES = (8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 48, 60, 72)
+"""The sizes in points that ``font="grow"`` chooses from.
+
+pycmore knows the height of a line on a C-more Micro for each of them. A project can have only some fonts, and each
+size counts as one, so ``"grow"`` does not use every size between them.
+"""
+GROW = "grow"
+"""The value of ``font=`` for the largest font that fits."""
 
 
 class FontName(StrEnum):
@@ -174,16 +183,53 @@ def _cell_size(height: int) -> int:
     return (height * 3 + 2) // 4
 
 
+_KOYO_FONTS = (
+    (7, "KOYO6x8LO"),
+    (14, "KOYO8x16LO"),
+    (30, "KOYO16x32LO"),
+    (LAST_SIZE, "KOYO16x64LO"),
+)
+"""The KOYO fonts that pycmore chooses, each with the largest size in points for which it is the choice.
+
+The last one is for every larger size.
+"""
+
+
 def koyo_font(font: Font) -> Font:
     """Return the KOYO font whose capitals are about as high as those of *font*, or *font* if it is one."""
     if cell(font.name) is not None:
         return font
-    # The largest size in points for which each font is the choice. The last one is for every larger size.
-    names = ((7, "KOYO6x8LO"), (14, "KOYO8x16LO"), (30, "KOYO16x32LO"), (LAST_SIZE, "KOYO16x64LO"))
-    name = next(name for most, name in names if font.size <= most)
+    return _named_koyo(next(name for most, name in _KOYO_FONTS if font.size <= most))
+
+
+def _named_koyo(name: str) -> Font:
+    """Return the KOYO font *name* in its only size."""
     pixels = cell(name)
-    assert pixels is not None  # Each of `names` is a KOYO font.
+    assert pixels is not None
     return Font(name, _cell_size(pixels[1]))
+
+
+def larger_fonts(font: Font) -> list[Font]:
+    """Return *font* in each larger size of `SIZES`, the largest first.
+
+    A KOYO font has only one size. For it, return the `_KOYO_FONTS` whose characters are higher and not narrower.
+    """
+    if (own := cell(font.name)) is None:
+        return [replace(font, size=size) for size in reversed(SIZES) if size > font.size]
+    names = [name for _, name in reversed(_KOYO_FONTS)]
+    sizes = {name: cell(name) or own for name in names}
+    larger = [name for name in names if sizes[name][0] >= own[0] and sizes[name][1] > own[1]]
+    return [replace(_named_koyo(name), bold=font.bold, italic=font.italic) for name in larger]
+
+
+def font_problem(font: Any, *, micro: bool) -> str | None:
+    """Return why a caller cannot pass *font* as ``font=`` on the panel, or None."""
+    if isinstance(font, Font):
+        missing = panel_fonts(micro).missing(font)
+        return missing and f"font is not valid. {missing}"
+    if font is None or font == GROW:
+        return None
+    return f'font is {cut(shown(font))}. Pass a Font, such as Font("Arial", 16), or "grow".'
 
 
 @dataclass(frozen=True)

@@ -14,7 +14,7 @@ from itertools import chain
 from typing import Any
 
 from . import _blocks
-from ._calls import KINDS, Make, _fault, _styled, inside_of
+from ._calls import KINDS, Make, _styled, with_set
 from ._draw import frame_growth
 from ._fonts import Font, font_code
 from ._layout import (
@@ -28,7 +28,6 @@ from ._layout import (
     _objects_in,
     _tracks,
 )
-from ._object import with_fields
 from ._sizes import TOUCH
 from ._values import word_list
 from .kinds.numbers import _Number
@@ -230,20 +229,14 @@ def _with_label(leaf: Leaf, text: str) -> Leaf:
 
 def _remade(leaf: Leaf, fields: Mapping[str, Any], height: int | None) -> Leaf:
     """Return *leaf* with *fields* set in its object, and with the standard height for *height*."""
-    make: Any = leaf.make
-    obj = with_fields(make.obj, fields)
-    styled, project = _styled(obj, make.theme, make.role), obj.from_call[1]
+    leaf = with_set(leaf, fields)
     if height is not None:
+        make: Any = leaf.make
+        styled = _styled(make.obj, make.theme, make.role)
         if _blocks.is_small() and not styled.COUNTS_FRAME and not _blocks.is_micro():
             height += frame_growth(styled.shown_frame())
-        height = styled.standard_height(height, project)
-    return replace(
-        leaf,
-        make=replace(make, obj=obj),
-        size=(leaf.size[0], height),
-        inside=leaf.inside and inside_of(styled),
-        fault=partial(_fault, styled, project),
-    )
+        height = styled.standard_height(height, make.obj.from_call[1])
+    return replace(leaf, size=(leaf.size[0], height))
 
 
 def _fonts(leaves: Sequence[Leaf]) -> Iterable[tuple[str, frozenset[_Call], _Change]]:

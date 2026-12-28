@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, fields, replace
 from difflib import get_close_matches
 from typing import TypeVar
 
-from ._fonts import LAST_SIZE, Font
+from ._fonts import GROW, LAST_SIZE, Font
 from ._object import StyledObject, colored, get_field, with_fields
 from ._palette import contrast
 from ._schema import FRAME, Frame, FrameName, word_problem
@@ -144,7 +144,8 @@ class Style:
             object.__setattr__(self, "frame", _held_frame("style", self.frame))
         for name in ("font", "label_font"):
             if not isinstance(getattr(self, name), Font | None):
-                raise TypeError(f"Pass {name} of a style as a Font.")
+                more = ' "grow" works only as font=.' if getattr(self, name) == GROW else ""
+                raise TypeError(f"Pass {name} of a style as a Font.{more}")
 
 
 @dataclass(frozen=True, kw_only=True)

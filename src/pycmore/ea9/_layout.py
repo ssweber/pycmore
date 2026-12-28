@@ -413,6 +413,7 @@ class Box:
     """A screen, row, column, group, grid or stack.
 
     `columns` and `rows` are for a grid only. `backdrop` is the object behind the items of a group.
+    `problems` are those that only the function that opened the box can find, as in a `Leaf`.
     """
 
     kind: str
@@ -424,6 +425,7 @@ class Box:
     options: Options = field(default_factory=Options)
     source: Source = NOWHERE
     backdrop: Leaf | None = None
+    problems: tuple[str, ...] = ()
 
 
 Node = Leaf | Spacer | Box
@@ -530,6 +532,15 @@ def arrange(
             rect = Rect(*found.area[0], *found.area[1])
         placed.append(Placed(found.node, rect, _rect(found.inside), found.tops))
     return tuple(placed), solver.problems, solver.warnings
+
+
+def size_messages(
+    node: Leaf, width: int, height: int, *, touch: int, micro: bool
+) -> tuple[list[str], list[str]]:
+    """Return the problems and the warnings of `arrange` about *node* at *width* x *height* pixels."""
+    solver = _Solver(touch, micro)
+    solver.check_size(node, width, height)
+    return solver.problems, [warned.text for warned in solver.warnings]
 
 
 @dataclass(frozen=True)
@@ -1330,9 +1341,8 @@ class _Solver:
     def check_options(self, node: Node, parent: Box) -> None:
         options = node.options
         name = name_of(node)
-        if isinstance(node, Leaf):
-            for problem in node.problems:
-                self.report(f"{name}: {problem}")
+        for problem in () if isinstance(node, Spacer) else node.problems:
+            self.report(f"{name}: {problem}")
         if parent.kind == "stack":
             if not isinstance(node, Leaf):
                 self.report(

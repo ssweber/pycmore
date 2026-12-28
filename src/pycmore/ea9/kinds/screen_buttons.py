@@ -369,6 +369,12 @@ class ScreenSelector(StyledObject):
             found["rollover"] = "next_page and previous_page are False. Leave it out."
         return found
 
+    def keeps_font(self, project: ProjectContents) -> str | None:
+        numbers = self.button_text == ScreenListText.SCREEN_NUMBER
+        if numbers or self.object_type == ScreenListType.POPUP:
+            return None
+        return "pycmore does not check whether the titles of the screens fit."
+
     def pressed_box(self, rect: Rect) -> Box:
         box = super().pressed_box(rect)
         return box if self.object_type == ScreenListType.POPUP else box.inset(*(_EDGE,) * 4)

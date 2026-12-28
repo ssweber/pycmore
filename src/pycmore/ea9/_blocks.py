@@ -36,8 +36,9 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from types import FrameType
-from typing import Any, Self
+from typing import Any, Literal, Self
 
+from ._fonts import Font, font_problem
 from ._layout import (
     MAX_SIDE,
     NOWHERE,
@@ -108,6 +109,8 @@ class _Open:
     known_as: tuple[object, ...] = ()
     #: The theme of the screen, or None for that of the panel. For a screen only.
     theme: Any = None
+    #: What the caller passed as ``font=`` for the objects in the block.
+    font: Font | Literal["grow"] | None = None
     #: The calls in this block that no `with` statement has used.
     unopened: list[_Block] = field(default_factory=list)
     #: The blocks that a `with` statement opened in this one: the screens of a panel, or the
@@ -203,6 +206,20 @@ def open_screen() -> tuple[object, ...]:
 def open_theme() -> Any:
     """Return the theme of the open screen, or None if no screen is open or it has none of its own."""
     return next((block.theme for block in _STACK.get() if block.kind == "screen"), None)
+
+
+def open_font() -> tuple[Font | Literal["grow"] | None, object]:
+    """Return the ``font=`` of the innermost open block that has one, and that block.
+
+    Return None two times if no block has one. The objects in a title bar do not get the font of a block around
+    the bar.
+    """
+    for block in reversed(_STACK.get()):
+        if block.font is not None:
+            return block.font, block
+        if block.kind == "title_bar":
+            break
+    return None, None
 
 
 def open_size() -> PanelSize:
@@ -350,7 +367,7 @@ class PanelBlock(_Block):
     the padding of each screen that is given none. It is one number, or two: left and right,
     then top and bottom. Without them, both are 16 pixels, or 8 on a 4 inch panel. `context`
     returns *context* inside the panel. *source* is the line that made the panel, or None for the line that
-    calls this.
+    calls this. *font* is what `open_font` returns for its objects.
 
     Raises:
         LayoutError: a value is not allowed.
@@ -364,6 +381,7 @@ class PanelBlock(_Block):
         padding: int | tuple[int, int] | None = None,
         context: Any = None,
         source: Source | None = None,
+        font: Font | Literal["grow"] | None = None,
     ) -> None:
         source = source or call_source(1, "panel")
         standard = SMALL_GAP if isinstance(size, PanelSize) and size.small else GAP
@@ -376,6 +394,7 @@ class PanelBlock(_Block):
         self._size = size
         self._gap = gap
         self._padding = padding
+        self._font: Font | Literal["grow"] | None = font
         self._screens: list[Any] = []
         self._warnings: list[Warned] = []
         #: What Python prints in place of a long text of `warnings`.
@@ -423,6 +442,7 @@ class PanelBlock(_Block):
                 screens=self._screens,
                 warnings=self._warnings,
                 context=self._context,
+                font=self._font,
             )
         )
         return self
@@ -501,6 +521,8 @@ class ScreenBlock(_Block):
         self.known_as: tuple[object, ...] = (number, title)
         #: The theme of the screen, or None for that of the panel.
         self.theme: Any = None
+        #: What `open_font` returns for its objects.
+        self.font: Font | Literal["grow"] | None = None
         self.gap = gap
         self.padding = padding
         #: The width and the height of a window, if this is the screen that a window shows. For one that is
@@ -538,6 +560,7 @@ class ScreenBlock(_Block):
                 context=panel.context,
                 known_as=self.known_as,
                 theme=self.theme,
+                font=self.font,
                 frame=body,
             )
         )
@@ -648,6 +671,7 @@ class ContainerBlock(_Block):
         backdrop: Leaf | None = None,
         first: tuple[Leaf, ...] = (),
         finish: Callable[[tuple[Node, ...]], tuple[Node, ...]] | None = None,
+        font: Font | Literal["grow"] | None = None,
     ) -> None:
         # A call in the wrong place raises here, as the call for an object does.
         _innermost(kind, source, *first)
@@ -661,6 +685,8 @@ class ContainerBlock(_Block):
         self.first = first
         #: Gets the items when the block closes, and returns those to place.
         self.finish = finish
+        self.problem = font_problem(font, micro=is_micro())
+        self.font: Font | Literal["grow"] | None = None if self.problem else font
 
     def __enter__(self) -> None:
         self._claim()
@@ -682,6 +708,7 @@ class ContainerBlock(_Block):
                 parent.gap,
                 parent.padding,
                 context=parent.context,
+                font=self.font,
                 unopened=parent.unopened,
                 opened=parent.opened,
             )
@@ -723,6 +750,7 @@ class ContainerBlock(_Block):
             else self.options,
             source=self._source,
             backdrop=self.backdrop,
+            problems=(self.problem,) if self.problem else (),
         )
         if ended:
             ended.unfinished = (box,)
@@ -820,6 +848,7 @@ def row(
     horizontal: str | None = None,
     vertical: str | None = None,
     on_top: bool = False,
+    font: Font | Literal["grow"] | None = None,
 ) -> ContainerBlock:
     """Place the objects of the block from left to right.
 
@@ -827,9 +856,30 @@ def row(
     grows in height. In a row, it fills the height and is as wide as its items need, unless
     something in it grows in width. An object that does not fill the height is halfway between top
     and bottom.
+
+    *font* is the font for the text of each object in the row that has no font of its own from ``font=`` or
+    ``style=``. The label above an object keeps its font. An object without a setting for a font, such as a `line`,
+    ignores *font*. If a block around the row has a *font* too, the one of the row counts.
+
+    ``font="grow"`` is the largest size at which every text in the row fits:
+
+        with row(grow=1, font="grow"):
+            button("Start", tag="Start", grow=1)
+            button("Stop", tag="Stop", grow=1)
+
+    - pycmore first places the objects with the fonts of the theme. ``"grow"`` never moves or resizes an object.
+    - Objects that have the same font of the theme get the same size. So buttons and lamps match, and numbers match.
+      `Theme` says which texts have which font.
+    - Every text counts: the texts for ON and OFF, the texts of ``states=``, the longest number that the tag can
+      have, and each language.
+    - The size is never smaller than that of the theme. If a text does not fit at that size, the objects keep the
+      font of the theme, and you get the usual warning.
+    - An `alarm_list` keeps its font. So does a `screen_list` with the names of screens, and a `text_display` or a
+      `text_entry` if pycmore does not know its tag. pycmore cannot tell which texts they show.
+    - The largest size is 72 points.
     """
     options = Options(width, height, grow, at, horizontal, vertical, on_top)
-    return ContainerBlock("row", options, call_source(1, "row"), gap, padding)
+    return ContainerBlock("row", options, call_source(1, "row"), gap, padding, font=font)
 
 
 def column(
@@ -843,15 +893,16 @@ def column(
     horizontal: str | None = None,
     vertical: str | None = None,
     on_top: bool = False,
+    font: Font | Literal["grow"] | None = None,
 ) -> ContainerBlock:
     """Place the objects of the block from top to bottom.
 
     In a row, the column is as wide as its widest object, unless something in it grows in width.
     On a screen or in a column, it fills the width and is as high as its items need, unless
-    something in it grows in height.
+    something in it grows in height. *font* is that of `row`.
     """
     options = Options(width, height, grow, at, horizontal, vertical, on_top)
-    return ContainerBlock("column", options, call_source(1, "column"), gap, padding)
+    return ContainerBlock("column", options, call_source(1, "column"), gap, padding, font=font)
 
 
 def grid(
@@ -867,6 +918,7 @@ def grid(
     horizontal: str | None = None,
     vertical: str | None = None,
     on_top: bool = False,
+    font: Font | Literal["grow"] | None = None,
 ) -> ContainerBlock:
     """Place the objects of the block in cells, from left to right and then down.
 
@@ -874,10 +926,11 @@ def grid(
     is a width in pixels, and numbers divide the pixels that are left. *rows* has the same
     forms. If *rows* is None, the grid has as many equal rows as its objects need. *gap* can be
     two numbers, between columns and then between rows. An object that does not fill its cell is
-    at the left, halfway between top and bottom.
+    at the left, halfway between top and bottom. *font* is that of `row`.
     """
     options = Options(width, height, grow, at, horizontal, vertical, on_top)
-    return ContainerBlock("grid", options, call_source(1, "grid"), gap, padding, columns, rows)
+    source = call_source(1, "grid")
+    return ContainerBlock("grid", options, source, gap, padding, columns, rows, font=font)
 
 
 def spacer(*, width: int | None = None, height: int | None = None, grow: int | None = None) -> None:

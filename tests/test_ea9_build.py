@@ -1333,7 +1333,9 @@ def test_a_theme_of_a_screen_with_a_font_that_the_panel_lacks() -> None:
 
 # Both values of `settings` have a wrong type. `test_ea9_calls.py` tests its paths and values.
 _COMMON = {**_OPTIONS, "visible": (5, ""), "settings": ("a", 5), "style": (5, "simple")}
-_COMMON["font"] = ("Arial", Font("DSEG7 Classic", 24))
+_FONT = {"font": ("Arial", Font("DSEG7 Classic", 24))}
+_COMMON = {**_COMMON, **_FONT}
+_BLOCK = {**_OPTIONS, **_FONT}
 _SPACE = {"gap": ("a", -1), "padding": ("a", -1)}
 _LONG = "x" * 501
 _ARGUMENTS = {
@@ -1342,6 +1344,7 @@ _ARGUMENTS = {
         "theme": (5, "dark"),
         "tags": (5, [*[Tag("Bit", TagDataType.DISCRETE)] * 2]),
         **_SPACE,
+        **_FONT,
     },
     "screen": {
         "number": ("1", 70000),
@@ -1351,6 +1354,7 @@ _ARGUMENTS = {
         "title_bar": (None, 1),
         "theme": (5, "dark"),
         **_SPACE,
+        **_FONT,
     },
     "pages": {
         "title": (None, "a\tb"),
@@ -1430,11 +1434,11 @@ _ARGUMENTS = {
         "name": (5, ""),
         **_COMMON,
     },
-    "row": {**_SPACE, **_OPTIONS},
-    "column": {**_SPACE, **_OPTIONS},
-    "stack": _OPTIONS,
-    "group": {"label": (None, _LONG), **_SPACE, **_OPTIONS},
-    "grid": {"columns": ("x", 0), "rows": (1.5, 0), **_SPACE, **_OPTIONS},
+    "row": {**_SPACE, **_BLOCK},
+    "column": {**_SPACE, **_BLOCK},
+    "stack": _BLOCK,
+    "group": {"label": (None, _LONG), **_SPACE, **_BLOCK},
+    "grid": {"columns": ("x", 0), "rows": (1.5, 0), **_SPACE, **_BLOCK},
     "spacer": {key: _OPTIONS[key] for key in ("width", "height", "grow")},
 }
 _CALLS = {

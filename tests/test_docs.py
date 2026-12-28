@@ -78,6 +78,7 @@ PICTURES = {
         "pumps-4-inch.svg": "preview/4 inch/11 - Pumps 2 of 3.svg",
         "too-wide.svg": "preview/too wide/1 - Pumps.svg",
         "look.svg": "preview/1 - Pump.svg",
+        "grow.svg": "preview/1 - Large texts.svg",
         "frames.svg": "preview/1 - Frames.svg",
     },
     EXAMPLES_PAGE: {

@@ -783,7 +783,7 @@ def test_no_advice_to_grow_if_the_objects_become_too_small() -> None:
     for fill in (many, long, fixed):
         found = warned(fill)
         assert any("the row" in text for text in found)
-        assert not any("grow" in text for text in found)
+        assert not any("grow=1" in text for text in found)
 
 
 def test_no_advice_to_grow_if_only_other_objects_would_gain() -> None:
@@ -793,7 +793,7 @@ def test_no_advice_to_grow_if_only_other_objects_would_gain() -> None:
             with group("At", at=(300, 0, 100, 400)):
                 button("Go", tag="Bit", width=200)
 
-    assert not any("grow" in text for text in warned(fill))
+    assert not any("grow=1" in text for text in warned(fill))
 
 
 def _pages(*counts: int) -> list[str]:
@@ -816,7 +816,7 @@ def test_the_advice_to_grow_counts_every_screen() -> None:
     assert "Or pass grow=1 to each button in it, and they fit." in both
     # With 12 in a row, each would be too narrow for a finger. A row of 3 is not too full.
     for counts in ((5, 12), (5, 3)):
-        assert not any("grow" in each for each in _pages(*counts))
+        assert not any("grow=1" in each for each in _pages(*counts))
 
 
 def test_the_advice_to_grow_counts_every_container() -> None:
@@ -832,8 +832,8 @@ def test_the_advice_to_grow_counts_every_container() -> None:
                 tile(f"B{n}")
 
     found = warned(fill)
-    assert ["row" in each for each in found] == [True, False]
-    assert not any("grow" in each for each in found)
+    assert ["the row" in each for each in found] == [True, False]
+    assert not any("grow=1" in each for each in found)
 
 
 def test_the_advice_to_grow_leaves_other_objects_of_the_same_line_alone() -> None:
@@ -906,7 +906,7 @@ def test_all_advice_to_grow_can_be_followed_together() -> None:
                 button("Go", tag="Bit", **(options if both else {}))
 
     first, second = warned(fill)
-    assert "selector" in first.partition("grow=1")[2] and "grow" not in second
+    assert "selector" in first.partition("grow=1")[2] and "grow=1" not in second
     (rest,) = warned(lambda: fill(grow=1))
     assert rest == second
     # Together, the buttons of the selectors would be too low for a finger.
@@ -930,7 +930,7 @@ def test_no_advice_to_grow_if_a_window_would_cover_a_stop() -> None:
 
     assert "grow=1" in build("secondary")[0] and build("secondary", grow=1) == []
     (found,) = build("stop")
-    assert "grow" not in found
+    assert "grow=1" not in found
     assert "the window covers button" in build("stop", grow=1)[0]
 
 

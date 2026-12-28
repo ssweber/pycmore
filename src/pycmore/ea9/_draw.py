@@ -15,7 +15,7 @@ from functools import cache, lru_cache, partial
 from typing import TYPE_CHECKING
 
 from ._font_widths import UNITS, FontWidths, drawn, font_widths
-from ._fonts import Font, cell, fonts_for, missing_characters
+from ._fonts import SIZES, Font, cell, fonts_for, missing_characters
 from ._images import Picture, data_address, drawn_size
 from ._palette import PALETTE
 from ._rect import Rect
@@ -113,8 +113,7 @@ _MICRO_CHARACTERS = [
 ]
 # In thousandths of the font size, because the Arial of C-more 9.03 does not have them or has another width.
 _MICRO_WIDTHS = {"·": 333, "←": 1000, "→": 1000, "↑": 500, "↓": 500}
-# The height of a line of Arial in Windows, by the size in points: regular, then bold. EA1-PGM uses it.
-_POINTS = (8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 48, 60, 72)
+# The height of a line of Arial in Windows for each of `SIZES`: regular, then bold. EA1-PGM uses it.
 _WINDOWS_LINES = (
     (14, 15, 16, 17, 18, 22, 24, 27, 32, 33, 36, 40, 42, 49, 55, 60, 72, 89, 107),
     (14, 15, 16, 18, 19, 22, 24, 29, 32, 34, 37, 41, 44, 51, 56, 62, 75, 93, 111),
@@ -395,9 +394,9 @@ class Lines:
         name, points = self.font.name, self.font.size
         if name != "Arial":
             return self.line_height
-        if points in _POINTS:
+        if points in SIZES:
             italic = self.font.italic * (2 if points > 40 else 1)
-            return _WINDOWS_LINES[self.font.bold][_POINTS.index(points)] + italic
+            return _WINDOWS_LINES[self.font.bold][SIZES.index(points)] + italic
         return math.ceil(round(points * 4 / 3) * 1.15) + 2
 
     @property

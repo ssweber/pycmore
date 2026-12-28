@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from enum import IntEnum
 from functools import partial, wraps
-from typing import Any, Generic, NamedTuple, TypedDict, TypeVar, cast
+from typing import Any, Generic, Literal, NamedTuple, TypedDict, TypeVar, cast
 
 from ..tags import Tag
 from . import _blocks
@@ -26,7 +26,7 @@ from ._arguments import OFF_NAMES, Faults, off_problem, replacement, unknown_pro
 from ._checks import PanelTags, comparison_problems, tag_problems, with_bit_values
 from ._decimals import with_numbers_in_tags
 from ._draw import drawn_frame, frame_growth
-from ._fonts import Font, panel_fonts
+from ._fonts import GROW, Font, font_problem, panel_fonts
 from ._layout import Leaf, Options
 from ._micro import (
     IN_PARTS,
@@ -108,7 +108,8 @@ class Common(TypedDict, Generic[_Settings], total=False):
     accepts the names of `pycmore.ea9._schema.OPTIONS`, such as ``{"press_delay": 2}``.
 
     ``style`` is a `Style`, which chooses the frame and the fonts in place of the theme. ``font=Font("Arial", 16)`` is
-    short for ``style=Style(font=Font("Arial", 16))``. It replaces the font of ``style``.
+    short for ``style=Style(font=Font("Arial", 16))``. It replaces the font of ``style``. ``font="grow"`` is the
+    largest font that fits the object. `row` describes it.
     """
 
     width: int | None
@@ -123,7 +124,7 @@ class Common(TypedDict, Generic[_Settings], total=False):
     # The mapping is for a dict in a variable. A type checker would reject it as `_Settings`.
     settings: _Settings | Mapping[str, Any] | None
     style: Style | None
-    font: Font | None
+    font: Font | Literal["grow"] | None
 
 
 @dataclass(frozen=True)
@@ -384,6 +385,16 @@ def _font_paths(obj: StyledObject, role: str) -> list[str]:
     ]
 
 
+def _theme_fonts(obj: StyledObject, role: str) -> dict[str, str]:
+    """Return the field of `Theme` that sets each font of *obj*, such as ``button_font``, by the path of the font."""
+    marks = {name: Font("Arial", n) for n, name in enumerate(LIMITS, 1)}
+    names = {font: name for name, font in marks.items()}
+    look = obj.look(replace(current_theme(), **marks), role)
+    # All entries of an array of fonts have the same mark.
+    found = {path: next(iter(_fonts(value)), None) for path, value in look.items()}
+    return {path: names[mark] for path, mark in found.items() if mark in names}
+
+
 def _micro_lacks(kind: Kind, argument: str) -> bool:
     """Return whether C-more Micro has no field for *argument* in one of the types of *kind*."""
     paths = OPTIONS.get(argument, (argument,))
@@ -529,6 +540,17 @@ def tag_name(tag: object) -> str | None:
     return name if isinstance(name, str) else None
 
 
+class Growing(NamedTuple):
+    """The fonts of an object that ``font="grow"`` sets.
+
+    `block` is the open block that has it, or None if the call of the object has it. `paths` has the settings of
+    each field of the `Theme`, such as ``button_font``.
+    """
+
+    block: object
+    paths: Mapping[str, tuple[str, ...]]
+
+
 @dataclass(frozen=True)
 class Make:
     """An object that waits for its rectangle, its name and its look.
@@ -550,6 +572,8 @@ class Make:
     circle_way: str | None = None
     #: What `screen_field` returned for the arguments with a title.
     targets: tuple[Target, ...] = ()
+    #: What ``font="grow"`` sets, or None.
+    growing: Growing | None = None
 
     def __call__(self, rect: Rect, theme: Theme | None = None) -> StyledObject:
         """Return the object in *rect* with the look of *theme*, or of its own theme."""
@@ -574,6 +598,19 @@ def _styled(obj: StyledObject, theme: Theme, role: str) -> StyledObject:
     if styled.frame is None:
         return styled
     return replace(styled, frame=nearest_frame(FRAME.held(styled.frame), type(styled)))
+
+
+def with_set(leaf: Leaf, fields: Mapping[str, Any]) -> Leaf:
+    """Return *leaf*, which a `Call` placed, with *fields* set in its object. It has its old standard size."""
+    make: Any = leaf.make
+    obj = with_fields(make.obj, fields)
+    styled, project = _styled(obj, make.theme, make.role), obj.from_call[1]
+    return replace(
+        leaf,
+        make=replace(make, obj=obj),
+        inside=leaf.inside and inside_of(styled),
+        fault=partial(_fault, styled, project),
+    )
 
 
 class _Measured(NamedTuple):
@@ -614,6 +651,7 @@ class Call:
         self.problems: list[str] = []
         self.warnings: list[str] = []
         self._targets: tuple[Target, ...] = ()
+        self._growing: Growing | None = None
         self._shown = shown
         faults: Any = cast(dict[str, Any], common).pop(_FAULTS, Faults())
         self._faults: Faults = faults
@@ -891,7 +929,7 @@ class Call:
             )
         if settings is not None or self._options:
             obj = self._with_settings(obj, settings)
-        if style is not None or font is not None:
+        if (style, font, _blocks.open_font()[0]) != (None, None, None):
             obj = self._with_style(obj, style, font, str(role))
         if faults := self._faults.problems:
             # The function got None for a missing argument, and one of the faults says that it is missing.
@@ -930,6 +968,12 @@ class Call:
         # `write_micro` compares the conditions of these objects too, so it finds what the panel finds.
         obj = with_bit_values(obj, self._tags)
         text = self._shown if isinstance(self._shown, str) else None
+        if self._growing and not self.problems and (why := obj.keeps_font(project)):
+            if self._growing.block is None:
+                self.warnings.append(
+                    f'has font="grow", which changes nothing. {why} Pass a Font to change the size.'
+                )
+            self._growing = None
         make = Make(
             None if self.problems else obj,
             object_name(self.prefix, self._first_tag or text or ""),
@@ -938,6 +982,7 @@ class Call:
             tags=self._tags,
             circle_way=measured.circle_way,
             targets=self._targets,
+            growing=self._growing,
         )
         leaf = Leaf(
             make,
@@ -1219,20 +1264,18 @@ class Call:
     def _with_style(
         self, obj: StyledObject, style: object, own_font: object, role: str
     ) -> StyledObject:
-        """Return *obj* with what `style=` and `font=` set and `settings=` leaves open."""
+        """Return *obj* with what `style=` and `font=` set and `settings=` leaves open.
+
+        Without a font of its own, *obj* gets the one of the innermost block that has one.
+        """
         given = "font" if style is None else "style"
         if not isinstance(style, Style | None):
             self.wrong("style", style, 'Pass a Style, such as Style(frame="simple").')
             style = None
-        if not isinstance(own_font, Font | None):
-            self.wrong("font", own_font, 'Pass a Font, such as Font("Arial", 16).')
-            own_font = None
+        if problem := font_problem(own_font, micro=_blocks.is_micro()):
+            self.problems.append(problem)
         style = style or Style()
-        for name, font in (
-            ("font", own_font),
-            ("style.font", style.font),
-            ("style.label_font", style.label_font),
-        ):
+        for name, font in (("style.font", style.font), ("style.label_font", style.label_font)):
             if font and (problem := panel_fonts(_blocks.is_micro()).missing(font)):
                 self.problems.append(f"{name} is not valid. {problem}")
         if self.problems:
@@ -1241,15 +1284,27 @@ class Call:
         reasons, look = theme.style(obj, role).ignored(), obj.look(theme, role)
         paths = [path for path in look if reason_for(path, reasons) is None]
         fonts = _font_paths(obj, role)
+        font: Any = own_font or style.font
         found = {
             "frame": (style.frame, [path for path in paths if path == "frame"]),
-            "setting for a font": (own_font or style.font, fonts),
+            "setting for a font": (font, fonts),
             "label": (style.label_font, ["label.font"] if obj.shown_label() else []),
         }
         wanted = {what: places for what, (value, places) in found.items() if value is not None}
         if wanted and not any(wanted.values()):
             lacks = word_list(f"no {what}" for what in wanted)
             self.warnings.append(f"has {given}=, which changes nothing. It has {lacks}.")
+        block = None
+        if font is None:
+            font, block = _blocks.open_font()
+        if font == GROW:
+            names, growing = _theme_fonts(obj, role), {}
+            for path in fonts:
+                if path in names and get_field(obj, path) is None:
+                    growing[names[path]] = (*growing.get(names[path], ()), path)
+            self._growing = Growing(block, growing)
+            font = None
+        found["setting for a font"] = (font, fonts)
         fields: dict[str, Any] = {
             path: self._frame(value) if path == "frame" else value
             for value, places in found.values()
@@ -1269,18 +1324,13 @@ class Call:
     def _check_sizes(self, obj: StyledObject, role: str) -> None:
         """Warn about a font of ``settings=`` or ``style=`` that is smaller than the theme allows."""
         theme = current_theme()
-        # `look` says which font of the theme each text gets. A text that is not there, such as those in the
-        # table of a `recipe_table_button`, counts as a label.
-        marks = {name: Font("Arial", n) for n, name in enumerate(LIMITS, 1)}
-        names = {font: name for name, font in marks.items()}
-        look = obj.look(replace(theme, **marks), role)
+        # A text that is not there, such as those in the table of a `recipe_table_button`, counts as a label.
+        names = _theme_fonts(obj, role)
         small: dict[str, list[int]] = {}
         for prop in obj.SETTINGS:
             fonts = _fonts(get_field(obj, prop.path))
             if fonts and (prop.path != "label.font" or obj.shown_label()):
-                # All entries of an array of fonts have the same mark.
-                mark = next(iter(_fonts(look.get(prop.path))), None)
-                name = names.get(mark, "label_font")
+                name = names.get(prop.path, "label_font")
                 if (size := min(font.size for font in fonts)) < least_size(theme, name):
                     small.setdefault(LIMITS[name], []).append(size)
         found, lower, place = [], [], ""

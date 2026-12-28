@@ -181,6 +181,11 @@ class _String(StyledObject):
             f"sign. {advice}"
         )
 
+    def keeps_font(self, project: ProjectContents) -> str | None:
+        if self.known_tag(project, "tag") is not None:
+            return None
+        return f"pycmore does not know how many characters the tag {self.tag!r} can have."
+
     def number_warnings(self, project: ProjectContents) -> Iterator[str]:
         """Yield that the tag can have a longer text than *longest_text*, if C-more would cut it off."""
         tag, fitting = self.known_tag(project, "tag"), self._fitting(project)

@@ -839,7 +839,7 @@ LayoutError: Screen 1 "Pumps": lamp "Pump 1" (Pupm1_Run) at pumps.py:3: tag is '
 
 ## Other settings
 
-`settings=` sets what no other argument decides. Three settings are arguments too, on the objects that have them: `look=`, `press_delay=` and `label=`. `font=` sets the font of an object that shows text. A separate label, such as the one above a number, keeps its own font.
+`settings=` sets what no other argument decides. Three settings are arguments too, on the objects that have them: `look=`, `press_delay=` and `label=`. `font=` sets the font of an object that shows text. On a `row` or another block, it is the font for each object inside. A separate label, such as the one above a number, keeps its own font. With `font="grow"`, the text is [as large as it fits](#as-large-as-it-fits).
 
 `press_delay=2` is the same as `settings={"press_delay": 2}`. If you pass both, the error names both. `None` in `settings=` is C-more's own default, which can differ from what you get without the setting.
 
@@ -904,7 +904,7 @@ hmi.save_preview("preview", state="on")
 
 - **A theme** is for every object of the panel. To give one screen another theme, pass `theme=` to `screen`. A theme has the frame, the fonts, and the colors of each role, such as `success` for a lamp. The [table of colors](../reference/api/screen-settings.md#colors) shows the numbers for `Colors`.
 - **`value_font`** is for number and text displays and entries. A gauge, a bar, a slider and a clock use `button_font`. So the gauge gets its larger digits from `font=` here. The numbers of a scale use `note_font`. [`Theme`](../reference/api/screens.md#pycmore.screens.Theme) says what each font is for.
-- **A `Style`** is for the objects that you pass it to. It has `frame`, `font` and `label_font`. Every function that adds an object accepts `style=`. For only a font, pass `font=large`, which is short for `style=Style(font=large)`. `row`, `column`, `grid`, `group`, `screen` and `panel` do not accept `style=`. `partial` makes a function that passes the style each time.
+- **A `Style`** is for the objects that you pass it to. It has `frame`, `font` and `label_font`. Every function that adds an object accepts `style=`. For only a font, pass `font=large`, which is short for `style=Style(font=large)`. `row`, `column`, `grid`, `group`, `stack`, `screen` and `panel` accept `font=`, but not `style=`. `partial` makes a function that passes the style each time.
 - **`settings=`** replaces a value of the `Style`, and a `Style` replaces a value of the theme. An argument such as `font=` replaces a value of the `Style` too.
 - Back and Next have the frame of the theme. For flat ones on a `screen`, leave out `back=` and `next=`, and put `screen_button("Back", to="Menu", style=flat)` in a `title_bar` block. `pages` always adds its own Back and Next. To make those flat, set `frame="none"` in the theme.
 - A font in a theme is for every panel size. For a 4 inch panel, make a second theme with a smaller font.
@@ -946,6 +946,37 @@ pycmore chooses a smaller font for two texts, because there is no room for more:
 - The buttons of an `alarm_list` have 12 points in a wide list, and 9 to 11 in a narrow one. A wider list gets larger letters. If 9 points do not fit either, C-more shows only the icons of the buttons, and you get a warning. To use the same font in every list, set `alarm_button_font` in the theme.
 
 On a CM5-T4W, one person with good eyesight could read labels with 10 points at arm's length. Stand where your operators stand, and check that you can read every text.
+
+### As large as it fits
+
+On a small panel, you often want the texts of the buttons as large as they fit. Pass `font="grow"`:
+
+```python
+with panel(PANEL_4IN, tags=tags) as hmi:
+    with screen(1, "Large texts"):
+        with row(grow=1):
+            button("Start", tag="Start", grow=1, font="grow")
+            button("Stop the pump", tag="Stop", grow=1, font="grow")
+        with row(grow=1, font="grow"):
+            button("Start", tag="Start", grow=1)
+            button("Stop the pump", tag="Stop", grow=1)
+
+hmi.save_preview("preview")
+```
+
+![Two rows with the buttons Start and Stop the pump. In the upper row, Start has much larger letters. In the lower row, both have the same size.](images/grow.svg)
+
+In the upper row, each button finds its own size. In the lower row, the buttons share one size, and the longest text decides it. `column`, `grid`, `group`, `stack`, `screen` and `panel` accept `font="grow"` too. With `screen(1, "Pump", font="grow")`, all buttons of the screen have one size. With `panel(PANEL_4IN, font="grow")`, each screen finds its own sizes. The same code on another panel finds the sizes for that panel.
+
+- `"grow"` changes only the font. The objects keep their places and sizes. To give a text more room, make its object larger, for example with `grow=1`.
+- The texts are never smaller than without `"grow"`. If a text does not fit, you get the usual warning.
+- Every text counts: the texts of all states, and the longest number that the tag can have. If the number is always shorter, pass `limits=`, such as `limits=(0, 1800)`.
+- Objects share a size only if the theme gives them the same font. So buttons and lamps match, and numbers match. The numbers can be larger than the texts of the buttons.
+- An object with a `font=` or a `Style` with a font of its own keeps that font, and does not hold the others back. A block with its own `font="grow"` finds its own size.
+- The title bar keeps its fonts. An object in a `title_bar` block grows only if you pass `font="grow"` to it, or to a `row` in that block.
+- An `alarm_list` keeps its font, because larger letters leave room for fewer alarms. So does a `screen_list` with the names of screens, and a `text_display` or a `text_entry` if pycmore does not know its tag. pycmore cannot tell which texts these show.
+
+A `Font` works on these blocks too. `row(font=Font("Arial", 32))` is the font for every object in the row that has none of its own.
 
 ### The frames
 

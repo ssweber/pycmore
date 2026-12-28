@@ -653,6 +653,9 @@ class AlarmMessage2(StyledObject):
             found["rows.selected_back_color"] = "rows.selected is 'none'. Leave one of them out."
         return found
 
+    def keeps_font(self, project: ProjectContents) -> str | None:
+        return "With larger letters, the list has room for fewer alarms."
+
     def _height_for(self, alarms: int) -> int:
         """Return the height of the list that shows *alarms* alarms."""
         height = 2 * self._edge() + alarms * _line_height(self.rows.font)
