@@ -871,7 +871,7 @@ def row(
     - Objects that have the same font of the theme get the same size. So buttons and lamps match, and numbers match.
       `Theme` says which texts have which font.
     - A larger text leaves 4 pixels free inside each edge of its room. The digits of a `bar`, a `gauge` or a `slider`
-      leave 3, because C-more draws a box around them.
+      leave 3, because C-more draws a box around them. The number of a `brightness` on a C-more Micro leaves 1.
     - Every text counts: the texts for ON and OFF, the texts of ``states=``, and the longest number that the tag can
       have.
     - A translation from Language Edit does not count, because pycmore does not have it yet. Run
@@ -881,7 +881,9 @@ def row(
     - An `alarm_list` keeps its font. So does a `screen_list` with the names of screens, and a `text_display` or a
       `text_entry` if pycmore does not know its tag. pycmore cannot tell which texts they show.
     - A `switch` with ``look="rotary"``, the default, keeps its font, because larger texts could cover the knob.
-    - An object keeps its font if a larger one would change a number in a warning that the object already has.
+    - For a text from a tag, each line keeps room for the longest text of the tag, or for a word of 16 letters if the
+      text can be longer.
+    - An object that would get a warning at the size of the others finds its own size, and does not hold them back.
     - The largest size is 72 points.
     """
     options = Options(width, height, grow, at, horizontal, vertical, on_top)

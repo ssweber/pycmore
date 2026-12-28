@@ -71,6 +71,9 @@ _ALIGNMENT = rows(("alignment", 0x228F, choice(Alignment)))
 _LENGTH = Int(1, 0x7FFF)
 _CAPITALS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _WORD = 8  # The characters that a line can lose, because the next word does not fit in it.
+_LONG_WORD = (
+    16  # The letters of a long word, such as RECIRCULATION. Few words of an operator are longer.
+)
 # The trigger of a text display: the number of the system tag SYS Bit On, and 1 for ON. The EA9
 # editor writes -1 for ON. C-more 9.03 drops that and leaves the value of the trigger empty.
 _ALWAYS = (Property(0x3074, 30001), Property(0x26A0, 1))
@@ -185,6 +188,12 @@ class _String(StyledObject):
         if self.known_tag(project, "tag") is not None:
             return None
         return f"pycmore does not know how many characters the tag {self.tag!r} can have."
+
+    def longest_word(self, project: ProjectContents) -> int:
+        tag = self.known_tag(project, "tag")
+        if tag is None:
+            return 0
+        return min(self.room(project)[0], self.longest_text or tag.data_count, _LONG_WORD)
 
     def number_warnings(self, project: ProjectContents) -> Iterator[str]:
         """Yield that the tag can have a longer text than *longest_text*, if C-more would cut it off."""

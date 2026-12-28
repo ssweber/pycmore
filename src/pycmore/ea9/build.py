@@ -1391,7 +1391,7 @@ def _text_flaws(node: _layout.Leaf, obj: StyledObject, *, micro: bool) -> list[t
 def _said(node: _layout.Leaf, rect: Rect, size: PanelSize, *, grown: bool) -> Said:
     """Return everything that a panel of *size* says about the object of *node* in *rect*.
 
-    With *grown*, `Said.types` counts only the types whose number leaves the margin.
+    With *grown*, `Said.types` counts only the types whose number leaves the margin, and `Said.word` leaves it too.
     """
     make: Any = node.make
     refused, warned = _layout.size_messages(
@@ -1418,13 +1418,15 @@ def _said(node: _layout.Leaf, rect: Rect, size: PanelSize, *, grown: bool) -> Sa
     # in a smaller object.
     less = 2 * margin if grown else 0
     least = make(replace(rect, width=max(rect.width - less, 1), height=max(rect.height - less, 1)))
+    known = make.obj.from_call[1]
     types = [
         name
-        for name, project in _projects_of_each_type(styled, make.obj.from_call[1]).items()
+        for name, project in _projects_of_each_type(styled, known).items()
         if not least.size_problem(least.rect, touch=size.touch, project=project)
         and not any(obj.all_problems(project) for obj in least.parts())
     ]
-    return Said(frozenset(found), cut, frozenset(tight), frozenset(types))
+    word = max(obj.longest_word(known) for obj in least.parts())
+    return Said(frozenset(found), cut, frozenset(tight), frozenset(types), word)
 
 
 def _projects_of_each_type(

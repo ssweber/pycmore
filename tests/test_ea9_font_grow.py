@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 import re
 import sys
+import warnings
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import replace
@@ -66,6 +67,7 @@ from pycmore.screens import (
     switch,
     text,
     text_display,
+    text_entry,
     thumbwheel,
     title_bar,
     up_down,
@@ -564,6 +566,61 @@ def test_a_number_in_a_warning_does_not_hold_the_others_back() -> None:
     assert name == font_of(objects(off)[-1])
 
 
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_4IN], ids=["7in", "4in"])
+def test_an_object_that_would_get_a_warning_does_not_hold_the_others_back(size: PanelSize) -> None:
+    """Larger digits in a `brightness` leave its arrows too low for a finger."""
+
+    def fill(light: bool = True) -> None:
+        with row():
+            buttons("Start", "Stop", size=(140, 160))
+            if light:
+                brightness("Light")
+
+    alone = sizes(lambda: fill(light=False), size, font="grow")
+    hmi, warned = made(fill, size, font="grow")
+    assert not warned
+    *grew, light = map(font_of, objects(hmi))
+    assert [font and font.size for font in grew] == alone
+    own = sizes(lambda: brightness("Light", font="grow"), size)
+    assert light and [light.size] == own and 12 < light.size < min(filter(None, alone))
+
+
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_4IN, PANEL_EA3_4IN], ids=["7in", "4in", "micro"])
+@pytest.mark.parametrize("add", [text_display, text_entry])
+def test_a_word_from_a_tag_stays_whole(add: Callable[..., None], size: PanelSize) -> None:
+    """pycmore knows only the length of the text, and C-more breaks a word that is wider than the line."""
+    words = {8: "RUNNING", 10: "STOPPED", 20: "RECIRCULATE", 40: "RECIRCULATE"}
+    tags = [Tag(f"T{n}", TagDataType.ASCII_STRING, data_count=n) for n in words]
+    larger = 0
+
+    def drawn(obj: Any, word: str) -> str:
+        canvas = Canvas(micro=size.micro)
+        replace(obj, seen={obj.tag: word}).draw(canvas, "off")
+        return "".join(canvas.out)
+
+    for n, word in words.items():
+        for width in range(120, 400, 20):
+            for height in (60, 100, 186, 240):
+                found = []
+                for font in (None, "grow"):
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore")
+                        try:
+                            with panel(size, PLANT_LIGHT, tags=tags) as hmi:
+                                with screen(1, "Texts", title_bar=False):
+                                    add("", tag=f"T{n}", width=width, height=height, font=font)
+                        except LayoutError:
+                            break  # The text of the tag does not fit.
+                    found += objects(hmi)
+                if len(found) < 2 or font_of(found[0]) == font_of(found[1]):
+                    continue
+                larger += 1
+                off, on = found
+                if f">{word}<" in drawn(off, word):
+                    assert f">{word}<" in drawn(on, word), (n, width, height)
+    assert larger > 20
+
+
 def test_grow_has_no_effect_on_an_object_without_a_font() -> None:
     _, (warning,) = made(lambda: box(width=60, height=60, font="grow"))
     assert warning.endswith(" has font=, which changes nothing. It has no setting for a font.")
@@ -807,6 +864,14 @@ def tight(obj: StyledObject, size: PanelSize) -> set[str]:
     return {*canvas.flaws, *([LESS] if wrong else [])}
 
 
+def letters(obj: StyledObject, size: PanelSize, less: int = 0) -> int:
+    """Return `StyledObject.longest_word` of *obj* in a rectangle that is *less* pixels smaller."""
+    project = ProjectContents({tag.tag_name: tag for tag in TAGS}, None, size.micro, size)
+    rect = replace(obj.rect, width=obj.rect.width - less, height=obj.rect.height - less)
+    with panel(size, PLANT_LIGHT):
+        return replace(obj, rect=rect).longest_word(project)
+
+
 LESS = "The number leaves no margin."
 SEEDS = range(60)
 
@@ -862,6 +927,7 @@ def test_no_larger_size_fits(size: PanelSize) -> None:
             assert any(
                 complaints(obj, size)
                 or tight(obj, size) - tight(new, size)
+                or letters(obj, size, 8) < letters(new, size)
                 or (LESS in tight(obj, size) and font_of(obj) != font_of(new))
                 for obj, (new, _) in zip(grew, members, strict=True)
             ), (seed, now)

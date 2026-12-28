@@ -750,6 +750,13 @@ class StyledObject:
         """
         return GROW_MARGIN
 
+    def longest_word(self, project: ProjectContents) -> int:
+        """Return the length of the longest word that a line has room for, if the texts come from a tag, or 0.
+
+        ``font="grow"`` never makes it smaller. It counts only as far as a word in the tag can go.
+        """
+        return 0
+
     def known_tag(self, project: ProjectContents, path: str) -> Tag | None:
         """Return the tag of the field at *path*, or None if *project* does not have it.
 

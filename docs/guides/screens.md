@@ -969,7 +969,7 @@ hmi.save_preview("preview")
 In the upper row, each button finds its own size. In the lower row, the buttons share one size, and the text with the least room decides it. `column`, `grid`, `group`, `stack`, `screen`, `popup`, `pages` and `panel` accept `font="grow"` too. With `screen(1, "Pump", font="grow")`, all buttons of the screen have one size. With `pages` or `panel(PANEL_4IN, font="grow")`, each screen finds its own sizes. The same code on another panel finds the sizes for that panel.
 
 - `"grow"` changes only the font. The objects keep their places and sizes. To give a text more room, make its object larger, for example with `grow=1`.
-- A larger text leaves 4 pixels free at each edge. A C-more Micro puts a number at the right edge, so all 8 are at the left of it. The digits of a `bar`, a `gauge` or a `slider` leave 3, because C-more draws a box around them.
+- A larger text leaves 4 pixels free at each edge. A C-more Micro puts a number at the right edge, so all 8 are at the left of it. The digits of a `bar`, a `gauge` or a `slider` leave 3, because C-more draws a box around them. The number of a `brightness` on a C-more Micro leaves 1.
 - The texts are never smaller than without `"grow"`. If a text does not fit, you get the usual warning.
 - Every text counts: the texts of all states, and the longest number that the tag can have. If the number is always shorter, pass `limits=`, such as `limits=(0, 1800)`.
 - A translation from Language Edit does not count, because pycmore does not have it when it builds the screen. Run [`pycmore check-languages`](#translations) to find one that is too long. Then pass a `Font` that leaves room for it.
@@ -978,7 +978,8 @@ In the upper row, each button finds its own size. In the lower row, the buttons 
 - The title bar keeps its fonts. An object in a `title_bar` block grows only if you pass `font="grow"` to it, or to a `row` in that block.
 - An `alarm_list` keeps its font, because larger letters leave room for fewer alarms. A `switch` with the usual round knob keeps it too, because larger texts could cover the knob. With another `look=`, its texts grow.
 - A `screen_list` with the names of screens keeps its font, and so does a `text_display` or a `text_entry` if pycmore does not know its tag. pycmore cannot tell which texts these show.
-- An object keeps its font if it has a warning with a number that a larger font would change, such as the pixels that are left to press. It does not hold the others back.
+- An object that would get a warning at the size of the others finds its own size, and does not hold them back. For example, larger digits in a `brightness` leave less room to press its arrows.
+- pycmore does not know which words your PLC writes into a text tag. So each line of a `text_display` or a `text_entry` keeps room for the longest text of the tag, or for a word of 16 letters if the text can be longer. If your texts are always shorter, pass `longest_text=`. They can then be larger.
 
 A `Font` works on these blocks too. `row(font=Font("Arial", 32))` is the font for every object in the row that has none of its own.
 
