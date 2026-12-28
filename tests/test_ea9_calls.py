@@ -315,16 +315,18 @@ def test_the_comparison_of_a_focus_is_checked_while_it_is_on() -> None:
     assert not list(project._screen_problems([Screen(1, "S", (off,))], tags))  # noqa: SLF001
 
 
-def test_two_objects_in_the_same_place_need_on_top_also_with_conditions() -> None:
+def test_two_objects_in_the_same_place_need_on_top_if_both_can_show() -> None:
     place = (0, 0, 100, 80)
 
-    def fill(on_top: bool) -> None:
+    def fill(on_top: bool, visible: Any) -> None:
         lamp("A", tag="T", at=place, visible=when("Step", "==", 1))
-        lamp("B", tag="T", at=place, visible=when("Step", "==", 2), on_top=on_top)
+        lamp("B", tag="T", at=place, visible=visible, on_top=on_top)
 
-    errors, (found,) = report(lambda: added(lambda: fill(False)))
+    errors, (found,) = report(lambda: added(lambda: fill(False, "Fault")))
     assert errors == () and "overlaps" in found
-    assert len(added(lambda: fill(True))) == 2
+    assert report(lambda: added(lambda: fill(True, "Fault"))) == ((), ())
+    for on_top in (False, True):
+        assert report(lambda on=on_top: added(lambda: fill(on, when("Step", "==", 2)))) == ((), ())
 
 
 # Settings.

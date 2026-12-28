@@ -101,6 +101,13 @@ ARROWS = {"<<": "back", ">>": "next"}
 # The old screens
 
 
+def _shown(obj: StyledObject, *, micro: bool) -> StyledObject:
+    """Return *obj* with the option that it needs for its condition. Without it, C-more turns the condition off."""
+    if isinstance(obj, Rectangle | StaticText) and obj.visibility.enabled and not micro:
+        return replace(obj, advanced=True)
+    return obj
+
+
 class _Artist:
     """Draws one screen."""
 
@@ -151,7 +158,7 @@ class _Artist:
                 [Frame.SIMPLE, Frame.THREE_D_1] if self.size.micro else [Frame.NONE, Frame.SIMPLE]
             )
             options["frame"] = self.random.choice(frames)
-        obj = kind(name, rect, **{**self.common(), **options})
+        obj = _shown(kind(name, rect, **{**self.common(), **options}), micro=self.size.micro)
         self.objects.append(obj)
         return obj
 
@@ -360,6 +367,8 @@ ALLOWED = {
     "line_color",
     # `_what` and the other checks here compare these.
     "name", "text", "screen", "enabled", "tag", "condition", "value", "action", "lamp",
+    # `write_ea9` sets it for each shape that has a tag or a condition, and each text that has a condition.
+    "advanced",
 }  # fmt: skip
 
 
@@ -627,7 +636,7 @@ def _crowd(seed: int, *, micro: bool) -> dict[str, StyledObject]:
     if not alone:
         for text, rect in AROUND.items():
             button(text, rect, plain=True)
-    return found
+    return {key: _shown(obj, micro=micro) for key, obj in found.items()}
 
 
 def _named_pairs(warned: Iterable[str]) -> set[frozenset[str]]:

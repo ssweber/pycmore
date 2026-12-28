@@ -110,6 +110,15 @@ def _is_plain(obj: StyledObject) -> bool:
     return not "".join([text] if isinstance(text, str) else text).strip()
 
 
+def press_text(where: str, more: int) -> str:
+    """Return the text about two objects that an operator can press at *where*, and about *more* such pairs."""
+    text = f"A press {where} works only the upper one."
+    if not more:
+        return text
+    pairs = "1 more pair" if more == 1 else f"{more} more pairs"
+    return f"{text} The same is true of {pairs} there."
+
+
 class Pair(NamedTuple):
     """Two objects that lie on each other, by their numbers in the order of drawing."""
 
@@ -232,10 +241,7 @@ def place_warnings(
             named |= {*both[-1]}
             alone = place == set(both[-1])
             where = "there" if alone else f"where {upper} lies above {lower}"
-            says.append(f"A press {where} works only the upper one.")
-            if more := len(both) - 1:
-                pairs_more = "1 more pair" if more == 1 else f"{more} more pairs"
-                says.append(f"The same is true of {pairs_more} there.")
+            says.append(press_text(where, len(both) - 1))
         # Neither the list nor the example may leave out a Stop.
         if stops := {n for pair in here for n in pair.stops} - named:
             lie = "lies" if len(stops) == 1 else "lie"

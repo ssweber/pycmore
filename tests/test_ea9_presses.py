@@ -391,6 +391,101 @@ def test_a_covered_stop_always_has_its_own_warning(
     assert re.search(rf': {name}\b.* can lie above button "Stop" \(Stop\) at ', warning)
 
 
+def _overlap_of(fill: Callable[[], Any], size: PanelSize = PANEL_7IN) -> list[str]:
+    return [each for each in said(fill, size=size) if " overlaps " in each]
+
+
+@pytest.mark.parametrize("size", [PANEL_4IN, PANEL_7IN, PANEL_EA9_8IN], ids=["4", "7", "ea9"])
+@pytest.mark.parametrize("cover", ["box", "button", "lamp"])
+@pytest.mark.parametrize("above", [RESET, partial(picture, FILE, visible="Fault")])
+def test_the_warning_about_a_covered_stack_names_its_stop(
+    above: Any, cover: str, size: PanelSize
+) -> None:
+    def fill() -> None:
+        with stack(at=(0, 10, 160, 80)):
+            above()
+            ALWAYS()
+        COVERS[cover](at=(100, 0, 120, 100))
+
+    (warning,) = _overlap_of(fill, size)
+    assert re.search(
+        rf': {cover}\b.* overlaps button "Stop" \(Stop\) at line \d+ by 60 x 80', warning
+    )
+
+
+def test_a_covered_stack_names_its_stop_if_only_a_lower_object_of_another_stack_covers_it() -> None:
+    def fill() -> None:
+        with stack(at=(0, 0, 160, 80)):
+            RESET()
+            RUNNING()
+        with stack(at=(100, 0, 160, 80)):
+            START(visible=NOT_RUNNING)  # It never shows together with the Stop.
+            lamp("Lit", tag="Fault")
+
+    (warning,) = _overlap_of(fill)
+    assert re.search(r'lamp "Lit" .* overlaps button "S" \(Stop\) at line', warning)
+
+
+def test_a_warning_that_names_a_stop_also_names_two_other_buttons() -> None:
+    def fill(jog: int = 2) -> None:
+        with stack(at=(0, 0, 160, 80)):
+            button("Jog", tag="Jog", visible=when("Step", "<", jog))
+            button("Halt", tag="Stop", role="stop", visible=when("Step", ">", 1))
+        with stack(at=(80, 0, 160, 80)):
+            button("Go", tag="Go", action="set_on", visible=when("Step", "==", 1))
+            lamp("Lit", tag="Lit", visible="Run")
+
+    (warning,) = _overlap_of(fill)
+    assert re.search(
+        r': lamp "Lit" .* overlaps button "Halt" \(Stop\) at line \d+ by 80 x 80 pixels\. A press where button "Go" '
+        r'\(Go\) at line \d+ lies above button "Jog" \(Jog\) at line \d+ works only the upper one\. Move',
+        warning,
+    )
+    (warning,) = _overlap_of(partial(fill, jog=1))  # Then Jog and Go never show together.
+    assert 'overlaps button "Halt"' in warning and "A press" not in warning
+
+
+def test_a_warning_that_names_a_stop_names_the_button_above_it() -> None:
+    def fill() -> None:
+        with stack(at=(0, 0, 160, 80)):
+            RESET()
+            button("Halt", tag="Stop", role="stop")
+        with stack(at=(80, 0, 160, 80)):
+            text("Note", visible="Note")
+            button("Go", tag="Go", action="set_on")
+
+    (warning,) = _overlap_of(fill)
+    assert re.search(
+        r': button "Go" .* overlaps button "Halt" \(Stop\) .*\. A press there works only button "Go" \(Go\) at line \d+\. '
+        "Move",
+        warning,
+    )
+
+
+def test_a_group_with_a_covered_stop_in_a_stack_has_one_warning() -> None:
+    def fill() -> None:
+        with group("Pump", at=(0, 0, 300, 200)):
+            stacked(RESET, ALWAYS)()
+        START(at=(0, 40, 300, 100))
+
+    (warning,) = _overlap_of(fill)
+    assert 'overlaps group "Pump" at line' in warning
+
+
+@pytest.mark.parametrize("upper", ["box", "picture", "button", "lamp", "text"])
+@pytest.mark.parametrize("on_top", [False, True])
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["7", "EA3-T4CL"])
+def test_objects_that_are_never_there_together_get_no_warning(
+    size: PanelSize, on_top: bool, upper: str
+) -> None:
+    def fill(visible: Any = NOT_RUNNING) -> None:
+        RUNNING(at=(0, 0, 160, 80))
+        COVERS[upper](at=(50, 0, 160, 80), visible=visible, on_top=on_top)
+
+    assert said(fill, size=size) == []
+    assert said(partial(fill, "Fault"), size=size)
+
+
 def test_a_group_above_a_stop_has_the_warning_too() -> None:
     def fill() -> None:
         button("Stop", **STOP_BIT, at=(10, 40, 80, 60))

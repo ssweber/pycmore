@@ -1064,13 +1064,8 @@ def _every_change(puts: list[Put]) -> Iterator[list[Put]]:
 @pytest.mark.parametrize("second", PUTS, ids=str)
 def test_who_follows_the_advice_about_an_overlap_gets_no_warning(second: Put) -> None:
     for first in PUTS:
-        # The conditions never show both. The advice about two drawings is another one if they can.
-        pairs = [
-            [
-                first._replace(visible=when("A", "==", 1)),
-                second._replace(visible=when("A", "==", 2)),
-            ]
-        ]
+        # The two have no common tag, so pycmore cannot know whether they show together.
+        pairs = [[first._replace(visible=when("A", "==", 1)), second]]
         if "drawing" in (first.kind, second.kind):
             pairs.append([first, second._replace(y=150)])  # The label of the first one is free.
         for puts in pairs:

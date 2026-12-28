@@ -82,8 +82,10 @@ the order of the objects of a screen:
   it. Inside such a container the same two rules apply again.
 
 In each group the order is that of the calls, except in a stack. You get a warning about another overlap. If an operator
-can press both objects, the warning says that a press works only the upper one. Two objects may share 1 or 2 pixels of
-their edges, because nothing is lost there.
+can press both objects, the warning says that a press works only the upper one. There is no warning if the conditions of
+the two objects never show both. Two objects may share 1 or 2 pixels of their edges, because nothing is lost there.
+A stack and another object share one warning. If the object lies above a Stop of the stack, the warning names the Stop.
+If a press there also works only the upper one of two other objects, the warning names those two.
 
 **stack.** A stack gives all its objects the rectangle of the largest one. Its first object lies on top, and
 each one lies above those that follow it. A stack grows if one of its objects does.
@@ -95,8 +97,8 @@ may never lie over a control or a text, not even with ``on_top=True``.
 
 A picture may lie behind other objects too. But you get a warning if a picture covers half or more of another
 one, and both show a tag. You also get one if a box with a fill covers half or more of a shape or a picture that has a
-tag or a ``visible=`` of its own. There is none if ``visible=`` never shows both at the same time, if they are in one
-stack, or if the upper one has ``on_top=True``. A lamp with a drawing counts as a picture.
+tag or a ``visible=`` of its own. There is none if they are in one stack, or if the upper one has
+``on_top=True``. A lamp with a drawing counts as a picture.
 
 **A C-more Micro.** EA1-PGM warns that objects that overlap may not work on the panel as expected. So a
 warning names the objects of each place. There is no warning in these cases:
@@ -156,6 +158,7 @@ from ._overlaps import (
     pair_in,
     place_warnings,
     press_both,
+    press_text,
 )
 from ._panels import PanelSize
 from ._rect import NO_PLACE, Rect, shared_size
@@ -771,12 +774,13 @@ def _state_advice(lower: _Found, upper: _Found, over: tuple[float, float]) -> st
 
     Both must be pictures with a tag, or *upper* is a filled box and *lower* a shape or a picture with a tag or a
     condition.
-    *over* is the width and the height of the part that *upper* covers.
+    *over* is the width and the height of the part that *upper* covers. The caller has
+    checked that the conditions of the two can show both.
     """
     one, two = lower.node, upper.node
     if not (isinstance(one, Leaf) and isinstance(two, Leaf)):
         return None
-    if upper.part != "panel" and lower.tops == upper.tops and not never_both(one, two):
+    if upper.part != "panel" and lower.tops == upper.tops:
         made = _made(lower), _made(upper)
         if made[0] and made[1] and hides_state(made[0], made[1], over):
             text = (
@@ -791,7 +795,7 @@ def _state_advice(lower: _Found, upper: _Found, over: tuple[float, float]) -> st
     # A lamp is a shape only if it has a drawing.
     pictures = {one.kind, two.kind} <= {"picture", "lamp"} and _is_shape(lower) and _is_shape(upper)
     half = 2 * over[0] * over[1] >= lower.area[1][0] * lower.area[1][1]
-    if not (pictures and half) or lower.tops != upper.tops or never_both(one, two):
+    if not (pictures and half) or lower.tops != upper.tops:
         return None
     text = (
         f"Both show a state, and this {two.kind} covers half of the other one or more. "
@@ -1864,11 +1868,64 @@ class _Solver:
                 leaves.append((part, chain))
                 # As in `drawing_order`.
                 places[id(part)] = (found.tops, index + getattr(found.node, "moved", 0))
-        pairs = (
-            (earlier, later, chain, other, index, before)
+        pairs = [
+            (earlier, later, chain, other, index, before, over)
             for index, (later, chain) in enumerate(leaves)
             for before, (earlier, other) in enumerate(leaves[:index])
-        )
+            if (over := _overlap(earlier, later)) is not None
+            and not never_both(earlier.node, later.node)
+        ]
+        built: dict[int, StyledObject | None] = {}
+
+        def made_of(found: _Found) -> StyledObject | None:
+            if id(found) not in built:
+                built[id(found)] = _made(found)
+            return built[id(found)]
+
+        def can_press(one: _Found, two: _Found) -> bool:
+            """Return whether an operator can press both objects in one place."""
+            lower, upper = made_of(one), made_of(two)
+            return bool(lower and upper and press_both(lower, upper, micro=self.micro))
+
+        # The lower and the upper object of each pair, by the chains of the later and the earlier one.
+        spots: dict[tuple[tuple[int, ...], tuple[int, ...]], list[tuple[_Found, _Found]]] = {}
+        if not self.micro:
+            # A stack and another object have one warning, about the first pair that needs one. So a pair with a Stop
+            # below comes before the other pairs of the same two, and first the pair where a press misses the Stop.
+            # On a C-more Micro, `Pair.stops` names each Stop.
+            starts: dict[tuple[int, ...], int] = {}
+            for index, (_, chain) in enumerate(leaves):
+                starts.setdefault(chain, index)
+
+            def turn(pair: tuple[Any, ...]) -> tuple[int, int, int]:
+                earlier, later, chain, other, *_ = pair
+                low, high = sorted((earlier, later), key=lambda found: places[id(found)])
+                rank = 2 if not _is_stop(low.node) else 0 if can_press(low, high) else 1
+                return starts[chain], starts[other], rank
+
+            pairs.sort(key=turn)
+            for earlier, later, chain, other, *_ in pairs:
+                low, high = sorted((earlier, later), key=lambda found: places[id(found)])
+                spots.setdefault((chain, other), []).append((low, high))
+
+        def presses(
+            low: _Found, high: _Found, about: Node, others: Sequence[tuple[_Found, _Found]]
+        ) -> str:
+            """Return which object a press works, for the pair that a warning names and for the *others* there.
+
+            *about* is the object that has the warning.
+            """
+            says = []
+            if own := can_press(low, high):
+                says.append(f"A press there works only {name_beside(high.node, about)}. ")
+            # The first sentence is true of each pair with the same upper object.
+            if both := [
+                each for each in others if can_press(*each) and not (own and each[1] is high)
+            ]:
+                lower, upper = (name_beside(each.node, about) for each in both[0])
+                says.append(f"{press_text(f'where {upper} lies above {lower}', len(both) - 1)} ")
+            return "".join(says)
+
         reported: set[tuple[int, int]] = set()
         order = sorted(range(len(leaves)), key=lambda n: places[id(leaves[n][0])])
         drawn = {index: n for n, index in enumerate(order)}
@@ -1935,17 +1992,14 @@ class _Solver:
         apart: set[tuple[int, int]] = set()
         # The panel of a group comes before its objects. So an object that overlaps the group has one
         # problem, and not one for each object in the group.
-        for earlier, later, chain, other_chain, number, other_number in pairs:
-            over = _overlap(earlier, later)
-            if over is None or other_chain[-1] in later.groups:
-                continue
-            if self.micro and never_both(earlier.node, later.node):
+        for earlier, later, chain, other_chain, number, other_number, over in pairs:
+            if other_chain[-1] in later.groups:
                 continue
             lower, upper = sorted((earlier, later), key=lambda found: places[id(found)])
             covers = _hides(upper, lower)
             if any((a, b) in reported for a in other_chain for b in chain):
                 continue
-            made = _made(lower), _made(upper)
+            made = made_of(lower), made_of(upper)
             # The label of a group that has the other object too gets its own warning.
             own_label = (
                 earlier.part == "label" and other_chain[:-1] == chain[: len(other_chain) - 1]
@@ -1985,10 +2039,12 @@ class _Solver:
                 continue
             reported.add((other_chain[-1], chain[-1]))
             size = f"{over[0]} x {over[1]} pixels"
+            others = spots.get((chain, other_chain), [])
             if advice:
+                pressed = presses(lower, upper, upper.node, others)
                 self.warn(
                     upper.node,
-                    f"overlaps {name_beside(lower.node, upper.node)} by {size}. {advice}",
+                    f"overlaps {name_beside(lower.node, upper.node)} by {size}. {pressed}{advice}",
                 )
                 continue
             if "label" in (lower.part, upper.part):
@@ -2001,9 +2057,7 @@ class _Solver:
                 self.warn(other.node, f"covers {size} of the label of {name}. {advice}")
                 continue
             first, second, advice = advised(earlier, later, chain, other_chain)
-            pressed = ""
-            if made[0] and made[1] and press_both(made[0], made[1], micro=self.micro):
-                pressed = f"A press there works only {name_beside(upper.node, first.node)}. "
+            pressed = presses(lower, upper, first.node, others)
             self.warn(
                 first.node,
                 f"overlaps {name_beside(second.node, first.node)} by {size}. {pressed}{advice}",

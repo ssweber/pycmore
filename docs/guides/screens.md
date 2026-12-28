@@ -995,6 +995,7 @@ value_font = { name = "Arial", size = 22, bold = true }
 smallest_text = 12
 ```
 
+- Pick `plant_light_plain_buttons` if your plant keeps green and red for the state of the machine. In this theme, Start is white and Stop is black.
 - If you pass a theme, as in `panel(PANEL_7IN, PLANT_LIGHT)`, pycmore reads no file. `hmi.theme_file` is the path of the file that it read, or None.
 - A file that has only [`[programs]`](#where-c-more-is-installed) does not count. `panel` then looks in the folders above.
 - `smallest_label` and `smallest_text` are the smallest sizes that your operators can read. [Text sizes](#text-sizes) describes them.

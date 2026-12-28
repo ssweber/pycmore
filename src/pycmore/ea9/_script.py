@@ -123,6 +123,7 @@ from .kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
 from .kinds.recipe_table_buttons import CallRecipe, RecipeAccess
 from .kinds.screen_buttons import ScreenListType, ScreenSelector
 from .kinds.selectors import TagOption
+from .kinds.shapes import Circle, Line, Rectangle
 from .kinds.states import MultiStateIndicator
 from .kinds.strings import DynamicText, TextEntry
 from .kinds.texts import StaticText
@@ -284,7 +285,11 @@ def meaning(obj: StyledObject, *, micro: bool = True) -> _Values:
             value = value and tuple(_text(obj, each) for each in value)
         found[prop.path] = value
     if found.get("fill") is False:
-        found.pop("on_color", None)
+        # In the editor, the tag and its two colors are options of the fill. Those of a line are options of its color.
+        for path in ("tag", "on_color", "off_color"):
+            found.pop(path, None)
+        if isinstance(full, Line):
+            del found["fill"]  # Without a tag, it changes nothing.
     for path in ("target.enabled", "target.colors_above"):
         if found.get(path) is False:
             found[path] = None  # Off, as in a bar without the setting.
@@ -845,7 +850,7 @@ class _Writer:
         self.triggers: dict[int, When] = {}
         #: What the script says of an object whose states changed, by the ID of the object.
         self.states: dict[int, list[str]] = {}
-        project = self.with_one_state_each(self.without_triggers(project))
+        project = self.without_unused_tags(self.with_one_state_each(self.without_triggers(project)))
         self.project = project
         #: The path of the script. Its pictures go beside it.
         self.path = script
@@ -1038,6 +1043,33 @@ class _Writer:
             return new
 
         return _with_objects(project, changed)
+
+    def without_unused_tags(self, project: ScreenProject) -> ScreenProject:
+        """Return *project* without the tags and conditions of shapes, and the conditions of texts, that C-more ignores."""
+
+        def changed(obj: ScreenObject) -> ScreenObject:
+            if isinstance(obj, StaticText) and not obj.advanced and obj.visibility.enabled:
+                new = replace(obj, visibility=Visibility())
+                self.states[id(new)] = [
+                    "The old text had a condition, but its option Advanced was off. C-more then always shows the text, "
+                    "so the condition is not here."
+                ]
+                return new
+            if not isinstance(obj, Rectangle | Circle | Line) or obj.advanced:
+                return obj
+            if obj.tag is None and not obj.visibility.enabled:
+                return obj
+            new = replace(obj, tag=None, off_color=None, visibility=Visibility())
+            if isinstance(new, Line):
+                new = replace(new, fill=None, on_color=None)  # It has its `line_color`.
+            self.states[id(new)] = [
+                "The old shape had a tag or a condition, but its option Advanced was off. C-more then uses neither, "
+                "so they are not here."
+            ]
+            return new
+
+        # EA1-PGM has no such option. There, a shape always uses its condition.
+        return project if project.panel.micro else _with_objects(project, changed)
 
     def meaning(self, obj: StyledObject) -> dict[str, Any]:
         """Return `meaning` of *obj*, with the condition on a bit as `when` writes it."""

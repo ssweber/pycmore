@@ -808,6 +808,79 @@ def test_blink_zeros_and_shapes_are_no_look(exact: bool) -> None:
     assert (new[Rectangle].object_style, new[Rectangle].sides) == (RectangleStyle.POLYGON, 5)
 
 
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("cls", [Rectangle, Circle, Line])
+def test_an_ea9_shape_with_a_tag_and_no_fill_stays_a_frame(cls: Any, exact: bool) -> None:
+    looks: dict[str, Any] = {"line_width": 3, "on_color": GREEN, "off_color": YELLOW}
+    old = cls("BX", Rect(20, 20, 120, 80), tag="T1", fill=False, advanced=True, **looks)
+    project = ea9_project(screen_of(1, (old,)))
+    script = made_script(project, exact=exact)
+
+    (new,) = _objects_of(script, project)
+    assert (type(new), new.tag, new.line_width) == (cls, None, 3)
+    assert cls is Line or new.fill is False  # A line without a tag has no such setting.
+    assert "Different" not in script.text and "strong color" not in script.text
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("fill", [None, True, False])
+@pytest.mark.parametrize("cls", [Rectangle, Circle, Line])
+def test_an_ea9_shape_that_is_not_advanced_loses_its_tag_and_its_condition(
+    cls: Any, fill: bool | None, exact: bool
+) -> None:
+    looks: dict[str, Any] = {"line_color": 8, "on_color": GREEN, "off_color": YELLOW}
+    old = cls("BX", Rect(20, 20, 120, 80), tag="T1", fill=fill, visibility=shown_if("T1"), **looks)
+    project = ea9_project(screen_of(1, (old,)))
+    script = made_script(project, exact=exact)
+
+    (new,) = _objects_of(script, project)
+    assert (type(new), new.tag, new.visibility.enabled) == (cls, None, False)
+    assert cls is Line or (new.fill is False) == (fill is False)
+    if exact:
+        assert cls is Line or fill is False or new.on_color == GREEN
+        assert new.line_color == 8
+    assert "its option Advanced was off" in comments(script.text) and "Different" not in script.text
+
+
+@pytest.mark.parametrize("advanced", [False, True])
+def test_an_ea9_text_that_is_not_advanced_loses_its_condition(advanced: bool) -> None:
+    old = StaticText(
+        "TX",
+        Rect(20, 20, 120, 40),
+        content=Caption("Hot"),
+        visibility=shown_if("T1"),
+        advanced=advanced,
+    )
+    project = ea9_project(screen_of(1, (old,)))
+    script = made_script(project, exact=False)
+
+    (new,) = _objects_of(script, project)
+    assert new.visibility.enabled is advanced
+    assert ("its option Advanced was off" in comments(script.text)) is not advanced
+
+
+def test_shapes_whose_conditions_have_no_effect_take_no_turns() -> None:
+    shapes = [
+        Rectangle(
+            name, Rect(20, 20, 120, 80), visibility=Visibility(True, "T1", Condition.EQUAL, value)
+        )
+        for value, name in enumerate(("Off", "On"))
+    ]
+    assert "stack(" not in made_script(ea9_project(screen_of(1, tuple(shapes))), exact=True).text
+    shown = tuple(replace(each, advanced=True) for each in shapes)
+    assert "stack(" in made_script(ea9_project(screen_of(1, shown)), exact=True).text
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("cls", [Rectangle, Circle, Line])
+def test_an_ea9_shape_with_a_tag_and_a_fill_keeps_both(cls: Any, exact: bool) -> None:
+    old = cls("BX", Rect(20, 20, 120, 80), tag="T1", fill=True, advanced=True, on_color=GREEN)
+    project = ea9_project(screen_of(1, (old,)))
+
+    (new,) = _objects_of(made_script(project, exact=exact), project)
+    assert (new.tag, new.fill) == ("T1", True)
+
+
 def test_a_button_without_a_screen_is_missing() -> None:
     """The numbers of the script are 101 and 105, so a link to 105 would open the wrong screen."""
     dead = ChangeScreen("Go", Rect(10, 10, 90, 60), content=Caption(text="Go"), screen=105)

@@ -556,7 +556,7 @@ def test_the_preview_says_that_a_stack_has_more_objects() -> None:
 # C-more Micro
 
 
-def test_a_micro_accepts_two_objects_and_the_values_of_one_number() -> None:
+def test_each_panel_accepts_two_objects_and_the_values_of_one_number() -> None:
     def numbers() -> None:
         for value, words in enumerate(("Fill", "Heat", "Mix")):
             lamp("Step", tag="Run", on=words, off=words, visible=when("Step", "==", value))
@@ -571,10 +571,7 @@ def test_a_micro_accepts_two_objects_and_the_values_of_one_number() -> None:
 
     for fill in (stacked(pair), stacked(numbers), without_a_stack):
         assert said(fill, PANEL_EA3_4IN) == ((), ())
-    # On another panel, two objects without a stack need on_top=True.
-    assert said(stacked(numbers), PANEL_4IN) == ((), ())
-    errors, (warning,) = said(without_a_stack, PANEL_4IN)
-    assert errors == () and "set on_top=True" in warning
+        assert said(fill, PANEL_4IN) == ((), ())
 
 
 @pytest.mark.parametrize(
