@@ -65,7 +65,7 @@ pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clickn
 You need Python 3.11 or later, and pycmore 0.2 or later for the screens. Make a folder for your scripts, and add pycmore to it with [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```bash
-uv init --bare plant-hmi
+uv init --bare --python 3.13 plant-hmi
 cd plant-hmi
 uv add "pycmore[click]"
 ```

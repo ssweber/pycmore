@@ -9,14 +9,12 @@ You need Windows, C-more 9.03, a project for a CM5 panel and [uv](https://docs.a
 In a terminal, make a folder for your scripts and add pycmore to it. You need pycmore 0.2 or later:
 
 ```bash
-uv init --bare plant-hmi
+uv init --bare --python 3.13 plant-hmi
 cd plant-hmi
 uv add "pycmore[click]"
 ```
 
-If `uv add` says that your Python is older than 3.11, delete `pyproject.toml` and run `uv init --bare --python 3.13` in the folder first.
-
-Without uv, run `pip install "pycmore[click]"` and leave out `uv run` in the commands on this page.
+Without uv, make the folder yourself, and run `pip install "pycmore[click]"` in it. Then write `python pump.py` for `uv run pump.py`, and `pycmore` for `uv run pycmore`.
 
 ## Copy your project
 
@@ -87,7 +85,9 @@ Save the project in C-more. Then convert the file for C-more:
 uv run pycmore convert-screens pump.eap9
 ```
 
-This makes `pump.cmpv`. In C-more:
+This starts a C-more that you cannot see, and makes `pump.cmpv`. Like each start of C-more, it [can connect to the panel](../guides/command.md#convert-screens) whose address C-more saved last. pycmore transfers nothing to it.
+
+In C-more:
 
 1. Choose File > Import > Project Data and open `pump.cmpv`.
 2. Tick Screen Data and Tag Name Database, and nothing else.

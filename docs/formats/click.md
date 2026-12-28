@@ -15,7 +15,7 @@ other = Device("click", "DEV002").read_nicknames("line2.csv", prefix="L2_")
 
 `Device.tag` accepts an address in any form that pyclickplc's `parse_address` accepts, and stores it as CLICK displays it. `Device("click")` has the name DEV001 and the protocol 113, the values that the preset set in the Q2 import.
 
-pyclickplc is an optional dependency: `pip install pycmore[click]`. `import pycmore` works without it. `Device.tag` and `Device.read_nicknames` raise `ImportError` without it.
+pyclickplc is an optional dependency. `uv add "pycmore[click]"` or `pip install "pycmore[click]"` installs it. `import pycmore` works without it. `Device.tag` and `Device.read_nicknames` raise `ImportError` without it.
 
 ## What the preset does
 

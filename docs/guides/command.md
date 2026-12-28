@@ -8,7 +8,7 @@
 4. `push` writes the changes into the open project.
 5. You check them in C-more and save the project there.
 
-The [quickstart](../getting-started/quickstart.md) does this once from start to end. [Command details](command-details.md) has every option, rule and exit code.
+The [quickstart](../getting-started/quickstart.md) does this once from start to end. If you installed pycmore with `uv add`, write `uv run pycmore` for `pycmore`. [Command details](command-details.md) has every option, rule and exit code.
 
 Most commands also work on a project that is open in the EA9 editor or in C-more Micro. You can push tags, messages and alarms in EA9, and tags and messages in C-more Micro. See [EA9 and C-more Micro](#ea9-and-c-more-micro).
 

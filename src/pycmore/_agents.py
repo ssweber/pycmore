@@ -128,8 +128,8 @@ Before an import of its screens, read [the steps for an old project]({docs}/guid
 _COMMANDS = """\
 ## Commands
 
-Run the commands in this folder. The `.` is this folder. If a `pyproject.toml` here or in a folder above
-has pycmore in it, write `uv run` before each command. `pycmore pull --help` lists the options of `pull`.
+Run the commands in this folder. The `.` is this folder. If this folder or one above it has a `uv.lock`
+with pycmore in it, write `uv run` before each command. `pycmore pull --help` lists the options of `pull`.
 With `--json`, a command prints one JSON object. [The guide to the commands]({docs}/guides/command/) has the details.
 Only `push` and `undo` change the project that the user has open.
 
@@ -193,8 +193,7 @@ You write screens as Python code. {python} This example runs in this folder on W
 """
 
 _PYTHON = """\
-If a `pyproject.toml` in this
-folder or in a folder above it has pycmore in its `dependencies`, run each script with `uv run python`.
+If this folder or one above it has a `uv.lock` with pycmore in it, run each script with `uv run python`.
 Otherwise run `python -c "import pycmore.screens"` first. If it fails, use one of these files in place of `python`:
 
 - After `uv tool install`: `pycmore\\Scripts\\python.exe` in the folder that `uv tool dir` prints.

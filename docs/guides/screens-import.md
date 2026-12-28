@@ -1,8 +1,10 @@
 # Into your project
 
+This page brings your screens from Python to the running panel, with C-more 9.03, the EA9 editor or C-more Micro. It also has the translations, the names of the objects, and how pycmore finds C-more.
+
 On this page, `conveyor.eap9` is the file that your script wrote, and `plant` is the folder of `pycmore pull`. If you installed pycmore with `uv add`, write `uv run pycmore` for `pycmore`.
 
-These steps bring your screens from Python to the running panel, with C-more 9.03, the EA9 editor or C-more Micro. Nobody has tested the steps on a panel. If you have no project yet, read [A new panel without an old project](#a-new-panel-without-an-old-project) first.
+Nobody has tested these steps on a panel. If you have no project yet, read [A new panel without an old project](#a-new-panel-without-an-old-project) first.
 
 1. **Make a copy of the project file and open the copy.** Keep the old file until the new screens work on the panel. C-more can save by itself, so closing without saving is not a safe way back.
 2. **Choose free screen numbers.** Give each new screen a number that your project does not have, such as 101. [Screen numbers](#screen-numbers) says why.

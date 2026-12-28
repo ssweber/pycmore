@@ -2,7 +2,7 @@
 
 Write the screens of a panel as Python code, look at a preview, and import them into your C-more project. If you have never used pycmore, start with [Your first screen](../getting-started/first-screen.md).
 
-This page shows how to place objects and how to write many screens. The other pages have the rest:
+This page shows how to place objects and how to write many screens. It also says what the warnings mean, and what pycmore does not do. The other pages have the rest:
 
 - [Objects and roles](screens-objects.md): buttons, trends, recipes, valves and windows, and the meaning of each color
 - [Tags and PLCs](screens-tags.md): the tags of a CLICK, a Productivity, a Do-more or another PLC
@@ -22,14 +22,14 @@ You need Windows, Python 3.11 or later and C-more 9.03. For a C-more Micro, you 
 Install pycmore 0.2 or later with [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```bash
-uv init --bare plant-hmi
+uv init --bare --python 3.13 plant-hmi
 cd plant-hmi
 uv add "pycmore[click]"
 ```
 
 The folder `plant-hmi` is for your scripts. In it, `uv run pump.py` runs the script `pump.py`. For each `pycmore` command in this guide, write `uv run pycmore`, such as `uv run pycmore pull plant`. On a second computer, `uv sync` installs the same version of pycmore from the `uv.lock` in the folder.
 
-Without uv, run `pip install "pycmore[click]"` and leave out `uv run`. Do not use `uv tool install` for screens, because your scripts cannot import pycmore then.
+Without uv, make the folder yourself, and run `pip install "pycmore[click]"` in it. Then write `python pump.py` for `uv run pump.py`, and `pycmore` for `uv run pycmore`. Do not use `uv tool install` for screens, because your scripts cannot import pycmore then.
 
 ## A complete example
 

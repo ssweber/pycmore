@@ -4,7 +4,7 @@ C-more's Tag Name Database import has a CLICK preset. It reads the nickname CSV 
 write. `click_tag` and `nickname_tags` do the work of `Device.tag` and `Device.read_nicknames`, and return the
 tags that the preset creates. The format note is in `docs/formats/click.md`.
 
-Both functions need pyclickplc (`pip install pycmore[click]`). `import pycmore` works without it.
+Both functions need pyclickplc (the extra `pycmore[click]`). `import pycmore` works without it.
 """
 
 from __future__ import annotations

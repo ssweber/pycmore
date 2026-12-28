@@ -1,6 +1,6 @@
 # Tags and PLCs
 
-This page shows how to make the tags for your screens. It starts with a CLICK, and the other PLCs follow.
+This page shows how to make the tags for your screens. It starts with a CLICK, and the other PLCs follow. If you installed pycmore with `uv add`, write `uv run pycmore` for `pycmore`.
 
 Each object names its tag. Pass the tags to `panel(tags=...)`. All of them go into the file, and so does a `Tag` that you pass to an object. You can make them in three ways:
 

@@ -1,6 +1,6 @@
 # Objects and roles
 
-This page shows what you can put on a screen, and which role gives an object its color. The [cheat sheet](cheatsheet.md#the-objects) has every object with a short call. [Rows, columns, grids and groups](screens.md#rows-columns-grids-and-groups) shows how to place them.
+This page shows what you can put on a screen, and which role gives an object its color. The [cheat sheet](cheatsheet.md#the-objects) has every object with a short call. [Rows, columns, grids and groups](screens.md#rows-columns-grids-and-groups) shows how to place them. If you installed pycmore with `uv add`, write `uv run pycmore` for `pycmore`.
 
 ## Buttons, lamps and other objects
 

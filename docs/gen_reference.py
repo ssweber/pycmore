@@ -328,7 +328,7 @@ def _settings_tables() -> str:
     arguments = [n for n in schema.OPTIONS if any(n in kind.arguments for kind in kinds.values())]
     lines = [
         "The settings that `settings=` of each function accepts, and the values of each. "
-        "They can still change in any release. [Screens from Python]"
+        "They can still change in any release. [Other settings]"
         "(../../guides/screens-objects.md#other-settings) has an example.",
         "",
         "If you pass an argument that sets the same thing, pycmore refuses the setting and names "

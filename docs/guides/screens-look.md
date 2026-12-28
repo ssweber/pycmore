@@ -1,6 +1,6 @@
 # Sizes, fonts and colors
 
-This page has the constant of each panel, and shows how to change the fonts, the frames and the colors of your screens.
+This page has the constant of each panel, and shows how to change the fonts, the frames and the colors of your screens. If you installed pycmore with `uv add`, write `uv run pycmore` for `pycmore`.
 
 ## Another panel size
 

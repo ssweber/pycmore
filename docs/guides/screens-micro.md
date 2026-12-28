@@ -1,6 +1,6 @@
 # C-more Micro
 
-The panels EA3-T4CL and EA3-T6CL use the same code as a CM5 panel. Pass `PANEL_EA3_4IN` or `PANEL_EA3_6IN`, or its `.portrait`, and write the project with `write_micro`:
+The panels EA3-T4CL and EA3-T6CL use the same code as a CM5 panel. Pass `PANEL_EA3_4IN` or `PANEL_EA3_6IN`, or its `.portrait`, and write the project with `write_micro`. If you installed pycmore with `uv add`, write `uv run pycmore` for `pycmore`.
 
 ```python
 from pycmore import Device
