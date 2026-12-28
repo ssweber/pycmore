@@ -16,16 +16,18 @@ import pytest
 
 from pycmore.ea9 import _blocks
 from pycmore.ea9._calls import with_set
-from pycmore.ea9._draw import size_flaws
+from pycmore.ea9._draw import Canvas, Lines, size_flaws, text_room
 from pycmore.ea9._fonts import SIZES, koyo_font, larger_fonts
 from pycmore.ea9._layout import Leaf
 from pycmore.ea9._object import (
+    GROW_MARGIN,
     ProjectContents,
     StyledObject,
     get_field,
     reason_for,
     with_fields,
 )
+from pycmore.ea9.kinds.numbers import TYPE_DIGITS
 from pycmore.screens import (
     PANEL_4IN,
     PANEL_7IN,
@@ -43,6 +45,7 @@ from pycmore.screens import (
     alarm_list,
     bar,
     box,
+    brightness,
     button,
     clock,
     column,
@@ -60,6 +63,7 @@ from pycmore.screens import (
     screen,
     screen_list,
     stack,
+    switch,
     text,
     text_display,
     thumbwheel,
@@ -73,6 +77,7 @@ from pycmore.screens import (
 from pycmore.tags import Tag, TagDataType
 
 from .ea9_reports import cut_texts, report
+from .test_ea9_feel import EACH_FORM, _add, _good
 
 BIT, WORD, REAL = TagDataType.DISCRETE, TagDataType.SIGNED_INT_16, TagDataType.FLOATING_PT_32
 TAGS = [
@@ -474,27 +479,89 @@ def test_an_object_whose_texts_nobody_knows_keeps_its_font() -> None:
     assert all(f"{end} Pass a Font to change the size." in "".join(warned) for end in ends)
 
 
+@pytest.mark.filterwarnings("ignore::pycmore.screens.LayoutWarning")
 def test_a_number_of_an_unknown_type_has_room_for_every_type() -> None:
     """Without this, `write_ea9` would refuse the number after it finds the type of its tag."""
 
-    def fill(tag: str) -> None:
-        numeric_display("Any", tag=tag, width=300, height=200)
+    def accepted(obj: Any) -> set[str]:
+        """Return the types with which `write_ea9` accepts the tags of *obj*."""
+        found = set()
+        for each in TYPE_DIGITS:
+            tags = {
+                name: Tag(name, each) for _, name, types in obj.used_tags() if each in types.types
+            }
+            if tags and not obj.all_problems(ProjectContents(tags, None)):
+                found.add(each)
+        return found
 
-    def build(tag: str) -> int:
-        with panel(PANEL_7IN, PLANT_LIGHT, font="grow") as hmi, screen(1, title_bar=False):
-            fill(tag)
-        font = font_of(objects(hmi)[0])
-        assert font is not None
-        return font.size
+    larger = set()
+    for function, form in EACH_FORM.values():
+        good = _good(function, form)
+        if "limits" in good:
+            good["limits"] = (0, 1800)
+        for width, height in ((160, 120), (240, 300), (376, 388), (700, 150)):
+            place = good | {"width": width, "height": height}
+            try:
+                off = _add(function, place)
+            except LayoutError:
+                continue  # The function has no width or height, or the object is too small.
+            on = _add(function, place | {"font": "grow"})
+            if font_of(on) != font_of(off):
+                assert accepted(off) <= accepted(on), (function, width, height)
+                larger |= {function} if accepted(off) else set()
+    assert larger >= {"numeric_display", "numeric_entry", "thumbwheel", "bar", "gauge", "slider"}
 
-    unsigned = Tag("Long", TagDataType.UNSIGNED_INT_32)
-    size = build("Long")
-    assert 22 < size
-    with panel(PANEL_7IN, PLANT_LIGHT, tags=[unsigned]) as hmi, screen(1, title_bar=False):
-        numeric_display(
-            "Any", tag="Long", width=300, height=200, font=Font("Arial", size, bold=True)
-        )
-    assert hmi.warnings == ()
+
+def test_a_rotary_switch_keeps_its_font() -> None:
+    """Its texts have the knob between them, and pycmore does not check whether they cover it."""
+
+    def fill(font: Any = None) -> None:
+        switch("Mode", tag="Bit", on="ON", off="OFF", font=font)
+        switch("Mode", tag="Bit", on="ON", off="OFF", look="slide_up", height=250, font=font)
+
+    (rotary, _), (keeps, slides) = sizes(fill), sizes(fill, font="grow")
+    assert keeps == rotary == 16 and slides and slides > 16
+    _, (warning,) = made(lambda: fill("grow"))
+    assert warning.endswith(
+        'has font="grow", which changes nothing. Larger texts could cover the knob of the switch. Pass a Font to '
+        "change the size."
+    )
+
+
+def test_a_number_in_a_warning_does_not_hold_the_others_back() -> None:
+    def low(font: Any = None, more: bool = True) -> None:
+        with row(font=font):
+            buttons("Start", "Stop", size=(120, 80))
+            if more:
+                brightness("Light", width=160, height=100)
+
+    alone = sizes(lambda: low("grow", more=False), PANEL_4IN)
+    (off, before), (on, after) = made(low, PANEL_4IN), made(lambda: low("grow"), PANEL_4IN)
+    assert len(before) == 1 and "pixels to press" in before[0] and before == after
+    *grew, light = map(font_of, objects(on))
+    assert light == font_of(objects(off)[-1])
+    assert [font and font.size for font in grew] == alone and min(filter(None, alone)) > 12
+
+    def long(font: Any = None, more: bool = True) -> None:
+        with column(font=font):
+            numeric_display("Speed", tag="Speed", width=300, height=120)
+            if more:
+                text_display("", tag="Long", longest_text=4, width=300, height=60)
+
+    tags = [*TAGS, Tag("Long", TagDataType.ASCII_STRING, data_count=20)]
+    alone = sizes(lambda: long("grow", more=False))
+
+    def build(font: Any) -> Panel:
+        with panel(PANEL_7IN, PLANT_LIGHT, tags=tags) as hmi, screen(1, title_bar=False):
+            long(font)
+        return hmi
+
+    with pytest.warns(LayoutWarning, match="of the 20 characters"):
+        off, on = build(None), build("grow")
+    assert len(off.warnings) == len(on.warnings) == 1
+    number, name = map(font_of, objects(on))
+    assert number and [number.size] == alone and number.size > 22
+    assert name == font_of(objects(off)[-1])
 
 
 def test_grow_has_no_effect_on_an_object_without_a_font() -> None:
@@ -565,9 +632,111 @@ def test_a_koyo_font_of_the_theme_grows_to_a_larger_koyo_font() -> None:
     ]
 
 
+def test_a_popup_and_pages_accept_a_font() -> None:
+    def build(font: Any) -> Panel:
+        with panel(PANEL_7IN, PLANT_LIGHT) as hmi:
+            with screen(1, title_bar=False):
+                button("Open", tag="Show", action="set_on")
+            with popup(2, "Window", tag="Show", font=font):
+                buttons("Stop")
+            for part in pages("Pages", WORDS, per_screen=2, start=3, font=font):
+                buttons(*part)
+        return hmi
+
+    def by_name(hmi: Panel, number: int) -> dict[str, Font | None]:
+        return {str(obj.name): font_of(obj) for obj in hmi.screens[number].objects}
+
+    alone = [
+        Font("Arial", sizes(lambda word=word: buttons(word), font="grow")[0] or 0, bold=True)
+        for word in WORDS
+    ]
+    off, on = build(None), build("grow")
+    assert by_name(on, 0) == by_name(off, 0)
+    assert by_name(on, 1) == by_name(off, 1) | {"PB_Bit": alone[0]}
+    assert by_name(on, 2) == by_name(off, 2) | dict.fromkeys(("PB_Bit", "PB_Bit_2"), alone[1])
+    assert by_name(on, 3) == by_name(off, 3) | {"PB_Bit": alone[2]}
+    assert {by_name(on, 1)["PB_Close"], by_name(on, 2)["SB_Next"]} == {Font("Arial", 16, bold=True)}
+
+
+# The margin
+
+
+def free(obj: Any, size: PanelSize) -> float:
+    """Return the pixels that the drawn text of *obj* leaves free, for the width or the height, whichever is less."""
+    canvas, font, label = Canvas(micro=size.micro), font_of(obj), obj.shown_label()
+    obj.draw(canvas, "off")
+    lines = [line for each in canvas.out for line in re.findall("<text [^>]*>(.*?)</text>", each)]
+    assert font and lines and not canvas.flaws
+    # `draw_control` draws the label last.
+    text = Lines(tuple(lines[:1] if label else lines), font)
+    wide = max(text.text_width(line, micro=size.micro)[0] for line in text.lines)
+    line_height = text.micro_height if size.micro else text.line_height
+    room = text_room(
+        (obj.rect.width, obj.rect.height),
+        obj.shown_frame(),
+        label,
+        groove=not obj.PRESSABLE,
+        circle=False,
+        micro=size.micro,
+    )
+    return min(room[0] - wide, room[1] - line_height * len(text.lines))
+
+
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["cm5", "micro"])
+@pytest.mark.parametrize("word", ["Stop", "Drain tank", "Reset all faults", "Pump\nrunning"])
+def test_a_larger_text_leaves_a_margin(word: str, size: PanelSize) -> None:
+    counts = set()
+    for width in range(90, 300, 7):
+        for height in (60, 90, 130):
+            hmi, _ = made(
+                partial(button, word, tag="Bit", width=width, height=height), size, font="grow"
+            )
+            (obj,) = objects(hmi)
+            font = font_of(obj)
+            assert font is not None
+            if font.size == (12 if size.small else 16):
+                continue
+            assert free(obj, size) >= 2 * GROW_MARGIN == 8, (width, height)
+            obj_lines = Canvas(micro=size.micro)
+            obj.draw(obj_lines, "off")
+            counts.add("".join(obj_lines.out).count("<text "))
+            if larger := larger_fonts(font):
+                more = with_fields(obj, dict.fromkeys(("on.font", "off.font"), larger[-1]))
+                assert (
+                    size_flaws(f for _, f in more.text_flaws(micro=size.micro))
+                    or free(more, size) < 8
+                )
+    assert counts and (word != "Drain tank" or counts == {1, 2})
+
+
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["cm5", "micro"])
+@pytest.mark.parametrize("label", ["", "Speed", "Speed of\nthe pump"])
+def test_a_larger_number_leaves_a_margin(label: str, size: PanelSize) -> None:
+    larger = 0
+    for width in (130, 190, 280):
+        # On a C-more Micro, the label of two lines has more lines in some of these heights.
+        for height in range(90, 260, 4):
+            add = partial(numeric_display, label, tag="Speed", width=width, height=height)
+            try:
+                hmi, _ = made(add, size, font="grow")
+            except AssertionError:
+                continue  # The lines of the label leave no room for the number.
+            (obj,) = objects(hmi)
+            font = font_of(obj)
+            if font and font.size > (18 if size.small else 22):
+                larger += 1
+                assert free(obj, size) >= 8, (width, height)
+    assert larger > 20
+
+
+def test_the_margin_makes_no_text_smaller() -> None:
+    assert sizes(lambda: buttons("Conveyor", size=(94, 60)), font="grow") == [16]
+    assert made(lambda: buttons("Conveyor", size=(94, 60)), font="grow")[1] == []
+
+
 def test_the_texts_of_states_have_one_size_on_a_micro() -> None:
     def fill(*states: str) -> None:
-        text_display("", tag="Step", states=dict(enumerate(states)), width=160, height=80)
+        text_display("", tag="Step", states=dict(enumerate(states)), width=220, height=80)
 
     found = fonts(lambda: fill("On", "Overloaded"), PANEL_EA3_4IN, font="grow")
     assert len(found) == 2 and len(set(found)) == 1
@@ -623,6 +792,22 @@ def complaints(obj: StyledObject, size: PanelSize) -> bool:
         )
 
 
+def tight(obj: StyledObject, size: PanelSize) -> set[str]:
+    """Return a sentence for each text of *obj* that leaves no margin."""
+    if not (margin := obj.grow_margin()):
+        return set()
+    project = ProjectContents({tag.tag_name: tag for tag in TAGS}, None, size.micro, size)
+    canvas = Canvas(micro=size.micro, margin=margin)
+    lower = replace(obj.rect, width=obj.rect.width - 8, height=obj.rect.height - 8)
+    with panel(size, PLANT_LIGHT):
+        for state in obj.states():
+            obj.draw(canvas, state)
+        small = replace(obj, rect=lower)
+        wrong = small.size_problem(lower, touch=1, project=project) or small.all_problems(project)
+    return {*canvas.flaws, *([LESS] if wrong else [])}
+
+
+LESS = "The number leaves no margin."
 SEEDS = range(60)
 
 
@@ -660,6 +845,12 @@ def test_no_larger_size_fits(size: PanelSize) -> None:
             larger += now != font
             if not (next_fonts := larger_fonts(now)):
                 continue
+            if now != font:
+                assert not any(
+                    LESS in tight(new, size)
+                    for new, path in members
+                    if fonts_of(new)[path] not in (font, koyo_font(font))
+                )
             grew = [
                 with_font(
                     new,
@@ -668,7 +859,12 @@ def test_no_larger_size_fits(size: PanelSize) -> None:
                 )
                 for new, path in members
             ]
-            assert any(complaints(obj, size) for obj in grew), (seed, now)
+            assert any(
+                complaints(obj, size)
+                or tight(obj, size) - tight(new, size)
+                or (LESS in tight(obj, size) and font_of(obj) != font_of(new))
+                for obj, (new, _) in zip(grew, members, strict=True)
+            ), (seed, now)
     assert larger > len(SEEDS) / 3
 
 

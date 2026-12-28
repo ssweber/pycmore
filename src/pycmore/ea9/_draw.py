@@ -699,7 +699,8 @@ class Canvas:
     that is a larger object or a shorter text. In `way`, ``{more}`` stands for the pixels of width that are
     missing. `circle_way` is the same for a text in a circle, but not for the label of its object. If `strict`,
     a text also counts as wrong if only its estimated width is too large, or if the descent of its last line is
-    cut. `move_screens` chooses a font with that.
+    cut. `move_screens` chooses a font with that. With a `margin`, a text also counts as wrong if it leaves fewer
+    pixels than that free inside each edge of its room. ``font="grow"`` uses it, and no user sees that sentence.
     """
 
     out: list[str] = field(default_factory=list)
@@ -709,6 +710,7 @@ class Canvas:
     way: str | None = None
     circle_way: str | None = None
     strict: bool = False
+    margin: int = 0
 
     def flag(self, flaw: str, x: float, y: float, width: float, height: float) -> None:
         """Add the sentence *flaw* and a red mark at the text that it is about."""
@@ -1173,6 +1175,13 @@ def fit_text(
     if canvas.strict:
         needed = lines.line_height * len(lines.lines)
     if needed <= room[1]:
+        # The lines are those that C-more breaks in the whole room, so the margin holds for what it shows. The
+        # width is the full estimate, also on a C-more Micro.
+        wide = max(lines.text_width(line, micro=micro)[0] for line in lines.lines)
+        high = (lines.micro_height if micro else lines.line_height) * len(lines.lines)
+        free = min(room[0] - wide, room[1] - high)
+        if canvas.margin and free < 2 * canvas.margin:
+            return lines, f"{text!r} in {lines.font} leaves fewer than {canvas.margin} pixels."
         return lines, None
     what = f"{'cuts off' if breaks else 'has no room for'} the text {text!r}"
     shorter = "use a shorter text or a smaller font"
@@ -1283,7 +1292,8 @@ def draw_control(
             f"C-more has no room for one line of its text. That needs {needed} pixels of height, and the "
             f"object leaves {max(room[0], 0)} x {max(room[1], 0)} pixels. Make it larger."
         )
-        fitted = face.lines, flaw if room[0] < 1 or room[1] < needed else None
+        low = room[1] < needed + 2 * canvas.margin
+        fitted = face.lines, flaw if room[0] < 1 or low else None
     elif fitted is None:
         other = "" if written else face.advice
         grow = (

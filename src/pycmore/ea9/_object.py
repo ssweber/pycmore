@@ -78,6 +78,8 @@ if TYPE_CHECKING:
     from .themes import Colors, Theme
 
 TextValue = str | tuple[str, ...]
+GROW_MARGIN = 4
+"""The value of `StyledObject.grow_margin` for most types, in pixels."""
 
 
 @dataclass(frozen=True)
@@ -740,6 +742,13 @@ class StyledObject:
         A type overrides this if the checks of pycmore cannot tell which size is too large.
         """
         return None
+
+    def grow_margin(self) -> int:
+        """Return how many pixels a text that ``font="grow"`` made larger leaves free inside each edge of its room.
+
+        A type overrides this if C-more draws a box around its text that is as large as the text needs.
+        """
+        return GROW_MARGIN
 
     def known_tag(self, project: ProjectContents, path: str) -> Tag | None:
         """Return the tag of the field at *path*, or None if *project* does not have it.

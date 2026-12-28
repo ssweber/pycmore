@@ -1032,6 +1032,9 @@ class Scale(Pointed):
         widest = self.widest(None)
         return [room for kind in kinds for room in self.completed(kind).room(inside, widest)]
 
+    def grow_margin(self) -> int:
+        return 0  # `_digits_size` is the box that C-more draws around the digits. It has 3 pixels on each side.
+
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         # If the layout does not know the data type of the tag, `problems` checks the size again.
         self = self.on_panel(project.micro)

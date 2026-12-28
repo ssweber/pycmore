@@ -11,6 +11,7 @@ import warnings
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import fields, replace
 from decimal import Decimal
+from functools import partial
 from html import escape
 from itertools import combinations, pairwise
 from pathlib import Path
@@ -47,7 +48,7 @@ from ._checks import (
     tag_problems,
 )
 from ._decimals import number_in
-from ._draw import FontFlaw, size_flaws, text_lines
+from ._draw import Canvas, FontFlaw, size_flaws, text_lines
 from ._drawings import look_again
 from ._fonts import Font, FontName, font_problem, panel_fonts
 from ._grow import Said, with_grown_fonts
@@ -710,6 +711,7 @@ def pages(
     next: int | str | None = None,
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
+    font: Font | Literal["grow"] | None = None,
 ) -> Iterator[list[_Item]]:
     """Put *items* on several screens, with *per_screen* of them on each:
 
@@ -726,11 +728,12 @@ def pages(
     On the screen that *next* names, ``back="Pumps"`` leads to the last screen, here 12.
     A single screen has the title "Pumps". Without items there is no screen.
 
-    The body of the loop is like that of a `screen` block, and *gap* and *padding* are those of `screen`.
+    The body of the loop is like that of a `screen` block, and *gap*, *padding* and *font* are those of `screen`.
+    With ``font="grow"``, each screen finds its own sizes.
     Do not leave the loop with ``break``, ``return`` or an exception.
 
     Raises:
-        LayoutError: *title*, *items*, *per_screen* or *start* is not allowed.
+        LayoutError: *title*, *items*, *per_screen*, *start* or *font* is not allowed.
     """
     source = _blocks.call_source(1, "pages")
     problems: list[str] = []
@@ -741,12 +744,14 @@ def pages(
     for name, value in (("per_screen", per_screen), ("start", start)):
         if not is_whole(value, 1):
             problems.append(wrong(name, value, "Use a whole number of 1 or more."))
+    if problem := font_problem(font, micro=_blocks.is_micro()):
+        problems.append(problem)
     if problems:
         raise LayoutError([f"pages() at {source}: {problem}" for problem in problems])
     rest = list(items)
     parts = [rest[n : n + per_screen] for n in range(0, len(rest), per_screen)]
     call = _blocks.Loop("pages", source)
-    return _page_loop(call, title, parts, start, back, next, gap, padding)
+    return _page_loop(call, title, parts, start, back, next, gap, padding, font)
 
 
 def _page_loop(
@@ -758,6 +763,7 @@ def _page_loop(
     next: int | str | None,
     gap: int | None,
     padding: int | tuple[int, int] | None,
+    font: Font | Literal["grow"] | None,
 ) -> Iterator[list[_Item]]:
     """Open a screen for each of *parts*. This is a generator, so nothing here runs without a loop."""
     call.begin()
@@ -776,6 +782,7 @@ def _page_loop(
             gap=gap,
             padding=padding,
             also="" if number > start else title,
+            font=font,
         )
         block._name = "pages"  # `_blocks` then finds the body of the screen in the loop.
         with block:
@@ -828,7 +835,7 @@ def _screen(
         problems: list[str],
         warned: list[_layout.Warned],
     ) -> _Built:
-        placed = with_grown_fonts(placed, lambda node, rect: _said(node, rect, size))
+        placed = with_grown_fonts(placed, partial(_said, size=size))
         taken: set[str] = {name.casefold() for name in reserved}
         added = _objects(placed, taken, TITLE_HEIGHT if title_bar else 0)
         problems += _object_problems(added)
@@ -922,6 +929,7 @@ def popup(
     height: int | None = None,
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
+    font: Font | Literal["grow"] | None = None,
 ) -> _blocks.ScreenBlock:
     """Collect the objects of a window that opens over a screen while the bit *tag* is on:
 
@@ -955,7 +963,8 @@ def popup(
     The window is as large as its objects need, and opens in the middle of the area below the title bar. An
     `alarm_list` has no width of its own, so pass ``width=`` to it or to the popup. *width* and *height* set the
     size of the window in pixels. ``at=(x, y, width, height)`` sets its place too, and counts from the lower
-    edge of the title bar. *gap* and *padding* are those of `screen`.
+    edge of the title bar. *gap*, *padding* and *font* are those of `screen`. The button that closes the
+    window keeps the font of the theme.
 
     In C-more, the contents are a screen of the project, with the number *number*. In C-more's simulator:
 
@@ -1028,7 +1037,9 @@ def popup(
         wide = text_lines(held, theme.button_font).free_width(micro=_blocks.is_micro()) + 16
         make = _bar_make(button, "PB_Close", theme, tags=window.known_tags)
         end = [_bar_button(make, "close", source, wide)]
-    block = _screen(number, title, None, None, True, gap, padding, end=end, problems=problems)
+    block = _screen(
+        number, title, None, None, True, gap, padding, end=end, problems=problems, font=font
+    )
     block._name = "popup"
     block.window = width, height
     screens = tuple(over) if several and isinstance(over, Sequence) else (over,)
@@ -1377,24 +1388,62 @@ def _text_flaws(node: _layout.Leaf, obj: StyledObject, *, micro: bool) -> list[t
     return flaws
 
 
-def _said(node: _layout.Leaf, rect: Rect, size: PanelSize) -> Said:
-    """Return everything that a panel of *size* says about the object of *node* in *rect*."""
+def _said(node: _layout.Leaf, rect: Rect, size: PanelSize, *, grown: bool) -> Said:
+    """Return everything that a panel of *size* says about the object of *node* in *rect*.
+
+    With *grown*, `Said.types` counts only the types whose number leaves the margin.
+    """
     make: Any = node.make
     refused, warned = _layout.size_messages(
         node, rect.width, rect.height, touch=size.touch, micro=size.micro
     )
-    # pycmore knows only the name of the tag. The number can then have the most digits of any type.
-    project = make.obj.from_call[1]
     styled = make(rect)
-    cut = bool(refused) or node.any_type and styled.standard_width(1, project) > rect.width
-    found = [*refused, *warned]
+    margin, cut = styled.grow_margin(), bool(refused)
+    found, tight = [*refused, *warned], []
     for obj in styled.parts():
         problems = _object_problems([(node, obj)])
         _, texts = obj.with_placed_warnings()
         flaws = _text_flaws(node, obj, micro=size.micro)
         cut = cut or bool(problems or size_flaws(flaw for _, flaw in flaws))
         found += [*problems, *texts, *map("".join, flaws)]
-    return Said(frozenset(found), cut)
+        if margin and not cut:
+            canvas = Canvas(micro=size.micro, margin=margin)
+            for _, each in obj.languages():
+                for state in each.states():
+                    each.draw(canvas, state)
+            tight += size_flaws(canvas.flaws)
+    if cut:
+        return Said(frozenset(found), cut)
+    # The checks of a number and of a text from a tag have no canvas. A number has one line, so it has the same line
+    # in a smaller object.
+    less = 2 * margin if grown else 0
+    least = make(replace(rect, width=max(rect.width - less, 1), height=max(rect.height - less, 1)))
+    types = [
+        name
+        for name, project in _projects_of_each_type(styled, make.obj.from_call[1]).items()
+        if not least.size_problem(least.rect, touch=size.touch, project=project)
+        and not any(obj.all_problems(project) for obj in least.parts())
+    ]
+    return Said(frozenset(found), cut, frozenset(tight), frozenset(types))
+
+
+def _projects_of_each_type(
+    obj: StyledObject, project: ProjectContents
+) -> dict[str, ProjectContents]:
+    """Return *project* with each data type that the unknown tags of *obj* can have, by the name of the type.
+
+    If it has no unknown tag with a number, return only *project*, with the name "".
+    """
+    unknown = {
+        name: types.types
+        for _, name, types in obj.used_tags()
+        if name not in project.tags and types.types <= TYPE_DIGITS.keys()
+    }
+    found = {}
+    for each in sorted(frozenset().union(*unknown.values())):
+        tags = {name: Tag(name, each) for name, types in unknown.items() if each in types}
+        found[each] = replace(project, tags={**project.tags, **tags})
+    return found or {"": project}
 
 
 def _object_problems(objects: list[tuple[_layout.Leaf, StyledObject]]) -> list[str]:

@@ -482,6 +482,12 @@ class Switch(_TextButton):
     def looks_same(self) -> bool:
         return False  # The picture points at the state.
 
+    def keeps_font(self, project: ProjectContents) -> str | None:
+        # `_text_places` does not say where the knob is.
+        if (self.object_style or SwitchStyle.ROTARY) != SwitchStyle.ROTARY:
+            return None
+        return "Larger texts could cover the knob of the switch."
+
     def ignored(self) -> dict[str, str]:
         found = super().ignored()
         if self.action == ButtonAction.TOGGLE:

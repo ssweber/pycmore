@@ -12,8 +12,8 @@ call them `**common`. All but the last four also work for `row`, `column`, `grid
 - `at=(x, y, width, height)`: an exact place, counted from the corner of the block around it.
 - `on_top=True`: the object may lie over others.
 - `font=`: a `Font` for the text of the object, or `"grow"` for the largest size that fits. On a block such
-  as `row`, it is for each object inside. `screen` and `panel` accept it too. The label above an object
-  keeps its font.
+  as `row`, it is for each object inside. `screen`, `popup`, `pages` and `panel` accept it too. The label
+  above an object keeps its font.
 - `visible=`: a Discrete tag, or a condition of `when`. The object shows while it is on or true.
 - `name=`: the name of the object in C-more.
 - `style=`: a `Style`, with a frame and fonts for this object in place of those of the theme.

@@ -1364,6 +1364,7 @@ _ARGUMENTS = {
         "back": ("2", 1000),
         "next": (True, 0),
         **_SPACE,
+        **_FONT,
     },
     "popup": {
         "number": ("1", 70000),
@@ -1376,6 +1377,7 @@ _ARGUMENTS = {
         "width": ("a", 0),
         "height": ("a", 0),
         **_SPACE,
+        **_FONT,
     },
     "title_bar": {},
     "button": {

@@ -2,11 +2,18 @@
 
 `with_grown_fonts` gets the objects in their final rectangles, as they are with the fonts of the theme. It changes only
 fonts, so the layout does not run again. A font fits if `pycmore.ea9.build` then says nothing about an object that it
-does not also say with the font of the theme. So the check of ``"grow"`` is the one that warns the user.
+does not also say with the font of the theme. So the check that warns the user also decides the size.
+
+Two limits are only for ``"grow"``, and no warning mentions them:
+
+- A larger text leaves `StyledObject.grow_margin` pixels free inside each edge of its room.
+- If the panel knows only the name of a tag, the number fits for each data type for which it fits with the font of the
+  theme. So `write_ea9` accepts the object as it does without ``"grow"``.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any, NamedTuple
@@ -16,17 +23,35 @@ from ._fonts import Font, larger_fonts
 from ._layout import Leaf, Placed
 from ._micro import visible_font
 from ._object import get_field
-from ._rect import NO_PLACE, Rect
+from ._rect import NO_PLACE
+
+_DIGITS = re.compile(r"\d+")
 
 
 class Said(NamedTuple):
-    """What `panel` says about an object in its rectangle. `cut` says whether a text or a number does not fit."""
+    """What `panel` says about an object in its rectangle.
+
+    `texts` are its warnings and errors, and `cut` says whether a text or a number does not fit. `tight` has a sentence
+    for each text that leaves no margin, also for one that does not grow, such as a label. `types` are the data types
+    of an unknown tag for which the number fits, or "" for an object without such a tag. If `cut` is True, the last
+    two are empty.
+    """
 
     texts: frozenset[str]
     cut: bool
+    tight: frozenset[str] = frozenset()
+    types: frozenset[str] = frozenset()
+
+    def fits(self, before: Said) -> bool:
+        """Return whether the object is as good as in *before*. The numbers in its warnings can differ."""
+        kinds, old = ({_DIGITS.sub("", text) for text in each.texts} for each in (self, before))
+        if self.cut or not kinds <= old:
+            return False
+        return self.tight <= before.tight and self.types >= before.types
 
 
-Check = Callable[[Leaf, Rect], Said]
+# Gets an object, its rectangle, and ``grown=True`` if its font is larger than that of the theme.
+Check = Callable[..., Said]
 
 
 def with_grown_fonts(placed: Sequence[Placed], check: Check) -> tuple[Placed, ...]:
@@ -58,36 +83,41 @@ def _grown(
 ) -> list[Placed]:
     """Return *placed* with the largest font in *members*, which are positions and the settings to change.
 
-    *name* is the field of the theme that has their font.
+    *name* is the field of the theme that has their font. If a larger font changes a number in a warning that a member
+    already has, the member keeps the font of the theme and does not hold the others back.
     """
-
-    def said(item: Placed) -> Said:
-        assert isinstance(item.node, Leaf)
-        return check(item.node, item.rect)
-
-    before = {}
-    for n, _ in members:
-        before[n] = said(placed[n])
-        if before[n].cut:
-            return placed
+    before = {n: check(placed[n].node, placed[n].rect, grown=False) for n, _ in members}
+    if any(each.cut for each in before.values()):
+        return placed
     first: Any = placed[members[0][0]].node
-    for font in larger_fonts(getattr(first.make.theme, name)):
-        tried = {}
+    fonts, at = larger_fonts(getattr(first.make.theme, name)), 0
+    while members and at < len(fonts):
+        tried, warned = {}, set()
         for n, paths in members:
-            item = replace(placed[n], node=_with_font(placed[n].node, paths, font))
-            now = said(item)
-            if now.cut or not now.texts <= before[n].texts:
+            tried[n] = replace(placed[n], node=_with_font(placed[n].node, paths, fonts[at]))
+            if tried[n].node is placed[n].node:
+                continue
+            now = check(tried[n].node, tried[n].rect, grown=True)
+            if not now.fits(before[n]):
                 # This object probably stops the next size too, so it comes first.
                 members.sort(key=lambda member, stop=n: member[0] != stop)
+                at += 1
                 break
-            tried[n] = item
+            if not now.texts <= before[n].texts:
+                warned.add(n)
         else:
-            return [tried.get(n, item) for n, item in enumerate(placed)]
+            if not warned:
+                return [tried.get(n, item) for n, item in enumerate(placed)]
+            # The others may fit in a larger font without these.
+            members, at = [member for member in members if member[0] not in warned], 0
     return placed
 
 
 def _with_font(leaf: Any, paths: tuple[str, ...], font: Font) -> Leaf:
-    """Return *leaf* with *font* at *paths*, or on a C-more Micro with the font that shows there instead."""
+    """Return *leaf* with *font* at *paths*, or on a C-more Micro with the font that shows there instead.
+
+    Return *leaf* itself if it already has that font. Several sizes of *font* can show in one KOYO font.
+    """
     make = leaf.make
     styled = _styled(make.obj, make.theme, make.role)
     fields = {}
@@ -95,4 +125,5 @@ def _with_font(leaf: Any, paths: tuple[str, ...], font: Font) -> Leaf:
         shown = visible_font(type(styled), path, font) if styled.micro else font
         old = get_field(styled, path)
         fields[path] = (shown,) * len(old) if isinstance(old, tuple) else shown
-    return with_set(leaf, fields)
+    same = all(get_field(styled, path) == value for path, value in fields.items())
+    return leaf if same else with_set(leaf, fields)

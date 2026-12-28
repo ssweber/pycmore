@@ -288,6 +288,10 @@ class AdjustContrast(_SystemArrows):
             return max(0, min(self._number().line_height + 2, height))
         return max(0, min(2 * self._number().label_height, height // 2))
 
+    def grow_margin(self) -> int:
+        # On a C-more Micro, `_above` has one pixel above and below the number in any font.
+        return 0 if self.micro else super().grow_margin()
+
     def _room(self, rect: Rect) -> Box:
         if not self.micro:
             return super()._room(rect)
