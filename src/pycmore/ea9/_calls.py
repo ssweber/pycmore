@@ -25,7 +25,7 @@ from ._arguments import OFF_NAMES, Faults, off_problem, replacement, unknown_pro
 from ._checks import PanelTags, comparison_problems, tag_problems, with_bit_values
 from ._draw import drawn_frame, frame_growth
 from ._fonts import Font, panel_fonts
-from ._layout import Flaw, Leaf, Options
+from ._layout import Leaf, Options
 from ._micro import (
     IN_PARTS,
     missing,
@@ -35,7 +35,7 @@ from ._micro import (
     with_micro_look,
     without_refused,
 )
-from ._object import ProjectContents, StyledObject, get_field, reason_for, with_fields
+from ._object import Flaw, ProjectContents, StyledObject, get_field, reason_for, with_fields
 from ._rect import Rect
 from ._schema import (
     FRAME,
@@ -931,6 +931,7 @@ class Call:
             warnings=tuple(self.warnings),
             condition=obj.visibility if obj.visibility.enabled else None,
             areas=None if len(shapes) == 1 or _blocks.is_micro() else styled.part_areas,
+            note=styled.label_note(),
             options=Options(**common),
             # The function of `adds` and the one that calls this are between here and the user's line.
             source=_blocks.call_source(3, self.function),
@@ -965,9 +966,9 @@ class Call:
             bar = SMALL_LABEL_BAR if _blocks.is_small() or in_title_bar else LABEL_BAR
             height = max(height - bar, rows * TOUCH)
         checked_inside = styled.PRESSABLE and styled.PRESSED_INSIDE
-        pressed = inside_of(styled)
+        pressed, each_label = inside_of(styled), styled.for_each_label()
         if height is not None:
-            height = styled.standard_height(height, project)
+            height = max(each.standard_height(height, project) for each in each_label)
             if self._no_label and checked_inside and not in_title_bar:
                 # On a 4 inch panel, the frame can leave too little of the lower object to press.
                 height += max(0, rows * TOUCH - pressed(width or 1000, height)[1])
@@ -987,7 +988,7 @@ class Call:
             narrower = Rect(0, 0, max(least - 1, 1), 1000)
             any_type = least > 1 and not styled.size_problem(narrower, touch=1, project=project)
         if height is not None and not in_title_bar:
-            height = styled.text_height(height, width, project)
+            height = max(each.text_height(height, width, project) for each in each_label)
         if styled.is_round() and height is not None and not self.problems:
             # The layout reports a size that is not allowed.
             sides = (self._common.get("width"), self._common.get("height"))
@@ -1334,9 +1335,10 @@ def object_name(prefix: str, text: str) -> str:
     return f"{prefix}_{name_words(text)}"[:NAME_LENGTH].rstrip("_")
 
 
-def _pressed(obj: StyledObject, width: int, height: int) -> tuple[int, int]:
-    """Return the size that *obj* leaves for its buttons if it is *width* x *height* pixels."""
-    box = obj.pressed_box(Rect(0, 0, width, height))
+def _pressed(objects: Sequence[StyledObject], width: int, height: int) -> tuple[int, int]:
+    """Return the size that the lowest of *objects* leaves for its buttons if each is *width* x *height* pixels."""
+    boxes = (obj.pressed_box(Rect(0, 0, width, height)) for obj in objects)
+    box = min(boxes, key=lambda box: box.height)
     return box.width, box.height
 
 
@@ -1345,16 +1347,27 @@ def inside_of(styled: StyledObject) -> Callable[[int, int], tuple[int, int]]:
     # The sides of a frame are thinner on a C-more Micro. A type such as a picture has no frame to replace.
     frame = drawn_frame(styled.shown_frame(), micro=_blocks.is_micro())
     framed = styled if frame == styled.shown_frame() else replace(styled, frame=frame)
-    return partial(_pressed, framed)
+    return partial(_pressed, framed.for_each_label())
 
 
 def _fault(
     obj: StyledObject, project: ProjectContents, width: int, height: int, touch: int
 ) -> tuple[str | None, str | None]:
-    """Return the `size_problem` and the `size_warning` of *obj* at *width* x *height* pixels."""
+    """Return the `size_problem` and the `size_warning` of *obj* at *width* x *height* pixels.
+
+    If only the label of a later language causes the problem, the object works in the first one. So that is a warning.
+    """
     rect = Rect(0, 0, width, height)
     problem = obj.size_problem(rect, touch=touch, project=project)
-    return problem, obj.size_warning(rect, touch=touch)
+    first, *others = obj.for_each_label()
+    flaw = first.size_warning(rect, touch=touch)
+    for each in () if problem else others:
+        flaw = (
+            flaw
+            or each.size_problem(rect, touch=touch, project=project)
+            or each.size_warning(rect, touch=touch)
+        )
+    return problem and obj.about_room(problem), flaw and obj.about_room(flaw)
 
 
 def _switch(path: str, rules: Mapping[str, Rule]) -> str | None:

@@ -2,7 +2,8 @@
 `tests/test_simulator_micro_words_live.py`, `tests/test_simulator_micro_alarms_live.py`,
 `tests/test_simulator_micro_dials_live.py`, `tests/test_simulator_micro_drawings_live.py`,
 `tests/test_simulator_micro_pictures_live.py`, `tests/test_simulator_micro_panel_live.py`,
-`tests/test_simulator_micro_overlaps_live.py`, `tests/test_simulator_micro_states_live.py` and
+`tests/test_simulator_micro_overlaps_live.py`, `tests/test_simulator_micro_states_live.py`,
+`tests/test_simulator_micro_labels_live.py` and
 `tests/test_simulator_micro_trends_live.py` run.
 
 Together they have each function of `pycmore.screens` that a C-more Micro accepts. The Screen List of the simulator of
@@ -12,8 +13,9 @@ a screen 1, so the numbers start at 2.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -24,9 +26,12 @@ from pycmore import Tag, TagDataType
 from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._draw import micro_text_edges
 from pycmore.ea9._images import PictureFile, png_of
+from pycmore.ea9._object import StyledObject, with_fields
+from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import FRAME
 from pycmore.ea9.micro import ScreenProject, read_micro, write_micro
 from pycmore.ea9.move import move_screens
+from pycmore.ea9.objects import Screen
 from pycmore.screens import (
     PANEL_4IN,
     PANEL_EA3_4IN,
@@ -887,12 +892,219 @@ def write(folder: Path, size: Any = PANEL_EA3_4IN, make: Callable[[Any], Any] = 
         messages=MESSAGES if make is build_words else None,
         alarms=ALARMS if make is build_alarms else None,
     )
+    _store_folder(path)
+    return path
+
+
+def _store_folder(path: Path) -> None:
+    """Make the folder of the project at *path* the one that it stores as its own."""
     container = parse_container(path.read_bytes(), MICRO)
     first, *others = container.sections
     assert first is not None  # `write_micro` always writes it.
-    sections = (with_folder(first, f"{folder}\\"), *others)
+    sections = (with_folder(first, f"{path.parent}\\"), *others)
     path.write_bytes(format_container(type(container)(sections, container.screens), MICRO))
-    return path
+
+
+# The color of each label. No other part of an object has it.
+LABEL_BACK = 56
+LABELS, FONTS, LOOKUPS = "Labels", "Label fonts", "Lookups"
+_ARIAL_12 = Font("Arial", 12)
+_BIG, _PLAIN = Font("KOYO16x32LO", 24), Font("KOYO8x16LO", 12)
+
+
+@dataclass(frozen=True)
+class Labeled:
+    """An object with a label, and how many lines of the label EA1-PGM has room for."""
+
+    kind: str
+    size: tuple[int, int]
+    lines: int
+    given: int
+    font: Font = _ARIAL_12
+    frame: str = "simple"
+
+
+KINDS_WITH_LABEL = (
+    *("numeric_entry", "numeric_display", "text_lookup", "text_display", "text_entry", "lamp"),
+    *("lock", "button", "up_down", "selector"),
+)
+# A line of Arial 12 has 18 pixels.
+LABELED = [
+    Labeled(kind, (38, height), 2, given)
+    for height, given in ((112, 5), (76, 3), (75, 2))
+    for kind in KINDS_WITH_LABEL
+]
+_ARIAL_24 = Font("Arial", 24)  # A line has 36 pixels.
+LABELED += [
+    Labeled("bar", (38, 108), 2, 2, _ARIAL_24, frame=""),
+    Labeled("bar", (38, 107), 2, 1, _ARIAL_24, frame=""),
+    Labeled("bar", (38, 71), 2, 2, frame=""),
+]
+LABELED_FONTS = [
+    Labeled("numeric_entry", (183, 84), 2, 2, Font("Arial", 16, bold=True)),
+    Labeled("numeric_entry", (60, 84), 2, 9, Font("KOYO6x8LO", 6)),
+    Labeled("numeric_entry", (60, 84), 3, 4, Font("Arial", 9)),
+    Labeled("numeric_entry", (60, 84), 2, 1, Font("Arial", 18)),
+    Labeled("numeric_entry", (60, 84), 1, 1, Font("Arial", 9)),
+    *(
+        Labeled("lamp", (40, height), 2, given, frame=frame)
+        for height, given in ((58, 2), (57, 1))
+        for frame in ("none", "default", "raised", "double")
+    ),
+]
+"""The labels that lose a line, and those that get one more, in each frame."""
+
+
+@dataclass(frozen=True)
+class Lookup:
+    """A `text_lookup`, its message in digits, and how many of the digits an operator sees."""
+
+    text: str
+    size: tuple[int, int]
+    seen: int
+    font: Font = _BIG
+    frame: str = "simple"
+    label: str = ""
+
+
+LOOKUP_CASES = [
+    # The lowest object with a line of 32 pixels in each frame, and one that is a pixel lower.
+    *(
+        Lookup("88", (60, high + more), 2 * (more == 0), frame=frame)
+        for frame, high in (
+            ("none", 32),
+            ("simple", 38),
+            ("raised", 41),
+            ("default", 42),
+            ("double", 44),
+        )
+        for more in (0, -1)
+    ),
+    # A character has 16 pixels.
+    Lookup("8", (22, 40), 1),
+    Lookup("8", (21, 40), 0),
+    Lookup("8", (26, 44), 1, frame="default"),
+    Lookup("8", (25, 44), 0, frame="default"),
+    # A long text goes on in the next line, at a space if there is one.
+    Lookup("88 88", (60, 70), 4),
+    Lookup("88 88", (60, 69), 2),
+    Lookup("888 88888", (70, 38), 8, _PLAIN),
+    Lookup("888 88888", (70, 37), 3, _PLAIN),
+    Lookup("8" * 12, (70, 38), 12, _PLAIN),
+    Lookup("8" * 12, (70, 37), 8, _PLAIN),
+    # A label of two lines takes three lines from 76 pixels on.
+    *(
+        Lookup("88", (60, high), seen, label="L\nL")
+        for high, seen in ((73, 0), (74, 2), (75, 2), (76, 0))
+    ),
+]
+
+
+def with_messages(cases: list[Lookup]) -> tuple[list[Tag], dict[int, MicroMessage]]:
+    """Return the tag and the message of each of *cases*. The number of the message is the last part of the tag."""
+    messages = {
+        n: MicroMessage(n, each.text, LETTERS, each.font) for n, each in enumerate(cases, 1)
+    }
+    return [Tag(f"M{n}", _T.UNSIGNED_INT_16) for n in messages], messages
+
+
+def _large(tags: list[Tag]) -> dict[str, StyledObject]:
+    """Return a large object of each kind. A call with a size that shows no number would raise an error."""
+    big: Any = {"width": 200, "height": 116}
+    look: Any = {"settings": {"label.back_color": LABEL_BACK}}
+    number: Any = {"settings": {**look["settings"], **_LETTERS}, "digits": 1}
+    hidden = {"divisions.tick_numbers": False, "display.shown": False}
+    plain: Any = {"settings": {**look["settings"], **hidden}}
+    red: Any = {
+        "settings": {**look["settings"], "on.text_color": LETTERS, "off.text_color": LETTERS}
+    }
+    made: dict[str, Callable[[], None]] = {
+        "numeric_entry": lambda: numeric_entry("L", tag="N", limits=(0, 9), **big, **number),
+        "numeric_display": lambda: numeric_display("L", tag="N", **big, **number),
+        "text_lookup": lambda: text_lookup("L", tag="N", **big, **look),
+        "text_display": lambda: text_display("L", tag="S", font=_PLAIN, **big, **look),
+        "text_entry": lambda: text_entry("L", tag="S", font=_PLAIN, **big, **look),
+        "lamp": lambda: lamp("L", tag="B", on="On", off="Off", **big, **red),
+        "lock": lambda: lamp("L", tag="B", look="lock", **big, **look),
+        "button": lambda: button("Go", tag="B", action="toggle", label="L", **big, **look),
+        "up_down": lambda: up_down("L", tag="N", step=1, **big, **look),
+        "selector": lambda: selector("L", tag="N", states={1: "A", 2: "B"}, **big, **look),
+        "bar": lambda: bar("L", tag="N", limits=(0, 100), **big, **plain),
+    }
+    found = {}
+    for kind, make in made.items():
+        with (
+            panel(PANEL_EA3_4IN, PLANT_LIGHT, tags=tags) as hmi,
+            screen(1, "Large", title_bar=False),
+        ):
+            make()
+        (obj, *_) = hmi.screens[0].objects
+        assert isinstance(obj, StyledObject)
+        found[kind] = replace(obj, from_call=None, added_by=None)
+    return found
+
+
+def _placed(sizes: list[tuple[int, int]]) -> list[Rect]:
+    """Return a place for each of *sizes*, in rows from the top of an EA3-T4CL."""
+    x = y = high = 0
+    found = []
+    for width, height in sizes:
+        if x + width > PANEL_EA3_4IN.width:
+            x, y, high = 0, y + high + 1, 0
+        found.append(Rect(x, y, width, height))
+        x, high = x + width + 1, max(high, height)
+    assert y + high <= PANEL_EA3_4IN.height
+    return found
+
+
+def write_labels(folder: Path) -> tuple[Path, list[Screen], list[Tag]]:
+    """Write the project with the labels and the lookups. Return its path, its screens and its tags.
+
+    pycmore refuses some of the objects in a call, or warns.
+    """
+    more, messages = with_messages(LOOKUP_CASES)
+    tags = [
+        Tag("N", _T.UNSIGNED_INT_16),
+        Tag("B", _T.DISCRETE),
+        Tag("S", _T.ASCII_STRING, data_count=2),
+    ]
+    tags += more
+    large = _large(tags)
+
+    def labeled(number: int, each: Labeled, rect: Rect) -> StyledObject:
+        label = {"label.text": "\n".join("L" * each.lines), "label.font": each.font}
+        fields = {**label, **({"frame": FRAME.held(each.frame)} if each.frame else {})}
+        return replace(with_fields(large[each.kind], fields), name=f"L{number}", rect=rect)
+
+    def lookup(number: int, each: Lookup, rect: Rect) -> StyledObject:
+        label = {"label.shown": bool(each.label), "label.text": each.label, "label.font": _ARIAL_12}
+        fields = {**label, "frame": FRAME.held(each.frame), "tag": f"M{number}"}
+        return replace(with_fields(large["text_lookup"], fields), name=f"M{number}", rect=rect)
+
+    pages: dict[str, list[StyledObject]] = {}
+    for title, cases in ((LABELS, LABELED), (FONTS, LABELED_FONTS)):
+        # The highest ones come first, so that the rows are low.
+        order = sorted(enumerate(cases), key=lambda each: -each[1].size[1])
+        places = _placed([each.size for _, each in order])
+        pages[title] = [labeled(*each, rect) for each, rect in zip(order, places, strict=True)]
+    order = sorted(enumerate(LOOKUP_CASES, 1), key=lambda each: -each[1].size[1])
+    *places, below = _placed([*(each.size for _, each in order), (60, 40)])
+    pages[LOOKUPS] = [lookup(*each, rect) for each, rect in zip(order, places, strict=True)]
+    with panel(PANEL_EA3_4IN, PLANT_LIGHT, tags=tags) as hmi, screen(1, "Set", title_bar=False):
+        recipe_button("Set", values={f"M{n}": n for n in messages}, width=60, height=60)
+    (press, *_) = hmi.screens[0].objects
+    assert isinstance(press, StyledObject)
+    pages[LOOKUPS].append(replace(press, rect=below, from_call=None, added_by=None))
+    screens = [
+        Screen(n, title, tuple(objects), panel=PANEL_EA3_4IN)
+        for n, (title, objects) in enumerate(pages.items(), 2)
+    ]
+    path = folder / "labels.mgp"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        write_micro(path, screens, tags, messages=messages)
+    _store_folder(path)
+    return path, screens, tags
 
 
 def write_moved(folder: Path, make: Callable[[Any], Any] = build) -> tuple[Path, ScreenProject]:

@@ -365,6 +365,7 @@ These facts come from the simulator of an EA3-T4CL on December 24, 2026:
 - Both showed a text only in a KOYO font. In Arial and in DSEG14 Classic they were empty. EA1-PGM leaves out
   KOYO6x8LO when it saves, so that is the font of an object without one.
 - An object that is lower than a line and its frame is empty. A long text continues on the next line.
+  [Messages](#messages) has the heights.
 - A press on a text entry opens a keypad with the letters A to Z, the digits, a space and CAP for small letters. It
   takes no more characters than the tag holds. ENT with an empty field empties the tag, and ESC changes nothing.
 - With `byte_swap`, an entry and a display swap each pair of characters.
@@ -406,6 +407,24 @@ A text display without any trigger gets the one that always shows, and a note in
 
 In an old project, the tag can hold more characters than the object shows. `write_micro` refuses that without
 `longest_text`, so `read_micro` sets it to the number of characters that fit, and `losses` has a note.
+
+### Labels with several lines
+
+These facts come from about 500 objects in the simulator of an EA3-T4CL on December 27 and 28, 2026. A label of one line
+takes that line. For *n* lines, two or more, EA1-PGM gives the label this many lines, with *H* for the height of the
+object and *L* for the height of a line of the label:
+
+`lines = min(9n - 8, (H - rest) // L - 1)`
+
+- *rest* is 0 for a `bar` and 4 for the other types, in every frame. Nobody has measured a `picture` or a `picture_button`.
+- Nobody has measured a `trend` either. pycmore assumes that its label takes only its own lines.
+- pycmore writes the label of a `brightness` and of a `text_display` with `states=` as a text of its own. The height of
+  that text does not follow the height of the object.
+- Below `(n + 1) * L + rest`, the last lines of the label are not there.
+- The most lines, `9n - 8`, was seen for *n* = 2 and 3. For more lines it is an assumption.
+- A `gauge` gives a label only its own lines. Below a height of `(n + 1) * L` and up to 10 pixels for the frame, the last
+  one is missing. pycmore does not know that.
+- In C-more 9.03, a label of two lines took only its two lines, also in a high object.
 
 ### Bars and gauges
 
@@ -581,6 +600,15 @@ These facts come from the simulator of an EA3-T4CL on December 24, 2026:
   16x32, 16x64 and 32x64, from 0. For a larger number, it uses 4x6.
 - `TextForeColor` is a color of the palette. `TextBackColor` changes nothing. The object has the background.
 - It draws only parts of characters such as é and °, and it leaves out a line break.
+
+On December 28, 2026, the same simulator showed only whole characters of the KOYO fonts:
+
+- If the room was one pixel too low or too narrow for a character, the object was empty. The frame took these pixels from
+  the width and from the height: 0 for None, 6 for Line, 9 for Button-2, 10 for Theme and 12 for Button-3.
+- A long text went on in the next line, at a space if there was one. A line without room was not there.
+- In the simulator of C-more 9.03, a text that was too high for its object lost only its lower part.
+
+`hidden_messages` in `_micro_messages.py` uses these rules for the warnings of `write_micro`.
 
 EA1-PGM 4.51 imported messages with File > Import > Project Data on the same day, with Message Database ticked. A
 message whose number the project had already got the number after the highest one, also if both messages were equal.

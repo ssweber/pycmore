@@ -393,6 +393,7 @@ class LineTrendGraph(StyledObject):
     )
     ROLES: ClassVar[tuple[str, ...]] = ("reading",)
     PRESSABLE: ClassVar[bool] = True
+    MICRO_REST: ClassVar[int | None] = None
     DRAWN: ClassVar[frozenset[str]] = frozenset(
         (
             *("line_names", "line_colors", "line_styles", "legend"),
@@ -1057,7 +1058,8 @@ class LineTrendGraph(StyledObject):
         """Draw what the simulator of an EA3-T4CL shows, with an example of each line."""
         obj, inside, plot, scale, _ = self._micro_chart()
         rect, major = obj.rect, max(1, obj.y_axis.major or 1)
-        draw_control(canvas, rect, Frame.NONE, obj.shown_label(), obj.face(state))
+        face = replace(obj.face(state), label_rest=None)
+        draw_control(canvas, rect, Frame.NONE, obj.shown_label(), face)
         if plot.width > 0 and plot.height > 0:
             obj._draw_lines(canvas, plot, major)
         numbers = Lines(("",), SCALE_FONT)

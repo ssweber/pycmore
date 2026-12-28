@@ -268,6 +268,8 @@ class AdjustContrast(_SystemArrows):
     )
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"ADJUST DISPLAY"})
     BUTTONS: ClassVar[int] = 2
+    # On a C-more Micro, `parts` has a text of its own for the label, and that takes only its own lines.
+    MICRO_REST: ClassVar[int | None] = None
 
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         return {"frame": theme.frame, **colored("value", theme.colors(role), theme.button_font)}

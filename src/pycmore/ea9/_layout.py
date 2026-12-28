@@ -147,9 +147,9 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from itertools import accumulate, product
 from operator import is_
-from typing import Any, NamedTuple, Self
+from typing import Any, NamedTuple
 
-from ._object import StyledObject
+from ._object import Flaw, StyledObject
 from ._overlaps import (
     Pair,
     has_fill,
@@ -203,23 +203,6 @@ class Source:
 
 
 NOWHERE = Source("?", 0)
-
-
-class Flaw(str):
-    """The text of a warning about one object that other objects of the screen can have too.
-
-    If several have it, one warning names them. It says *what* is wrong with them, such as "objects are lower than 60
-    pixels", and gives the *advice* for all. *detail* is what differs from object to object, such as "62 x 54".
-    """
-
-    what: str
-    detail: str
-    advice: str
-
-    def __new__(cls, text: str, *, what: str, detail: str, advice: str) -> Self:
-        made = super().__new__(cls, text)
-        made.what, made.detail, made.advice = what, detail, advice
-        return made
 
 
 class Warned(NamedTuple):
@@ -317,7 +300,10 @@ def _of_several(group: Sequence[Warned]) -> str:
         names.append(f"{name} ({', '.join(said)})")
     flaw = group[0].text
     assert isinstance(flaw, Flaw)
-    return f"{len(group)} {flaw.what}: {word_list(names)}. {flaw.advice}"
+    note = next(
+        (each.text.note for each in group if isinstance(each.text, Flaw) and each.text.note), ""
+    )
+    return f"{len(group)} {flaw.what}: {word_list(names)}. {flaw.advice}{note}"
 
 
 def _all_named(same: Sequence[Warned]) -> str:
@@ -385,6 +371,7 @@ class Leaf:
     `stack` sets it, because its first object lies on top.
     `areas` is for a call that adds several objects, such as a lamp with a drawing on a CM5. It gets the
     rectangle of the call. For each object, it returns the rectangle and whether the object is a shape.
+    `note` is the `StyledObject.label_note` for a message about too little room to press.
     """
 
     make: Callable[[Rect], object]
@@ -410,6 +397,7 @@ class Leaf:
     moved: int = 0
     narrower: Callable[[], list[str]] | None = None
     areas: Callable[[Rect], tuple[tuple[Rect, bool], ...]] | None = None
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -1322,7 +1310,7 @@ class _Solver:
             f"An object that an operator presses should be at least {self.touch} x {self.touch} on "
             "this panel."
         )
-        text = f"{what} That is {' and '.join(too for too, _ in sides)}. {advice}"
+        text = f"{what} That is {' and '.join(too for too, _ in sides)}. {advice}{node.note}"
         others = "objects are"
         if node.parts != (1, 1):
             others = "objects have buttons that are"
@@ -1335,6 +1323,7 @@ class _Solver:
                 what=f"{others} {few} than {self.touch} pixels",
                 detail=f"{each[0]} x {each[1]}",
                 advice=advice,
+                note=node.note,
             ),
         )
 

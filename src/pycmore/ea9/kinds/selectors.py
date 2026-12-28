@@ -21,7 +21,9 @@ from .._draw import (
     draw_control,
     fit_text,
     frame_depth,
+    micro_text_edges,
     narrow_depth,
+    several_lines,
     text_edges,
     text_lines,
 )
@@ -218,6 +220,9 @@ class _Buttons(StyledObject):
         if canvas.micro:
             # Nobody has measured these two on a C-more Micro.
             left_over, depth = 0, frame_depth(frame)
+            if several_lines(label := self.shown_label()):
+                down = micro_text_edges(frame, label, groove=False, height=size[1])[1]
+                high = (size[1] - down) // lines
 
         def grow(wide: int, high: int) -> tuple[int, int]:
             """Return the size at which the text of each round button has *wide* x *high* pixels."""

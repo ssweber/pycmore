@@ -1216,6 +1216,8 @@ write_micro("batch.mgp", hmi, messages=messages)
 
 The simulator showed the messages 1 to 255. For a number without a message, the object was empty.
 
+A C-more Micro shows only whole characters. If the `text_lookup` is too low or too narrow for a character of the message, the operator sees an empty object. `write_micro` warns you about that, and about a long message whose last lines have no room. The warning names the value of the tag. Ignore it if the tag never gets that value.
+
 When you import the project into another one, **do not tick Message Database**. If a number is taken, C-more Micro adds your message under another number and does not warn you. The panel then shows the wrong text. Use `pycmore` for the messages instead:
 
 1. `pycmore add-screens batch.mgp plant` adds the messages that the project lacks to `plant/messages.json`.
@@ -1340,6 +1342,14 @@ A C-more Micro differs in these points:
 - C-more Micro does not turn a picture. Turn it in its file.
 
 C-more Micro stores a picture with 3 bytes for each pixel, and once if several objects show it. A project can become too large for the panel. C-more Micro then shows the error GUI-164 when you send the project, and its help names no size. A picture of 480 x 272 pixels takes about 390 KB.
+
+### Labels with several lines on a C-more Micro
+
+On a C-more Micro, a label with a line break can take more room than its lines need. If you make the object higher, C-more can add empty lines to the label. The rest of the object can then get less room. With a label of two lines in 12 points, the number in a `numeric_entry` has 37 pixels if the object is 75 pixels high, and only 20 if it is 76.
+
+The label of a `gauge`, of a `brightness` and of a `text_display` with `states=` takes only its own lines. pycmore assumes the same for a `trend`, and nobody has measured that.
+
+The preview shows the room that C-more leaves, and pycmore tells you if that is too little. If the label can take the height that you add, the message names no height. At the standard size, a `bar` and a `selector` have too little room. A label with one line takes only that line. We measured this in the simulator of an EA3-T4CL, and not on a panel.
 
 ### Other objects on a C-more Micro
 

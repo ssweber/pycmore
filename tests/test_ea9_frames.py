@@ -346,7 +346,7 @@ def test_ea1_pgm_shows_a_number_under_two_lines_only_at_some_heights(
     assert [height for height in shown if errors(height)] == []
     for height in hidden:
         (problem,) = errors(height)
-        assert problem.endswith("Give its label one line.")
+        assert "Give its label one line." in problem
 
 
 @pytest.mark.parametrize(

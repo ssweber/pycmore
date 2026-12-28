@@ -63,6 +63,8 @@ _MICRO_DEPTHS = {
     Frame.THREE_D_3: 8,
 }
 _MICRO_GROOVE = 4
+MICRO_LABEL_REST = 4
+"""The *rest* of `micro_label_lines` for most types."""
 
 # The preview uses these for a color or a font that is None. The editor's defaults are not known.
 _TEXT = 0  # black
@@ -788,6 +790,8 @@ class Face:
 
     The preview then only checks that one line has room.
     """
+    label_rest: int | None = MICRO_LABEL_REST
+    """The *rest* of `micro_label_lines`, or None if a label of several lines takes only its own lines."""
 
     @property
     def back(self) -> int | None:
@@ -795,17 +799,25 @@ class Face:
         return self.empty if self.style.back_color is None else self.style.back_color
 
 
-def box_inside(rect: Rect, frame: int | None, label: Label | None, *, micro: bool = False) -> Box:
+def box_inside(
+    rect: Rect,
+    frame: int | None,
+    label: Label | None,
+    *,
+    micro: bool = False,
+    rest: int | None = MICRO_LABEL_REST,
+) -> Box:
     """Return what the label and the frame around it leave of *rect* for the control.
 
-    A control without a label has all of *rect*. Its frame is then its own edge.
+    A control without a label has all of *rect*. Its frame is then its own edge. *rest* is that of `Face`.
     """
     box = Box(rect.x, rect.y, rect.width, rect.height)
     if label is None:
         return box
     edge = side_of(frame)
     # Below the strip are a black line and a white line. C-more Micro has none in the frame None.
-    used = edge + _strip_in(frame, label, micro=micro) + (2 if edge or not micro else 0)
+    strip = _strip_in(frame, label, rect.height, micro=micro, rest=rest)
+    used = edge + strip + (2 if edge or not micro else 0)
     top, bottom = (edge, used) if label.position == LabelPosition.BOTTOM else (used, edge)
     return box.inset(edge, top, edge, bottom)
 
@@ -881,13 +893,43 @@ def narrow_depth(frame: int | None) -> int:
     return _depths(frame)[2]
 
 
+def several_lines(label: Label | None) -> bool:
+    """Return whether *label* has more than one line in the first language."""
+    return label is not None and len(text_lines(label.text, label.font).lines) > 1
+
+
+def in_languages(label: Label | None) -> list[Label]:
+    """Return *label* with only the text of each language, without repeats. Without a label, return no item."""
+    if label is None:
+        return []
+    texts = label.text if isinstance(label.text, tuple) else (label.text,)
+    return [replace(label, text=text) for text in dict.fromkeys(texts)]
+
+
+def micro_label_lines(label: Label, height: int, rest: int = MICRO_LABEL_REST) -> int:
+    """Return for how many lines of *label* EA1-PGM 4.51 takes room in an object of *height* pixels.
+
+    One line always gets its room. For several lines, EA1-PGM divides the height into lines of the label. It
+    leaves one of them and *rest* pixels for the rest of the object, and the label gets all others, also if it has
+    fewer lines. If the result is less than the label has, the operator does not see its last lines.
+
+    The rule comes from the simulator of an EA3-T4CL. Two lines get at most 10, and three at most 19. The most for
+    more lines is an assumption.
+    """
+    caption = text_lines(label.text, label.font)
+    count = len(caption.lines)
+    if count == 1:
+        return 1
+    return max(0, min(9 * count - 8, (height - rest) // caption.micro_height - 1))
+
+
 def micro_text_edges(
     frame: int | None, label: Label | None, *, groove: bool, height: int
 ) -> tuple[int, int]:
     """Return what *frame* and *label* take from the width and the height of an object in EA1-PGM 4.51.
 
-    The arguments are those of `text_edges`. A label of several lines takes more if the object has a
-    larger *height*. With the *height* 0, it takes only its own lines.
+    The arguments are those of `text_edges`. `micro_label_lines` says what a label takes at *height*. With the
+    *height* 0, it takes its own lines.
 
     EA1-PGM draws its default frame if *frame* is None.
     """
@@ -898,11 +940,8 @@ def micro_text_edges(
     if label is None:
         return sides, sides
     caption = text_lines(label.text, label.font)
-    line, count = caption.micro_height, len(caption.lines)
-    # In every frame, EA1-PGM gives a label of 2 to 5 lines as many lines as fit, until one line and 4 pixels
-    # are left. Two lines become at most 10, and three at most 19. For more lines, that is an assumption.
-    count = max(count, min(9 * count - 8, (height - 4) // line - 1))
-    return sides, sides + line * count
+    count = micro_label_lines(label, height) if height else len(caption.lines)
+    return sides, sides + caption.micro_height * count
 
 
 def micro_inside(rect: Rect, frame: int | None, label: Label | None) -> Box:
@@ -1167,8 +1206,17 @@ def label_growth(label: Label) -> int:
     return max(0, strip_height(label) - _STANDARD_STRIP)
 
 
-def _strip_in(frame: int | None, label: Label, *, micro: bool) -> int:
-    """Return the height of the strip of *label* in *frame*, without the lines below it."""
+def _strip_in(
+    frame: int | None, label: Label, height: int, *, micro: bool, rest: int | None
+) -> int:
+    """Return the height of the strip of *label* in *frame*, without the lines below it.
+
+    *height* is that of the object, and *rest* is that of `Face`.
+    """
+    if micro and rest is not None and several_lines(label):
+        line = text_lines(label.text, label.font).micro_height
+        # In a frame, the black and the white line are the last two pixels of the label.
+        return max(0, line * micro_label_lines(label, height, rest) - (2 if frame else 0))
     if frame or micro:
         return strip_height(label)
     # In the frame None, C-more 9.03 was observed to have 2 pixels more than the lines of the label need.
@@ -1177,6 +1225,7 @@ def _strip_in(frame: int | None, label: Label, *, micro: bool) -> int:
 
 
 def strip_height(label: Label) -> int:
+    """Return the height of the strip of *label* that has only the lines of the label."""
     caption = text_lines(label.text, label.font)
     return max(_STRIP, caption.line_height * len(caption.lines))
 
@@ -1228,6 +1277,7 @@ def draw_control(
     size, written = (rect.width, rect.height), hasattr(face.style, "text")
     kinds = {"groove": face.sunken, "circle": face.circle, "micro": micro, "narrow": face.narrow}
     room = text_room(size, frame, label, value=not written, **kinds)
+    rest = face.label_rest if micro and several_lines(label) else None
     if face.example:
         needed = Lines(("",), face.example).text_height(micro=micro)
         flaw = (
@@ -1249,10 +1299,10 @@ def draw_control(
     out, frame = canvas.out, drawn_frame(frame, micro=micro)
     box = Box(rect.x, rect.y, rect.width, rect.height)
     back = face.back
-    inside = box_inside(rect, frame, label, micro=micro)
+    inside = box_inside(rect, frame, label, micro=micro, rest=rest)
     label_box, text_box = None, inside
     if label is not None:
-        strip = _strip_in(frame, label, micro=micro)
+        strip = _strip_in(frame, label, rect.height, micro=micro, rest=rest)
         below = label.position == LabelPosition.BOTTOM
         label_back = LIGHT_GRAY if label.back_color is None else label.back_color
         margins = {FRAME_SIMPLE: 1, FRAME_3D: 8, FRAME_DOUBLE: 5}
@@ -1322,7 +1372,12 @@ def draw_control(
         color = _TEXT if label.text_color is None else label.text_color
         side = LabelAlignment.CENTER if label.alignment is None else label.alignment
         caption = text_lines(label.text, label.font)
+        whole = caption
+        if rest is not None:
+            count = micro_label_lines(label, rect.height, rest)
+            label_room = label_room[0], caption.micro_height * count
+            caption = replace(caption, lines=caption.lines[:count])
         # C-more does not break a line of a label. It leaves out the words that do not fit.
-        flaw = fit_text(canvas, caption, label_room, size, breaks=False, label=True)[1]
+        flaw = fit_text(canvas, whole, label_room, size, breaks=False, label=True)[1]
         add_text(canvas, caption, label_box, color, side, flaw, checked=True)
     return room

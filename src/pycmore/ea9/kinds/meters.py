@@ -281,6 +281,8 @@ class BarMeter(Scale):
         *END,
     )
     ROLES: ClassVar[tuple[str, ...]] = ("reading",)
+    # In the simulator, a bar left no pixels below its label besides one line of the label.
+    MICRO_REST: ClassVar[int | None] = 0
     DRAWN: ClassVar[frozenset[str]] = Scale.DRAWN | {
         *("object_style", "bar_color", "track_color", "start_angle", "sweep", "bar_width"),
         *(f"target.{name}" for name in ("enabled", "source", "value", "tag", "color")),
@@ -856,6 +858,7 @@ class AnalogMeter(Scale):
         *END,
     )
     ROLES: ClassVar[tuple[str, ...]] = ("reading",)
+    MICRO_REST: ClassVar[int | None] = None
     DRAWN: ClassVar[frozenset[str]] = Scale.DRAWN - _NOT_IN_A_GAUGE | {
         *("object_style", "movement", "needle_style", "needle_color", "normal_color"),
         *("start_angle", "sweep"),

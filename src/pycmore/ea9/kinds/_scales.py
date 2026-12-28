@@ -965,7 +965,7 @@ class Scale(Pointed):
     def _numbers_reach_outside(self) -> bool:
         """Return True if the first or the last number does not fit the width of the object."""
         obj = self.completed(self._known_type())
-        track = obj.straight(obj._inside(Canvas(micro=self.micro), self.rect))
+        track = obj.straight(obj._inside(Canvas(micro=self.micro), self.rect, self.MICRO_REST))
         if track is None or not track.lying:
             return False
         return any(
@@ -1010,8 +1010,11 @@ class Scale(Pointed):
         lines = Lines((text,), display.font or DEFAULT_FONT)
         return Widest(text, lines.width(text)[0], self._digits_size(text), lines.size)
 
-    def _rooms(self, width: int, height: int, data_type: str | None) -> list[Room]:
-        inside = self._inside(Canvas(micro=self.micro), Rect(0, 0, width, height))
+    def _rooms(
+        self, width: int, height: int, data_type: str | None, rest: int | None = None
+    ) -> list[Room]:
+        """Return what is left for each part. *rest* is `Face.label_rest`."""
+        inside = self._inside(Canvas(micro=self.micro), Rect(0, 0, width, height), rest)
         self = replace(self, extra=())
         if data_type is not None:
             obj = self.completed(data_type)
@@ -1032,6 +1035,18 @@ class Scale(Pointed):
         why = "" if problem else f"Its tag {tag.tag_name!r} is of the type {tag.data_type}. "
         problem = self.in_tag(tag)[0].room_problem(rect, tag.data_type, project.panel)
         return why + problem if problem else None
+
+    def size_warning(self, rect: Rect, *, touch: int) -> str | None:
+        """Return that a label that grows leaves too little height, or None.
+
+        `size_problem` counts only the lines that the label has. EA1-PGM draws a thin scale, so this is no error.
+        """
+        if not self.label_grows():
+            return None
+        for room in self._rooms(rect.width, rect.height, None, self.MICRO_REST):
+            if not room.fits(1):
+                return f"C-more gives its label more height than its lines need. {room.problem()}"
+        return None
 
     def room_problem(
         self, rect: Rect, data_type: str | None, panel: PanelSize = PANEL_7IN
@@ -1154,11 +1169,15 @@ class Scale(Pointed):
             number = f"{low + at * (high - low):.{places}f}" if n % minor == 0 else None
             yield at, number
 
-    def _inside(self, canvas: Canvas, rect: Rect) -> Box:
-        """Draw the label, the frame and the background. Return the box for the scale."""
+    def _inside(self, canvas: Canvas, rect: Rect, rest: int | None = None) -> Box:
+        """Draw the label, the frame and the background. Return the box for the scale.
+
+        *rest* is `Face.label_rest`.
+        """
         back = LIGHT_GRAY if self.back_color is None else self.back_color
         style = ValueStyle(back_color=None if back == NO_FILL else back)
-        face = Face(Lines((), DEFAULT_FONT), style, empty=None, sunken=self.SUNKEN)
+        nothing = Lines((), DEFAULT_FONT)
+        face = Face(nothing, style, empty=None, sunken=self.SUNKEN, label_rest=rest)
         box = draw_control(canvas, rect, self.shown_frame(), self.shown_label(), face)
         if self.micro:
             # Around a bar with a label, C-more Micro draws a line. A gauge has its frame.
@@ -1169,7 +1188,7 @@ class Scale(Pointed):
     def draw(self, canvas: Canvas, state: str) -> None:
         self = self.on_panel(canvas.micro)
         obj = replace(self, extra=()).completed(self._known_type())
-        obj.draw_inside(canvas, self._inside(canvas, self.rect))
+        obj.draw_inside(canvas, self._inside(canvas, self.rect, self.MICRO_REST))
 
     def draw_inside(self, canvas: Canvas, box: Box) -> None:
         """Draw the scale of a completed object in *box*."""

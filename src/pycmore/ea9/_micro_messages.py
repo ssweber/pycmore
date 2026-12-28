@@ -13,16 +13,19 @@ import tempfile
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from textwrap import wrap
 from typing import Any
 
 from .._common import LANGUAGE_COUNT, unique_records
 from ..live._editors import MICRO_LIMITS
 from ..live._jet import JetDatabase, JetError
 from ..live._project import _QUERIES, _STRINGS, _p, insert
+from ._draw import micro_text_edges
 from ._fonts import Font, _cell_size, cell
+from ._object import StyledObject
 from ._schema import COLOR
 from ._source import _DATABASE_HEAD
-from ._values import shown
+from ._values import shown, some_of
 
 # The fonts by the number in the column TextSize.
 MESSAGE_FONTS = tuple(
@@ -126,6 +129,44 @@ def message_problems(messages: Iterable[MicroMessage]) -> Iterator[str]:
             yield (
                 f"{where}: repeat is {message.repeat} without beep. Pass beep=True too, or leave repeat out."
             )
+
+
+def hidden_messages(obj: StyledObject, messages: Iterable[MicroMessage], most: int) -> str | None:
+    """Return a warning if *obj*, a `text_lookup`, does not show each of *messages* whole, or None.
+
+    In the simulator of an EA3-T4CL, a KOYO font showed only whole characters. If the room of the text was one
+    pixel too low or too narrow for a character, the object was empty. A long text went on in the next line, and
+    a line that had no room was not there.
+
+    The warning names a height that is enough, up to *most* pixels. `StyledObject.about_room` can remove it.
+    """
+    width, height = obj.rect.width, obj.rect.height
+    # The label can have more lines in another language, and then it takes more.
+    labels, frame = (each.shown_label() for each in obj.for_each_label()), obj.shown_frame()
+    used = max(micro_text_edges(frame, label, groove=True, height=height) for label in labels)
+    across, down = max(0, width - used[0]), max(0, height - used[1])
+    empty, cut, fonts, needed = [], [], {}, 0
+    for each in messages:
+        wide, high = cell(each.font.name) or (1, 1)
+        # C-more goes to the next line at a space, and breaks only a word that is longer than a line.
+        lines = len(wrap(each.text, max(1, across // wide), break_on_hyphens=False))
+        if not lines or (across >= wide and lines * high <= down):
+            continue
+        (cut if across >= wide and high <= down else empty).append(str(each.number))
+        fonts[f"{each.font.name} has {wide} x {high}"] = None
+        needed = max(needed, used[1] + lines * high if across >= wide else most + 1)
+    if not fonts:
+        return None
+    said = " and ".join(
+        f"{what} for the value{'s' * (len(found) > 1)} {some_of(found)} of its tag"
+        for what, found in (("nothing", empty), ("only a part of the message", cut))
+        if found
+    )
+    helps = "" if needed > most else f" Make it {needed} pixels high."
+    return obj.about_room(
+        f"{obj.described()} is {width} x {height} pixels, and C-more shows {said}. It leaves {across} x {down} "
+        f"pixels for the text, and a character of {some_of([*fonts])}.{helps}"
+    )
 
 
 def _whole(value: object, low: int, high: int) -> bool:

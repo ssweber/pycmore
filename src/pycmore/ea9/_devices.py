@@ -32,7 +32,15 @@ from ..live._project import (
     tag_from_row,
     tag_problems,
 )
-from ..live._workspace import BASE_FILE, TAGS_FILE, WorkspaceError, edited_files, read_base
+from ..live._workspace import (
+    BASE_FILE,
+    MESSAGES_FILE,
+    TAGS_FILE,
+    WorkspaceError,
+    edited_files,
+    read_base,
+    read_file,
+)
 from ..tags import (
     CLICK_KINDS,
     DO_MORE_PROTOCOL,
@@ -56,6 +64,7 @@ from ..tags import (
     same_row,
     usual_values,
 )
+from ._micro_messages import MESSAGE_FONTS, MicroMessage
 
 FIRST_NUMBER = 2  # The `DeviceID` of the PLC in a new project. The internal device has 1.
 _MOST_PLCS = 64
@@ -129,6 +138,8 @@ class ProjectDevices:
     edited: frozenset[str] = frozenset()
     #: What the user should know about the project if it is that of ``workspace=``.
     notes: tuple[str, ...] = ()
+    #: The messages by number, if it is the project of ``workspace=`` and for C-more Micro.
+    messages: Mapping[int, MicroMessage] = field(default_factory=dict)
 
     @property
     def key(self) -> object:
@@ -302,6 +313,21 @@ def workspace_devices(folder: str | Path) -> ProjectDevices:
         if (new := there.get(name))
         and (new.data_count, new.retentive) != (tag.data_count, tag.retentive)
     )
+    messages: dict[int, MicroMessage] = {}
+    if base.editor == MICRO:
+        try:
+            messages = {
+                each.number: MicroMessage(
+                    each.number, each.texts[0], font=MESSAGE_FONTS[each.text_size]
+                )
+                for each in read_file(folder, "messages", MICRO)
+                if each.text_size in range(len(MESSAGE_FONTS))
+            }
+        except (OSError, TypeError, ValueError) as err:
+            notes.append(
+                f"pycmore does not check whether a text_lookup shows its messages whole, because it could not read "
+                f"{folder / MESSAGES_FILE}. {err}"
+            )
     return ProjectDevices(
         f"The project of {folder}",
         base.editor == MICRO,
@@ -309,6 +335,7 @@ def workspace_devices(folder: str | Path) -> ProjectDevices:
         tags,
         edited=edited,
         notes=tuple(notes),
+        messages=messages,
     )
 
 

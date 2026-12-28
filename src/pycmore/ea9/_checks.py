@@ -24,8 +24,8 @@ from ..tags import (
     two_projects,
 )
 from ._arguments import written
-from ._layout import Flaw, Warned, one_line, warning
-from ._object import COMPARE, Caption, StyledObject, get_field
+from ._layout import Warned, one_line, warning
+from ._object import COMPARE, Caption, Flaw, StyledObject, get_field
 from ._schema import WHOLE_NUMBERS, Condition, Press
 from ._values import shown, word_list
 

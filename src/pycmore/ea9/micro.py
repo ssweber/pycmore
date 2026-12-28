@@ -87,6 +87,7 @@ from ._micro_messages import (
     MicroMessage,
     add_messages,
     all_messages,
+    hidden_messages,
     message_problems,
     read_messages,
 )
@@ -99,6 +100,7 @@ from ._schema import FontRef, Names, PictureRef, TagRef, single
 from ._source import tag_database
 from ._values import character_problem, shown, some_of
 from .kinds import CLASSES
+from .kinds.messages import LookupText
 from .kinds.recipe_table_buttons import CallRecipe, RecipeSheet
 from .objects import RawObject, Screen, ScreenObject
 from .project import (
@@ -887,8 +889,9 @@ def write_micro(
 
     *messages* has the messages that a `text_lookup` shows, by number, such as ``{1: "Idle", 2: "Running"}``.
     `MicroMessage` also sets the font and the color of a message. For a number without a message, the
-    simulator of an EA3-T4CL showed an empty object. `write_micro` refuses a message that a C-more Micro would
-    not show in full.
+    simulator of an EA3-T4CL showed an empty object. `write_micro` refuses a message with too many characters
+    for a C-more Micro. You get a warning if a `text_lookup` is too low or too narrow for a message. The object
+    would be empty or show only the first lines. This also counts for the messages of *workspace*.
 
     If you import the project into another one, do not tick Message Database. If that project has a message with
     the same number, EA1-PGM 4.51 gives yours the number after the highest one, and says nothing. The operator
@@ -960,6 +963,10 @@ def write_micro(
     target = None if workspace is None else target_project(workspace, path, micro=True)
     pages, found, source = panel_contents(screens, tags, micro=True, alarms=alarms, target=target)
     written_messages = all_messages(messages).values()
+    known = {
+        **(target.messages if target else {}),
+        **{each.number: each for each in written_messages},
+    }
     whole = tuple(pages.values())
     uses = _count_uses(whole)
     uses.update(alarm_tags(alarms))
@@ -977,7 +984,12 @@ def write_micro(
         whole,
         records,
         lambda each, fitted: _check(each, plan, system, written_messages, alarms, fitted=fitted),
-        [*left_out, *plan.notes, *cut_texts(alarms, whole[0].panel)],
+        [
+            *left_out,
+            *plan.notes,
+            *cut_texts(alarms, whole[0].panel),
+            *_message_warnings(whole, [*known.values()]),
+        ],
         micro=True,
         alarms=((call, *each) for call, each in comparisons(alarms, records)),
         more=screen_warnings(whole, micro=True),
@@ -1008,6 +1020,17 @@ def write_micro(
     sections[_ALARMS] = with_alarms(attributes, alarms, written, numbers)
     project = replace(project, sections=tuple(sections))
     _replace_file(path, format_container(project, MICRO))
+
+
+def _message_warnings(screens: Iterable[Screen], messages: Sequence[MicroMessage]) -> Iterator[str]:
+    """Yield a warning for each `text_lookup` that does not show each of *messages* whole."""
+    # `write_micro` refuses its own messages that are not valid. The project of the workspace can have some.
+    messages = [each for each in messages if not any(message_problems([each]))]
+    for screen in screens:
+        for obj in screen.objects:
+            if isinstance(obj, LookupText) and screen.panel is not None:
+                if text := hidden_messages(replace(obj, micro=True), messages, screen.panel.height):
+                    yield f"Screen {screen.number} {screen.title!r}, {text}"
 
 
 @cache

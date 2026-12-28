@@ -10,6 +10,7 @@ from __future__ import annotations
 import itertools
 import math
 import operator
+import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence, Set
 from dataclasses import KW_ONLY, dataclass, field, fields, replace
@@ -19,6 +20,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self, TypeVar, get_
 
 from ..tags import Tag
 from ._draw import (
+    MICRO_LABEL_REST,
     Box,
     Canvas,
     Face,
@@ -29,8 +31,10 @@ from ._draw import (
     draw_control,
     edges_of,
     frame_depth,
+    in_languages,
     label_growth,
     narrow_depth,
+    several_lines,
     text_lines,
     text_room,
 )
@@ -165,6 +169,25 @@ TEXT_GROUPS = (Caption, ValueStyle, Label)
 """The groups that hold a text, its colors and its font."""
 
 
+class Flaw(str):
+    """The text of a warning about one object that other objects of the screen can have too.
+
+    If several have it, one warning names them. It says *what* is wrong with them, such as "objects are lower than 60
+    pixels", and gives the *advice* for all. *detail* is what differs from object to object, such as "62 x 54".
+    *note* is the `StyledObject.label_note` in the text. The shared warning has it if one of the objects has it.
+    """
+
+    what: str
+    detail: str
+    advice: str
+    note: str
+
+    def __new__(cls, text: str, *, what: str, detail: str, advice: str, note: str = "") -> Self:
+        made = super().__new__(cls, text)
+        made.what, made.detail, made.advice, made.note = what, detail, advice, note
+        return made
+
+
 @dataclass(frozen=True)
 class Whole:
     """The object that a caller placed, for each of the objects that `StyledObject.parts` returns for it."""
@@ -249,6 +272,29 @@ _WIDE = 1000
 _TRIED = 100
 """How many heights `StyledObject.text_height` tries on a C-more Micro."""
 
+_CHOICE = re.compile(r"(, (?:or |and )?)(?!and |in |make room)")
+"""What is between two choices of an advice, such as "Make it 90 pixels high, or use a shorter text."."""
+_HEIGHT = re.compile(r"(or )?(make|pass) .*(\d x \d+ pixels|\d pixels high)", re.IGNORECASE)
+"""A choice that names a height. Start such advice of a type with "make" or "pass"."""
+_PIXELS = re.compile(r"\d pixel")
+
+
+def _without_height(text: str) -> str:
+    """Return the message *text* without each choice of its advice that names a height."""
+    kept = []
+    for sentence in re.split(r"(?<=[.]) ", text):
+        first, *others = _CHOICE.split(sentence)
+        choices = [("", first), *zip(others[::2], others[1::2], strict=True)]
+        left = [each for each in choices if not _HEIGHT.match(each[1])]
+        if not left:
+            continue
+        if len(left) < len(choices):
+            rest = "".join(map("".join, left))[len(left[0][0]) :]
+            end = "." * sentence.endswith(".")
+            sentence = rest[:1].upper() + rest[1:].removesuffix(".") + end
+        kept.append(sentence)
+    return " ".join(kept)
+
 
 def _wrapped_height(texts: Collection[Lines], width: int, *, micro: bool) -> int:
     """Return the height that each of *texts* needs in *width* pixels, as C-more breaks the lines.
@@ -282,6 +328,8 @@ class StyledObject:
     In the simulator it did for a PushButton, an IndicatorButton, an IncDecValue and both entries, and not for a
     RadioButton. Nobody has tried the other types.
     """
+    MICRO_REST: ClassVar[int | None] = MICRO_LABEL_REST
+    """The `Face.label_rest` of the type."""
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {}
     """The editor's names of settings with no field, by property ID, that `SETTING_NAMES` lacks."""
     MICRO_ONLY: ClassVar[Mapping[int, str]] = {}
@@ -540,7 +588,7 @@ class StyledObject:
             return []
         call, known = self.from_call
         said = () if project is known else [*call.number_warnings(known)]
-        return [each for each in self.number_warnings(project) if each not in said]
+        return [self.about_room(each) for each in self.number_warnings(project) if each not in said]
 
     def with_placed_warnings(self) -> tuple[Self, list[str]]:
         """Return the object, and the `number_warnings` that depend on its rectangle.
@@ -552,13 +600,13 @@ class StyledObject:
             return self, []
         call, known = self.from_call
         said = [*call.number_warnings(known)]
-        found = [each for each in self.number_warnings(known) if each not in said]
+        found = [self.about_room(each) for each in self.number_warnings(known) if each not in said]
         return replace(self, from_call=(replace(self, from_call=None), known)), found
 
     def all_problems(self, project: ProjectContents) -> list[str]:
         """Return the problems of the numbers, or those of the object in the file if there are none."""
         obj, problems, _ = self.in_file(project)
-        return problems or [*obj.problems(project)]
+        return [*map(self.about_room, problems or obj.problems(project))]
 
     def used_tags(self) -> Iterator[tuple[str, str, TagTypes]]:
         """Yield the path and the name of each tag, and the types of tag that the field accepts."""
@@ -830,7 +878,10 @@ class StyledObject:
 
         That is *rect* without the label and the frame around it.
         """
-        return box_inside(rect, self.shown_frame(), self.shown_label())
+        # A press on the label can work too. Then the empty lines that EA1-PGM adds to the label are no loss.
+        rest = None if self.MICRO_LABEL_PRESSED else self.MICRO_REST
+        frame, label = self.shown_frame(), self.shown_label()
+        return box_inside(rect, frame, label, micro=self.micro, rest=rest)
 
     def area_to_press(self, *, micro: bool = False) -> tuple[int, int, int, int] | None:
         """Return the edges of what an operator can press, as `Rect.edges`, or None if a press does nothing."""
@@ -854,6 +905,63 @@ class StyledObject:
             return height
         return height + label_growth(label)
 
+    def label_grows(self) -> bool:
+        """Return whether the label takes more lines in a higher object, as `micro_label_lines` says.
+
+        A label that has several lines in only one language counts too.
+        """
+        if not self.micro or self.MICRO_REST is None:
+            return False
+        return any(map(several_lines, in_languages(self.shown_label())))
+
+    def for_each_label(self) -> tuple[Self, ...]:
+        """Return a copy with the label of each language if the label grows, or only the object itself.
+
+        A label can have more lines in one language than in another, and it then takes more room.
+        """
+        if not self.label_grows():
+            return (self,)
+        texts = (label.text for label in in_languages(self.shown_label()))
+        return tuple(with_fields(self, {"label.text": text}) for text in texts)
+
+    def label_note(self) -> str:
+        """Return what to add to a message about too little room, or "" if the label does not grow."""
+        return " Each line of its label takes room from the object." if self.label_grows() else ""
+
+    def without_height(self, text: str) -> str:
+        """Return the message *text* without the advice that names a height, if the label can take what you add.
+
+        Each message of a type about its size goes through this. So a type can give its advice as for a label of
+        one line.
+        """
+        return _without_height(text) if self.label_grows() else text
+
+    def about_room(self, text: str) -> str:
+        """Return the message *text* `without_height`, and with the `label_note` if it is about the size.
+
+        A `Flaw` stays a `Flaw`, so that objects in different lines of code can share its message.
+        """
+        note = self.label_note() if _PIXELS.search(text) else ""
+        said = self.without_height(text) + note
+        if not isinstance(text, Flaw):
+            return said
+        advice = self.without_height(text.advice)
+        return Flaw(said, what=text.what, detail=text.detail, advice=advice, note=note)
+
+    def _height_under_lines(self, label: Label, height: int) -> int:
+        """Return *height*, or a larger one with room for each line of *label* and for the drawing below it.
+
+        `micro_label_lines` has the rule. If the drawing never has enough room, return the height that leaves the
+        most.
+        """
+        caption, rest = text_lines(label.text, label.font), self.MICRO_REST or 0
+        line = caption.micro_height
+        least = max(height, line * (len(caption.lines) + 1) + rest)
+        # One pixel more than this, and the label takes one line more.
+        most = least + line - 1 - (least - rest) % line
+        tried = (Rect(0, 0, _WIDE, high) for high in range(least, least + line))
+        return next((r.height for r in tried if not self.size_warning(r, touch=0)), most)
+
     def text_height(self, height: int, width: int | None, project: ProjectContents) -> int:
         """Return *height*, or a larger one that shows each line of the text and of the label.
 
@@ -862,6 +970,8 @@ class StyledObject:
         """
         placed = replace(self, rect=Rect(0, 0, width or _WIDE, height))
         frame, label, found = self.shown_frame(), self.shown_label(), height
+        if label and self.label_grows():
+            found = self._height_under_lines(label, height)
         for state in self.states():
             face = placed.face(state)
             if face is None:
@@ -1142,7 +1252,7 @@ class StyledObject:
                 for flaw in flaws:
                     # A label or a text that several looks have is there only once.
                     found.setdefault(flaw, start[:1].upper() + start[1:])
-        return [(start, flaw) for flaw, start in found.items()]
+        return [(start, self.without_height(flaw)) for flaw, start in found.items()]
 
     def way_to_fit(self, *, micro: bool) -> str | None:
         """Return the advice for every text that does not fit, as `Canvas.way`, or None.

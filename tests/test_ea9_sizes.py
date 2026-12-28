@@ -541,7 +541,12 @@ def test_the_standard_size_has_room_for_each_line_of_a_text(
             if size.micro and name == "numeric_display" and frame == "double" and "\n" in words:
                 # EA1-PGM gives a label of several lines a part of each pixel of height that you add.
                 (error,), _ = said(fill, size, theme=theme, tags=TAGS)
-                assert error.endswith("Give its label one line.")
+                assert "Give its label one line." in error
+            elif size.micro and name == "selector off" and "\n" in words:
+                # The label takes the height that a finger needs, and a press on it does nothing.
+                errors, (warning,) = said(fill, size, theme=theme, tags=TAGS)
+                assert not errors
+                assert "That is too low." in warning
             elif name == "trend" and size == PORTRAIT and frame == "raised":
                 # The panel is 2 pixels too narrow for the last button of a trend with this frame.
                 errors, (warning,) = said(fill, size, theme=theme, tags=TAGS)

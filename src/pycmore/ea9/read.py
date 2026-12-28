@@ -19,6 +19,7 @@ from ..messages import Message
 from ._container import EA9, MICRO, parse_container, version_text
 from ._devices import ProjectDevices
 from ._images import read_images
+from ._micro_messages import read_messages
 from ._palette import PALETTE
 from ._panels import CM5_PANELS, EA9_MODELS, EA9_PANELS, PanelSize
 from ._program import PROGRAMS
@@ -186,7 +187,9 @@ def read_project(path: str | Path) -> ScreenProject:
 
 
 def read_target(path: Path) -> ProjectDevices:
-    """Return the devices and the tags of the project at *path*, for ``workspace=`` of a writer.
+    """Return the devices, the tags and the messages of the project at *path*, for ``workspace=`` of a writer.
+
+    A project of the EA9 editor has no messages in the result.
 
     Raises:
         ValueError: The file is not a project that pycmore can read.
@@ -195,11 +198,16 @@ def read_target(path: Path) -> ProjectDevices:
     micro = _is_micro(path)
     with named_errors(path):
         container = parse_container(path.read_bytes(), PROGRAMS[micro].form)
-        devices, rows, *_ = read_tables(container.sections[_DATABASE], PROGRAMS[micro])
+        devices, rows, texts, _ = read_tables(container.sections[_DATABASE], PROGRAMS[micro])
     project, _ = read_devices_of(path, devices, micro=micro)
     tags, _, _ = read_tags(rows, project)
+    messages, losses = read_messages(texts.dicts()) if micro else ({}, [])
+    # `read_messages` gives these another font, so nobody knows whether they show whole.
+    unknown = {number for number, column, *_ in losses if column == "TextSize"}
     return replace(
-        project, tags={name: (t, t._origin.cells) for name, t in tags.items() if t._origin}
+        project,
+        tags={name: (t, t._origin.cells) for name, t in tags.items() if t._origin},
+        messages={n: each for n, each in messages.items() if str(n) not in unknown},
     )
 
 

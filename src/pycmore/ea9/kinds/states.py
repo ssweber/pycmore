@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from ...tags import TagDataType
 from .._calls import NAME_LENGTH
-from .._draw import Face, FontFlaw, micro_text_edges, text_lines
+from .._draw import Face, FontFlaw, in_languages, micro_text_edges, several_lines, text_lines
 from .._fonts import Font
 from .._object import Caption, Label, ProjectContents, StyledObject, Visibility, Whole
 from .._rect import Rect
@@ -168,6 +168,8 @@ class MultiStateIndicator(StyledObject):
         "back_blinks": False,
     }
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"MULTI STATE TEXT"})
+    # On a C-more Micro, `parts` has a text of its own for the label, and that takes only its own lines.
+    MICRO_REST: ClassVar[int | None] = None
 
     _: KW_ONLY
     tag: str | None = None
@@ -266,11 +268,12 @@ class MultiStateIndicator(StyledObject):
         if not self.micro:
             return super().text_height(height, width, project)
         label = self.shown_label()
-        strip = label_height(label, micro=True) + self._label_edges() if label else 0
+        strip = self._strip(label)
+        # *height* has room for a label of one line, and the lines after that one add their height.
+        one_line = label and replace(label, text="")
+        least = max(1, height - self._strip(one_line))
         texts = (self._text(n, self.rect) for n in range(len(self.texts or ())))
-        return (
-            max((t.text_height(height - strip, width, project) for t in texts), default=0) + strip
-        )
+        return max((t.text_height(least, width, project) for t in texts), default=0) + strip
 
     def parts(self) -> tuple[StyledObject, ...]:
         """Return the object, or for a C-more Micro a text for each number.
@@ -281,17 +284,10 @@ class MultiStateIndicator(StyledObject):
         """
         if not self.micro:
             return (self,)
-        found, label = [], self.shown_label()
-        rect, strip = without_label(self.rect, label, micro=True, edges=self._label_edges())
-        if label is not None and strip is not None:
-            # A CM5 draws its frame around the label too.
-            found.append(replace(label_text(self, label, strip), frame=self.frame))
-        for order, n in enumerate(self._seen_numbers()):
-            # Without a value of the tag, the preview shows the first text, as for a CM5.
-            found.append(replace(self._text(n, rect), in_stack=self.in_stack or order > 0))
+        found = self._texts()
         kept = {"above": self.above, "description": self.description, "is_label": False}
         found[0] = replace(found[0], name=self.name, **kept)
-        way = _way_to_fit(found, self.rect)
+        way = self._way_to_fit(found)
         flaws = [
             flaw if isinstance(flaw, FontFlaw) else f"{start}{flaw}".removesuffix(f" {way}.")
             for part in found[1:]
@@ -300,10 +296,53 @@ class MultiStateIndicator(StyledObject):
         whole = Whole(self.rect, way, tuple(dict.fromkeys(flaws)), self)
         return tuple(replace(part, whole=whole) for part in found)
 
-    def _label_edges(self) -> int:
-        """Return the height that the frame of the label needs besides `LABEL_SPACE`."""
+    def _texts(self) -> list[StaticText]:
+        """Return the text of the label, if there is one, and then the texts of the numbers that can show."""
+        found, label = [], self.shown_label()
+        more = self._strip(label) - label_height(label, micro=True)
+        rect, strip = without_label(self.rect, label, micro=True, edges=more)
+        if label is not None and strip is not None:
+            # A CM5 draws its frame around the label too.
+            found.append(replace(label_text(self, label, strip), frame=self.frame))
+        for order, n in enumerate(self._seen_numbers()):
+            # Without a value of the tag, the preview shows the first text, as for a CM5.
+            found.append(replace(self._text(n, rect), in_stack=self.in_stack or order > 0))
+        return found
+
+    def _way_to_fit(self, parts: Sequence[StaticText]) -> str | None:
+        """Return the change of the object after which each of its *parts* fits, or None if they fit."""
+
+        def is_cut(part: StaticText) -> bool:
+            flaws = part.text_flaws(micro=True)
+            return any(not isinstance(flaw, FontFlaw) for _, flaw in flaws)
+
+        def larger(obj: StyledObject, wider: int, higher: int) -> Any:
+            rect = obj.rect
+            size = replace(rect, width=rect.width + wider, height=rect.height + higher)
+            return replace(obj, rect=size)
+
+        def fits(wider: int, higher: int) -> bool:
+            if several:
+                # A low object cuts off the label too. Then the label takes the first pixels that you add.
+                return not any(map(is_cut, larger(self, wider, higher)._texts()))
+            return not any(is_cut(larger(part, wider, higher)) for part in cut)
+
+        if not (cut := [part for part in parts if is_cut(part)]):
+            return None
+        several = any(map(several_lines, in_languages(self.shown_label())))
+        rect, sizes = self.rect, range(1, _MOST_PIXELS + 1)
+        for side, wider, higher in ((rect.height, 0, 1), (rect.width, 1, 0)):
+            more = bisect_left(sizes, True, key=lambda n: fits(n * wider, n * higher))
+            if more < len(sizes):
+                what = "high" if higher else "wide"
+                return f"Make it at least {side + sizes[more]} pixels {what}, or use a shorter text or a smaller font"
+        return "Use a shorter text or a smaller font"
+
+    def _strip(self, label: Label | None) -> int:
+        """Return the height that a text for *label* and its frame needs in each language, or 0 without a label."""
+        highest = max((label_height(each, micro=True) for each in in_languages(label)), default=0)
         _, edges = micro_text_edges(self.shown_frame(), None, groove=True, height=0)
-        return max(0, edges - LABEL_SPACE)
+        return highest and highest + max(0, edges - LABEL_SPACE)
 
     def _text(self, n: int, rect: Rect) -> StaticText:
         """Return the text at the position *n* as an object in *rect*."""
@@ -378,31 +417,6 @@ class MultiStateIndicator(StyledObject):
         return (
             f"It has a text for each of these numbers: {', '.join(map(str, numbers[:10]))}{more}."
         )
-
-
-def _way_to_fit(parts: Sequence[StyledObject], rect: Rect) -> str | None:
-    """Return the change of a display at *rect* after which each of its *parts* fits, or None if they fit."""
-
-    def flawed(parts: Sequence[StyledObject], wider: int, higher: int) -> list[StyledObject]:
-        found = []
-        for part in parts:
-            size = replace(
-                part.rect, width=part.rect.width + wider, height=part.rect.height + higher
-            )
-            flaws = replace(part, rect=size).text_flaws(micro=True)
-            if any(not isinstance(flaw, FontFlaw) for _, flaw in flaws):
-                found.append(part)
-        return found
-
-    if not (cut := flawed(parts, 0, 0)):
-        return None
-    sizes = range(1, _MOST_PIXELS + 1)
-    for side, wider, higher in ((rect.height, 0, 1), (rect.width, 1, 0)):
-        more = bisect_left(sizes, True, key=lambda n: not flawed(cut, n * wider, n * higher))
-        if more < len(sizes):
-            what = "high" if higher else "wide"
-            return f"Make it at least {side + sizes[more]} pixels {what}, or use a shorter text or a smaller font"
-    return "Use a shorter text or a smaller font"
 
 
 def _uneven(name: str, found: int, count: int) -> str:

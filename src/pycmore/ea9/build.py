@@ -826,7 +826,8 @@ def _screen(
                     what = "has characters that its font does not have."
                 elif node.kind == "group":
                     what = "has too little room for its label."
-                warned.append(_layout.warning(node, " ".join([what, *map("".join, flaws)])))
+                text = " ".join([what, *map("".join, flaws)])
+                warned.append(_layout.warning(node, obj.about_room(text)))
         return _Built(placed, added, taken)
 
     def finish(
