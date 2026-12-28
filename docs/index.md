@@ -38,7 +38,7 @@ pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clickn
 
 ## API stability
 
-In 0.1, only the names in `pycmore.__all__` are stable. If a release renames or removes one, the [changelog](https://github.com/ssweber/pycmore/blob/main/CHANGELOG.md) lists it under Breaking changes. `pycmore.screens` can still change in any release.
+Only the names in `pycmore.__all__` are stable. If a release renames or removes one, the [changelog](https://github.com/ssweber/pycmore/blob/main/CHANGELOG.md) lists it under Breaking changes. `pycmore.screens` can still change in any release.
 
 The keys of the `--json` output, the error codes and the files of the workspace may still change in any release.
 

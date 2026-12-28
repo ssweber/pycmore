@@ -4,7 +4,7 @@
 
 ## Unreleased
 
-Write the screens of a CM5, an EA9 panel or a C-more Micro in Python, look at them in your browser, and import them into your project. pycmore can also turn the screens of an old EA9 or C-more Micro project into such a script. The commands that read and change an open project now work in the EA9 editor and in C-more Micro too. If you use pycmore in your own Python code, read Breaking changes before you upgrade. If you want to write a screen, start with [Your first screen](https://pyrung.com/pycmore/getting-started/first-screen/).
+Write the screens of a CM5, an EA9 panel or a C-more Micro in Python, look at them in your browser, and import them into your project. pycmore can also turn the screens of an old EA9 or C-more Micro project into such a script. `pycmore pull`, `diff`, `push` and `undo` now also work on a project that is open in the EA9 editor or in C-more Micro. In C-more Micro, they leave out the alarms. Read Breaking changes before you upgrade, also if you use only the commands. If you want to write a screen, start with [Your first screen](https://pyrung.com/pycmore/getting-started/first-screen/).
 
 ### Breaking changes
 
@@ -23,32 +23,34 @@ Write the screens of a CM5, an EA9 panel or a C-more Micro in Python, look at th
 - `write_messages_xls` and `format_messages_xls` now raise `ValueError` for a `text_size` outside 1 to 500 and a `sound_repeat` outside 0 to 10. `pycmore push` refuses them too. 0.1.0 accepted them, and C-more refuses such a message at the import. Change the value, or pass `check_limits=False` to the functions.
 - `pycmore status`, `list`, `get` and the first `pull` into a folder now also see C-more EA9 and C-more Micro. If one of them is open beside C-more 9.03, these commands list both and stop. 0.1.0 used C-more 9.03. Pick one with `--pid` or `--hwnd`.
 - `pycmore pull` now refuses if the folder is from a project with another name. 0.1.0 replaced its files if you had no unpushed edits. Pull into another folder. If you gave the project a new name with Save Project As, pass `--force` once.
+- `pycmore add-nicknames` now also counts a CLICK on the serial port. If your project has a CLICK on Ethernet and one on the serial port, pass `--device NAME`. Without it, the command uses the one whose tags are in the workspace, and stops if the workspace has tags of both or of neither. 0.1.0 always used the one on Ethernet.
+- `read_tags_csv` now raises `ValueError` for a line break in a cell, and for a row in which only one of DeviceName and ProtocolID is that of an internal tag. 0.1.0 read such a file. Export it from C-more again.
 
 ### Added
 
 - `pycmore.screens` builds the screens of a panel in Python: every CM5 panel, the EA9 panels, the EA3-T4CL and the EA3-T6CL, in landscape or in portrait. It saves a picture of each screen, which can show values that you give your tags. The module can still change in any release. [Guide](https://pyrung.com/pycmore/guides/screens/)
-  - `write_ea9` writes an `.eap9` file. The EA9 editor 6.80 [imports it](https://pyrung.com/pycmore/guides/screens-import/#import-into-an-ea9-project), and `pycmore convert-screens` makes the `.cmpv` file that you import into C-more 9.03. `write_micro` writes an `.mgp` file for C-more Micro 4.51, also with messages and alarms.
-  - If you pass your project as `workspace=`, the file has the PLCs of that project, so an import adds no second PLC and no second tag. If 0.1.0 wrote the folder, pull again first.
+  - `write_ea9` writes an `.eap9` file, which the EA9 editor 6.80 [imports](https://pyrung.com/pycmore/guides/screens-import/#import-into-an-ea9-project). `write_micro` writes an `.mgp` file for C-more Micro 4.51, also with messages and alarms.
+  - `pycmore convert-screens` makes a `.cmpv` file from the `.eap9` file, and you import it into C-more 9.03. It needs C-more 9.03 on your computer. [Guide](https://pyrung.com/pycmore/guides/command/#convert-screens)
+  - If you pass your project as `workspace=`, the file has the PLCs of that project with their numbers, so the import can find your tags. Run `pycmore add-screens` before the import, because a tag with another address still becomes a second tag. If 0.1.0 wrote the folder, pull again first.
   - You can set the frames, the fonts and the colors in Python or in the file `pycmore.toml`. `font="grow"` makes the texts of a button, a row or a screen [as large as they fit](https://pyrung.com/pycmore/guides/screens-look/#as-large-as-it-fits).
   - The [cheat sheet](https://pyrung.com/pycmore/guides/cheatsheet/) has every object with a short call, and says which ones work on a C-more Micro.
 - `pycmore write-script` writes a Python script that makes the screens of an old `.eap9` project of the EA9 editor or an old `.mgp` project of C-more Micro. Change the script, run it and import the new screens into your project. `write_script` does the same in Python with the result of `read_ea9` or `read_micro`. [Guide](https://pyrung.com/pycmore/guides/screens-old-project/)
 - `pycmore add-screens` checks the tags of an `.eap9` or `.mgp` file against your open project before you import its screens. It lists every tag for which the import would add a second one, such as `Pump1_Cmd(1)`, and every recipe sheet or message that would come out wrong. It adds the tags and messages that the project lacks to the workspace. [Guide](https://pyrung.com/pycmore/guides/command/#check-screens-before-an-import)
-- `pycmore status`, `list`, `get`, `pull` and `diff` now also work on a project that is open in the EA9 editor 6.80 or in C-more Micro 4.51. `push` and `undo` work in both too, but in C-more Micro only for tags and messages. [Guide](https://pyrung.com/pycmore/guides/command/#ea9-and-c-more-micro)
+- `pycmore status`, `list`, `get`, `pull` and `diff` now also work on a project that is open in the EA9 editor 6.80 or in C-more Micro 4.51. `push` and `undo` work in both too, but in C-more Micro only for tags and messages. In `--json`, the new key `program` says which program it is. [Guide](https://pyrung.com/pycmore/guides/command/#ea9-and-c-more-micro)
   - After a `push` or an `undo`, both programs ask to save when you close the project. If Auto Save is on, they also write the change into your project file without asking. Read what Auto Save does in [EA9](https://pyrung.com/pycmore/limits/#ea9-may-save-a-push-by-itself) and in [C-more Micro](https://pyrung.com/pycmore/limits/#c-more-micro-may-save-a-push-by-itself).
   - `screenshot` still needs C-more 9.03. `pull` cannot get the alarms of a C-more Micro project.
 - `Device` also makes the tags of a [Productivity](https://pyrung.com/pycmore/guides/screens-tags/#a-productivity) and of a [Do-more or a BRX](https://pyrung.com/pycmore/guides/screens-tags/#a-do-more). `read_tags` reads the file that the Productivity Suite writes when you save, or the C-more tags that Do-more Designer exports with "Built-ins Only".
 - `pycmore push` and `undo` now also work with the tags of a Productivity, a CLICK on the serial port, a DirectLOGIC, a Do-more, a Modbus TCP device, a MicroLogix and a Siemens S7. 0.1.0 refused to add or change such a tag. [Which addresses](https://pyrung.com/pycmore/formats/tags/#bits-and-parts-of-an-address)
 - `pycmore check-languages` checks the translations in a Language Edit file against an `.eap9` file, before you import them into C-more. It lists each translation that does not fit, that is empty, that its font cannot show or whose object has another name now. [Guide](https://pyrung.com/pycmore/guides/command/#check-translations)
-- `pycmore pull` and `write-script` now also write `AGENTS.pycmore.md`, a guide for an AI agent that works in the folder, and `cmore-cheatsheet.md`. `pull` also creates an `AGENTS.md` and a `CLAUDE.md` that name the guide, if the folder has none. `--no-agents` leaves all of this out. [Guide](https://pyrung.com/pycmore/guides/command/#work-with-an-ai-agent)
+- `pycmore pull` now also writes two files for an AI agent into the folder: `AGENTS.pycmore.md`, a guide to the folder, and `cmore-cheatsheet.md`, the cheat sheet for screens. If the folder has no `AGENTS.md` or no `CLAUDE.md`, `pull` creates it with a link to the guide. `write-script` writes the two files too. `--no-agents` leaves all of this out. [Guide](https://pyrung.com/pycmore/guides/command/#work-with-an-ai-agent)
+- `read_tags_csv` now also reads the tag CSV that C-more Micro 4.51 exports. C-more Micro imports the file of `write_tags_csv`, but it writes the names in capitals. [What differs](https://pyrung.com/pycmore/formats/tags/#the-csv-of-c-more-micro)
 - `LanguageKey` now has a fourth field, `index`, for an object with several texts, such as a selector. [Guide](https://pyrung.com/pycmore/guides/files/#translate-a-project)
 
 ### Changed
 
 - `pycmore pull`, `diff`, `push` and `undo` now work without a folder name inside a workspace: `cd plant`, then `pycmore push`.
-- `pycmore diff` now lists every change also if a record is not valid. 0.1.0 listed only the records that are not valid.
-- `pycmore diff` now says so if your edits change the data type of a tag. `push` then has C-more count the uses of the tags first, and refuses if the project uses such a tag. `diff --json` has the new key `push_counts_uses`.
-- `pycmore add-nicknames` now also works for a CLICK on the serial port. If the project has a CLICK on Ethernet and one on the serial port, and the workspace has no tags of either, the command stops. Pass `--device NAME`. 0.1.0 used the one on Ethernet.
-- `read_tags_csv` now also reads the tag CSV that C-more Micro 4.51 exports. C-more Micro imports the file of `write_tags_csv`, but it writes the names in capitals. `read_tags_csv` now refuses a file with a line break in a cell. [What differs](https://pyrung.com/pycmore/formats/tags/#the-csv-of-c-more-micro)
+- If a record is not valid, `pycmore diff` now also lists every change. 0.1.0 listed only the records that are not valid.
+- `pycmore diff` now says so if your edits change the data type of a tag. `diff --json` has the new key `push_counts_uses`.
 
 ### Fixed
 
