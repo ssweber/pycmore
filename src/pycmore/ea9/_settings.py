@@ -162,6 +162,16 @@ _Bipolar = TypedDict("_Bipolar", {
     "bipolar.enabled": bool,
     "bipolar.value": float,
 }, total=False)
+_Target = TypedDict("_Target", {
+    "target.enabled": bool,
+    "target.source": BandSource,
+    "target.value": float,
+    "target.tag": str | Tag,
+    "target.color": int,
+    "target.colors_above": bool,
+    "target.bar_color": int,
+    "target.track_color": int,
+}, total=False)
 _Divisions = TypedDict("_Divisions", {
     "divisions.shown": bool,
     "divisions.position": DivisionPosition,
@@ -566,19 +576,10 @@ _Off4 = TypedDict("_Off4", {
 }, total=False)
 _TextSettings = TypedDict("_TextSettings", {
     "frame": FrameName,
-    "font": Font,
     "advanced": bool,
     "transparent": bool,
     "locked": bool,
     "description": str,
-}, total=False)
-_Content3 = TypedDict("_Content3", {
-    "content.text_color": int,
-    "content.back_color": int,
-    "content.back_effect": FillEffect,
-    "content.alignment": Alignment,
-    "content.text_blink": bool,
-    "content.back_blink": bool,
 }, total=False)
 _TextDisplaySettings = TypedDict("_TextDisplaySettings", {
     "frame": FrameName,
@@ -738,7 +739,7 @@ class AlarmListSettings(_AlarmListSettings, _Header, _Rows, _Active, _ActiveConf
     """The settings of `alarm_list`."""
 
 
-class BarSettings(_Visibility, _BarSettings, _Bipolar, _Divisions, _Display, _Label, _Scaling):
+class BarSettings(_Visibility, _BarSettings, _Bipolar, _Target, _Divisions, _Display, _Label, _Scaling):
     """The settings of `bar`."""
 
 
@@ -830,7 +831,7 @@ class SystemButtonSettings(_Visibility, _Label, _LanguageButtonSettings, _Conten
     """The settings of `system_button`."""
 
 
-class TextSettings(_Visibility, _TextSettings, _Content3):
+class TextSettings(_Visibility, _Content, _TextSettings):
     """The settings of `text`."""
 
 

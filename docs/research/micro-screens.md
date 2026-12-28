@@ -436,10 +436,34 @@ centered. EA1-PGM moved them to the right, so that they stay in the object. The 
 
 A bar or a gauge without a fill (0x30C9 is 255) was black, so pycmore refuses that color.
 
-A bar on a C-more Micro can have a target line: 0x1781 turns it on, 0x5782 is its value and 0x309B its tag. With
-0x1783, the bar and the track have the colors 0x30EC and 0x30ED above the target. 0x30D6 is probably the color of
-the line. A CM5 has no such line. pycmore has no field for these settings. `read_micro` keeps them in `extra`,
-`write_micro` writes them again except the tag, and `move_screens` lists them as lost.
+A bar on a C-more Micro can have a target line. A CM5 has none, so `move_screens` lists these settings as lost. On
+December 27, 2026, the simulator of an EA3-T4CL showed what they do:
+
+| Setting | `settings=` | Effect | Default |
+| --- | --- | --- | --- |
+| 0x1781 | `target.enabled` | Turns the line on. | Off |
+| 0x2791 | `target.source` | 0 is the value, 1 is the tag. | 0 |
+| 0x5782 | `target.value` | The value. EA1-PGM removes it if the source is 1. | 0 |
+| 0x309B | `target.tag` | The tag. With source 0, it changed nothing. | |
+| 0x30D6 | `target.color` | The color of the line, which is 1 pixel thick. | 0 |
+| 0x1783 | `target.colors_above` | Turns on the next two. Without 0x1781, it changed nothing. | Off |
+| 0x30EC | `target.bar_color` | The whole bar has it while the number is more than the target. | 24 |
+| 0x30ED | `target.track_color` | The track has it at the same time. | 15 |
+
+- If the number was equal to the target, the bar had its usual colors.
+- A target outside the range had no line. The two colors still followed the target.
+- The bar compares the raw values of the two tags. It was right for two tags of one type, and for any two of the types
+  Signed_int_16, Unsigned_int_16, Signed_int_32 and Unsigned_int_32. For a Signed_int_16 bar, a BCD tag that holds 50
+  gave a line at 80. A Floating_PT_32 bar with a tag of another type had no line. `write_micro` refuses these pairs.
+
+0x1784 is "Outline" in the help of EA1-PGM. If it was off, a bar without divisions had no line around it. A bar with
+divisions always had one. pycmore has no field for it.
+
+0x11FC is InnerLine in EA1-PGM. If it is off, a number or a `text_lookup` has no line around the value inside its frame.
+It is on by default. pycmore has no field for it, and an exact script names the objects that had it off.
+
+0x16B7 is DrawFix, "Fix Horizontal or Vertical" in the dialog of a line. A line with it looked the same as one without
+it.
 
 A gauge without the settings of its bands showed all four, so `write_micro` always writes which ones are on. A band
 with a tag began at the number of its own value, and the tag changed nothing. So pycmore refuses the source `tag`.
@@ -602,13 +626,24 @@ These facts come from the simulator on the same day, that of an EA3-T4CL if noth
 - The backlight multiplies each color of the screen by the color of the alarm. With "Off", all is black. The
   screen still accepts a press.
 - The text has the font KOYO 16x32 and blinks, about 0.7 seconds on and 0.7 seconds off. It covers the top 32 pixels
-  of the screen. The simulator also showed a text of 26 characters, but the help names a limit of 21.
-  It draws only parts of characters such as é and °.
-- On the other panels, the letters are smaller, and a text of 21 characters fits on each. A letter is 16 pixels wide on
-  an EA3-T4CL in landscape and 8 in portrait. On an EA3-T6CL, it is 8 pixels wide in landscape and 6 in portrait, and
-  the text covers only the top 16 pixels.
+  of the screen. The simulator draws only parts of characters such as é and °.
+- On the other panels, the letters are smaller. On an EA3-T6CL, the text covers only the top 16 pixels.
 - The simulator window of an EA3-T4CL has no function keys. The window of an EA3-T6CL has them, and the LED of the right
   key blinked in red. Nobody has listened for the beep.
+
+The help of EA1-PGM names a limit of 21 characters for the text. On December 27, 2026, the dialog accepted 53 and
+ignored the rest. EA1-PGM opened a project with longer texts, and saved the first 129 characters of one with 200. The
+simulators showed this much of a text:
+
+| Panel | Letters of 16 x 32 pixels | Letters 8 pixels wide | Letters 6 pixels wide | The most |
+| --- | --- | --- | --- | --- |
+| EA3-T4CL | up to 30 | 31 and more | | 53 |
+| EA3-T4CL in portrait | | all | | 34 |
+| EA3-T6CL | | up to 40 | 41 and more | 53 |
+| EA3-T6CL in portrait | | up to 30 | 31 and more | 40 |
+
+So `write_micro` writes up to 255 characters, the most that the byte for the length can say, and warns if the panel
+shows only a part. No panel has shown a text of more than 21 characters.
 
 An import of a project does not bring its alarms along. EA1-PGM imported one with two alarms on the same day,
 with Screen Data, Tag Name Database and Message Database ticked. The dialog has no tick for alarms. A project without

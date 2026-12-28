@@ -281,13 +281,14 @@ def write_ea9(
     The file has every tag of *tags*, also those that no screen uses, and each PLC that these tags have. Make
     the tags of a PLC with `Device.tag`, `Device.read_nicknames` or `Device.read_tags`.
 
-    Pass *workspace* if you import the screens into a project of yours. It is the folder that `pycmore pull`
-    wrote for that project. For a project of the EA9 editor, it can also be the `.eap9` file. The PLCs of your tags
-    then get their numbers and settings from the project, so the import adds no PLC and no tag that is there
-    already. The import keeps the address that the project has for a PLC. If
-    your code has another `ip` or `station`, that is in the file, and `pycmore add-screens` refuses it. The tags of
-    ``read_tags_csv("plant/tags.csv")`` work for every kind of PLC, because pycmore copies them from the project. If
-    the project changes, pull again and write the file again.
+    Pass *workspace* if you import the screens into a project of yours. It is the folder that `pycmore pull` wrote
+    for that project. For a project of the EA9 editor, it can also be the `.eap9` file. The PLCs of your tags then
+    get their numbers and settings from the project, so the import adds no PLC and no tag that is there already. An
+    import also compares some settings of a tag that have no effect. pycmore copies these from the project, unless
+    your code has a value for them that is not the default of `Device.tag`. The import keeps the address that the
+    project has for a PLC. If your code has another `ip` or `station`, that is in the file, and `pycmore
+    add-screens` refuses it. The tags of ``read_tags_csv("plant/tags.csv")`` work for every kind of PLC, because
+    pycmore copies them from the project. If the project changes, pull again and write the file again.
 
     With *workspace*, a tag that pycmore cannot write is left out if no screen uses it, and you get a warning. If
     your tags have a PLC that the project lacks, the import adds it, and you get a warning too.

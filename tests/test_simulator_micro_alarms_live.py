@@ -1,8 +1,8 @@
 """Live tests of `MicroAlarm` in the simulator of C-more Micro 4.51.
 
 They run `build_alarms` of `tests/simulator_micro_project.py`. An alarm shows by the color of the page and by its text at
-the top of the screen. All tests but the first one run the simulator of an EA3-T4CL, whose window has no function keys.
-So the test of `led=` runs the one of an EA3-T6CL. Nobody has listened for the beep.
+the top of the screen. Most tests run the simulator of an EA3-T4CL, whose window has no function keys. So the test of
+`led=` runs the one of an EA3-T6CL. The test of a long text runs both. Nobody has listened for the beep.
 
 The tests run only with ``PYCMORE_LIVE=1``. They need C-more Micro 4.51. No panel has shown these results.
 """
@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import sys
 import time
+import warnings
 from collections.abc import Generator
+from dataclasses import replace
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
 import pytest
 
@@ -23,10 +25,14 @@ import cmore_simulator as cs  # noqa: E402
 from simulator_programs import T4CL, T6CL  # noqa: E402
 
 from pycmore import Tag, TagDataType  # noqa: E402
+from pycmore.ea9 import _micro_alarms  # noqa: E402
 from pycmore.ea9._micro_alarms import Led  # noqa: E402
 from pycmore.screens import (  # noqa: E402
+    PANEL_EA3_4IN,
     PANEL_EA3_6IN,
+    LayoutWarning,
     MicroAlarm,
+    PanelSize,
     numeric_display,
     panel,
     screen,
@@ -80,6 +86,44 @@ def test_the_led_of_the_right_key_blinks(tmp_path: Path) -> None:
             seen.add(tuple(led for led, at in LEDS.items() if picture.at(*at) == RED))
             time.sleep(0.1)
     assert seen == {(), ("F3",)}
+
+
+@pytest.mark.parametrize(
+    ("size", "program", "width"),
+    [
+        (PANEL_EA3_4IN, T4CL, 8),
+        # The window shows a panel in portrait at another place.
+        (PANEL_EA3_4IN.portrait, replace(T4CL, panel_at=(64, 40)), 8),
+        (PANEL_EA3_6IN, T6CL, 6),
+        (PANEL_EA3_6IN.portrait, T6CL, 6),
+    ],
+)
+def test_a_long_text_shows_as_far_as_the_warning_says(
+    size: PanelSize, program: Any, width: int, tmp_path: Path
+) -> None:
+    """*width* is that of a letter of a long text, in pixels."""
+    path, tags = tmp_path / "text.mgp", [Tag("N", TagDataType.UNSIGNED_INT_16)]
+    with panel(size, tags=tags) as hmi, screen(1, "Main", title_bar=False):
+        numeric_display("", tag="N", at=(4, 100, 100, 60))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", LayoutWarning)  # The text is too long for the panel.
+        write_micro(path, hmi, alarms=[MicroAlarm("H" * 60, when("N", "==", 0))])
+    ends = []
+    with cs.simulate(
+        lambda s: s.open(path), hmi.screens, tags, tmp_path, program=program
+    ) as running:
+        for _ in range(12):  # The text blinks.
+            picture = running.picture()
+            dark = [
+                x
+                for x in range(size.width)
+                for y in range(16)
+                if picture.at(x, y)[2] > 100 and max(picture.at(x, y)[:2]) < 50
+            ]
+            ends.append(max(dark, default=-1) + 1)
+            time.sleep(0.2)
+    room = _micro_alarms._ROOM[size.width, size.height]
+    assert max(ends) == pytest.approx(room * width, abs=width / 2)
 
 
 @pytest.fixture(scope="module")

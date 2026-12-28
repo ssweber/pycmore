@@ -28,8 +28,11 @@ from pycmore.live._project import _QUERIES
 from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
+    PANEL_EA3_6IN,
     LayoutWarning,
     MicroAlarm,
+    PanelSize,
+    numeric_display,
     numeric_entry,
     panel,
     screen,
@@ -139,11 +142,39 @@ def test_a_number_of_a_tag_with_decimals_gets_a_warning(tmp_path: Path) -> None:
     assert write(900) == []
 
 
+@windows
+@pytest.mark.parametrize(
+    ("size", "room"),
+    [
+        (PANEL_EA3_4IN, 53),
+        (PANEL_EA3_4IN.portrait, 34),
+        (PANEL_EA3_6IN, 53),
+        (PANEL_EA3_6IN.portrait, 40),
+    ],
+)
+def test_a_text_that_the_panel_cuts_off_gets_a_warning(
+    size: PanelSize, room: int, tmp_path: Path
+) -> None:
+    with panel(size, tags=TAGS) as hmi, screen(1, "Main"):
+        numeric_display("Level", tag=WORD)
+    for length in (22, room, room + 1, 129, 130, 255):
+        whole = ("The pump in the cellar has a fault. " * 8)[:length]
+        with warnings.catch_warnings(record=True) as given:
+            warnings.simplefilter("always")
+            write_micro(tmp_path / "p.mgp", hmi, alarms=[MicroAlarm(whole, when(BIT, "==", 1))])
+        assert [alarm.text for alarm in read_micro(tmp_path / "p.mgp").alarms] == [whole]
+        said = [str(each.message) for each in given]
+        assert len(said) == (length > room), said
+        if said:
+            assert f"The operator sees only the first {room}: {whole[:room]!r}." in said[0]
+            assert ("A save in C-more Micro keeps only the first 129." in said[0]) == (length > 129)
+
+
 # What is wrong
 
 NONE: Any = None
 BAD: list[tuple[Callable[[], Any], str]] = [
-    (lambda: replace(FULL, text="x" * 22), "its text has 22 characters"),
+    (lambda: replace(FULL, text="x" * 256), "its text has 256 characters"),
     (lambda: replace(FULL, text="90 °C"), "printable ASCII"),
     (lambda: replace(FULL, text="a\nb"), "printable ASCII"),
     (lambda: replace(FULL, text=NONE), "Pass a string"),
@@ -207,8 +238,8 @@ def test_an_alarm_of_another_machine_is_refused() -> None:
 
 @windows
 def test_a_bad_alarm_writes_no_file(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="Alarm 1 .*: its text has 30 characters"):
-        _write(tmp_path / "p.mgp", [replace(FULL, text="Pump fault" * 3)])
+    with pytest.raises(ValueError, match="Alarm 1 .*: its text has 256 characters"):
+        _write(tmp_path / "p.mgp", [replace(FULL, text="x" * 256)])
     with pytest.raises(ValueError, match="at most 16. Remove 1, or let the PLC combine some."):
         _write(tmp_path / "p.mgp", [FULL] * 17)
     other = Tag(BIT, T.DISCRETE, "C5", Device("click"))
@@ -275,7 +306,6 @@ def test_a_value_without_an_effect_is_a_note(
 @pytest.mark.parametrize(
     ("record", "reason"),
     [
-        (_record(text=b"x" * 26), "its text has 26 characters"),
         (_record(text="°C".encode("cp1252")), "printable ASCII"),
         (_record(actions=0), "it does nothing"),
         (_record(text=b"A", actions=12, color=2, blink=0x82), "Pass two different colors"),
@@ -342,13 +372,13 @@ def _with_section(path: Path, section: bytes) -> Path:
 @windows
 def test_the_losses_name_the_row_of_the_alarm(tmp_path: Path) -> None:
     path = _write(tmp_path / "p.mgp", [])
-    records = _record(text=b"A") + _record(text=b"x" * 26)
+    records = _record(text=b"A") + _record(text=b"\xb0" * 26)
     _with_section(path, HEAD + records + bytes(14 * _HEAD.size))
     project = read_micro(path)
-    assert [alarm.text for alarm in project.alarms] == ["A", "x" * 26]
+    assert [alarm.text for alarm in project.alarms] == ["A", "°" * 26]
     (loss,) = project.losses
     assert (loss.kind, loss.name, loss.setting) == ("Alarm", "2", None)
-    assert "write_micro refuses this alarm: its text has 26 characters" in loss.reason
+    assert "write_micro refuses this alarm: " in loss.reason and "printable ASCII" in loss.reason
 
 
 @windows

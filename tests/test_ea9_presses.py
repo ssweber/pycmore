@@ -87,7 +87,9 @@ def both(*fills: Callable[[], Any]) -> Callable[[], None]:
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["7", "EA3-T4CL"])
 def test_a_toggle_that_always_looks_the_same_gets_a_warning(size: PanelSize) -> None:
     (warning,) = said(partial(button, "Pump", **RUN), size=size)
-    assert 'button "Pump" (Run) at ' in warning and UNSEEN in warning
+    # The warning is about the line of the button.
+    assert f"{__file__}:" in warning
+    assert ': Screen 1 "S1": button "Pump" (Run) toggles' in warning and UNSEEN in warning
     assert "Pass on= with what the button shows while 'Run' is on" in warning
     assert "or add a lamp with tag='Run' to the screen." in warning
 

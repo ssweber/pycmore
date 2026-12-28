@@ -6,8 +6,8 @@ the right field. This is the proof for each setting:
 
 - **A picture:** the texts, colors, fonts, effects and alignments of a caption, a value and a label; the
   position of a label and whether it shows; the frame and the style; the digits, the comma, the prefix and
-  the suffix of a number; and every setting of a shape but `fixed`, `visibility` and `description`. We compared
-  the pictures of EA1-PGM with the list of these settings.
+  the suffix of a number; the target line of a bar but its tag; and every setting of a shape but `fixed`,
+  `visibility` and `description`. We compared the pictures of EA1-PGM with the list of these settings.
 - **The name of the setting in EA1-PGM.exe:** all of these, and also the tags, the action, the screen, the
   limits, the scaling, the condition, the text that blinks, the description, and the look of a button or a lamp
   while its bit is off. `tests/test_micro_settings.py` compares the names. It also compares the numbers of an
@@ -195,6 +195,11 @@ def _written(folder: Path, name: str) -> Path:
         ("texts", []),
         ("alarms", []),
         ("dials", [("BM Full", "0x225d"), ("AM Full", "0x225d"), ("BM Up", "0x2674")]),
+        # Another bar has the other value of each.
+        (
+            "targets",
+            [("BM Target", "0x2791"), ("BM Follow", "0x2674"), ("BM Follow", "0x1783")],
+        ),
         ("pictures", []),
         ("drawings", [("GL Label", "0x21fb"), ("GL POWER", "0x2674")]),
         ("panel", PANEL_DEFAULTS),
@@ -208,6 +213,7 @@ def _written(folder: Path, name: str) -> Path:
         "texts",
         "alarms",
         "dials",
+        "targets",
         "pictures",
         "drawings",
         "panel",

@@ -7,7 +7,7 @@ C-more uses the condition of `visible=` and the colors of a bit only if `advance
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Set
 from dataclasses import KW_ONLY, dataclass, replace
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
@@ -482,10 +482,12 @@ class Line(_Shape):
     """A line from one corner of its rectangle to the opposite one.
 
     A rectangle that is 1 pixel high holds a horizontal line, and one that is 1 pixel wide a
-    vertical line. `turn` is the corner where the line starts. `fixed` is a flag of the editor. A
-    line that has it cannot have an `angle`. If `tag` is set, the line has `on_color` while the bit
-    is on, and `off_color` while it is off. Otherwise it has `line_color`. If an advanced line has
-    no tag, `write_ea9` writes `on_color` in place of its `off_color`, and a `fill` of False.
+    vertical line. `turn` is the corner where the line starts. `fixed` keeps the line horizontal or vertical while
+    somebody draws it in the editor. In the simulator of C-more Micro, it changes nothing. Nobody has compared a line
+    with it and one without it on a CM5 or an EA9 panel. A line that has it cannot have an `angle`.
+    If `tag` is set, the line has `on_color` while the bit is on, and `off_color` while it is off. Otherwise it has
+    `line_color`. If an advanced line has no tag, `write_ea9` writes `on_color` in place of its `off_color`, and a
+    `fill` of False.
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -500,6 +502,7 @@ class Line(_Shape):
         *rows(("turn", 0x2452, choice(LineStart))),
     )
     DRAWN: ClassVar[frozenset[str]] = _Shape.DRAWN | {"turn", "angle"}
+    PLAIN: ClassVar[Mapping[str, object]] = {"ends": LineEnds.NONE}
 
     _: KW_ONLY
     ends: LineEnds | None = None
@@ -526,6 +529,10 @@ class Line(_Shape):
         obj = super().fitted(project)
         # With `advanced`, C-more takes the color from a bit unless the file has a fill of False.
         return replace(obj, fill=False) if obj.tag is None and obj.advanced else obj
+
+    def drawn_now(self, micro: bool) -> Set[str]:
+        # A line with it looked the same in the simulator of C-more Micro. Nobody has tested it on another panel.
+        return {"fixed"} if micro else set()
 
     def _corners(self) -> tuple[tuple[float, float], ...]:
         if self.fixed:

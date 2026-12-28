@@ -746,12 +746,33 @@ def test_the_page_has_each_screen_with_its_warnings(tmp_path: Path) -> None:
     assert places == sorted(places)
     assert all(path.read_text(encoding="utf-8") in code for path in paths)
     (warning,) = hmi.warnings
-    assert places[1] < code.index(html.escape(warning)) < code.index("<svg", places[1])
+    # The heading has the screen already, and the picture comes before the warnings.
+    start = 'Screen 2 "Second": '
+    assert warning.startswith(start)
+    item = html.escape(warning.removeprefix(start))
+    assert code.index("<svg", places[1]) < code.index(f"<li>{item} <small>")
+    assert re.search(r"<small>test_ea9_preview_values\.py:\d+</small></li>\n</ul>", code)
     page = _Page(code)
     assert "script" not in page.tags and page.links == []
     assert 'name="viewport"' in code
     # A warning with a long path does not make the page wider than a phone.
-    assert "p { overflow-wrap: anywhere }" in code
+    assert "li { overflow-wrap: anywhere;" in code
+
+
+def test_the_page_names_a_file_without_its_folder(tmp_path: Path) -> None:
+    def add() -> None:
+        text("Ready", at=(10, 10, 100, 40))
+        text("Low", at=(60, 20, 100, 40))
+
+    # Each warning names the line that calls the function.
+    with pytest.warns(LayoutWarning), panel(PANEL_4IN) as hmi, screen(7, "First"):
+        add()
+    assert all(str(Path(__file__).parent) in each for each in hmi.warnings)
+    hmi.save_preview(tmp_path)
+    code = (tmp_path / "index.html").read_text(encoding="utf-8")
+    items = re.findall("<li>(.*)</li>", code)
+    assert len(items) == len(hmi.warnings) > 0
+    assert Path(__file__).name in items[0] and Path(__file__).parent.name not in "".join(items)
 
 
 def test_only_a_page_of_pycmore_is_replaced(tmp_path: Path) -> None:

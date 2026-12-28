@@ -162,13 +162,13 @@ def _leaves(obj: Any, prefix: str = "") -> Iterator[str]:
             yield prefix + item.name
 
 
-def check_fields_are_complete(cls: type, rows: Sequence[Row]) -> None:
+def check_fields_are_complete(cls: Any, rows: Sequence[Row]) -> None:
     """Check that *rows* has each field of *cls* one time.
 
     A field of `StyledObject` or of a group, such as a frame or `on.back_color`, has no row if the
-    type does not have it. The dataclass refuses such a field.
+    type does not have it. The dataclass refuses such a field. A setting that only a C-more Micro has needs no row.
     """
-    settings = {prop.path for prop in vars(cls)["SETTINGS"]}
+    settings = {prop.path for prop in vars(cls)["SETTINGS"] if prop.id not in cls.MICRO_ONLY}
     shared = {path for path, _, _ in COMMON} - settings
     leaves = {path for path in _leaves(cls("Object", RECT)) if "." not in path or path in settings}
     leaves -= NOT_SETTINGS | shared
@@ -195,7 +195,7 @@ def check_field(
 
 
 def check_settings(
-    cls: type, without_a_field: set[str], limits: Mapping[str, int] | None = None
+    cls: Any, without_a_field: set[str], limits: Mapping[str, int] | None = None
 ) -> None:
     """Check the IDs, limits and choices of `SETTINGS`.
 
@@ -204,7 +204,7 @@ def check_settings(
     characters of each text for which C-more accepts more than the editor.
     """
     rows = {row["id"]: row for row in TABLE["kinds"][cls.__name__]["settings"]}
-    settings = vars(cls)["SETTINGS"]
+    settings = [prop for prop in vars(cls)["SETTINGS"] if prop.id not in cls.MICRO_ONLY]
     ids = [prop.id for prop in settings]
     assert len(ids) == len(set(ids))
     left = [row for row in rows.values() if row["id"] not in ids]

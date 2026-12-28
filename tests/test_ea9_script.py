@@ -37,7 +37,7 @@ from pycmore.ea9._object import (
 from pycmore.ea9._palette import hue
 from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import Alignment, Condition, Justify
+from pycmore.ea9._schema import Alignment, Condition, Justify, LabelPosition
 from pycmore.ea9._script import CALLS, Script, made_script, meaning, write_script
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.buttons import ButtonAction, IndicatorButton
@@ -56,7 +56,7 @@ from pycmore.ea9.kinds.pictures import (
 from pycmore.ea9.kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
 from pycmore.ea9.kinds.screen_buttons import ScreenSelector
 from pycmore.ea9.kinds.selectors import RadioButton, TagOption
-from pycmore.ea9.kinds.shapes import Circle, Rectangle, RectangleStyle
+from pycmore.ea9.kinds.shapes import Circle, Line, Rectangle, RectangleStyle
 from pycmore.ea9.kinds.sliders import Slider
 from pycmore.ea9.kinds.states import MultiStateIndicator
 from pycmore.ea9.kinds.strings import DynamicText, TextEntry
@@ -83,6 +83,7 @@ from pycmore.screens import (
     MicroAlarm,
     MicroMessage,
     Style,
+    bar,
     button,
     lamp,
     numeric_display,
@@ -149,7 +150,7 @@ def run(code: str, folder: Path) -> ScreenProject:
             runpy.run_path("made.py")
     finally:
         os.chdir(before)
-    name = re.findall(r'write_micro\("([^"]+)"', code)[-1]
+    name = re.findall(r'write_micro\(\s*HERE / "([^"]+)"', code)[-1]
     return read_micro(folder / name)
 
 
@@ -215,10 +216,15 @@ These objects had a color that the theme leaves out:
 - button "Reset": yellow
 """
 
+from pathlib import Path
+
 from pycmore import Device, Tag
 from pycmore.screens import (
-    PANEL_EA3_4IN, Font, Style, button, numeric_display, panel, row, screen, write_micro,
+    PANEL_EA3_4IN, Font, button, numeric_display, panel, row, screen, write_micro,
 )
+
+# The pictures and the new project go into the folder of this script.
+HERE = Path(__file__).parent
 
 # The last line names your project with workspace=. An import keeps the
 # address that each PLC has there.
@@ -239,19 +245,19 @@ with panel(PANEL_EA3_4IN, tags=tags) as hmi:
             button("Reset", tag="C", grow=1)
         with row():
             numeric_display("Low", tag="N", digits=2, grow=1)
-            numeric_display("Level", tag="M", digits=2, style=Style(font=Font("Arial", 40)), grow=1)
+            numeric_display("Level", tag="M", digits=2, font=Font("Arial", 40), grow=1)
 
     with screen(103, "Empty", title_bar=False):
         # The old screen has no objects.
         pass
 
-hmi.save_preview("preview tidy")
+hmi.save_preview(HERE / "preview tidy")
 
 # workspace= names the project that you import the screens into. For
 # another one, pass its .mgp file or the folder that pycmore pull wrote.
 # If you change this script for a CM5, use write_ea9 and pass the folder
 # of pycmore pull for the CM5 project.
-write_micro("small tidy.mgp", hmi, workspace="small.mgp")
+write_micro(HERE / "small tidy.mgp", hmi, workspace=HERE / "small.mgp")
 '''
 
 
@@ -391,9 +397,10 @@ def test_script_of_a_windows_path_is_python(tmp_path: Path) -> None:
 
 
 @windows
-def test_write_script_writes_utf_8(tmp_path: Path) -> None:
+def test_write_script_writes_utf_8(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = replace(small(tmp_path), path=Path("Füller.mgp"))
-    write_script(tmp_path / "made.py", project)
+    monkeypatch.chdir(tmp_path)
+    write_script("made.py", project)
     assert (tmp_path / "made.py").read_bytes().decode("utf-8") == format_script(project)
 
 
@@ -443,7 +450,7 @@ def screens_of(script: str | Script, project: ScreenProject) -> list[Screen]:
     """
     code, pictures = (script, {}) if isinstance(script, str) else (script.text, script.pictures)
     found: dict[str, Any] = {}
-    held = held_files.set({path.as_posix(): decode_file(data) for path, data in pictures.items()})
+    held = held_files.set({str(path): decode_file(data) for path, data in pictures.items()})
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", LayoutWarning)
@@ -458,6 +465,7 @@ def execute(code: str, project: ScreenProject, names: dict[str, Any]) -> None:
     with pytest.MonkeyPatch.context() as patch:
         for reader in ("read_micro", "read_ea9"):
             patch.setattr(screens, reader, lambda _: project)
+        names["__file__"] = "script.py"
         exec(code, names)
 
 
@@ -471,6 +479,215 @@ def test_each_type_that_pycmore_writes_has_a_call() -> None:
     assert CALLS.keys() >= TYPES.keys()
     assert CALLS.keys() | _script._OTHER_WAYS.keys() == CLASSES.keys()
     assert not CALLS.keys() & _script._OTHER_WAYS.keys()
+
+
+def _taking_turns(*others: StyledObject, moved: int = 1) -> ScreenProject:
+    """Return a project with four buttons that take turns, each *moved* pixels off its place or not at all."""
+    turns = [
+        push(f"Step {n}", (10 + n % 2 * moved, 10, 110 + n // 2 * moved, 60), visibility=when)
+        for n, when in enumerate(map(shown_if, "ABCD"))
+    ]
+    # Four buttons around a gap. No line goes between them, so rows and columns do not work.
+    places = (10, 155, 150, 45), (170, 155, 60, 70), (80, 235, 150, 33), (10, 210, 60, 58)
+    odd = [
+        push(name, rect) for name, rect in zip(("Go", "Halt", "Up", "Down"), places, strict=True)
+    ]
+    project = project_of((*turns, *others, *odd))
+    bits = {name: Tag(name, TagDataType.DISCRETE) for name in "ABCDE"}
+    return replace(project, tags=project.tags | bits)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_objects_that_take_turns_in_nearly_one_place_are_one_stack(exact: bool) -> None:
+    project = _taking_turns()
+    code = format_script(project, exact=exact)
+    stack = code[code.index("with stack(at=(10, 10, 110, 60)):") :].partition('button("Go"')[0]
+    # The first one of a stack lies on top, and the last one of an old screen did.
+    assert re.findall(r'button\("(Step \d)"', stack) == ["Step 3", "Step 2", "Step 1", "Step 0"]
+    assert stack.count("at=(") == 1
+    # Nothing says that only one of the four bits is on.
+    assert (
+        "Objects that lie in one place are in a stack() with one at=. Each has a condition of its own, and more than "
+        "one of them can show at a time. Their old places and sizes differed by at most 2 pixels."
+    ) in " ".join(code.split())
+    assert "rect was" not in code
+    (page,) = screens_of(code, project)
+    shown = [o for o in page.objects if isinstance(o, PushButton)]
+    assert [o.off.text for o in shown[:4]] == ["Step 0", "Step 1", "Step 2", "Step 3"]
+    assert {o.rect for o in shown[:4]} == {Rect(10, 10, 110, 60)}
+
+
+def test_the_script_says_that_objects_take_turns_if_their_conditions_exclude_each_other() -> None:
+    project = _taking_turns()
+    screen = project.screens[0]
+    turns = [
+        replace(obj, visibility=Visibility(True, "W", Condition.EQUAL, float(n)))
+        for n, obj in enumerate(screen.objects[:4])
+    ]
+    project = replace(project, screens=(replace(screen, objects=(*turns, *screen.objects[4:])),))
+    code = " ".join(format_script(project).split())
+    assert "Objects that take turns in one place are in a stack() with one at=. Their old" in code
+    assert "a condition of its own" not in code
+
+
+@pytest.mark.parametrize("why", ["too far", "one between", "same condition", "no condition"])
+def test_objects_that_do_not_share_one_place_keep_their_own(why: str) -> None:
+    project = _taking_turns(moved=3 if why == "too far" else 1)
+    objects = list(project.screens[0].objects)
+    if why == "one between":
+        mark = push("Mark", (30, 20, 60, 60), visibility=shown_if("E"))
+        objects = [objects[0], mark, *objects[2:3], *objects[4:]]
+    if why == "no condition":
+        objects[1:4] = [replace(objects[1], visibility=Visibility())]
+    if why == "same condition":
+        objects = [objects[0], replace(objects[2], visibility=shown_if("A")), *objects[4:]]
+    page = replace(project.screens[0], objects=tuple(objects))
+    code = format_script(replace(project, screens=(page,)), exact=True)
+    assert "stack" not in code and code.count("at=(") == len(objects)
+
+
+def test_the_top_of_the_script_names_a_screen_only_if_objects_outside_a_stack_lie_on_each_other() -> (
+    None
+):
+    def top(*others: StyledObject) -> str:
+        code = format_script(_taking_turns(*others), exact=True)
+        return " ".join(code.split('"""')[1].split())
+
+    alone, more = top(), top(push("Above", (60, 40, 110, 60), visibility=shown_if("E")))
+    assert "in a stack() with one at=." in alone and "lie on each other" not in alone
+    assert "in a stack() with one at=." in more and "lie on each other" in more
+
+
+def test_two_stacks_in_one_place_do_not_take_turns() -> None:
+    def at(shown: int) -> Visibility:
+        return Visibility(True, "W", Condition.EQUAL, float(shown))
+
+    project = _taking_turns()
+    page = project.screens[0]
+    names = ("Frame 0", 0), ("Frame 1", 1), ("Value 0", 0), ("Value 1", 1)
+    found = [push(name, (10, 10, 110, 60), visibility=at(shown)) for name, shown in names]
+    page = replace(page, objects=(*found, *page.objects[4:]))
+    code = format_script(replace(project, screens=(page,)), exact=True)
+    top = " ".join(code.split('"""')[1].split())
+    assert code.count("with stack(at=") == 2
+    assert "take turns" not in top and "objects lie on each other" in top
+    assert '- screen 101 "Page 1"' in top
+
+
+@pytest.mark.parametrize("beside", [False, True], ids=["one place", "beside a stack"])
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("micro", [False, True])
+def test_no_stack_hides_that_a_press_works_only_the_upper_object(
+    micro: bool, exact: bool, beside: bool
+) -> None:
+    first = push("E-STOP", (10, 10, 110, 60), visibility=shown_if("A"), tag="B")
+    second = push("Reset", (11, 10, 110, 60), visibility=shown_if("D"), tag="C")
+    objects = [first, second]
+    if beside:
+        # The two buttons take turns, and the third one lies above both.
+        shown = [Visibility(True, "W", Condition.EQUAL, value) for value in (1.0, 2.0)]
+        objects = [replace(o, visibility=v) for o, v in zip(objects, shown, strict=True)]
+        objects.append(push("Over", (60, 40, 110, 60), tag="A"))
+    size = PANEL_EA3_4IN if micro else PANEL_7IN
+    project = _taking_turns()
+    page = replace(
+        project.screens[0], objects=(*objects, *project.screens[0].objects[4:]), panel=size
+    )
+    code = format_script(replace(project, panel=size, screens=(page,)), exact=exact)
+    assert ("with stack(" in code) == micro
+    if not micro:
+        assert code.count("at=(") == len(page.objects)
+
+
+def test_buttons_that_can_show_at_the_same_time_are_no_stack_in_rows_either() -> None:
+    def script(*shown: Visibility) -> str:
+        buttons = [
+            push(name, (10, 10, 110, 60), visibility=each)
+            for name, each in zip(("E-STOP", "Reset"), shown, strict=True)
+        ]
+        project = project_of(replace(screen_of(1, tuple(buttons)), panel=PANEL_7IN))
+        return format_script(replace(project, panel=PANEL_7IN))
+
+    code = script(shown_if("A"), shown_if("B"))
+    assert "stack(" not in code and code.count("at=(") == 2
+    code = script(*(Visibility(True, "W", Condition.EQUAL, value) for value in (1.0, 2.0)))
+    assert "with stack(" in code and "at=(" not in code
+
+
+@pytest.mark.parametrize("position", [LabelPosition.TOP, LabelPosition.BOTTOM])
+def test_the_new_labels_decide_whether_a_press_can_work_two_buttons(
+    position: LabelPosition,
+) -> None:
+    # The large label of the old lower button leaves only 11 pixels to press, and the upper one does not cover them.
+    label = Label(True, "E-STOP", font=Font("Arial", 20), position=position)
+    lower, upper = (212, 200) if position == LabelPosition.TOP else (200, 212)
+    objects = (
+        push("E-STOP", (300, lower, 120, 44), visibility=shown_if("A"), tag="B", label=label),
+        push("Reset", (300, upper, 120, 44), visibility=shown_if("C"), tag="C"),
+    )
+    old = replace(screen_of(1, objects), panel=PANEL_7IN)
+    code = format_script(replace(project_of(old), panel=PANEL_7IN))
+    assert "stack(" not in code and code.count("at=(") == 2
+
+
+def test_a_text_above_a_button_is_with_it_in_a_stack_in_rows() -> None:
+    objects = (
+        push("Fill", (300, 200, 120, 60), tag="B"),
+        StaticText(
+            "LOCKED",
+            Rect(300, 200, 120, 60),
+            content=Caption(text="LOCKED", font=Font("Arial", 9)),
+            visibility=shown_if("A"),
+        ),
+        push("Up", (300, 300, 120, 60), tag="C"),
+    )
+    project = project_of(replace(screen_of(1, objects), panel=PANEL_7IN))
+    project = replace(project, panel=PANEL_7IN)
+    code = format_script(project)
+    assert "with stack(" in code and "at=(" not in code
+    names: dict[str, Any] = {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", LayoutWarning)
+        execute(code.partition("\nhmi.save_preview")[0], project, names)
+    assert any("A touch goes through it" in each for each in names["hmi"].warnings)
+
+
+def test_each_two_objects_of_a_stack_are_at_most_2_pixels_apart() -> None:
+    project = _taking_turns()
+    page = project.screens[0]
+    # The third one is 2 pixels off the first one and 4 off the second one.
+    places = [Rect(x, 10, 110, 60) for x in (12, 10, 14)]
+    moved = [replace(obj, rect=rect) for obj, rect in zip(page.objects[:3], places, strict=True)]
+    page = replace(page, objects=(*moved, *page.objects[4:]))
+    code = format_script(replace(project, screens=(page,)), exact=True)
+    stack = code[code.index("with stack(at=") :]
+    assert stack.index("Step 1") < stack.index("Step 0") < stack.index("Step 2")
+    assert "at=(14, 10, 110, 60)" in stack
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("micro", [False, True])
+def test_a_stop_that_another_object_can_cover_gets_a_warning_from_the_script(
+    micro: bool, exact: bool
+) -> None:
+    project = _taking_turns()
+    momentary = {"action": ButtonAction.MOMENTARY_ON, "tag": "B"}
+    stop = replace(push("Stop", (10, 10, 110, 60), visibility=shown_if("A")), **momentary)
+    cover = push("Start", (11, 10, 110, 60), visibility=shown_if("D"), tag="C")
+    objects = (
+        stop,
+        replace(cover, action=ButtonAction.MOMENTARY_ON),
+        *project.screens[0].objects[4:],
+    )
+    size = PANEL_EA3_4IN if micro else PANEL_7IN
+    page = replace(project.screens[0], objects=objects, panel=size)
+    code = format_script(replace(project, panel=size, screens=(page,)), exact=exact)
+    names: dict[str, Any] = {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", LayoutWarning)
+        execute(code.partition("\nhmi.save_preview")[0], project, names)
+    said = [each for each in names["hmi"].warnings if "Start" in each]
+    assert any('button "Stop"' in each for each in said), said
 
 
 @pytest.mark.parametrize("top", [7, 25], ids=["stack", "spot"])
@@ -770,7 +987,7 @@ def test_no_text_of_the_project_becomes_code(separator: str, exact: bool) -> Non
     assert script.missing
     assert "INJECTED" in script.text
     assert "é" in script.text
-    assert calls_of(script.text) <= {*screens.__all__, "replace", "hmi.save_preview"}
+    assert calls_of(script.text) <= {*screens.__all__, "replace", "Path", "hmi.save_preview"}
     assert all(each.isprintable() for each in script.text.split("\n"))
     names = {node.id for node in ast.walk(ast.parse(script.text)) if isinstance(node, ast.Name)}
     assert "INJECTED" not in names
@@ -787,7 +1004,7 @@ def test_no_text_of_an_error_becomes_code() -> None:
         project = project_of((push("Go", (10, 10, 90, 60), tag=bad),))
         script = made_script(replace(project, tags=tags))
         assert any("INJECTED" in each for each in script.problems)
-        assert calls_of(script.text) <= {*screens.__all__, "hmi.save_preview"}
+        assert calls_of(script.text) <= {*screens.__all__, "Path", "hmi.save_preview"}
 
 
 def _finished() -> dict[str, StyledObject]:
@@ -1152,6 +1369,7 @@ def test_the_empty_text_that_colors_the_page_gets_no_comment(exact: bool) -> Non
         *(_fitted(p, ProjectContents({}, {1})) for p in hmi.screens), tags={}, model="EA9-T7CL"
     )
     said = comments(format_script(project, exact=exact)).partition("workspace= names")[0]
+    said = said.removeprefix("The pictures and the new project go into the folder of this script. ")
     assert said == ("The look that most objects of the old project have " if exact else "")
 
 
@@ -1479,7 +1697,7 @@ def test_an_animation_that_no_call_can_make_is_a_comment(flag: int) -> None:
     said = comments(script.text)
     assert "Missing: A tag moves the old picture, turns it or changes its size" in said
     # The picture is a file too, for the case that the user wants it without the animation.
-    assert '# picture("screens_picture_1.png", name="Moves"' in script.text
+    assert '# picture(HERE / "screens_picture_1.png", name="Moves"' in script.text
     assert "AnimationBitmap 'Many'. It shows several pictures in turn" in said
     assert len(script.pictures) == 2
     assert [o.name for o in _styled(screens_of(script, project)[0])] == ["ST_Page", "Still"]
@@ -1590,7 +1808,7 @@ def test_the_script_says_first_that_write_micro_refuses_it(
     assert says in top
     (problem,) = script.problems
     # There is no old.mgp here.
-    code = script.text.replace(', workspace="old.mgp"', "")
+    code = script.text.replace(', workspace=HERE / "old.mgp"', "")
     with pytest.raises(ValueError, match=re.escape(problem)):
         execute(code, project, {})
     assert (tmp_path / "preview tidy" / "101 - Page 1.svg").exists()
@@ -1757,7 +1975,9 @@ def test_a_value_that_no_field_holds_is_a_comment_at_its_object(kind: str) -> No
             new = _styled(screens_of(script, project)[0])
             texts = [o.content.text for o in new if isinstance(o, StaticText)]
             assert "Other" in texts, setting
-            assert script.missing or setting in comments(script.text), setting
+            # The number of a setting without a name says nothing to the reader.
+            said = "does not know a setting of" if setting.startswith("0x") else setting
+            assert script.missing or said in comments(script.text), setting
             assert script.missing <= 1, setting
     assert count
     assert kind != "StaticText" or count > 10
@@ -2284,6 +2504,91 @@ def _tags(objects) -> list[str]:
     return sorted(name for obj in objects for _, name, _ in obj.used_tags())
 
 
+# Settings that pycmore has no field for
+
+INNER_LINE, OUTLINE, NOBODY_KNOWS = 0x11FC, 0x1784, 0x1FFE
+
+
+def _displays(*extra: tuple[int, Any]) -> ScreenProject:
+    """Return a project with two objects that show a number. Each of them has the settings *extra*."""
+    with panel(PANEL_EA3_4IN, tags=[Tag("W", TagDataType.SIGNED_INT_16)]) as hmi:
+        with screen(1, "Main", title_bar=False):
+            numeric_display("Level", tag="W")
+            numeric_display("Speed", tag="W")
+    more = tuple(Property(*each) for each in extra)
+    objects = tuple(replace(obj, extra=more) for obj in _styled(hmi.screens[0]))
+    return project_of(objects)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_setting_that_nobody_knows_gets_one_sentence_on_its_screen(exact: bool) -> None:
+    said = comments(format_script(_displays((NOBODY_KNOWS, True)), exact=exact))
+    sentence = (
+        'pycmore does not know a setting of numeric_display "Level" and numeric_display "Speed". Compare them with '
+        "the old screen."
+    )
+    assert said.count(sentence) == 1
+    assert "0x" not in said
+
+
+@pytest.mark.parametrize(
+    ("exact", "value", "words"), [(True, False, True), (True, True, False), (False, False, False)]
+)
+def test_only_an_exact_script_says_that_the_inner_line_is_missing(
+    exact: bool, value: bool, words: bool
+) -> None:
+    said = comments(format_script(_displays((INNER_LINE, value)), exact=exact))
+    sentence = (
+        'In the old project, numeric_display "Level" and numeric_display "Speed" had no line around the value inside '
+        "the frame."
+    )
+    assert (sentence in said, "INNERLINE" in said, "0x" in said) == (words, False, False)
+
+
+def _target(**more: Any) -> tuple[ScreenProject, Any]:
+    """Return a project with a bar that has a target line with the settings *more*, and the bar."""
+    tags = [Tag(name, TagDataType.SIGNED_INT_16) for name in ("W", "GOAL")]
+    settings: Any = {"target.tag": "GOAL", "target.color": 24, "target.colors_above": True, **more}
+    with panel(PANEL_EA3_4IN, tags=tags) as hmi, screen(1, "Main", title_bar=False):
+        bar("Level", tag="W", limits=(0, 100), settings=settings)
+    (obj,) = (o for o in _styled(hmi.screens[0]) if isinstance(o, BarMeter))
+    return replace(project_of((obj,)), tags={tag.tag_name: tag for tag in tags}), obj
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_the_script_keeps_the_target_line_of_a_bar(exact: bool) -> None:
+    project, old = _target()
+    script = made_script(project, exact=exact)
+    assert '"target.tag": "GOAL"' in script.text
+    # `bar` sets these itself.
+    assert "target.enabled" not in script.text and "target.source" not in script.text
+    assert "Different in the old project" not in comments(script.text)
+    (new,) = (o for o in _styled(screens_of(script, project)[0]) if isinstance(o, BarMeter))
+    assert new.target == old.target
+
+
+def test_the_script_does_not_say_that_the_colors_above_the_target_are_off() -> None:
+    project, old = _target(**{"target.colors_above": False})
+    script = made_script(project, exact=True)
+    assert "colors_above" not in script.text
+    (new,) = (o for o in _styled(screens_of(script, project)[0]) if isinstance(o, BarMeter))
+    assert (new.target.tag, new.target.color) == ("GOAL", 24)
+
+
+def test_a_target_that_pycmore_refuses_has_one_reason() -> None:
+    project, old = _target()
+    wrong = Tag("GOAL", TagDataType.BCD_INT_16)
+    said = comments(format_script(replace(project, tags={**project.tags, "GOAL": wrong})))
+    assert said.count("Different in the old project:") == 1
+    assert said.count("About target.") == 1 and "About target.tag: " in said
+
+
+def test_a_tidy_script_leaves_out_that_a_line_was_drawn_straight() -> None:
+    old = project_of((Line("L", Rect(10, 100, 200, 1), line_width=2, line_color=0, fixed=True),))
+    assert "fixed" not in format_script(old)
+    assert '"fixed": True' in format_script(old, exact=True)
+
+
 # Alarms
 
 BAD_TEXT = 'A longer "text"\u2028INJECTED()'
@@ -2294,7 +2599,7 @@ OLD_ALARMS = (
     MicroAlarm("Door", when("B", "==", 0)),
 )
 ALARM_LOSSES = (
-    Loss(None, "Alarm", "2", "write_micro refuses this alarm: its text has 26 characters."),
+    Loss(None, "Alarm", "2", "write_micro refuses this alarm: its text has '\u2028'."),
     Loss(None, "Alarm", "3", "It has no effect.", "text", "Pump 3 stopped", True),
     Loss(None, "Alarm", "4", "It has no effect, because LED Blink is off.", "led", "F4", True),
     Loss(None, "Alarm", "7", "Row 7 of the Alarm Control Setup is not in alarms.", "TagID", 99),
@@ -2309,10 +2614,10 @@ def test_the_script_has_the_alarms_and_a_comment_for_each_refused_one() -> None:
     assert "Alarms that write_micro refuses: 2." in top
     # Only the alarm without its tag is not in the script.
     assert "only in the old file" in top and "Row 7 of the Alarm Control Setup" in top
-    assert "LED Blink" not in top and "26 characters" not in top
+    assert "LED Blink" not in top and "2028" not in top
     said = comments(code)
     assert 'MicroAlarm("A longer \\"text\\"\\u2028INJECTED()", when("A", "==", 0)' in said
-    assert "is not here, because write_micro refuses it. Its text has 26 characters." in said
+    assert "is not here, because write_micro refuses it. Its text has '\\u2028'." in said
     assert "Its tag 'W' is of the type Signed_int_16." in said
     assert 'In the old project, text was "Pump 3 stopped". It has no effect.' in said
     assert 'In the old project, led was "F4". It has no effect, because LED Blink is off.' in said

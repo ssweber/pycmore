@@ -44,7 +44,16 @@ __all__ = ["MoveError", "move_screens"]
 _LOOK = {"frame", "text_color", "back_color", "back_effect", "font", "alignment", "position"}
 _LOOK |= {"text_blink", "back_blink", "justify", "line_width", "line_color", "line_style", "corner"}
 _LOOK |= {"stretch", "keep_ratio", "transparent_color"}
-_LOOK |= {"sides", "ellipse", "on_color", "off_color", "angle", "transparent", "locked", "0x11fc"}
+_LOOK |= {
+    "sides",
+    "ellipse",
+    "on_color",
+    "off_color",
+    "angle",
+    "transparent",
+    "locked",
+    "INNERLINE",
+}
 # The smallest font in points that a text gets so that it fits.
 _SMALLEST = 6
 
@@ -327,6 +336,12 @@ class _Mover:
         # EA1-PGM leaves out the number of an unsigned tag, which is 1.
         natural = data_type_property(obj, self.old.tags) or Property(_DATATYPE, 1)
         paths = {prop.id: prop.path for prop in obj.SETTINGS}
+        # The object does the same without these, so it still moves.
+        only = {path: obj.MICRO_ONLY[key] for key, path in paths.items() if key in obj.MICRO_ONLY}
+        for path, reason in only.items():
+            if (value := get_field(obj, path)) not in (None, False):
+                lose(reason, path, value)
+        obj = with_fields(obj, dict.fromkeys(only))
         whole = replace(obj, extra=(), unread=(), micro=False)
         # The value of each setting that cannot move, and why.
         cannot = "pycmore cannot move it."
@@ -337,6 +352,8 @@ class _Mover:
         fields = {path: get_field(obj, path) for path in paths.values()}
         unused, explained = set(), set()
         for setting, value, why, has, no_effect in obj.unread:
+            if setting in only:
+                continue
             # If the field has another value than `read_micro` gave it, the user has chosen that value.
             if has in obj.extra if isinstance(has, Property) else held(obj, setting) == has:
                 faults[setting] = value, why
@@ -348,7 +365,6 @@ class _Mover:
             path = paths.get(item.id) or obj.setting_name(item.id) or f"{item.id:#06x}"
             if item != natural:
                 if (reason := obj.MICRO_ONLY.get(item.id)) is not None:
-                    # The object does the same without it, so it still moves.
                     lose(reason, path, item.value)
                     continue
                 faults.setdefault(path, (item.value, cannot))

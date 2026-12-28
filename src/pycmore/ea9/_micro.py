@@ -570,8 +570,12 @@ TYPES: Mapping[str, MicroType] = {
             0x26F8: 2,
             0x5354: 0.0,
             0x5355: 9999.0,
+            **{0x1781: False, 0x2791: 0, 0x5782: 0.0, 0x1783: False},  # The target line.
         },
-        unusual_defaults={0x30C9: 15, 0x30D1: 50, 0x30D0: 15, 0x5355: 9999.0},
+        unusual_defaults={
+            **{0x30C9: 15, 0x30D1: 50, 0x30D0: 15, 0x5355: 9999.0},
+            **{0x30D6: 0, 0x30EC: 24, 0x30ED: 15},
+        },
     ),
     "AnalogMeter": MicroType(
         "AnalogMeter",

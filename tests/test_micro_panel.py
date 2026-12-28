@@ -313,7 +313,7 @@ def test_the_font_and_the_place_of_the_arrows_are_those_of_ea1_pgm() -> None:
     assert plain.value.font == Font("KOYO6x8LO", 6)
     script = made_script(old, exact=True).text
     assert "value.font was" not in script
-    assert 'name="AC Plain", style=Style(frame="none", font=Font("KOYO6x8LO", 6))' in script
+    assert 'name="AC Plain", font=Font("KOYO6x8LO", 6), style=Style(frame="none")' in script
     moved = move_screens(old, PANEL_4IN, allow_loss=True)
     new = next(o for s in moved.screens for o in s.objects if o.name == "AC Plain")
     assert isinstance(new, AdjustContrast) and new.value.font is not None

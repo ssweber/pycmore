@@ -267,7 +267,7 @@ def test_only_tags_and_texts_have_no_default(name: str) -> None:
     }
     # `read_micro` sets these, also if the file does not have them.
     read = {"screen", "button_count", "add_amount", "subtract_amount", "data_type"}
-    read |= {"major", "minor", "decimals", "value"}
+    read |= {"major", "minor", "decimals", "value", "colors_above"}
     # An object without its picture is an error, and these belong to the picture.
     read |= {"picture", "pictures", "count", "values", "back_colors", "transparent_colors"}
     read |= {"stretch", "keep_ratio", "transparent", "transparent_color", "other_value"}

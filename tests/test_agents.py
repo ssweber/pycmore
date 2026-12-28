@@ -26,6 +26,8 @@ from pycmore._agents import (
     write_guide,
 )
 from pycmore.cli import EXIT_OK, Env, _parser, main
+from pycmore.ea9._code import comment
+from pycmore.ea9._script import _TURNED_OFF, _difference, _told
 from pycmore.live._editors import CM5, EA9, EDITORS, MICRO, Editor
 from pycmore.live._workspace import read_workspace
 from pycmore.screens import PANEL_EA3_4IN, button, panel, screen, write_micro
@@ -380,6 +382,21 @@ def test_line_ends_that_git_changed_are_no_reason_to_write(tmp_path: Path) -> No
 
 
 # ---------------------------------------------------------------------------- write-script
+
+
+def test_the_guide_finds_each_comment_about_what_pycmore_could_not_write() -> None:
+    step = next(line for line in guide(None).split("\n4. ")[1:]).partition("\n5. ")[0]
+    words = re.findall(r"`([^`]+)`", " ".join(step.split()))
+    names = [f'numeric_display "Level {n}"' for n in range(9)]
+    said = [
+        _difference({"password": True}),
+        _difference({"tag": None}),
+        *(_told(what, names) for what in ("", *_TURNED_OFF.values())),
+    ]
+    # A comment has short lines, and a search finds nothing that is on two of them.
+    found = [[word for word in words if word in comment(each)] for each in said]
+    assert all(found)
+    assert {word for each in found for word in each} | {"Missing:"} == {*words}
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="write_micro needs Jet for tags")

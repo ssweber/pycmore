@@ -25,6 +25,7 @@ from pycmore.screens import (
     PANEL_EA9_6IN,
     PLANT_LIGHT,
     Font,
+    LayoutWarning,
     Style,
     bar,
     box,
@@ -246,6 +247,7 @@ def test_a_name_that_nothing_resembles_lists_the_arguments() -> None:
 
 
 SHARED_VALUES: dict[str, Any] = {"width": 200, "at": (100, 200, 300, 300), "visible": "Bit"}
+SHARED_VALUES["font"] = Font("Arial", 20)
 
 
 def _advised(function: str, advice: str) -> Iterator[tuple[str, list[dict[str, Any]]]]:
@@ -323,7 +325,8 @@ def test_pycmore_accepts_what_it_advises(name: str, size: str) -> None:
         (lambda: any_("numeric_display")("S", tag="A", value=3), "numeric_display accepts label,"),
         (lambda: any_("button")("S", tag="Bit", value=1), "button accepts text,"),
         (lambda: any_("selector")("M", tag="A", values={1: "a"}), "Pass states=."),
-        (lambda: any_("lamp")("S", tag="Bit", font=1), "lamp accepts label,"),
+        (lambda: any_("lamp")("S", tag="Bit", font_size=1), 'Pass font=Font("Arial", 20), '),
+        (lambda: any_("box")(font_size=1), "box accepts tag,"),
         (lambda: any_("lamp")("S", tag="Bit", border=1), "lamp accepts label,"),
         (lambda: any_("box")(border=1), "box accepts tag,"),
         (lambda: any_("lamp")("S", tag="Bit", blink=True), "lamp accepts label,"),
@@ -369,9 +372,11 @@ def test_an_argument_without_its_name_comes_with_the_other_problems() -> None:
 
 
 def _all(function: str) -> str:
+    # A box has no text, so the list leaves out font=.
+    shared = [name for name in SHARED if (function, name) != ("box", "font")]
     return (
         f"{function} accepts {', '.join(OWN[function])}, and also what every object accepts: "
-        f"{', '.join(SHARED)}. "
+        f"{', '.join(shared)}. "
         '"Screen settings API" in the docs of pycmore lists what settings= accepts.'
     )
 
@@ -662,18 +667,44 @@ def test_a_grid_that_is_too_full_does_not_hide_a_stop_in_a_track_of_a_fixed_size
     assert re.search(rf'button "Stop" .* needs {needs} pixels of {side} and its cell', stop)
 
 
-def test_each_button_that_toggles_has_a_warning_about_its_tag() -> None:
+def test_the_warning_about_buttons_that_toggle_has_the_tag_of_each() -> None:
     def fill() -> None:
         with row():
             for tag in ("Bit", "Bit2", "Pump Run"):
                 button(tag, tag=tag, action="toggle")
 
-    found = warned(fill)
-    assert [re.findall("toggles '([^']*)'", each) for each in found] == [
-        ["Bit"],
-        ["Bit2"],
-        ["Pump Run"],
-    ]
+    (found,) = warned(fill)
+    assert "3 buttons toggle a bit, and they look the same while it is on and off" in found
+    assert re.findall(r"\(([^,()]*), line", found) == ["Bit", "Bit2", "Pump Run"]
+    assert '"Bit" (Bit)' not in found
+
+
+@pytest.mark.parametrize("other", [{}, {"lamp": "Bit2"}], ids=["toggle", "lamp"])
+def test_a_warning_about_presses_names_each_stop(other: Any) -> None:
+    def add(role: str) -> None:
+        action = "momentary_on" if other else "toggle"
+        button(role, tag="Bit", action=action, role=role, **other)
+
+    with pytest.warns(LayoutWarning), panel(PANEL_7IN, tags=TAGS) as hmi:
+        for number in range(1, 13):
+            with screen(number, f"Page {number}"):
+                add("stop" if number in (10, 12) else "neutral")
+    (found,) = (each for each in hmi.warnings if "looks the same" in each)
+    assert "does this 12 times: " in found
+    assert re.findall(r'"stop" \(\w+\) on screen (\d+)', found) == ["10", "12"]
+
+
+def test_a_warning_about_presses_has_the_whole_path_of_the_script() -> None:
+    code = """
+with panel(PANEL_7IN, tags=TAGS), screen(1, "Main"):
+    button("Go", tag="Bit", action="toggle")
+"""
+    path = "C:/work at home/line at 3.py"
+    with pytest.warns(LayoutWarning) as caught:
+        exec(compile(code, path, "exec"), dict(globals()))
+    (found,) = caught
+    assert (found.filename, found.lineno) == (path, 3)
+    assert 'button "Go" (Bit) toggles' in str(found.message)
 
 
 def test_different_addresses_do_not_become_one_warning() -> None:
@@ -1183,12 +1214,10 @@ def test_a_smaller_font_and_grow_make_room_for_a_row(size: PanelSize) -> None:
     advised = 0
     for rows in range(3, 10):
         for warning in warned(partial(_readings, rows), size=size):
-            if found := re.search(
-                r'style=Style\(font=Font\("Arial", (\d+), bold=True\)\)', warning
-            ):
+            if found := re.search(r'and font=Font\("Arial", (\d+), bold=True\)', warning):
                 advised += 1
-                style = Style(font=Font("Arial", int(found[1]), bold=True))
-                assert warned(partial(_readings, rows, grow=1, style=style), size=size) == []
+                font = Font("Arial", int(found[1]), bold=True)
+                assert warned(partial(_readings, rows, grow=1, font=font), size=size) == []
                 assert said(partial(_readings, rows, grow=1), size)[0].errors
     assert advised
 

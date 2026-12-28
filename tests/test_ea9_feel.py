@@ -212,8 +212,6 @@ WORDS = {
     "look": Word({}, (5.5, "no such look")),
     # The seconds of a press before the object reacts.
     "press_delay": Word({float: (0.5, 10)}, (True, 10.5)),
-    # The font of a text. A button, a lamp or a number gets its font from the theme or a `Style`.
-    "font": Word({Font: (Font("Arial", 12), Font("Verdana", 14))}, (5, Font("DSEG7 Classic", 24))),
     # The number of a language of the project.
     "language": Word({int: (1, 2)}, ("a", 10)),
 }
@@ -229,6 +227,7 @@ COMMON_BAD = {
     "visible": (5, ""),
     "settings": ("a", 5),
     "style": (5, "simple"),
+    "font": (5, Font("DSEG7 Classic", 24)),
 }
 
 
@@ -646,6 +645,9 @@ def test_a_number_in_place_of_a_word_is_an_error(function: str, form: int) -> No
         # An argument can decide the setting, and then the error names the argument.
         refused = "decides. Use " in text or "A switch always toggles" in text
         refused |= "A text_display is always a rectangle" in text
+        refused |= (
+            "Only a bar on a C-more Micro has a target line." in text
+        )  # `_add` builds for a CM5.
         refused |= "Pass edit=True instead." in text  # The next run would refuse the word too.
         assert f"Pass the word {word}." in text or refused, text
 
@@ -760,7 +762,7 @@ def _looks(function: str, form: int) -> list[dict[str, Any]]:
         looks += [look | {"content.text": text} for look in looks for text in (CUT_TEXT[:40], NINE)]
     if "label" in names:
         looks.append({"label": NINE})
-    return looks + [{name: BIG} for name in names if name == "font" or name.endswith(".font")]
+    return looks + [{name: BIG} for name in names if name.endswith(".font")]
 
 
 # These three have no small sizes.

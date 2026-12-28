@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Container, Iterable, Iterator, Mapping
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping
 from itertools import combinations
 from typing import TYPE_CHECKING, NamedTuple
 
 from ._micro import TYPES
 from ._object import StyledObject, get_field
 from ._rect import shared_size
-from ._values import some_of
+from ._values import LISTED, some_of, word_list
 
 if TYPE_CHECKING:
     from .objects import Screen
@@ -118,6 +118,8 @@ class Pair(NamedTuple):
     size: tuple[float, float]  # Of what they share.
     #: The lower and the upper object if an operator can press both there. They can be objects of a group.
     pressed: tuple[int, int] | None
+    #: Each Stop below another object there. It can be an object of a group.
+    stops: tuple[int, ...] = ()
 
 
 def pair_in(
@@ -179,15 +181,20 @@ def screen_warnings(screens: Iterable[Screen], *, micro: bool) -> Iterator[str]:
             # On a C-more Micro, a shape that can cover later objects gets a warning there too.
             if objects[pair.upper].SHAPE and not (micro and may_cover_later(objects[pair.upper]))
         }
-        for place, text in place_warnings(pairs, objects, names, behind, micro=micro):
+        for place, text in place_warnings(pairs, objects, _named(names), behind, micro=micro):
             if any(objects[n].added_by is None for n in place):
                 yield f"Screen {screen.number} {screen.title!r}, {names[place[0]]} {text}"
+
+
+def _named(names: Mapping[int, str]) -> Callable[[int, int], str]:
+    """Return the `name_in` of `place_warnings` for objects that have the same name in each warning."""
+    return lambda number, _: names[number]
 
 
 def place_warnings(
     pairs: Iterable[Pair],
     objects: Mapping[int, StyledObject],
-    names: Mapping[int, str],
+    name_in: Callable[[int, int], str],
     behind: Mapping[int, str],
     *,
     micro: bool = True,
@@ -197,7 +204,9 @@ def place_warnings(
     """Yield a warning for each place where objects lie on each other: their numbers, and the text.
 
     The text is about the first number, the object that overlaps the most others. So a box behind twenty objects has one
-    warning. *behind* has the advice for each shape that lies above others and could lie behind them. *stacked* has the
+    warning, which names each Stop of `Pair.stops`. *name_in* gets the number of an object and that first number, and
+    returns what the text calls the object.
+    *behind* has the advice for each shape that lies above others and could lie behind them. *stacked* has the
     numbers of the objects in a `stack`, or is None for objects that no `panel` block made. *groups* has the numbers of
     the panels that stand for a whole `group`.
     """
@@ -212,18 +221,26 @@ def place_warnings(
         # A group can have objects above and below another object.
         sides = {pair.upper == most for pair in here if most in pair[:2]}
         how = "overlaps" if len(sides) > 1 else "lies above" if True in sides else "lies behind"
-        says = [f"{how} {some_of([names[n] for n in sorted(others, reverse=True)])}."]
+        upper_first = sorted(others, reverse=True)
+        named = {most, *upper_first[:LISTED]}
+        says = [f"{how} {some_of([name_in(n, most) for n in upper_first])}."]
         if len(others) == 1:
             wide, high = (math.ceil(side) for side in here[0].size)
             says = [f"{says[0][:-1]}, and they share {wide} x {high} pixels."]
         if both := [pair.pressed for pair in here if pair.pressed]:
-            lower, upper = (names[n] for n in both[-1])
+            lower, upper = (name_in(n, most) for n in both[-1])
+            named |= {*both[-1]}
             alone = place == set(both[-1])
             where = "there" if alone else f"where {upper} lies above {lower}"
             says.append(f"A press {where} works only the upper one.")
             if more := len(both) - 1:
                 pairs_more = "1 more pair" if more == 1 else f"{more} more pairs"
                 says.append(f"The same is true of {pairs_more} there.")
+        # Neither the list nor the example may leave out a Stop.
+        if stops := {n for pair in here for n in pair.stops} - named:
+            lie = "lies" if len(stops) == 1 else "lie"
+            names = word_list([name_in(n, most) for n in sorted(stops)])
+            says.append(f"{names} also {lie} below another object.")
         if any(objects[n].visibility.enabled for n in place):
             says.append("More than one of them can show at a time.")
         says.append(MAY_NOT_WORK if micro else "The upper one hides what lies below it.")
@@ -236,7 +253,7 @@ def place_warnings(
         says += dict.fromkeys(text for pair in here if (text := behind.get(pair.upper, "")))
         filled = [n for n in dict.fromkeys(pair.lower for pair in here) if has_fill(objects[n])]
         if micro and filled:
-            name = names[filled[0]]
+            name = name_in(filled[0], most)
             how = f"set the fill of {name} to False"
             if stacked is not None:
                 how = f'pass settings={{"fill": False}} to {name}'

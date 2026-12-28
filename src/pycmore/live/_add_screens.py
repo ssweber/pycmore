@@ -40,6 +40,7 @@ from ..tags import (
     device_name,
     family,
     protocol_id,
+    usual_values,
 )
 from ..tags import place as place_in_words
 from ._cmore import Target, TargetError, below, canvas, mdi_windows
@@ -296,12 +297,17 @@ def choice(
         values = "the values below" if fix == "match_project" else "the tags below"
     # The file can have a tag of a PLC that `Device` cannot make only as a copy from the project.
     copied = plc is not None and plc.protocol not in KINDS.values()
+    write = f"Then {again}"
     if fix == "match_project":
-        copied = conflict.only_copied or _settings(conflict).get("device") is not None
+        settings, usual = _settings(conflict), usual_values(conflict.yours)
+        copied = conflict.only_copied or settings.get("device") is not None
+        # In place of a usual value in the code, a writer uses the value of the project of `workspace`.
+        if any(name in usual and value == usual[name] for name, value in settings.items()):
+            write = f"{with_workspace} Another workspace, such as an older project, can have another value."
     return FIXES[fix].text.format(
         kept="the tag of tags.csv" if conflict.edited else "the project's tag",
         values=values,
-        write=with_workspace if copied else f"Then {again}",
+        write=with_workspace if copied else write,
         write_with_workspace=with_workspace,
         plcs=" or ".join(
             f"{_called(row)} (device={Device(row.protocol, row.name)})" for row in conflict.plcs

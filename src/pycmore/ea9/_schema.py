@@ -46,6 +46,7 @@ LAST_SCREEN = 999
 SETTING_NAMES = {
     0x16A9: "TRANSPARENT",
     0x11F9: "DISPLAYFRAME",
+    0x11FC: "INNERLINE",  # Only a C-more Micro has it.
     0x11FF: "HIDE",
     0x1259: "LABEL",
     0x13B9: "ONDELAY",
@@ -1013,7 +1014,6 @@ OPTIONS: Mapping[str, tuple[str, ...]] = {
     "press_delay": ("press_delay", "press_delay_seconds"),
     "release_delay": ("release_delay", "release_delay_seconds"),
     "label": ("label.shown", "label.text"),
-    "font": ("content.font",),
     "record_tag": ("record_by_tag", "record_tag"),
     "clear_tag": ("clear_by_tag", "clear_tag"),
     "x_axis.title": ("x_axis.title_shown", "x_axis.title"),

@@ -32,7 +32,7 @@ from ..live._project import (
     tag_from_row,
     tag_problems,
 )
-from ..live._workspace import BASE_FILE, WorkspaceError, read_base
+from ..live._workspace import BASE_FILE, TAGS_FILE, WorkspaceError, edited_files, read_base
 from ..tags import (
     CLICK_KINDS,
     DO_MORE_PROTOCOL,
@@ -46,12 +46,15 @@ from ..tags import (
     Device,
     Tag,
     another,
+    as_stored,
     compare_plcs,
     device_name,
     origin_of,
     place,
     plc_name_problem,
+    read_tags_csv,
     same_row,
+    usual_values,
 )
 
 FIRST_NUMBER = 2  # The `DeviceID` of the PLC in a new project. The internal device has 1.
@@ -122,6 +125,10 @@ class ProjectDevices:
     tags: Mapping[str, tuple[Tag, Cells]] = field(default_factory=dict)
     #: The whole path of the project file, if it is one.
     file: Path | None = None
+    #: The tags to which the user gave another `data_count` or `retentive` in tags.csv after the last pull.
+    edited: frozenset[str] = frozenset()
+    #: What the user should know about the project if it is that of ``workspace=``.
+    notes: tuple[str, ...] = ()
 
     @property
     def key(self) -> object:
@@ -277,7 +284,32 @@ def workspace_devices(folder: str | Path) -> ProjectDevices:
         tag, _ = tag_from_row({**row, "TagName": name}, by_id)
         if tag is not None:
             tags[name] = tag, cells_from_row(row)
-    return ProjectDevices(f"The project of {folder}", base.editor == MICRO, devices, tags)
+    there: Mapping[str, Tag] = {}
+    notes = []
+    if TAGS_FILE in edited_files(folder):
+        try:
+            there = read_tags_csv(folder / TAGS_FILE)
+        except (OSError, ValueError) as err:
+            why = err.strerror if isinstance(err, OSError) else err
+            notes.append(
+                f"pycmore could not read {folder / TAGS_FILE}: {str(why).rstrip('.')}. So it uses the tags of the last "
+                f"pull, and does not see what you changed in the file. Correct the file, or run pycmore pull {folder} "
+                "--force. That replaces all your edits, and keeps a copy of them."
+            )
+    edited = frozenset(
+        name
+        for name, (tag, _) in tags.items()
+        if (new := there.get(name))
+        and (new.data_count, new.retentive) != (tag.data_count, tag.retentive)
+    )
+    return ProjectDevices(
+        f"The project of {folder}",
+        base.editor == MICRO,
+        devices,
+        tags,
+        edited=edited,
+        notes=tuple(notes),
+    )
 
 
 def _project_of(tags: Collection[Tag], micro: bool) -> ProjectDevices | None:
@@ -332,6 +364,7 @@ class _Planner:
         self.tags, self.uses, self.micro = tags, uses, micro
         self.project = project or _project_of(tags.values(), micro)
         self.problems, self.notes = compare_plcs(tags.values(), self.project)
+        self.notes += self.project.notes if self.project else ()
         self.addresses = _own_addresses(tags.values())
         self.plcs: dict[str, DeviceRow] = {}
         self.added: dict[str, Device] = {}  # The PLCs that the project does not have.
@@ -346,6 +379,7 @@ class _Planner:
         for device in dict.fromkeys(tag.device for tag in self.tags.values() if tag.device):
             self._find(device)
         for name, tag in self.tags.items():
+            tag = self._stored(tag)
             found, own = self._tag(tag)
             if found and self.project is not None and not self.uses.get(name):
                 left_out.append(name)
@@ -400,6 +434,21 @@ class _Planner:
             self.refused[name] = why
         elif name not in self.added or _address(device):
             self.added[name] = device
+
+    def _stored(self, tag: Tag) -> Tag:
+        """Return *tag* with the values of the project if they differ only in values without an effect.
+
+        An import would add a second tag, `NAME(1)`, for one that differs in such a value. But a value that is not the
+        one of `Device.tag` stays, because the user typed it or it is from another project.
+        """
+        name, project = tag.tag_name, self.project
+        if project is None or name not in project.tags or name in project.edited:
+            return tag
+        stored = project.tags[name][0]
+        if not _same_tag(as_stored(tag, stored), stored):
+            return tag
+        usual = {n: v for n, v in usual_values(tag).items() if getattr(tag, n) == v}
+        return replace(tag, **{name: getattr(stored, name) for name in usual})
 
     def _tag(self, tag: Tag) -> tuple[list[str], Cells | None]:
         """Return why the file cannot have *tag*, and the cells that it has in the project."""

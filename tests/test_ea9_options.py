@@ -25,7 +25,6 @@ from . import test_ea9_feel as feel
 from .ea9_reports import report
 
 without_jet = feel.without_jet
-FONT = Font("Verdana", 24)
 
 # `look=` changes how an object is drawn, and never what a press does. Each function that has it is
 # here with the reason why that is true. The help of C-more 9.03 describes the styles.
@@ -81,7 +80,7 @@ def _values(function: str, name: str) -> list[Any]:
         found = list(words(rule.enum))
         # The other words are the drawings of C-more Micro. `tests/test_micro_drawings.py` tests them.
         return found[:2] if function == "lamp" else found
-    return {"press_delay": [0.5, 2, 10], "label": ["Pump 1", "Two\nlines"], "font": [FONT]}[name]
+    return {"press_delay": [0.5, 2, 10], "label": ["Pump 1", "Two\nlines"]}[name]
 
 
 def test_a_small_font_is_a_warning_in_every_setting_of_every_function() -> None:
@@ -106,7 +105,7 @@ def test_a_small_font_is_a_warning_in_every_setting_of_every_function() -> None:
     assert {
         ("recipe_table_button", "sheet_font"),
         ("bar", "divisions.font"),
-        ("text", "font"),
+        ("text", "content.font"),
     } <= seen
     # `panel` checks the fonts of a theme by this table.
     assert set(LIMITS) == {field.name for field in fields(Theme) if field.name.endswith("_font")}
@@ -119,8 +118,7 @@ def test_the_functions_that_have_each_argument() -> None:
         for function, kind in KINDS.items():
             has = fields <= {prop.path for prop in kind.cls.SETTINGS}
             assert (name in kind.arguments) == has, (function, name)
-    assert [function for function, kind in KINDS.items() if "font" in kind.arguments] == ["text"]
-    assert len(OPTIONAL) == 32
+    assert len(OPTIONAL) == 31
 
 
 def test_look_never_changes_what_a_press_does() -> None:

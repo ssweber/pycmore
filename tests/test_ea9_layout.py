@@ -1349,9 +1349,47 @@ def test_too_small_to_press():
 
     assert warnings_of(build) == [
         f'{HERE}:{number_of(where) + 1}: Screen 1 "Test": numeric_entry "Speed" (Pump1_Speed) is '
-        "751 x 48 pixels. An object that an operator presses should be at least 60 x 60 on this "
-        "panel.",
+        "751 x 48 pixels. That is too low. An object that an operator presses should be at least 60 x 60 "
+        "on this panel.",
     ]
+
+
+@pytest.mark.parametrize(
+    ("size", "says"),
+    [((48, 90), "too narrow"), ((90, 48), "too low"), ((40, 40), "too low and too narrow")],
+)
+def test_which_side_is_too_small_to_press(size: tuple[int, int], says: str) -> None:
+    (warning,) = warnings_of(lambda: button(at=(0, 0, *size)))
+    assert f"is {size[0]} x {size[1]} pixels. That is {says}. An object" in warning
+
+
+def test_objects_with_the_same_flaw_share_a_warning() -> None:
+    """One warning for each kind and screen has the line of each object, so that an author finds it."""
+
+    def build() -> None:
+        button("One", at=(0, 0, 90, 50))
+        button("Two", at=(100, 0, 90, 90))
+        button("Three", at=(200, 0, 90, 55))
+        button("Four", at=(300, 0, 50, 90))
+        for n in range(2):
+            button("Five", at=(400 + 100 * n, 0, 90, 51 + n))
+
+    low, narrow = warnings_of(build)
+    first = number_of(low.partition(": Screen")[0])
+    assert low == (
+        f'{HERE}:{first}: Screen 1 "Test": 4 objects are lower than 60 pixels: button "One" (90 x 50, line {first}), '
+        f'button "Three" (90 x 55, line {first + 2}), button "Five" (90 x 51, line {first + 5}) and '
+        f'button "Five" (90 x 52, line {first + 5}, call 2). An object that an operator presses should be at least '
+        "60 x 60 on this panel."
+    )
+    assert f':{first + 3}: Screen 1 "Test": button "Four"' in narrow and "too narrow" in narrow
+
+    def two() -> None:
+        button("One", at=(0, 0, 90, 50))
+        button("Two", at=(100, 0, 90, 55))
+
+    # Two warnings are short enough, and each says more about its object.
+    assert len(warnings_of(two)) == 2
 
 
 def test_the_touch_size_comes_from_the_panel():
@@ -2027,7 +2065,7 @@ def _check_overlaps(root: Box, placed, warned) -> tuple[int, int]:
     said = [
         frozenset((source.line, int(found[1])))
         for source, text, *_ in warned
-        if (found := re.search(r"(?:overlaps|of the label of) .* at tree:(\d+)", text))
+        if (found := re.search(r"(?:overlaps|of the label of) .* at line (\d+)", text))
     ]
     assert len(said) == len(set(said))
     assert set(said) == wanted

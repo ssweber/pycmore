@@ -348,6 +348,20 @@ def test_a_line_style_can_be_a_plain_number() -> None:
     assert problem.startswith("line_width is 3 and line_style is 'dash'. ")
 
 
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["cm5", "micro"])
+def test_a_line_with_a_setting_that_the_preview_cannot_draw_has_a_mark(size: PanelSize) -> None:
+    def said(**settings: Any) -> bool:
+        with panel(size) as hmi, screen(1, "Main"):
+            line(settings=settings)
+        return "Not shown" in to_svg(hmi.screens[0], size)
+
+    assert not said()
+    assert not said(ends="none")
+    # Only the simulator of C-more Micro has shown that this setting changes nothing.
+    assert said(fixed=True) != size.micro
+    assert said(ends="both")
+
+
 def test_a_fixed_line_with_an_angle_is_refused() -> None:
     obj = Line("X", Rect(0, 0, 9, 9), fixed=True, angle=30)
 

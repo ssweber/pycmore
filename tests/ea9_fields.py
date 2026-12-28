@@ -146,7 +146,8 @@ def with_new_section(source: Path, target: Path, old: bytes, new: bytes) -> None
 def settings(cls: type[StyledObject]) -> list[Prop]:
     """Return the settings of *cls* that `write_ea9` accepts. Only a C-more Micro has a `StaticBitmap` with a condition."""
     without = "visibility." if cls.__name__ == "StaticBitmap" else "-"
-    return [prop for prop in cls.SETTINGS if not prop.path.startswith(without)]
+    settings = (prop for prop in cls.SETTINGS if prop.id not in cls.MICRO_ONLY)
+    return [prop for prop in settings if not prop.path.startswith(without)]
 
 
 def _objects(cls: type[StyledObject], tags: dict[str, Tag]) -> Iterator[StyledObject]:

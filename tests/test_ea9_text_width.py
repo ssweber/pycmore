@@ -164,7 +164,7 @@ Add = Callable[..., object]
 ROOMS: dict[str, tuple[Add, dict[str, Any], int | None, dict[str, int]]] = {
     "text": (
         partial(text, WORD),
-        {"font": BOLD},
+        {"content.font": BOLD},
         60,
         {"simple": 80, "aqua": 99, "double": 97, "raised": 99},
     ),

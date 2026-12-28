@@ -257,7 +257,7 @@ def test_the_settings_page_leaves_out_what_an_argument_always_decides() -> None:
     assert "The EA9 editor calls this object Lookup Text, and C-more 9.03 calls it Message" in page
     # Four functions have no `look`, because their style changes what a press does.
     assert page.count("| `object_style` |") == 4 and "_delay_seconds`" not in page
-    assert "arguments too: `look`, `press_delay`, `label`, `font`." in page
+    assert "arguments too: `look`, `press_delay`, `label`." in page
 
 
 def test_the_settings_page_does_not_need_an_import_before_it() -> None:

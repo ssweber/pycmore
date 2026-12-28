@@ -64,7 +64,7 @@ def test_one_plc() -> None:
     tags = [
         PRESS.tag("Run", "C1"),
         PRESS.tag("Speed", "DS1", "BCD_int_16"),
-        replace(PRESS.tag("Batch", "TXT1"), data_count=8),
+        PRESS.tag("Batch", "TXT1", data_count=8),
         Tag("Page", "Discrete"),
         Tag("Name", "Ascii_String", data_count=20),
     ]
@@ -78,7 +78,7 @@ plc = Device("click", "PRESS", ip="192.0.2.10")
 tags = [
     plc.tag("Run", "C1"),
     plc.tag("Speed", "DS1", "BCD_int_16"),
-    replace(plc.tag("Batch", "TXT1"), data_count=8),
+    plc.tag("Batch", "TXT1", data_count=8),
     Tag("Page", "Discrete"),
     Tag("Name", "Ascii_String", data_count=20),
 ]"""
@@ -89,6 +89,63 @@ tags = [
         'plc = Device("click", ip="192.0.2.10")'
         in _code([Device("click", ip="192.0.2.10").tag("Run", "C1")]).text
     )
+
+
+def test_a_line_leaves_out_what_has_no_effect() -> None:
+    """`write_micro` takes these values from the project of ``workspace=``."""
+    tags = [
+        replace(PRESS.tag("Run", "C1"), data_count=0, retentive=True),
+        replace(PRESS.tag("Batch", "TXT1"), retentive=True),
+        replace(PRESS.tag("Level", "DS1"), array_end=3),
+        Tag("Page", "Discrete", data_count=0),
+        Tag("Hours", "Signed_int_32", data_count=0, retentive=True),
+    ]
+    made = _code(tags)
+    assert (
+        made.text.partition("tags = ")[2]
+        == """\
+[
+    plc.tag("Run", "C1"),
+    plc.tag("Batch", "TXT1"),
+    replace(plc.tag("Level", "DS1"), array_end=3),
+    Tag("Page", "Discrete"),
+    Tag("Hours", "Signed_int_32", retentive=True),
+]"""
+    )
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="The writers need Jet for tags")
+@pytest.mark.parametrize("micro", [True, False], ids=["micro", "ea9"])
+def test_the_file_has_the_values_of_the_project(tmp_path: Path, micro: bool) -> None:
+    """An import adds `RUN(1)` for a tag that differs from the project, also if the difference has no effect."""
+    write, read, suffix = (
+        (write_micro, read_micro, ".mgp") if micro else (write_ea9, read_ea9, ".eap9")
+    )
+    size = PANEL_EA3_6IN if micro else PANEL_7IN
+    old, new = tmp_path / f"old{suffix}", tmp_path / f"new{suffix}"
+
+    def written(path: Path, tags: list[Tag], **options: Any) -> dict[str, Tag]:
+        with panel(size, tags=tags) as hmi, screen(1, "Main"), row():
+            for tag in tags:
+                lamp(tag.tag_name.title(), tag=tag.tag_name)
+        write(path, hmi, **options)
+        return dict(read(path).tags)
+
+    plain = [PRESS.tag("RUN", "C1"), PRESS.tag("STOP", "C2"), Tag("PAGE", "Discrete")]
+    page = Tag("PAGE", "Discrete", retentive=True)
+    typed = [plain[0], PRESS.tag("STOP", "C3"), page]
+    there = written(old, [replace(tag, data_count=0) for tag in plain])
+    found = written(new, typed, workspace=old)
+    assert found["RUN"] == there["RUN"] == replace(plain[0], data_count=0)
+    # These two differ in something that has an effect, so they are other tags.
+    assert (found["STOP"], found["PAGE"]) == (typed[1], page)
+    # Without the project, a tag gets the values of a new project.
+    assert written(new, typed)["RUN"] == plain[0]
+    # The same tags in the code give the same file as the values of the project.
+    written(new, plain, workspace=old)
+    data = new.read_bytes()
+    written(new, [there[tag.tag_name] for tag in plain], workspace=old)
+    assert new.read_bytes() == data
 
 
 def test_each_of_several_plcs_has_a_variable_of_its_own() -> None:
@@ -190,7 +247,7 @@ def test_the_new_file_has_the_plcs_of_the_old_project(
     assert "The old project has 1 more tag" in script.text
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", LayoutWarning)
-        exec(script.text, {})
+        exec(script.text, {"__file__": "script.py"})
     new = read(f"old tidy{suffix}")
     assert new.tags == {name: tag for name, tag in old.tags.items() if name != "SPARE"}
     assert _numbers(new) == _numbers(old) and len(_numbers(old)) == 3
@@ -198,7 +255,7 @@ def test_the_new_file_has_the_plcs_of_the_old_project(
         tag._origin.cells for tag in old.tags.values() if tag._origin
     }
     # The line that the top of the script gives for another tag.
-    line = f'read_{"micro" if micro else "ea9"}("old{suffix}").tags["NAME"],'
+    line = f'read_{"micro" if micro else "ea9"}(HERE / "old{suffix}").tags["NAME"],'
     assert line in script.text
     line = line.replace("NAME", "SPARE")
     code = script.text.replace(
@@ -206,7 +263,7 @@ def test_the_new_file_has_the_plcs_of_the_old_project(
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", LayoutWarning)
-        exec(code, {})
+        exec(code, {"__file__": "script.py"})
     assert read(f"old tidy{suffix}").tags == old.tags
 
 

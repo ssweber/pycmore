@@ -29,6 +29,7 @@ from .._draw import (
     text_lines,
 )
 from .._fonts import Font, font_code
+from .._layout import Flaw
 from .._object import (
     Label,
     ProjectContents,
@@ -585,7 +586,7 @@ class _Number(Pointed):
         )
         highest = f"{'9' * (total - places) or 0}{'.' * bool(places)}{'9' * places}"
         signed = tag.data_type in SIGNED or self.scaling.enabled
-        yield few_digits(
+        said = few_digits(
             what,
             total,
             most,
@@ -598,6 +599,13 @@ class _Number(Pointed):
             promise=isinstance(self, NumericDisplay)
             and total > places
             and not self.use_decimal_point_tag,
+        )
+        yield Flaw(
+            said,
+            what="numbers have fewer digits than their tags can have",
+            detail=f"{total} of {most}",
+            advice="The operator does not see a number that needs more digits. Pass more digits=, or limits= with the "
+            "lowest and the highest number that the PLC has.",
         )
 
     def _has_limits(self) -> bool:
@@ -680,8 +688,8 @@ class _Number(Pointed):
             )
         elif font := self.lower_font(rect.height):
             fix += (
-                f", or use a smaller font. {font_code(font)} fits. Pass it as the value_font of the theme, or for this object "
-                f"as style=Style(font=...)"
+                f", or use a smaller font. {font_code(font)} fits. Pass it with font= for this object, or as the "
+                "value_font of the theme"
             )
         return (
             f"Its {'label and its ' if label else ''}frame leave{'' if label else 's'} "

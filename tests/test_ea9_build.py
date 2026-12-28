@@ -552,7 +552,10 @@ def test_a_screen_button_that_is_hard_to_press_is_a_warning():
     errors, (problem,) = report(lambda: one_screen(lambda: screen_button("Go", to=2, height=50)))
 
     assert errors == ()
-    assert "is 160 x 50 pixels. An object that an operator presses should be" in problem
+    assert (
+        "is 160 x 50 pixels. That is too low. An object that an operator presses should be"
+        in problem
+    )
 
 
 def test_a_text_in_a_row_is_level_with_the_middle_of_its_neighbors():
@@ -1265,6 +1268,7 @@ def test_a_theme_of_a_screen_with_a_font_that_the_panel_lacks() -> None:
 
 # Both values of `settings` have a wrong type. `test_ea9_calls.py` tests its paths and values.
 _COMMON = {**_OPTIONS, "visible": (5, ""), "settings": ("a", 5), "style": (5, "simple")}
+_COMMON["font"] = ("Arial", Font("DSEG7 Classic", 24))
 _SPACE = {"gap": ("a", -1), "padding": ("a", -1)}
 _LONG = "x" * 501
 _ARGUMENTS = {
@@ -1358,7 +1362,6 @@ _ARGUMENTS = {
     "text": {
         "text": (None, _LONG),
         "role": (None, "start"),
-        "font": ("Arial", Font("KOYO8x16LO", 12)),
         "name": (5, ""),
         **_COMMON,
     },

@@ -273,7 +273,7 @@ def _fonts(leaves: Sequence[Leaf]) -> Iterable[tuple[str, frozenset[_Call], _Cha
             return replace(remade, options=replace(leaf.options, grow=1))
 
         yield (
-            f"pass grow=1 and style=Style(font={font_code(font)}) to each {kinds} in it",
+            f"pass grow=1 and font={font_code(font)} to each {kinds} in it",
             calls,
             partial(_changed, change=smaller),
         )

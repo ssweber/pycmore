@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import KW_ONLY, dataclass, field, replace
+from dataclasses import KW_ONLY, dataclass, field, fields, replace
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
@@ -21,7 +21,7 @@ from .._draw import (
     hex_color,
     rect_element,
 )
-from .._object import ProjectContents, with_fields
+from .._object import ProjectContents, get_field, with_fields
 from .._palette import contrast
 from .._schema import (
     COLOR,
@@ -77,6 +77,7 @@ __all__ = [
     "GaugeStyle",
     "Movement",
     "NeedleStyle",
+    "TargetLine",
     "bar",
     "gauge",
 ]
@@ -140,7 +141,8 @@ class GaugeEffect(IntEnum):
 
 
 class BandSource(IntEnum):
-    """The edge of a band is the number in its `value` (`"static"`), or comes from its `tag`."""
+    """The edge of a band of a gauge, or the target of a bar, is the number in its `value` (`"static"`), or comes from
+    its `tag`."""
 
     STATIC = 0
     TAG = 1
@@ -152,6 +154,23 @@ _LEAST_RING = 5  # The least thickness of a ring in pixels, also chosen by pycmo
 _RING_GAP = 3  # The pixels between the line around a ring and the ring.
 _RING_WIDTH = 60  # The part of the radius that the ring has in C-more without `bar_width`.
 _BUILD_RING_WIDTH = 25  # The part of the radius that the ring has if `bar` adds it.
+_NO_TARGET = "Only a bar on a C-more Micro has a target line. A gauge can have zones= instead."
+_OUTLINE = 0x1784  # The line around a bar on a C-more Micro. The help of EA1-PGM calls it Outline.
+_TARGET_AT = 0.75  # Where the preview draws the target line if `values=` does not say it.
+# What `read_micro` gives these if the file does not have them.
+_TARGET_DEFAULTS = {
+    "target.source": BandSource.STATIC,
+    "target.value": 0,
+    "target.colors_above": False,
+}
+_BAR_ABOVE, _TRACK_ABOVE = 24, 15  # The colors above the target if the file does not have them.
+# The bar and its target can have two of these types. The numbers of the others have another form in the PLC.
+_PLAIN_INTEGERS = {
+    TagDataType.SIGNED_INT_16,
+    TagDataType.UNSIGNED_INT_16,
+    TagDataType.SIGNED_INT_32,
+    TagDataType.UNSIGNED_INT_32,
+}
 
 
 @dataclass(frozen=True)
@@ -177,6 +196,24 @@ class Band:
     source: BandSource | None = None
     value: float | None = None
     tag: str | None = None
+
+
+@dataclass(frozen=True)
+class TargetLine:
+    """A line across a bar at a target. Only a bar on a C-more Micro can have one.
+
+    The target is `value`, or the number in `tag` if `source` is `"tag"`. A target outside the range of the bar has no
+    line. With `colors_above`, the bar has `bar_color` and `track_color` while its number is more than the target.
+    """
+
+    enabled: bool | None = None
+    source: BandSource | None = None
+    value: float | None = None
+    tag: str | None = None
+    color: int | None = None
+    colors_above: bool | None = None
+    bar_color: int | None = None
+    track_color: int | None = None
 
 
 def _band(
@@ -223,6 +260,17 @@ class BarMeter(Scale):
             ("bar_width", 0x37DE, Int(1, 100)),
         ),
         *group("bipolar", ("enabled", 0x1359, ON_OFF), ("value", 0x535A, NUMBER)),
+        *group(
+            "target",
+            ("enabled", 0x1781, ON_OFF),
+            ("source", 0x2791, choice(BandSource)),
+            ("value", 0x5782, NUMBER),
+            ("tag", 0x309B, TagRef(NUMERIC, "target.source", writes=False)),
+            ("color", 0x30D6, COLOR),
+            ("colors_above", 0x1783, ON_OFF),
+            ("bar_color", 0x30EC, COLOR),
+            ("track_color", 0x30ED, COLOR),
+        ),
         *division_rows(0x16F6, 0x26F7, 0x26F8, 0x26F9, 0x26FE),
         *display_rows(0x16FA, 0x26FB, 0x311B, (("back_color", 0x311C, FILL_COLOR),)),
         *LABEL,
@@ -233,24 +281,30 @@ class BarMeter(Scale):
     )
     ROLES: ClassVar[tuple[str, ...]] = ("reading",)
     DRAWN: ClassVar[frozenset[str]] = Scale.DRAWN | {
-        *("object_style", "bar_color", "track_color", "start_angle", "sweep", "bar_width")
+        *("object_style", "bar_color", "track_color", "start_angle", "sweep", "bar_width"),
+        *(f"target.{name}" for name in ("enabled", "source", "value", "tag", "color")),
+        *(f"target.{name}" for name in ("colors_above", "bar_color", "track_color")),
     }
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {
         0x1712: "METER",
         0x1715: "BACKGROUND",
         0x619A: "METERBMPNAME",
         0x619B: "BACKGROUNDBMPNAME",
+        _OUTLINE: "OUTLINE",
     }
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = dict.fromkeys(
         (0x1712, 0x1715, 0x619A, 0x619B),
         "It uses a picture of the project, and pycmore writes none for a bar.",
     )
     MICRO_ONLY: ClassVar[Mapping[int, str]] = dict.fromkeys(
-        (0x309B, 0x1781, 0x5782, 0x1783, 0x30D6, 0x30EC, 0x30ED),
+        (0x1781, 0x2791, 0x5782, 0x309B, 0x30D6, 0x1783, 0x30EC, 0x30ED),
         "It belongs to the target line of the bar or to its colors above the target. A bar has neither in "
         "C-more 9.03. A gauge can have zones= instead.",
     )
-    IN_TAG: ClassVar[Mapping[str, str]] = {**Scale.IN_TAG, "bipolar.value": "tag"}
+    IN_TAG: ClassVar[Mapping[str, str]] = {
+        **Scale.IN_TAG,
+        **{"bipolar.value": "tag", "target.value": "tag"},
+    }
 
     _: KW_ONLY
     object_style: BarStyle | None = BarStyle.RIGHT
@@ -264,18 +318,62 @@ class BarMeter(Scale):
     sweep: int | None = None
     bar_width: int | None = None
     bipolar: Bipolar = field(default_factory=Bipolar)
+    target: TargetLine = field(default_factory=TargetLine)
 
     def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
         obj, notes = super().as_read(project)
-        # The switches of the target line and of the colors above it.
-        if not project.micro or any(
-            item.id in (0x1781, 0x1783) and item.value is True for item in obj.extra
-        ):
+        if not project.micro:
             return obj, notes
-        unused = [item for item in obj.extra if item.id in self.MICRO_ONLY]
-        reason = "It has no effect, because the target line of the bar is off."
-        notes = [*notes, *((f"{item.id:#06x}", item.value, reason) for item in unused)]
-        return replace(obj, extra=tuple(i for i in obj.extra if i not in unused)), notes
+        unused = obj._ignored_target()
+        notes = [
+            *notes,
+            *(
+                (path, value, f"It has no effect, because {reason}")
+                for path, reason in unused.items()
+                if (value := get_field(obj, path)) not in (None, _TARGET_DEFAULTS.get(path))
+            ),
+        ]
+        obj = with_fields(obj, dict.fromkeys(unused))
+        if obj.divisions.shown is not False:
+            reason = "It has no effect, because a bar with divisions always has a line around it."
+            found = [item for item in obj.extra if item.id == _OUTLINE]
+            notes += [("OUTLINE", item.value, reason) for item in found]
+            obj = replace(obj, extra=tuple(item for item in obj.extra if item not in found))
+        return obj, notes
+
+    def ignored(self) -> dict[str, str]:
+        return super().ignored() | self._ignored_target()
+
+    def _ignored_target(self) -> dict[str, str]:
+        """Return the settings of `target` that have no effect, and why, as `ignored` does."""
+        target = self.target
+        if not target.enabled:
+            off = "target.enabled is not on."
+            return {f"target.{f.name}": off for f in fields(target) if f.name != "enabled"}
+        found = {}
+        if target.source == BandSource.TAG:
+            found["target.value"] = "target.source is 'tag'."
+        else:
+            found["target.tag"] = "target.source is not 'tag'."
+        if not target.colors_above:
+            off = "target.colors_above is not on."
+            found |= {"target.bar_color": off, "target.track_color": off}
+        return found
+
+    def is_on(self, path: str) -> bool:
+        if path == "target.source":
+            return self.target.enabled is True and self.target.source == BandSource.TAG
+        return super().is_on(path)
+
+    def tag_points(self) -> Iterator[tuple[str, int | str | None]]:
+        for path, point in super().tag_points():
+            yield path, point
+            if self.is_on("target.source"):
+                yield "target.tag", point
+
+    def look_tags(self) -> tuple[str, ...]:
+        target = self.target.tag if self.is_on("target.source") else None
+        return tuple(dict.fromkeys((*super().look_tags(), *([target] if target else []))))
 
     def shown_frame(self) -> int | None:
         return Frame.NONE if self.micro else super().shown_frame()
@@ -292,6 +390,7 @@ class BarMeter(Scale):
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         yield from super().problems(project)
+        yield from self._target_problems(project)
         if not self.bipolar.enabled:
             return
         tag, value, limits = self.known_tag(project, "tag"), self.bipolar.value, self.limits()
@@ -308,6 +407,44 @@ class BarMeter(Scale):
             )
         elif value != int(value) and tag is not None and not self.scaling.enabled:
             yield f"bipolar.value is {shown(value)}. Pass a whole number."
+
+    def _target_problems(self, project: ProjectContents) -> Iterator[str]:
+        target, limits = self.target, self.limits()
+        if target != TargetLine() and not project.micro:
+            yield f"target is set. {_NO_TARGET}"
+        elif not target.enabled:
+            return
+        elif target.source == BandSource.TAG:
+            tag, other = self.known_tag(project, "tag"), self.known_tag(project, "target.tag")
+            if tag is None or other is None or tag.data_type == other.data_type:
+                return
+            if not {tag.data_type, other.data_type} <= _PLAIN_INTEGERS:
+                # The simulator of an EA3-T4CL drew the line at another number, or drew none.
+                yield (
+                    f"target.tag is {target.tag!r}, a tag of the type {other.data_type}. The bar would compare it "
+                    f"wrongly with {tag.tag_name!r}. Pass a tag of the type {tag.data_type}."
+                )
+        elif target.value is None:
+            yield "target.value is None. Pass the number of the target, or a tag in target.tag."
+        elif limits is not None and not limits[0] <= target.value <= limits[1]:
+            yield (
+                f"target.value is {self.said(target.value)}. It must be in the range, {self.said_range()}."
+            )
+        else:
+            tag = self.compared(self.known_tag(project, "tag"))
+            if problem := number_problem("target.value", target.value, tag, "settings"):
+                yield problem
+
+    def _target_number(self) -> float | None:
+        """Return the target in the preview, or None if the bar has none."""
+        target, (low, high) = self.target, self.limits() or (0, 100)
+        if not (self.micro and target.enabled):
+            return None
+        if target.source != BandSource.TAG:
+            return target.value or 0
+        # Without a value for the tag, the line is above the bar, which then ends in the middle.
+        number = self.seen.get(target.tag)
+        return low + (high - low) * _TARGET_AT if number is None else float(number)
 
     def completed(self, data_type: str | None) -> Self:
         obj = super().completed(data_type)
@@ -380,9 +517,20 @@ class BarMeter(Scale):
         track = 0 if self.track_color is None else self.track_color
         fill = WHITE if self.bar_color is None else self.bar_color
         if (parts := self.straight(box)) is not None:
+            goal, (low, high) = self._target_number(), self.limits() or (0, 100)
+            number = self.value_number()
+            now = (low + high) / 2 if number is None else float(number)
+            if goal is not None and self.target.colors_above and now > goal:
+                above = self.target
+                track = _TRACK_ABOVE if above.track_color is None else above.track_color
+                fill = _BAR_ABOVE if above.bar_color is None else above.bar_color
             self.draw_track(canvas, parts, track)
             part = _part(parts.bar, parts.lying, self._forward(), self.value_at())
             canvas.out.append(rect_element(part, hex_color(fill)))
+            if goal is not None and low <= goal <= high:
+                at = (goal - low) / (high - low)
+                line = _line_at(parts.bar, parts.lying, self._forward(), at)
+                canvas.out.append(rect_element(line, hex_color(self.target.color or 0)))
             return
         dial = self._ring(box)
         color = hex_color(self.divisions.color or 0)
@@ -413,6 +561,14 @@ def _part(box: Box, lying: bool, forward: bool, at: float) -> Box:
     """Return the part of *box* from the lowest number to *at*, from 0 to 1."""
     size = box.width if lying else box.height
     before, after = (0, size - int(size * at)) if forward else (int(size * (1 - at)), 0)
+    return box.inset(before, 0, after, 0) if lying else box.inset(0, before, 0, after)
+
+
+def _line_at(box: Box, lying: bool, forward: bool, at: float) -> Box:
+    """Return the line across *box* at *at*, from 0 to 1. It is one pixel thick."""
+    size = (box.width if lying else box.height) - 1
+    before = round(size * (at if forward else 1 - at))
+    after = size - before
     return box.inset(before, 0, after, 0) if lying else box.inset(0, before, 0, after)
 
 
@@ -891,6 +1047,12 @@ def bar(
 
     **A C-more Micro** shows no digits, no frame and no ring. The scale of a tag that holds whole numbers has no
     point there, so *decimals* needs ``settings={"divisions.tick_numbers": False}``.
+
+    A bar on a C-more Micro can have a line at a target. ``settings={"target.value": 80}`` draws it at a fixed
+    number, and ``settings={"target.tag": "Setpoint"}`` at the number in a tag. Add ``"target.colors_above": True``,
+    and the bar has other colors while its number is more than the target. ``"target.color"``,
+    ``"target.bar_color"`` and ``"target.track_color"`` change the colors. ``target.value`` is a number that the
+    operator sees. A tag for the target must hold the number without a point, such as 805 for 80.5.
     """
     call = Call("bar", label, common, look=look)
     call.label(label)
@@ -904,7 +1066,27 @@ def bar(
             # The hole of a thicker ring has no room for the digits of a tag with 32 bits.
             call.default("bar_width", _BUILD_RING_WIDTH)
         size, small = (288, 288), (196, 196)
+    if wanted := sorted(name for name in call.given if name.startswith("target.")):
+        if _blocks.is_micro():
+            _set_target(call)
+        else:
+            for name in wanted:
+                call.refuse(name, _NO_TARGET)
     call.place("reading", size=size, small=small)
+
+
+def _set_target(call: Call) -> None:
+    """Turn on the target line of a bar whose `settings=` has a value for it, with colors of the theme."""
+    theme = current_theme()
+    call.default("target.enabled", True)
+    if call.setting("target.enabled", True) is not True:
+        return
+    if call.setting("target.tag") is not None:
+        call.default("target.source", BandSource.TAG)
+    call.default("target.color", theme.fault.back)
+    if call.setting("target.colors_above") is True:
+        call.default("target.bar_color", theme.warning.back)
+        call.default("target.track_color", theme.reading.back)
 
 
 @adds(AnalogMeter, size=(280, 200), small=(228, 128), prefix="AM")

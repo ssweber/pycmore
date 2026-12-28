@@ -283,7 +283,7 @@ class StyledObject:
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {}
     """The editor's names of settings with no field, by property ID, that `SETTING_NAMES` lacks."""
     MICRO_ONLY: ClassVar[Mapping[int, str]] = {}
-    """What `move_screens` says about a setting in `extra` that only a C-more Micro has, by property ID.
+    """What `move_screens` says about a setting that only a C-more Micro has, by property ID.
 
     The object moves without the setting.
     """

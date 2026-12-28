@@ -413,7 +413,7 @@ With `--json`, the command prints these fields:
 - The command saves the pictures of the project beside `NEW.py`, as `NEW_picture_1.png` and so on. It never replaces a file for them, also not with `--force`. If you run the command again, it uses the files that it saved before.
 - The command names the old file first. In Python, `write_script` takes the new file first.
 - If `write_ea9` or `write_micro` refuses the project, for example because a screen uses a system tag, the command still writes the script and exits with 0. It prints the first reason to stderr. [If pycmore refuses the project](screens.md#if-pycmore-refuses-the-project) says what you can do.
-- The script has the path of `OLD` as you wrote it. If it is relative, run the script in the folder where you ran the command.
+- If `OLD` is in the folder of the script or below it, you can move that folder. Otherwise the script has the whole path of `OLD`.
 
 With `--json`, the command prints these fields:
 

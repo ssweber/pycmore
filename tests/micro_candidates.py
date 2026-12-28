@@ -684,7 +684,7 @@ _DEFAULTS_OF: dict[str, dict[int, Any]] = {
         **dict.fromkeys((0x2322, 0x2325, 0x2328, 0x232B, 0x30CD), 0),
         0x3692: 3,
     },
-    "BarGraph": {0x1693: True, 0x16F6: True, 0x30CD: 0},
+    "BarGraph": {0x1693: True, 0x16F6: True, 0x1783: False, 0x2791: 0, 0x30CD: 0},
     "IncDecValue": {0x267D: 0, 0x267E: 0, 0x567F: 1.0, 0x5680: 1.0, 0x5355: 65535.0},
     "LineGraph": {
         **dict.fromkeys((0x12F5, *range(0x12F8, 0x12FB)), True),

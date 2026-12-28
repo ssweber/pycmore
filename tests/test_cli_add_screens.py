@@ -13,7 +13,7 @@ import re
 import shutil
 import sys
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +28,7 @@ from pycmore.ea9._sheets import SHEETS, format_sheets
 from pycmore.ea9._source import read_source
 from pycmore.live._add_screens import FIXES, Check, Conflict, _cells, check_tags, choice
 from pycmore.live._cmore import StepTimes
+from pycmore.live._editors import MICRO
 from pycmore.live._jet import Guard, JetError
 from pycmore.live._project import (
     CLICK_PROTOCOLS,
@@ -1007,10 +1008,13 @@ CHOOSES = {
 
 @dataclass(frozen=True)
 class Code:
-    """What a user has in Python: one tag, and whether `write_ea9` gets the workspace."""
+    """What a user has in Python: one tag, and whether `write_ea9` gets the workspace.
+
+    With `older`, it gets the file of an older project instead, whose tags are `World.older`."""
 
     tag: Tag
     workspace: bool = False
+    older: bool = False
     #: A tag on another CLICK of the project, which the file has too. The project has the same tag.
     other: Tag | None = None
     #: How an old project stores the address of the tag. With the workspace, the file has the cells of the project.
@@ -1042,6 +1046,15 @@ class World:
     pulled: dict[str, Tag]
     workspace: dict[str, DeviceRow]
     known: dict[str, Tag]
+    first: dict[str, Tag] = field(default_factory=dict)
+
+    @property
+    def older(self) -> dict[str, Tag]:
+        """The tags of an older project: each tag of a PLC had another Retentive than when `worlds` made this one."""
+        flipped = {
+            n: replace(t, retentive=not t.retentive) for n, t in self.first.items() if t.device
+        }
+        return self.first | flipped
 
     @property
     def tags(self) -> dict[str, Tag]:
@@ -1110,10 +1123,19 @@ class World:
 
 def plan_code(world: World, code: Code) -> FilePlan:
     """Return what `write_ea9` makes of *code*."""
-    known = {name: (tag, _cells(tag)) for name, tag in world.known.items()}
-    project = ProjectDevices("The project", False, world.workspace, known)
+    assert not (code.workspace and code.older)
+    tags = world.older if code.older else world.known
+    known = {name: (tag, _cells(tag)) for name, tag in tags.items()}
+    edited = {n for n, t in world.known.items() if world.edits.get(n, t).retentive != t.retentive}
+    project = ProjectDevices(
+        "The project",
+        False,
+        world.workspace,
+        known,
+        edited=frozenset() if code.older else frozenset(edited),
+    )
     uses = dict.fromkeys(code.tags, 1)
-    return plan_file(code.tags, uses, project if code.workspace else None)
+    return plan_file(code.tags, uses, project if code.workspace or code.older else None)
 
 
 def write_file(world: World, code: Code) -> FilePlan | None:
@@ -1126,8 +1148,24 @@ def write_file(world: World, code: Code) -> FilePlan | None:
         copy = all("pycmore can only copy such a tag" in each for each in plan.problems)
         assert copy or code.other, (code, plan.problems)
         return None
-    assert plan.tags == code.tags, (code, plan.notes)
+    assert plan.tags == file_tags(world, code), (code, plan.notes)
     return plan
+
+
+def file_tags(world: World, code: Code) -> dict[str, Tag]:
+    """Return the tags of the file.
+
+    With the workspace, a tag of a PLC that differs from the last pull only in `retentive` gets that of the project.
+    If the code sets it to True, or if tags.csv has another one, that of the code counts."""
+    tags = code.tags
+    for name, tag in tags.items():
+        there = (world.older if code.older else world.known).get(name)
+        if (code.workspace or code.older) and there and tag.device and not tag.retentive:
+            if code.workspace and world.edits.get(name, there).retentive != there.retentive:
+                continue
+            if replace(stored(tag), retentive=there.retentive) == there:
+                tags[name] = replace(tag, retentive=there.retentive)
+    return tags
 
 
 def where_is(row: DeviceRow) -> dict[str, Any]:
@@ -1174,7 +1212,7 @@ def import_errors(world: World, code: Code, notes: Iterable[str] = ()) -> list[s
     assert plan is not None
     rows = [row for row in world.devices.values() if row.protocol]
     errors = []
-    for name, tag in code.tags.items():
+    for name, tag in plan.tags.items():
         plc, row = plan.devices[device_name(tag)], world.rows.get(name)
         used = world.devices.get(plc.name)
         if row is not None:
@@ -1221,7 +1259,7 @@ def compare(world: World, code: Code) -> Check:
     plan = write_file(world, code)
     assert plan is not None
     cells = {code.tag.tag_name: code.cells} if code.cells and not code.workspace else {}
-    return check_tags(code.tags, plan.devices, world.project, world.edits.values(), cells)
+    return check_tags(plan.tags, plan.devices, world.project, world.edits.values(), cells)
 
 
 def follow_in_code(fix: str, text: str, code: Code) -> list[Code]:
@@ -1235,7 +1273,7 @@ def follow_in_code(fix: str, text: str, code: Code) -> list[Code]:
     elif "a name that the project does not have" in text:
         new = replace(new, tag_name=f"{tag.tag_name}_2")
     if found := re.search(r"make the tag with (Device\(.+?\))\. ", text):
-        return [Code(replace(tag, device=eval(found[1])), True, code.other)]  # noqa: S307
+        return [Code(replace(tag, device=eval(found[1])), True, other=code.other)]  # noqa: S307
     # A text that offers PLCs has the settings of each in brackets.
     offers = re.findall(r"\((device=Device\(.*?\))\)", text) or [text.partition(" Pass ")[0]]
     result = []
@@ -1243,15 +1281,17 @@ def follow_in_code(fix: str, text: str, code: Code) -> list[Code]:
         values = {name: ast.literal_eval(value) for name, value in SETTING.findall(offer)}
         if found := DEVICE.search(offer):
             values["device"] = Device(*ast.literal_eval(found[1])) if found[1] else None
+        passes = f"Pass workspace={str(FOLDER)!r} to write_ea9" in text
         after = Code(
             replace(new, **values),
-            code.workspace or f"Pass workspace={str(FOLDER)!r} to write_ea9" in text,
+            code.workspace or passes,
+            code.older and not passes,
             code.other,
         )
         changed = {
-            field.name
-            for field in fields(Tag)
-            if getattr(after.tag, field.name) != getattr(tag, field.name)
+            each.name
+            for each in fields(Tag)
+            if getattr(after.tag, each.name) != getattr(tag, each.name)
         }
         # After a pull, the same code writes another file.
         pulled = "after the last pull, first run pycmore pull" in text or fix == "add_plc"
@@ -1285,8 +1325,11 @@ def follow(fix: str, text: str, world: World, code: Code) -> list[tuple[World, C
     Return the project and the code after it, one pair for each PLC that the text offers."""
     tag = code.tag
     named = re.search(", with the device ([^,.]+)", text)
+    in_file = file_tags(world, code)[tag.tag_name]
     in_project = (
-        replace(tag, device=replace(tag.device, name=named[1])) if named and tag.device else tag
+        replace(in_file, device=replace(tag.device, name=named[1]))
+        if named and tag.device
+        else in_file
     )
     tags_csv = FOLDER / "tags.csv"
     if fix in ("add_plc", "add_plc_renamed"):
@@ -1313,7 +1356,10 @@ def follow(fix: str, text: str, world: World, code: Code) -> list[tuple[World, C
         copies = f"Pass workspace={str(FOLDER)!r}" in text
         after = replace(code, tag=replace(tag, tag_name=new.tag_name))
         return [
-            (world.with_tag(new).pull(text), replace(after, workspace=code.workspace or copies))
+            (
+                world.with_tag(new).pull(text),
+                replace(after, workspace=code.workspace or copies, older=code.older and not copies),
+            )
         ]
     if "If the project does not have this tag on that PLC, first add it there" in text:
         # The user adds it on each PLC that the text offers.
@@ -1455,7 +1501,9 @@ def worlds(devices: Devices) -> list[World]:
             )
         world = World({d.name: d for d in by_id.values()}, rows, {}, {}, {}, {})
         tags = world.tags
-        world = replace(world, edits=tags, pulled=tags, known=tags, workspace=world.devices)
+        world = replace(
+            world, edits=tags, pulled=tags, known=tags, workspace=world.devices, first=tags
+        )
         result += [world, world.with_edit(replace(world.tags["Page"], retentive=True))]
         if (old := world.tags.get(NAME)) is not None:
             result.append(world.with_edit(replace(old, retentive=not old.retentive)))
@@ -1504,6 +1552,9 @@ def codes(devices: Devices) -> list[Code]:
     for name, (number, protocol, *_) in known.items():
         bit = Tag(NAME, T.DISCRETE, "".join(BITS[protocol]), Device(protocol, name))
         found.append(Code(bit, workspace=True))
+        if len(devices) == 1:
+            typed = replace(bit, retentive=True)
+            found += [Code(bit, older=True), Code(typed, workspace=True), Code(typed, older=True)]
         # Files with two PLCs: both of the project, or one that it lacks.
         other = Tag(f"On {number}", T.SIGNED_INT_16, "".join(WORDS[protocol]), bit.device)
         family = next(each for each in kinds if protocol in each)
@@ -1595,6 +1646,11 @@ def test_each_choice_can_be_carried_out() -> None:
                             for c in now
                             if c.name == after[1].tag.tag_name and not c.address
                         }
+                    if after[1].older and "retentive" not in text:
+                        # The tag can then differ from that of the older project only in Retentive, and get its value.
+                        # The next choice corrects that too.
+                        retentive = "another retentive setting"
+                        mine -= {retentive, ("different", retentive)}
                     assert fix != "match_project" or not mine, (text, state)
                     met |= later
         ahead[state] = check.conflicts, met
@@ -1606,6 +1662,39 @@ def test_each_choice_can_be_carried_out() -> None:
                 explore(world, code)
     # Only a C-more Micro has limits that `correct_code` is for.
     assert fixes == set(FIXES) - {"correct_code"}
+
+
+@pytest.mark.parametrize("typed", [False, True], ids=["left out", "typed"])
+@pytest.mark.parametrize(
+    ("name", "older", "now"),
+    [("data_count", 0, 1), ("data_count", 1, 0), ("retentive", True, False), ("retentive", False, True)],
+)  # fmt: skip
+def test_the_choice_for_a_value_without_effect_works_if_workspace_is_older(
+    name: str, older: int, now: int, typed: bool
+) -> None:
+    """The value changed in C-more Micro after the user saved the project that ``workspace=`` names."""
+    tag = Device("click").tag("RUN", "C1")
+    world = replace(worlds({"DEV001": (2, 113)})[0], rows={}, edits={}, pulled={})
+    world = world.with_tag(replace(tag, **{name: now}))
+    project = replace(world.project, editor=MICRO)
+
+    def conflicts(code: Tag, there: Tag) -> list[Conflict]:
+        known = {"RUN": (there, _cells(there))}
+        plan = plan_file(
+            {"RUN": code}, {}, ProjectDevices("old", True, world.devices, known), micro=True
+        )
+        assert not plan.problems
+        return check_tags(plan.tags, plan.devices, project, [], plan.cells).conflicts
+
+    code = replace(tag, **{name: older}) if typed else tag
+    (conflict,) = conflicts(code, replace(tag, **{name: older}))
+    text = choice("match_project", conflict, FOLDER, False, editor=MICRO)
+    assert text.startswith(f"Keep the project's tag: in your code, set {name}={now}. ")
+    code = replace(tag, **{name: now})
+    passes = f"Pass workspace={str(FOLDER)!r} to write_micro" in text
+    assert not conflicts(code, replace(tag, **{name: now if passes else older}))
+    # Without another workspace, the same conflict would come back.
+    assert passes == bool(conflicts(code, replace(tag, **{name: older})))
 
 
 @pytest.fixture

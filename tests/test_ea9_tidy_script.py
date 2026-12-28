@@ -256,7 +256,7 @@ def test_the_tidy_and_the_exact_script_write_different_files(micro: bool) -> Non
     if not micro:
         project = replace(ea9_project(page), path=Path("old.eap9"))
     texts = [made_script(project, exact=exact).text for exact in (False, True)]
-    folders = [re.findall(r'hmi\.save_preview\("([^"]+)"\)', text) for text in texts]
+    folders = [re.findall(r'hmi\.save_preview\(HERE / "([^"]+)"\)', text) for text in texts]
     files = [re.findall(rf'"(old (?:tidy|new)\.{ending})"', text) for text in texts]
     assert folders == [["preview tidy"], ["preview"]]
     assert files == [["old tidy." + ending], ["old new." + ending]]

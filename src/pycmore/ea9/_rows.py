@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from ._code import call, named, with_block
+from ._object import StyledObject
 from ._rect import Rect
 from ._sizes import GAP, TOUCH
 
@@ -28,6 +29,10 @@ ALIKE = 1.5
 People place objects by hand, so the widths of equal buttons differ by some pixels, and a longer text got some more.
 A field for a long text beside a short number is at least twice as wide.
 """
+
+
+BY_HAND = 2
+"""How many pixels the places and the sizes of two objects can differ if somebody meant one place for both."""
 
 
 @dataclass(eq=False)
@@ -54,6 +59,47 @@ def _same_place(one: Rect, other: Rect) -> bool:
         strict=True,
     )
     return all(abs(a - b) <= SLACK for a, b in pairs)
+
+
+def by_hand(one: Rect, other: Rect) -> bool:
+    """Return whether the places and the sizes of the two differ by at most `BY_HAND` pixels."""
+    pairs = (one.x, other.x), (one.y, other.y), (one.width, other.width), (one.height, other.height)
+    return all(abs(a - b) <= BY_HAND for a, b in pairs)
+
+
+def one_place(items: Sequence[Item]) -> list[list[Item]]:
+    """Return the groups of *items* that lie in one place, each with its lowest object first.
+
+    The places and the sizes of each two objects of a group are the same `by_hand`. Each object has a ``visible=``
+    that no other one of its group has.
+    """
+    groups: list[list[Item]] = []
+    for item in sorted(items, key=lambda item: item.layer):
+        if not (shows := item.arguments.get("visible")):
+            continue
+        for group in groups:
+            if all(
+                shows != each.arguments["visible"] and by_hand(item.rect, each.rect)
+                for each in group
+            ):
+                group.append(item)
+                break
+        else:
+            groups.append([item])
+
+    def is_free(group: Sequence[Item]) -> bool:
+        """Return whether no other object lies between those of *group*, above one and below another.
+
+        No object lies above a shape of *group* either, because a shape in a stack may not lie behind others.
+        """
+        low, high = group[0].layer, group[-1].layer
+        shape = any(isinstance(each.obj, StyledObject) and each.obj.SHAPE for each in group)
+        others = [
+            i for i in items if low < i.layer and (shape or i.layer < high) and i not in group
+        ]
+        return not any(one.rect.overlaps(other.rect) for one in others for other in group)
+
+    return [group for group in groups if len(group) > 1 and is_free(group)]
 
 
 def has_middle(outer: Rect, inner: Rect) -> bool:

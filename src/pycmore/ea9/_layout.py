@@ -143,9 +143,9 @@ from collections import Counter
 from collections.abc import Callable, Collection, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
-from itertools import accumulate
+from itertools import accumulate, product
 from operator import is_
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Self
 
 from ._object import StyledObject
 from ._overlaps import (
@@ -191,8 +191,32 @@ class Source:
     def __str__(self) -> str:
         return f"{self.file}:{self.line}{self.notes}"
 
+    def caller_and_rest(self) -> tuple[str, str]:
+        """Return the two parts of `notes` without the parentheses: the place of the caller, and which call it is."""
+        notes = self.notes.strip(" ()")
+        found = re.match(r"called from .*:\d+(?:, |$)", notes)
+        end = found.end() if found else 0
+        return notes[:end].removesuffix(", "), notes[end:]
+
 
 NOWHERE = Source("?", 0)
+
+
+class Flaw(str):
+    """The text of a warning about one object that other objects of the screen can have too.
+
+    If several have it, one warning names them. It says *what* is wrong with them, such as "objects are lower than 60
+    pixels", and gives the *advice* for all. *detail* is what differs from object to object, such as "62 x 54".
+    """
+
+    what: str
+    detail: str
+    advice: str
+
+    def __new__(cls, text: str, *, what: str, detail: str, advice: str) -> Self:
+        made = super().__new__(cls, text)
+        made.what, made.detail, made.advice = what, detail, advice
+        return made
 
 
 class Warned(NamedTuple):
@@ -212,30 +236,85 @@ class Warned(NamedTuple):
     start: str = ""
     #: What `text` calls the screen, such as "the screen at main.py:7".
     whole: str = ""
+    #: `name` without the tag.
+    short: str = ""
+
+
+class Message(NamedTuple):
+    """The message of one or more warnings. `start` names the screen and comes before `text`."""
+
+    source: Source
+    start: str
+    text: str
+    #: Whether `text` has the line of each object.
+    has_lines: bool = False
 
 
 _NAMED = 8
-"""The most objects that a warning names, unless more of them are Stops."""
+"""The most objects of one line of code that a warning names, unless more of them are Stops."""
+_ALIKE = 3
+"""How many objects of a screen share one warning, if they have the same `Flaw` in different lines of code.
+
+Below that, each has its own, because that one says more about the object.
+"""
 
 
 def merged(warned: Iterable[Warned]) -> list[tuple[Source, str]]:
-    """Return the place and the message of each warning.
+    """Return the place and the whole message of each of `messages`."""
+    return [(each.source, f"{each.start}{each.text}") for each in messages(warned)]
 
-    Warnings about one line of code become one if they say the same. It names each object.
+
+def messages(warned: Iterable[Warned]) -> list[Message]:
+    """Return the messages for the warnings *warned*.
+
+    Warnings about one line of code become one if they say the same. It names each object. So do those of a screen
+    that have the same `Flaw`. That one names the line of each object too.
     """
     found: dict[object, list[Warned]] = {}
     for number, each in enumerate(warned):
         text = each.text.replace(each.whole, "the screen") if each.whole else each.text
         same = (each.source.file, each.source.line, text) if each.name else number
         found.setdefault(same, []).append(each)
+    alike: dict[object, list[Warned]] = {}
+    for first, *others in found.values():
+        if isinstance(flaw := first.text, Flaw) and first.name and not others:
+            alike.setdefault(_kind_of(first, flaw), []).append(first)
     result = []
     for same in found.values():
         first = same[0]
-        text = f"{first.start}{first.text}"
-        if first.name:
-            text = f"{first.start}{first.name}{first.source.notes} {first.text}"
-        result.append((first.source, text + _all_named(same)))
+        group = alike.get(_kind_of(first, first.text), []) if isinstance(first.text, Flaw) else []
+        if len(group) >= _ALIKE and any(each is first for each in group):
+            if first is group[0]:
+                result.append(Message(first.source, first.start, _of_several(group), True))
+            continue
+        text = f"{first.name}{first.source.notes} {first.text}" if first.name else first.text
+        result.append(Message(first.source, first.start, text + _all_named(same)))
     return result
+
+
+def _kind_of(warned: Warned, flaw: Flaw) -> object:
+    return warned.start, warned.source.file, flaw.what, flaw.advice
+
+
+def _of_several(group: Sequence[Warned]) -> str:
+    """Return the message for the objects of *group*, which have the same `Flaw`. It has the line of each one."""
+    # One caller of all the objects does not tell them apart.
+    parts = [each.source.caller_and_rest() for each in group]
+    one_caller = len({caller for caller, _ in parts}) == 1
+    notes = [
+        rest if one_caller else ", ".join(filter(None, (caller, rest))) for caller, rest in parts
+    ]
+    names = []
+    for each, note in zip(group, notes, strict=True):
+        assert isinstance(each.text, Flaw)
+        detail = one_line(each.text.detail)
+        said = [detail, f"line {each.source.line}", *([note] if note else [])]
+        # An object without a text has its tag in its name, and the detail can be that tag.
+        name = each.short.removesuffix(f" ({detail})")
+        names.append(f"{name} ({', '.join(said)})")
+    flaw = group[0].text
+    assert isinstance(flaw, Flaw)
+    return f"{len(group)} {flaw.what}: {word_list(names)}. {flaw.advice}"
 
 
 def _all_named(same: Sequence[Warned]) -> str:
@@ -246,7 +325,8 @@ def _all_named(same: Sequence[Warned]) -> str:
     for each in same:
         # The notes tell two objects with the same name apart.
         name = each.name + each.source.notes * (count[each.screen, each.name] > 1)
-        stops[f"{name} on screen {shown(each.screen)}" if several else name] = each.stop
+        name = f"{name} on screen {shown(each.screen)}" if several else name
+        stops[name] = each.stop or stops.get(name, False)
     if len(stops) == 1:
         return ""
     # A list that is too long must not leave out a Stop.
@@ -622,13 +702,13 @@ def one_line(text: object) -> str:
     return "\\n".join(printable.splitlines())
 
 
-def _words(node: Node) -> str:
-    """Return the kind of *node*, and its text and its tag if it has them."""
+def _words(node: Node, *, tag: bool = True) -> str:
+    """Return the kind of *node*, and its text and its tag if it has them. Without *tag*, only one of the two."""
     if isinstance(node, Leaf):
         words = [node.kind]
         if node.text:
             words.append(f'"{cut(one_line(node.text))}"')
-        if node.tag:
+        if node.tag and (tag or not node.text):
             words.append(f"({one_line(node.tag)})")
         return " ".join(words)
     if isinstance(node, Box) and node.backdrop is not None:
@@ -640,16 +720,38 @@ def name_of(node: Node) -> str:
     return f"{_words(node)} at {node.source}"
 
 
+def name_beside(node: Node, other: Node) -> str:
+    """Return `name_of` the object *node* for a warning about *other*. In the same file, it has only the line.
+
+    A warning gives *other* the place of its caller. So the caller must be in that file too.
+    """
+    source, own = node.source, other.source
+    own_caller, _ = own.caller_and_rest()
+    if source.file != own.file or (own_caller and f" {source.file}:" not in own_caller):
+        return name_of(node)
+    caller, rest = source.caller_and_rest()
+    if caller == own_caller:
+        caller = ""
+    notes = ", ".join(filter(None, (caller, rest)))
+    return f"{_words(node)} at line {source.line}" + f" ({notes})" * bool(notes)
+
+
 def never_both(node: Node, other: Node) -> bool:
     """Return True if the conditions of the two objects never show both."""
     one, two = (each.condition if isinstance(each, Leaf) else None for each in (node, other))
     return one is not None and two is not None and one.never_with(two)
 
 
+def _is_stop(node: Node) -> bool:
+    return isinstance(node, Leaf) and getattr(node.make, "role", None) == "stop"
+
+
 def warning(node: Node, text: str, *, full: bool = False) -> Warned:
     """Return the warning that *node* and then *text* say. *full* says that it goes into `Warned.full`."""
-    stop = isinstance(node, Leaf) and getattr(node.make, "role", None) == "stop"
-    return Warned(node.source, text, _words(node), stop, node if full else None)
+    short = _words(node, tag=False)
+    return Warned(
+        node.source, text, _words(node), _is_stop(node), node if full else None, short=short
+    )
 
 
 def _is_background(found: _Found) -> bool:
@@ -1209,10 +1311,27 @@ class _Solver:
             )
         if node.parts != (1, 1):
             what += f" Each of its {columns * rows} buttons is {each[0]} x {each[1]} pixels."
+        low, narrow = each[1] < self.touch, each[0] < self.touch
+        sides = [("too low", "lower")] * low + [("too narrow", "narrower")] * narrow
+        few = " and ".join(more for _, more in sides)
+        advice = (
+            f"An object that an operator presses should be at least {self.touch} x {self.touch} on "
+            "this panel."
+        )
+        text = f"{what} That is {' and '.join(too for too, _ in sides)}. {advice}"
+        others = "objects are"
+        if node.parts != (1, 1):
+            others = "objects have buttons that are"
+        elif pressed != (width, height):
+            others = "objects have an area to press that is"
         self.warn(
             node,
-            f"{what} An object that an operator presses should be at least {self.touch} x "
-            f"{self.touch} on this panel.",
+            Flaw(
+                text,
+                what=f"{others} {few} than {self.touch} pixels",
+                detail=f"{each[0]} x {each[1]}",
+                advice=advice,
+            ),
         )
 
     def check_options(self, node: Node, parent: Box) -> None:
@@ -1794,6 +1913,26 @@ class _Solver:
                         advice += ' Then also pass settings={"fill": False} to it, because it has a visible=.'
             return first, second, advice
 
+        def share_parts(one: int, two: int) -> bool:
+            """Return whether an object of each group or stack has a `Pair` with one of the other, by their positions."""
+            for first, second in product(
+                *([p for p, own in leaves if n in own] for n in (one, two))
+            ):
+                low, high = sorted((first, second), key=lambda found: places[id(found)])
+                over, lower, upper = _overlap(low, high), _made(low), _made(high)
+                if (
+                    over is None
+                    or lower is None
+                    or upper is None
+                    or never_both(low.node, high.node)
+                ):
+                    continue
+                if pair_in({0: lower, 1: upper}, 0, 1, over, micro=True):
+                    return True
+            return False
+
+        # Each group, and an object that overlaps the objects in it. `place_warnings` has the warning for these.
+        apart: set[tuple[int, int]] = set()
         # The panel of a group comes before its objects. So an object that overlaps the group has one
         # problem, and not one for each object in the group.
         for earlier, later, chain, other_chain, number, other_number in pairs:
@@ -1824,11 +1963,19 @@ class _Solver:
                     if size is None:
                         # An object extends past its group, and only that part lies there.
                         one, two, size = pair[:3]
-                    if (one, two) not in shared or pair.pressed:
-                        shared[one, two] = Pair(one, two, size, pair.pressed)
+                    before = shared.get((one, two), Pair(one, two, size, None))
+                    stops = (low,) if _is_stop(leaves[order[low]][0].node) else ()
+                    shared[one, two] = before._replace(
+                        pressed=pair.pressed or before.pressed, stops=(*before.stops, *stops)
+                    )
                     if covers and high == two and high not in behind:
                         *_, advice = advised(earlier, later, chain, other_chain)
                         behind[high] = advice.removeprefix("Move one of them.").strip()
+                    continue
+                key = other_chain[-1], chain[-1]
+                if "panel" in (lower.part, upper.part) and share_parts(*key):
+                    apart.add(key)
+                if any((a, b) in apart for a in other_chain for b in chain):
                     continue
             if chain == other_chain:
                 continue
@@ -1839,7 +1986,10 @@ class _Solver:
             reported.add((other_chain[-1], chain[-1]))
             size = f"{over[0]} x {over[1]} pixels"
             if advice:
-                self.warn(upper.node, f"overlaps {name_of(lower.node)} by {size}. {advice}")
+                self.warn(
+                    upper.node,
+                    f"overlaps {name_beside(lower.node, upper.node)} by {size}. {advice}",
+                )
                 continue
             if "label" in (lower.part, upper.part):
                 label, other = (lower, upper) if lower.part == "label" else (upper, lower)
@@ -1847,23 +1997,24 @@ class _Solver:
                 if other.node.options.at is not None:
                     end = label.area[0][1] + label.area[1][1] - other.inside[0][1]
                     advice = f"Use a y of {end} or more in at=."
-                self.warn(
-                    other.node, f"covers {size} of the label of {name_of(label.node)}. {advice}"
-                )
+                name = name_beside(label.node, other.node)
+                self.warn(other.node, f"covers {size} of the label of {name}. {advice}")
                 continue
             first, second, advice = advised(earlier, later, chain, other_chain)
             pressed = ""
             if made[0] and made[1] and press_both(made[0], made[1], micro=self.micro):
-                pressed = f"A press there works only {name_of(upper.node)}. "
+                pressed = f"A press there works only {name_beside(upper.node, first.node)}. "
             self.warn(
                 first.node,
-                f"overlaps {name_of(second.node)} by {size}. {pressed}{advice}",
+                f"overlaps {name_beside(second.node, first.node)} by {size}. {pressed}{advice}",
             )
 
-        names = {n: name_of(leaves[order[n]][0].node) for n in objects}
+        def name_in(number: int, about: int) -> str:
+            return name_beside(*(leaves[order[n]][0].node for n in (number, about)))
+
         stacked = [n for n, index in enumerate(order) if leaves[index][0].stack is not None]
         for (most, *_), text in place_warnings(
-            shared.values(), objects, names, behind, stacked=stacked, groups=groups.values()
+            shared.values(), objects, name_in, behind, stacked=stacked, groups=groups.values()
         ):
             self.warn(leaves[order[most]][0].node, text)
 

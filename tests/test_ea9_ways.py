@@ -159,7 +159,10 @@ def _settings() -> dict[str, tuple[str, dict[str, Any], str]]:
     found = {}
     for function in FUNCTIONS:
         good = _good(function)
-        for path, prop in KINDS[function].settings(type(_add(function, good))).items():
+        cls = type(_add(function, good))
+        for path, prop in KINDS[function].settings(cls).items():
+            if any(each.id in cls.MICRO_ONLY for each in prop.props):
+                continue  # `_add` builds for a CM5.
             rule = prop.rule.rule if isinstance(prop.rule, Each) else prop.rule
             if not isinstance(rule, TagRef):
                 continue

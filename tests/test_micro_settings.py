@@ -100,6 +100,10 @@ NAMES = {
     "movement": "Movement",
     "needle_color": "NeedleColor",
     "normal_color": "NormalColor",
+    "target.tag": "TargetTag",
+    "target.color": "LineColor",
+    "target.bar_color": "HighColor",
+    "target.track_color": "High2Color",
 }
 for group, start in {"on": "On", "off": "Off", "content": "", "value": ""}.items():
     NAMES |= {

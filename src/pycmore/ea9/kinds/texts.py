@@ -147,7 +147,6 @@ def text(
     text: str,
     *,
     role: str = "label",
-    font: Font | None = None,
     **common: Unpack[Common[TextSettings]],
 ) -> None:
     """Add a text that does not change.
@@ -155,11 +154,11 @@ def text(
     It has no standard width, so it is as wide as its container unless you give it
     ``width=``. In a row that is too long, it is as wide as its longest line. Its standard height has
     room for one line, or for as many as the line breaks in the text make. For a text that C-more breaks at a
-    space, pass ``height=``. *role* is ``label``, ``title`` or ``page``. *font* replaces the font that the theme has for the role.
+    space, pass ``height=``. *role* is ``label``, ``title`` or ``page``. ``font=`` replaces the font of the theme.
 
     The background has the color of the area below the text. Pass
     ``settings={"transparent": True}`` to show what is behind the text, such as a picture.
     """
-    call = Call("text", text, common, font=font)
+    call = Call("text", text, common)
     call.text("text", text, "content.text")
     call.place(role)

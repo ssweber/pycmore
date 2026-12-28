@@ -318,9 +318,9 @@ class Panel(_blocks.PanelBlock):
         ]
         problems += found
         self._warnings += warnings
-        presses = press_warnings(screens, self._context)
-        for text in (*(each.text for each in numbers), *addresses, *covered, *presses):
+        for text in (*(each.text for each in numbers), *addresses, *covered):
             self._warn(text)
+        self._warnings += press_warnings(screens, self._context)
 
     def _all_screens(self, caller: str) -> tuple[Screen, ...]:
         """Return the screens for *caller*, or raise `LayoutError` if some of them can be missing."""
@@ -361,19 +361,36 @@ class Panel(_blocks.PanelBlock):
             text = f"{index} is not from pycmore, so save_preview left it as it is. Pass another folder."
             warnings.warn(text, stacklevel=2)
         else:
-            page = [_PAGE_HEAD, *self._warned(None)]
+            page = [_PAGE_HEAD]
             for screen, picture in zip(screens, pictures.values(), strict=True):
                 title = f"{screen.number} {_layout.one_line(screen.title)}".strip()
-                page += [f"<h2>{escape(title)}</h2>", *self._warned(screen.number), picture]
+                page += [f"<h2>{escape(title)}</h2>", picture, *self._warned(screen.number)]
+            if general := self._warned(None):
+                page += ["<h2>All screens</h2>", *general]
             index.write_text("\n".join(page), encoding="utf-8", newline="\n")
         for name, picture in pictures.items():
             (folder / name).write_text(picture, encoding="utf-8", newline="\n")
         return [folder / name for name in pictures]
 
     def _warned(self, number: int | None) -> list[str]:
-        """Return the warnings about the screen *number* for the page, or those about no single screen."""
-        found = _layout.merged([each for each in self._warnings if each.screen == number])
-        return [f"<p>Warning: {escape(text)}</p>" for _, text in found]
+        """Return the list of the warnings about the screen *number* for the page, or of those about no single screen.
+
+        The heading of the page names the screen, so a warning does not. A file has only its name, without the folder.
+        """
+        found = _layout.messages([each for each in self._warnings if each.screen == number])
+        if not found:
+            return []
+        files = {each.source.file for each in self._warnings} - {_layout.NOWHERE.file}
+        items = []
+        for source, _, text, has_lines in found:
+            for file in sorted(files, key=len, reverse=True):
+                text = text.replace(file, Path(file).name)
+            place = Path(source.file).name
+            if not has_lines:
+                place += f":{source.line}"
+            items.append(f"<li>{escape(text)} <small>{escape(place)}</small></li>")
+        count = "1 warning" if len(items) == 1 else f"{len(items)} warnings"
+        return [f"<p>{count}:</p>", "<ul>", *items, "</ul>"]
 
     def _checked_values(
         self, screens: Iterable[Screen], values: Mapping[str | Tag, float | str]
@@ -424,7 +441,7 @@ _PAGE_HEAD = f"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width">
 <title>Screens</title>
 <style>body {{ font-family: sans-serif }} body > svg {{ max-width: 100%; height: auto }}
-p {{ overflow-wrap: anywhere }}</style>"""
+li {{ overflow-wrap: anywhere; margin-bottom: 0.4em }} small {{ color: #555 }}</style>"""
 
 
 def _number(to: Any, screens: list[tuple[Any, ...]], several: bool) -> Any:
@@ -840,6 +857,7 @@ def _screen(
         for node, obj in built.added:
             assert isinstance(node.make, Make)
             context.roles[number, obj.name] = _role_of(obj, node.make)
+            context.leaves[number, obj.name] = node
         objects = (*behind, *(obj for _, obj in built.added))
         return Screen(number, title, objects, settings=settings, panel=whole)
 

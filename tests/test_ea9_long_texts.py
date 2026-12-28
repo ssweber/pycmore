@@ -580,11 +580,11 @@ def test_the_groove_around_a_static_text_takes_room(
     # The least room inside the sides of the frame in which C-more 9.03 showed "C8" and "Overview" whole.
     def tall(room: int) -> bool:
         font = Font("Arial", 14)
-        return fits(partial(text, "C8"), 80, room + sides, frame=frame, font=font)
+        return fits(partial(text, "C8", font=font), 80, room + sides, frame=frame)
 
     def long(room: int) -> bool:
         font = Font("Arial", 10)
-        return fits(partial(text, "Overview"), room + sides, 80, frame=frame, font=font)
+        return fits(partial(text, "Overview", font=font), room + sides, 80, frame=frame)
 
     assert tall(high) and not tall(high - 1)
     assert long(wide) and not long(wide - 1)
@@ -593,7 +593,7 @@ def test_the_groove_around_a_static_text_takes_room(
 @pytest.mark.parametrize(("frame", "sides"), [("simple", 2), ("default", 6), ("double", 8)])
 def test_the_groove_on_a_c_more_micro_takes_room(frame: str, sides: int) -> None:
     def flaws(room: int) -> str:
-        look = {"frame": frame, "font": Font("Arial", 10)}
+        look = {"frame": frame, "content.font": Font("Arial", 10)}
         return flaws_of(
             lambda: text("Overview", width=room + sides, height=42, settings=look), PANEL_EA3_4IN
         )

@@ -312,13 +312,13 @@ the tags or messages of the project that they have open, run `pycmore pull plant
 
 1. Read the comment at the top of the script. It says what differs from the old project, and lists each
    password, interlock and press delay that the new screens do not have. Tell the user about these.
-2. Run the script with Python, in the folder where the user ran `write-script`. It saves one SVG file for
-   each screen in `preview tidy`, and writes `<old name> tidy.eap9` or `<old name> tidy.mgp` next to the old
-   project. The old project stays as it is.
+2. Run the script with Python, from any folder. It saves one SVG file for each screen in `preview tidy`, and
+   writes `<old name> tidy.eap9` or `<old name> tidy.mgp`. Both are next to the script. The old project stays
+   as it is.
 3. Open the previews in a browser and look at them. A red dashed outline marks a text that does not fit.
    Python also prints a `LayoutWarning` for it, which says what helps.
-4. Search the script for `Missing:` and `Different in the old project:`. These comments name what pycmore
-   could not write.
+4. Search the script for `Missing:`, `Different in the old project:`, `The old file has no`, `In the old project,` and
+   `does not know a setting of`. These comments say what pycmore could not write, and what differs.
 5. If the old project had pictures, `write-script` saved them beside the script, with names such as
    `line3_picture_1.png`. The script reads these files, so do not delete or rename them.
 6. Change the script and run it again. Show the user the previews.

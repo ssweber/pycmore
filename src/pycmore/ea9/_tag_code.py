@@ -1,7 +1,7 @@
 """Write the code that makes the PLCs and the tags of an old project, for `pycmore.ea9._script`.
 
 `tag_code` gives each tag a line with `Device.tag` or `Tag`. A tag for which such a line makes another row, or none,
-comes from the old project.
+comes from the old project. A line leaves out what `as_stored` takes from the project of ``workspace=``.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import builtins
 import re
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, fields, replace
+from itertools import product
 from keyword import iskeyword, issoftkeyword
 from textwrap import indent
 from typing import Any
@@ -22,6 +23,7 @@ from ..tags import (
     Device,
     Tag,
     TagDataType,
+    as_stored,
     same_row,
 )
 from ._code import WIDTH, call, code, comment, named
@@ -147,22 +149,28 @@ def _made(tag: Tag) -> _Made | None:
     elif plc.kind not in KINDS:
         return None
     else:
-        # The address of a string in a Productivity or a Do-more does not say how long it is.
-        is_string = tag.data_type == TagDataType.ASCII_STRING and plc.kind not in CLICK_KINDS
-        count = {"data_count": tag.data_count} if is_string else {}
+        counts: list[dict[str, int]] = [{}]
+        if tag.data_type == TagDataType.ASCII_STRING:
+            counts.append({"data_count": tag.data_count})
+            if plc.kind not in CLICK_KINDS:
+                # The address of a string in a Productivity or a Do-more does not say how long it is.
+                counts.reverse()
         tries = []
-        for more in ((), (data_type,)):
+        for count, more in product(counts, ((), (data_type,))):
             try:
                 new = plc.tag(tag.tag_name, tag.address, *more, **count)
             except ValueError:
                 continue
             tries.append((new, (*map(code, (tag.address, *more)), *named(count))))
+    found = []
     for new, arguments in tries:
+        new = as_stored(new, tag)
         names = [f.name for f in fields(Tag) if f.name not in ("tag_name", "data_type", "address")]
         others = {n: getattr(tag, n) for n in names if getattr(tag, n) != getattr(new, n)}
         if same_row(replace(new, **others), tag):
-            return _Made(tag, arguments, others)
-    return None
+            found.append(_Made(tag, arguments, others))
+    # A line without `replace` is the shorter one.
+    return min(found, key=lambda made: bool(made.others), default=None)
 
 
 def _device(plc: Device) -> str:

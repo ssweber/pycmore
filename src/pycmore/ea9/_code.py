@@ -19,11 +19,17 @@ from .themes import Colors
 
 WIDTH = 100
 """The most characters of a line of the script."""
+HERE = "HERE"
+"""The variable for the folder of the script, so that the script works from any folder and after a move."""
 BREAK, INNER = "\0", "\1"
 """Mark the places where `broken` may break the line of a call: between its arguments, and inside of one.
 
 `printable` lets neither through.
 """
+
+
+class Beside(str):
+    """The name of a file in the folder of the script, such as ``line3.mgp``, or its path from there."""
 
 
 def printable(text: str) -> str:
@@ -35,6 +41,8 @@ def code(value: Any) -> str:
     """Return the Python code for *value*."""
     if isinstance(value, IntEnum):
         value = shown(value).strip("'")
+    if isinstance(value, Beside):
+        return f"{HERE} / {code(str(value))}"
     if isinstance(value, str):
         text = value.replace("\r\n", "\n").replace("\\", "\\\\").replace('"', '\\"')
         return f'"{printable(text)}"'

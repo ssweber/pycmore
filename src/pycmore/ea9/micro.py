@@ -79,6 +79,7 @@ from ._micro_alarms import (
     alarm_tags,
     all_alarms,
     comparisons,
+    cut_texts,
     read_alarms,
     with_alarms,
 )
@@ -872,9 +873,11 @@ def write_micro(
 
     Pass *workspace* if you import the screens into a project of yours. It is the `.mgp` file of that project, or
     the folder that `pycmore pull` wrote for it. The PLCs of your tags then get their numbers and settings from the
-    project, so the import adds no PLC and no tag that is there already. The import keeps the address
-    that the project has for a PLC. If your code has another `ip` or `station`, that is in the file, and `pycmore
-    add-screens` refuses it. If your tags have a PLC that the project lacks, the import adds it, and you get a warning.
+    project, so the import adds no PLC and no tag that is there already. An import also compares some settings of a
+    tag that have no effect. pycmore copies these from the project, unless your code has a value for them that is
+    not the default of `Device.tag`. The import keeps the address that the project has for a PLC. If your code has
+    another `ip` or `station`, that is in the file, and `pycmore add-screens` refuses it. If your tags have a PLC
+    that the project lacks, the import adds it, and you get a warning.
 
     The tags of ``read_micro("plant.mgp").tags`` work for every kind of PLC, because pycmore copies them from that
     project. If your tags have some of them, you can leave out *workspace*.
@@ -911,8 +914,8 @@ def write_micro(
     - A screen with more than 255 texts and shapes, or more than 64 other objects.
     - A message with a number above 255, or with a text that is longer than 128 characters or has other
       characters than those of ASCII.
-    - An alarm with a text of more than 21 characters, or with a tag that is not of the type Discrete,
-      Unsigned_int_16 or BCD_int_16.
+    - An alarm with a text of more than 255 characters, or with a tag that is not of the type Discrete,
+      Unsigned_int_16 or BCD_int_16. You get a warning for a text that the panel shows only in part.
 
     You get a warning if objects lie on each other and can show at the same time, because EA1-PGM warns that they
     may not work on the panel as expected. Nobody has tried it on a panel. In the simulator of EA1-PGM, the upper
@@ -974,7 +977,7 @@ def write_micro(
         whole,
         records,
         lambda each, fitted: _check(each, plan, system, written_messages, alarms, fitted=fitted),
-        [*left_out, *plan.notes],
+        [*left_out, *plan.notes, *cut_texts(alarms, whole[0].panel)],
         micro=True,
         alarms=((call, *each) for call, each in comparisons(alarms, records)),
         more=screen_warnings(whole, micro=True),

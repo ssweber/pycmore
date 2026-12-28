@@ -284,6 +284,32 @@ def test_a_style_that_does_nothing_is_a_warning(add: Any, style: Style, words: s
     assert warning.endswith(f" has style=, which changes nothing. It has no {words}.")
 
 
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["7", "EA3-T4CL"])
+def test_font_is_short_for_a_style_with_a_font(size: PanelSize) -> None:
+    def adds(**look: Any) -> Any:
+        return lambda: [
+            text("A", height=60, **look),
+            button("A", tag="Bit", height=60, **look),
+            numeric_display("A", tag="Word", height=60, **look),
+        ]
+
+    font = Font("Arial", 18)
+    assert built(adds(font=font), size) == built(adds(style=Style(font=font)), size)
+    # It replaces the font of the style, and keeps the rest.
+    full = Style(font=Font("Arial", 14), label_font=ARIAL, frame="simple")
+    expected = built(adds(style=replace(full, font=font)), size)
+    assert built(adds(font=font, style=full), size) == expected
+    # `settings=` replaces both.
+    small = {"content.font": ARIAL}
+    (found,), _ = built(lambda: text("A", height=60, font=font, settings=small), size)
+    assert found.content.font == ARIAL
+
+
+def test_a_font_that_does_nothing_is_a_warning() -> None:
+    _, (warning,) = built(lambda: box(font=ARIAL))
+    assert warning.endswith(" has font=, which changes nothing. It has no setting for a font.")
+
+
 def test_an_empty_style_is_like_no_style() -> None:
     assert Style() == Style(frame=None, font=None, label_font=None)
     _, warnings = built(lambda: [box(style=Style()), button("A", tag="Bit", style=Style())])
@@ -499,3 +525,20 @@ def test_a_smallest_size_is_a_whole_number(value: Any) -> None:
 def test_an_object_that_a_caller_builds_accepts_a_name() -> None:
     obj = PushButton("A", Rect(0, 0, 100, 50), frame="raised")
     assert obj.frame is obj.shown_frame() is Frame.THREE_D_1
+
+
+def test_objects_with_a_small_font_share_a_warning() -> None:
+    def build() -> None:
+        with panel(PANEL_7IN), screen(1, "Main", title_bar=False):
+            for n, size in enumerate((9, 10, 8)):
+                button(f"B{n}", tag="M1", font=Font("Arial", size), at=(0, 100 * n, 90, 90))
+            text("Note", font=Font("Arial", 9), at=(200, 0, 90, 90))
+
+    errors, warnings = report(build)
+    assert errors == ()
+    buttons, note = warnings
+    assert "3 objects have a font below the smallest_text of 12: " in buttons
+    for n, size in enumerate((9, 10, 8)):
+        assert re.search(rf'button "B{n}" \({size} points, line \d+', buttons), n
+    assert buttons.endswith("Use a larger font, or a lower smallest_text in the theme.")
+    assert "a font of 9 points, below the smallest_label of 12" in note

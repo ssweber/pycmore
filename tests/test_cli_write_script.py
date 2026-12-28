@@ -282,9 +282,40 @@ def test_the_pictures_are_saved_beside_the_script() -> None:
     ]
     # The script reads them, and makes the same pictures again.
     runpy.run_path("new/line3.py")
-    old, new = read_micro("line3.mgp").screens[0], read_micro("line3 tidy.mgp").screens[0]
+    old, new = read_micro("line3.mgp").screens[0], read_micro("new/line3 tidy.mgp").screens[0]
     assert screen_pictures(new) == screen_pictures(old)
     assert len(screen_pictures(new)) == 2
+
+
+def test_a_script_works_after_a_move(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """It writes only into its own folder, whatever the folder is in which somebody runs it."""
+    _with_pictures()
+    Path("work/old").mkdir(parents=True)
+    Path("line3.mgp").rename("work/old/line3.mgp")
+    # The command can get a relative path, a whole path or one with "..".
+    assert run("work/old/../old/line3.mgp", tmp_path / "work/line3.py")[0] == EXIT_OK
+    script = Path("work/line3.py").read_text("utf-8")
+    assert 'write_micro(HERE / "line3 tidy.mgp", hmi, workspace=HERE / "old/line3.mgp")' in script
+    assert 'hmi.save_preview(HERE / "preview tidy")' in script
+    assert 'picture(HERE / "line3_picture_1.png"' in script
+    assert tmp_path.name not in script
+    Path("work").rename("moved")
+    Path("elsewhere").mkdir()
+    monkeypatch.chdir("elsewhere")
+    runpy.run_path("../moved/line3.py")
+    assert not [*Path().iterdir()]
+    names = {path.name for path in Path("../moved").iterdir()}
+    assert {"line3 tidy.mgp", "preview tidy"} <= names
+
+
+def test_the_whole_path_of_a_project_in_another_folder(tmp_path: Path) -> None:
+    Path("new").mkdir()
+    assert run("line3.mgp", "new/line3.py")[0] == EXIT_OK
+    whole = (tmp_path / "line3.mgp").as_posix()
+    assert f'workspace="{whole}"' in " ".join(Path("new/line3.py").read_text("utf-8").split())
+    Path("new").rename("moved")
+    runpy.run_path("moved/line3.py")
+    assert Path("moved/line3 tidy.mgp").is_file()
 
 
 def test_the_pictures_of_an_ea9_project() -> None:

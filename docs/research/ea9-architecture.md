@@ -677,8 +677,8 @@ this on a panel or for an EA9 panel. It is an assumption that they do the same.
 | It did not reach the button below | `button`, also with `lamp=`, `picture_button`, `switch`, `selector`, `slider`, `numeric_entry`, `text_entry`, `thumbwheel`, `volume`, `brightness`, `screen_list`, `language_button`, `recipe_button`, `recipe_table_button`, `alarm_list`, `trend`, and `system_button` with `action="screen_off"` |
 
 We did not press a `system_button` that changes the hour, because it sets the clock of the computer that runs the
-simulator. We also did not try an analog `clock`, a `lamp` with a drawing, a `picture` that changes and a `selector` with
-`off=`.
+simulator. We also did not try a `screen_button`, an analog `clock`, a `lamp` with a drawing, a `picture` that changes and a
+`selector` with `off=`.
 
 So `stack` warns about an object that can lie above a button, unless its type is in the second row. For a type that
 nobody has tried, the warning says that a touch may go through. `PASSES_PRESS` and `STOPS_PRESS` in

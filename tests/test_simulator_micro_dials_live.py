@@ -21,11 +21,24 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
 import cmore_simulator as cs  # noqa: E402
-from simulator_programs import T6CL  # noqa: E402
+from simulator_programs import T4CL, T6CL  # noqa: E402
 
+from pycmore import Tag, TagDataType  # noqa: E402
 from pycmore.ea9._draw import Canvas  # noqa: E402
 from pycmore.ea9._object import ProjectContents  # noqa: E402
-from pycmore.screens import PANEL_EA3_6IN  # noqa: E402
+from pycmore.ea9.kinds.meters import BarMeter  # noqa: E402
+from pycmore.screens import (  # noqa: E402
+    PANEL_EA3_4IN,
+    PANEL_EA3_6IN,
+    PLANT_LIGHT,
+    bar,
+    grid,
+    panel,
+    recipe_button,
+    row,
+    screen,
+    write_micro,
+)
 from tests import simulator_micro_project as project  # noqa: E402
 from tests.simulator_micro_project import (  # noqa: E402
     ARCS,
@@ -60,6 +73,81 @@ def test_the_edges_of_a_bar_and_a_gauge_on_an_ea3_t6cl_are_those_of_the_preview(
             x, y = rect.x + rect.width // 2, rect.y + 1
             assert picture.at(rect.x + 1, y) != page != picture.at(x, rect.bottom - 2)
             assert picture.at(rect.right, y) == page == picture.at(x, rect.bottom)
+
+
+GOALS = ((20, 70), (40, 40), (80, 30), (60, 120))
+"""The number of the bar and that of its target. The last target is outside the range."""
+LINE, ABOVE, TRACK_ABOVE = 24, 20, 7
+_T = TagDataType
+# Pairs of types for the tags of the bar and of its target that `write_micro` accepts.
+PAIRS = [(t, t) for t in _T if t not in (_T.DISCRETE, _T.ASCII_STRING)]
+PAIRS += [(_T.SIGNED_INT_16, _T.UNSIGNED_INT_32), (_T.UNSIGNED_INT_32, _T.SIGNED_INT_16)]
+
+
+# This one has its own C-more too.
+def test_the_target_line_and_the_colors_above_it_are_those_of_the_preview(tmp_path: Path) -> None:
+    tags = [Tag(f"{kind}{n}", pair[n]) for pair in PAIRS for n in (0, 1) for kind in [_name(pair)]]
+    look: Any = {"divisions.shown": False, "bar_color": FILLED, "track_color": TRACK}
+    look |= {"target.color": LINE, "target.colors_above": True}
+    look |= {"target.bar_color": ABOVE, "target.track_color": TRACK_ABOVE}
+    with panel(PANEL_EA3_4IN, PLANT_LIGHT, tags=tags) as hmi:
+        with screen(1, "Main", title_bar=False, gap=2, padding=2):
+            with grid(5, gap=2):
+                for n, pair in enumerate(PAIRS):
+                    way: Any = ("up", "down", "left", "right")[n % 4]
+                    follows = look | {"target.tag": f"{_name(pair)}1"}
+                    size: dict[str, Any] = {"width": 90, "height": 70, "name": _name(pair)}
+                    bar(
+                        "",
+                        tag=f"{_name(pair)}0",
+                        limits=(0, 100),
+                        look=way,
+                        settings=follows,
+                        **size,
+                    )
+                fixed = look | {"target.value": 40}
+                size = {"width": 90, "height": 70, "name": "Fixed"}
+                bar("", tag=tags[0], limits=(0, 100), settings=fixed, **size)
+            with row(gap=2):
+                for numbers in GOALS:
+                    values = {tag.tag_name: numbers[int(tag.tag_name[-1])] for tag in tags}
+                    recipe_button(str(numbers), values=values, width=110, height=44)
+    path = tmp_path / "target.mgp"
+    write_micro(path, hmi)
+    bars = [obj for obj in hmi.screens[0].objects if isinstance(obj, BarMeter)]
+    assert len(bars) == len(PAIRS) + 1
+    with cs.simulate(lambda s: s.open(path), hmi.screens, tags, tmp_path, program=T4CL) as running:
+        for number, goal in GOALS:
+            running.press(str((number, goal)))
+            picture = running.settle()
+            for old in bars:
+                tag = next(tag for tag in tags if tag.tag_name == old.tag)
+                obj: Any = old.fitted(ProjectContents({tag.tag_name: tag}, None, True))
+                track = obj.straight(obj._inside(Canvas(micro=True), obj.rect))
+                box, lying = track.bar, track.lying
+                x, y = box.x + box.width // 2, box.y + box.height // 2
+                across = (
+                    range(box.x + 1, box.right - 1) if lying else range(box.y + 1, box.bottom - 1)
+                )
+                points = [picture.at(n, y) if lying else picture.at(x, n) for n in across]
+                target = 40 if obj.name == "Fixed" else goal
+                fill, back = (ABOVE, TRACK_ABOVE) if number > target else (FILLED, TRACK)
+                case = f"{obj.name}, {number}, {target}"
+                line = [n for n, point in enumerate(points) if point == running.color(LINE)]
+                assert {*points} - {running.color(LINE)} == {
+                    running.color(fill),
+                    running.color(back),
+                }, case
+                assert len(line) == (target <= 100), case
+                if line:
+                    part = line[0] / len(points)
+                    assert (part if obj._forward() else 1 - part) == pytest.approx(
+                        target / 100, abs=0.03
+                    ), case
+
+
+def _name(pair: tuple[TagDataType, TagDataType]) -> str:
+    return "".join(f"{kind[0]}{kind[-2:]}" for kind in pair).upper()
 
 
 @pytest.fixture(scope="module", params=[MICRO, MOVED])

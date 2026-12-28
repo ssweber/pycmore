@@ -12,6 +12,7 @@ import warnings
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from enum import Enum
+from functools import partial
 from itertools import combinations, product
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from pycmore.ea9._micro import refusals
 from pycmore.ea9._object import StyledObject, get_field, with_fields
 from pycmore.ea9._schema import Choice, Each, Flag, OnOff, TagRef, single
 from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.kinds.meters import BarMeter
 from pycmore.ea9.objects import Screen
 from pycmore.ea9.svg import to_svg
 from pycmore.screens import (
@@ -150,6 +152,9 @@ def _objects(folder: Path, size: Any) -> dict[str, StyledObject]:
     if micro:
         for name in ONLY_CM5:
             del calls[name]
+        follows: Any = {"target.tag": "Other"}
+        for name, more in (("bar with a target", TARGET), ("bar with a target tag", follows)):
+            calls[name] = partial(bar, "L", tag="Real", limits=(0, 100), settings=more, **big)
     found = {}
     for name, call in calls.items():
         with warnings.catch_warnings():
@@ -213,11 +218,17 @@ SAME = {
     # A thumbwheel of the panel has no line around its buttons. A press decides what comes after 9.
     "Thumbwheel": {"up.frame_color", "down.frame_color", "rollover"},
 }
+TARGET: Any = {"target.value": 30, "target.colors_above": True}
 SAME_ON_A_CM5 = {
     # The picture has its own size there, because `stretch` is off.
     "BitmapButton": {"on.keep_ratio", "off.keep_ratio"},
+    # Only a C-more Micro has a target line.
+    "BarMeter": {prop.path for prop in BarMeter.SETTINGS if prop.path.startswith("target.")},
 }
 SAME_ON_A_MICRO = {
+    # In the simulator of C-more Micro, a line with this setting looked like any other. Nobody has tested a CM5 or an
+    # EA9 panel, so the preview of those marks it.
+    "Line": {"fixed"},
     # The simulator showed the number of the tag, also with scaling.
     "NumericDisplay": _SCALING,
     "NumericEntry": _SCALING,
@@ -384,7 +395,7 @@ def test_an_object_that_lacks_the_value_of_one_of_its_tags_has_a_mark(
         # A press writes the tag of the plain button, which looks the same while it is on and off.
         assert several == {*_objects(tmp_path, size)} - {"plain button"}
     else:
-        assert several == ({"bit selector"} if size.micro else {"bit selector", "valve"})
+        assert several == {"bit selector", "bar with a target tag" if size.micro else "valve"}
 
 
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["cm5", "micro"])

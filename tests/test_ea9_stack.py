@@ -635,6 +635,109 @@ def test_a_micro_warns_about_an_object_that_always_covers_another_one(visible: s
         ]
 
 
+@pytest.mark.parametrize("above", [True, False])
+def test_a_micro_says_which_button_works_if_a_group_is_there(above: bool) -> None:
+    def the_group() -> None:
+        with group("G", at=(4, 4, 200, 230)):
+            button("One", tag="Run")
+            button("Two", tag="Manual")
+
+    out = partial(button, "Out", tag="Fault", at=(10, 60, 100, 150))
+    errors, (warning,) = said(
+        both(*((the_group, out) if above else (out, the_group))), PANEL_EA3_4IN
+    )
+    assert errors == ()
+    upper, lower = r'button "Out" \(Fault\)', r'button "(One|Two)" \(\w+\)'
+    if not above:
+        upper, lower = lower, upper
+    # The place of each object is the line. The file is that of the warning.
+    assert re.search(
+        rf"A press where {upper} at line \d+[^:]* lies above {lower} at line \d+[^:]* works only the upper one\.",
+        warning,
+    )
+    names = ['button "Out" (Fault)', 'group "G"']
+    first, second = names if above else reversed(names)
+    assert re.search(
+        rf"{re.escape(first)}.* lies above {re.escape(second)} at line \d+, and", warning
+    )
+
+
+def _starts() -> list[Callable[[], None]]:
+    return [
+        partial(button, f"Start {n}", tag="Run", role="start", visible=when("Step", "!=", n))
+        for n in range(4)
+    ]
+
+
+def _in_a_long_stack() -> None:
+    with stack():
+        both(*_starts())()
+        button("Stop", tag="Manual", role="stop", visible="Run")
+        button("Step 2", tag="Fault", visible="Manual")
+        button("Step 1", tag="Fault", visible="Fault")
+
+
+def _in_a_group() -> None:
+    with group("G", at=(4, 4, 200, 230)):
+        button("Stop", tag="Manual", role="stop")
+        button("One", tag="Fault")
+    button("Start", tag="Run", role="start", visible="Run", at=(10, 20, 100, 200))
+
+
+@pytest.mark.parametrize("fill", [_in_a_long_stack, _in_a_group])
+def test_the_warning_about_a_place_names_each_covered_stop(fill: Callable[[], None]) -> None:
+    errors, warned = said(fill, PANEL_EA3_4IN)
+    assert errors == ()
+    (warning,) = (each for each in warned if "EA1-PGM warns" in each)
+    assert re.search(
+        r'button "Stop" \(Manual\) at line \d+ also lies below another object\.', warning
+    )
+
+
+def test_a_cm5_names_the_line_of_the_other_object() -> None:
+    def fill() -> None:
+        button("One", tag="Run", at=(0, 0, 100, 80))
+        button("Two", tag="Manual", at=(50, 0, 100, 80))
+
+    errors, (warning,) = said(fill)
+    assert errors == ()
+    assert re.search(
+        r'overlaps button "One" \(Run\) at line \d+ by 50 x 80 pixels\. A press there works only button "Two" '
+        r"\(Manual\) at line \d+\. ",
+        warning,
+    )
+
+
+def test_a_warning_names_the_file_of_the_other_object_if_it_is_not_that_of_the_caller() -> None:
+    # The two lines of `add` are in another file than its callers, as in a module with helpers.
+    names: dict[str, Any] = {"button": button}
+    source = "def add(name, x):\n    button(name, tag='Run', at=(x, 0, 100, 80))\n"
+    exec(compile(source, "helpers.py", "exec"), names)
+
+    def fill() -> None:
+        names["add"]("One", 0)
+        names["add"]("Two", 50)
+
+    errors, (warning,) = said(fill)
+    assert errors == ()
+    assert 'overlaps button "One" (Run) at helpers.py:2 (called from ' in warning
+    assert 'works only button "Two" (Run) at helpers.py:2 (called from ' in warning
+
+
+def test_a_frame_of_a_group_under_an_object_gives_the_usual_warning() -> None:
+    def fill() -> None:
+        with group("G", at=(4, 4, 200, 230)):
+            button("One", tag="Run", height=60)
+        lamp("Out", tag="Fault", at=(10, 190, 100, 40))
+
+    errors, (warning,) = said(fill, PANEL_EA3_4IN)
+    assert (
+        errors == ()
+        and 'lamp "Out" (Fault)' in warning
+        and 'overlaps group "G" at line ' in warning
+    )
+
+
 def test_a_micro_warns_about_a_stop_that_another_object_can_cover() -> None:
     def fill() -> None:
         button("Reset", tag="Manual", action="set_on", visible="Fault")

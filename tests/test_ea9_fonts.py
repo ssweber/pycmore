@@ -365,7 +365,7 @@ def test_a_new_project_can_have_a_c_more_font_that_only_a_file_can_name(tmp_path
 def test_a_micro_project_has_the_font_that_the_caller_named(tmp_path: Path, name: str) -> None:
     font = Font(name, _size(name))
     with panel(PANEL_EA3_4IN) as hmi, screen(1, "Test", title_bar=False):
-        text("12.5", height=80, settings={"font": font})
+        text("12.5", height=80, font=font)
     write_micro(tmp_path / "p.mgp", hmi.screens, [])
     section = parse_container((tmp_path / "p.mgp").read_bytes(), MICRO).sections[0]
     assert section is not None

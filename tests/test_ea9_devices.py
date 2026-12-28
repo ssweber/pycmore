@@ -43,6 +43,7 @@ from pycmore.tags import (
     TagDataType,
     read_tags_csv,
     same_plc,
+    write_tags_csv,
 )
 
 from .live_fakes import FakeDatabase, _tag, project_tables
@@ -598,6 +599,55 @@ def test_the_tags_of_a_workspace_bring_their_cells(tmp_path: Path) -> None:
     # The bank SC is one that pycmore does not write for a tag of its own.
     assert found.cells["Clock"] == Cells("SC", "5")
     assert found.cells["Bit of word"] == Cells("DS", "9", 3)
+
+
+def _kept_word(folder: Path) -> tuple[Tag, Tag, dict[str, Tag]]:
+    """Make a workspace whose project has the tag `Word` with Retentive on. Return it on and off, and all tags."""
+
+    def change(tables: Any) -> None:
+        two_plcs(tables)
+        next(row for row in tables["Tag"] if row["TagName"] == "Word")["Retentive"] = True
+
+    tags = read_tags_csv(workspace(folder, change) / "tags.csv")
+    assert tags["Word"].retentive
+    return tags["Word"], replace(tags["Word"], retentive=False), tags
+
+
+def test_a_value_that_the_user_typed_stays(tmp_path: Path) -> None:
+    """The project replaces only a value that `Device.tag` gave the tag."""
+    folder = tmp_path / "ws"
+    on, off, _ = _kept_word(folder)
+    project = workspace_devices(folder)
+    assert plan(off, project=project).tags["Word"] == on
+    typed = replace(off, data_count=2)
+    assert plan(typed, project=project).tags["Word"] == replace(typed, retentive=True)
+    without = replace(project, tags={"Word": (off, project.tags["Word"][1])})
+    assert plan(on, project=without).tags["Word"] == on
+    assert plan(on, project=without).notes == ()
+
+
+def test_a_tag_that_tags_csv_changed_keeps_the_values_of_the_code(tmp_path: Path) -> None:
+    """`add-screens` tells the user which value to set in the code, so the project must not replace it."""
+    folder = tmp_path / "ws"
+    _, off, tags = _kept_word(folder)
+    write_tags_csv(folder / "tags.csv", (tags | {"Word": off}).values())
+    assert plan(off, project=workspace_devices(folder)).tags["Word"] == off
+
+
+@pytest.mark.parametrize("content", [None, "no tags"], ids=["missing", "damaged"])
+def test_a_tags_csv_that_pycmore_cannot_read_gets_a_warning(
+    tmp_path: Path, content: str | None
+) -> None:
+    folder = tmp_path / "ws"
+    on, off, _ = _kept_word(folder)
+    (folder / "tags.csv").unlink()
+    if content is not None:
+        (folder / "tags.csv").write_text(content, encoding="utf-8")
+    found = plan(off, project=workspace_devices(folder))
+    assert found.tags["Word"] == on  # As at the last pull.
+    (note,) = found.notes
+    assert note.startswith(f"pycmore could not read {folder / 'tags.csv'}: ")
+    assert f"run pycmore pull {folder} --force. That replaces all your edits" in note
 
 
 def test_a_workspace_that_does_not_fit_is_refused(tmp_path: Path) -> None:

@@ -44,6 +44,7 @@ from pycmore.ea9.kinds.meters import (
     BarStyle,
     Movement,
     NeedleStyle,
+    TargetLine,
 )
 from pycmore.ea9.kinds.pictures import (
     BitmapButton,
@@ -621,6 +622,33 @@ DIAL_TAGS = [
     _click("SEEN WORD", T.SIGNED_INT_16, "DS51"),
 ]
 _BANDS = ("low_low", "low", "high", "high_high")
+TARGET_TAGS = [
+    _click("OWN REAL", T.FLOATING_PT_32, "DF1"),
+    _click("AIM REAL", T.FLOATING_PT_32, "DF3"),
+]
+
+
+def _targets() -> list[StyledObject]:
+    """Return two bars with a target line. One has it at a number, and the other at the number in a tag."""
+    bar: Any = {
+        "tag": "OWN REAL",
+        "frame": "none",
+        "display": DigitalDisplay(shown=False),
+        "bar_color": 21,
+        "track_color": 22,
+        "range": Range(minimum=0.5, maximum=9.5),
+        "divisions": Divisions(True, None, 6, 7, 24, True, 3, Font("KOYO6x8LO", 6)),
+    }
+    value = TargetLine(True, BandSource.STATIC, 4.5, None, 41, True, 42, 43)
+    follow = TargetLine(True, BandSource.TAG, None, "AIM REAL", 44, False)
+    return [
+        BarMeter(
+            "BM Target", Rect(4, 4, 232, 100), object_style=BarStyle.RIGHT, target=value, **bar
+        ),
+        BarMeter(
+            "BM Follow", Rect(4, 110, 100, 150), object_style=BarStyle.UP, target=follow, **bar
+        ),
+    ]
 
 
 def _dials() -> list[StyledObject]:
@@ -1186,6 +1214,7 @@ PROJECTS: dict[str, tuple[Sequence[Screen], Sequence[Tag]]] = {
     "texts": ((micro_screen(1, "Texts", tuple(_tag_texts())),), TEXT_TAGS),
     "alarms": ((micro_screen(1, "Alarms"),), ALARM_TAGS),
     "dials": ((micro_screen(1, "Dials", tuple(_dials())),), DIAL_TAGS),
+    "targets": ((micro_screen(1, "Targets", tuple(_targets())),), TARGET_TAGS),
     "drawings": ((micro_screen(1, "Drawings", tuple(_drawings())),), DRAWING_TAGS),
     "pictures": ((micro_screen(1, "Pictures", tuple(_pictures())),), PICTURE_TAGS),
     "panel": (PANEL, PANEL_TAGS),

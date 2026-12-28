@@ -17,6 +17,7 @@ from ..tags import Tag, TagDataType
 from ._calls import COMPARISONS, When, tag_name
 from ._checks import _bit_value, _similar, better, range_problem, two_tags
 from ._object import Visibility
+from ._panels import PanelSize
 from ._schema import NUMBER, Condition
 from ._values import shown
 
@@ -26,7 +27,12 @@ Led = Literal["F1", "F2", "F3", "F4", "F5"]
 """The function key whose LED blinks, in the order of the numbers in the file."""
 
 MAX_ALARMS = 16
-MAX_TEXT = 21
+MAX_TEXT = 255
+"""The most characters of a text in the file, which has one byte for the length."""
+_SAVED = 129
+"""How many characters of a text with 200 EA1-PGM 4.51 kept when it saved the project."""
+_ROOM = {(480, 272): 53, (272, 480): 34, (320, 240): 53, (240, 320): 40}
+"""How many characters of a text the simulator of EA1-PGM 4.51 shows, by the width and the height of the panel."""
 TYPES = (TagDataType.DISCRETE, TagDataType.UNSIGNED_INT_16, TagDataType.BCD_INT_16)
 """The only data types that the Alarm Control Setup of EA1-PGM offers."""
 
@@ -49,8 +55,12 @@ class MicroAlarm:
     A panel has up to 16 alarms. If several conditions are true, it does only the actions of the first of these alarms
     in the list. When that condition ends, the next alarm takes its place.
 
-    `text` blinks at the top of every screen, and covers what is there. It has up to 21 printable ASCII
-    characters. With ``""``, the alarm shows no text.
+    `text` blinks at the top of every screen, and covers what is there. It has only printable ASCII characters. In
+    the simulator, a panel in landscape shows the first 53 of them, an EA3-T4CL in portrait 34, and an EA3-T6CL in
+    portrait 40. `write_micro` warns you if the operator sees only a part. It writes up to 255 characters, but a
+    save in EA1-PGM keeps only the first 129. No panel shows the rest, so only the text in the file is lost. On an
+    EA3-T4CL in landscape, a text of more than 30 characters has small letters. The help of EA1-PGM names a limit of
+    21 characters, and nobody has tested a longer text on a panel. With ``""``, the alarm shows no text.
 
     `condition` is a comparison of `when`, such as ``when("Tank_Level", ">=", 90)``. For a Discrete tag, write
     ``when("Pump_Fault", "==", 1)`` for on and ``when("Door_Closed", "==", 0)`` for off. The tag is of the
@@ -208,13 +218,29 @@ def alarm_problems(alarms: Sequence[MicroAlarm], tags: Mapping[str, Tag]) -> Ite
             yield f"{_called(number, alarm)}: {problem}"
 
 
+def cut_texts(alarms: Sequence[MicroAlarm], panel: PanelSize | None) -> Iterator[str]:
+    """Yield a warning for each of *alarms* whose text is longer than *panel* shows."""
+    room = None if panel is None else _ROOM.get((panel.width, panel.height))
+    for number, alarm in enumerate(alarms, 1):
+        if room is not None and isinstance(alarm.text, str) and len(alarm.text) > room:
+            saved = (
+                f"A save in C-more Micro keeps only the first {_SAVED}. "
+                if len(alarm.text) > _SAVED
+                else ""
+            )
+            yield (
+                f"{_called(number, alarm)}: its text has {len(alarm.text)} characters. The operator sees only the "
+                f"first {room}: {shown(alarm.text[:room])}. {saved}Shorten it."
+            )
+
+
 def problems_of(alarm: MicroAlarm, tags: Mapping[str, Tag]) -> Iterator[str]:
     """Yield each problem of *alarm*, without its number."""
     text, light = alarm.text, alarm.backlight
     if not isinstance(text, str):
         yield f'its text is {shown(text)}. Pass a string, or "" for an alarm without a text.'
     elif len(text) > MAX_TEXT:
-        yield f"its text has {len(text)} characters. A C-more Micro has room for {MAX_TEXT}."
+        yield f"its text has {len(text)} characters. The file has room for {MAX_TEXT}."
     elif found := _PRINTABLE.sub("", text):
         yield f"its text has {shown(found[0])}. An alarm can have only the printable ASCII characters."
     if isinstance(found := _compared(alarm.condition, tags), str):

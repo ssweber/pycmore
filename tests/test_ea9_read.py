@@ -491,7 +491,7 @@ def test_the_character_set_that_an_import_gives_a_font_is_no_loss(
     """The EA9 editor 6.80 gives seven of its fonts the character set 1 when it imports screens."""
     font = Font(name, 33)
     with panel(PANEL_7IN, tags=[]) as hmi, screen(1, "Main"):
-        text("Hello", settings={"font": font}, height=100)
+        text("Hello", font=font, height=100)
     write_ea9(tmp_path / "a.eap9", hmi)
     old = read_ea9(tmp_path / "a.eap9")
     entry = name.encode("utf-16-le") + b"\0%c" + struct.pack("<H", 33)

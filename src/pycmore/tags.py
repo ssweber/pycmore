@@ -513,6 +513,27 @@ def same_row(one: Tag | None, two: Tag | None) -> bool:
     return one is not None and two is not None and csv_fields(one) == csv_fields(two)
 
 
+def usual_values(tag: Tag) -> dict[str, Any]:
+    """Return the values of `Device.tag` for the fields of *tag* that have no effect.
+
+    An import compares these fields all the same:
+
+    - `data_count` of a tag that is no string. It is 1 in most projects, and 0 in some projects of C-more Micro.
+    - `retentive` of a tag of a PLC. The help of C-more 9.03 says that this box is only for internal tags.
+    """
+    found: dict[str, Any] = {}
+    if tag.data_type != TagDataType.ASCII_STRING:
+        found["data_count"] = 1
+    if not tag.is_internal:
+        found["retentive"] = False
+    return found
+
+
+def as_stored(tag: Tag, stored: Tag) -> Tag:
+    """Return *tag* with each of the `usual_values` from *stored*, the tag of a project with the same name."""
+    return replace(tag, **{name: getattr(stored, name) for name in usual_values(tag)})
+
+
 class Plc(NamedTuple):
     """What a `Device` of the user, or a project that pycmore read, says about a PLC."""
 

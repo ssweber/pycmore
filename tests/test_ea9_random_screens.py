@@ -1,4 +1,4 @@
-"""Random old screens, their tidy script, and what the operator then sees and can press.
+"""Random old screens, their script, and what the operator then sees and can press.
 
 A guess of `pycmore.ea9._script` may change nothing for the operator without a word in the script. The other tests
 check the cases that somebody thought of. This one makes screens as a person could have drawn them, also careless
@@ -17,8 +17,9 @@ import re
 import runpy
 import warnings
 from collections import Counter
-from collections.abc import Generator, Iterator
+from collections.abc import Generator, Iterable, Iterator, Mapping
 from dataclasses import replace
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -26,11 +27,12 @@ import pytest
 
 from pycmore import Tag, TagDataType
 from pycmore.ea9._object import Caption, Label, StyledObject, Unread, Visibility, get_field
+from pycmore.ea9._overlaps import press_both
 from pycmore.ea9._palette import hue
 from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._rows import has_middle
-from pycmore.ea9._schema import Condition, Frame
+from pycmore.ea9._schema import Condition, Frame, LabelPosition
 from pycmore.ea9._script import made_script
 from pycmore.ea9._values import first_text
 from pycmore.ea9.kinds.buttons import ButtonAction, IndicatorButton, PushButton
@@ -57,7 +59,7 @@ from pycmore.screens import (
     write_micro,
 )
 
-from .test_ea9_script import screens_of
+from .test_ea9_script import execute, screens_of
 
 BITS = [f"BIT_{n}" for n in range(1, 13)] + ["FAN_START", "FAN_STOP", "HORN_OFF", "STOP"]
 WORDS = [f"WORD_{n}" for n in range(1, 7)]
@@ -543,3 +545,198 @@ def faults(seed: int, count: int, *, micro: bool, folder: Path | None = None) ->
 @pytest.mark.parametrize(("seed", "micro"), [(5, True), (4, False)], ids=["micro", "ea9"])
 def test_the_script_hides_no_change_of_a_random_screen(seed: int, micro: bool) -> None:
     assert faults(seed, 25, micro=micro) == []
+
+
+# Objects in nearly one place
+
+PLACE = Rect(10, 10, 110, 60)
+# Four buttons around a gap. No line goes between them, so rows and columns do not work.
+AROUND = {
+    "Go": Rect(10, 155, 150, 45),
+    "Fill": Rect(170, 155, 60, 70),
+    "Up": Rect(80, 235, 150, 33),
+    "Down": Rect(10, 210, 60, 58),
+}
+
+
+def _crowd(seed: int, *, micro: bool) -> dict[str, StyledObject]:
+    """Return two to four objects that somebody put into one place by hand, and maybe one that lies above or below them.
+
+    The keys are their texts, or the names of the boxes. The lowest one comes first. Some screens have nothing else, so
+    that rows and columns work there. Many buttons have a label, which is no part of what an operator can press.
+    """
+    rng = random.Random(f"crowd {seed}")
+
+    def near() -> Rect:
+        if alone:
+            # Rows and columns also make a stack of objects that are 12 pixels apart.
+            return Rect(PLACE.x, PLACE.y + rng.choice([0, 12]), PLACE.width, 44)
+        off = [rng.choice([0, 0, 0, 0, 0, -2, -1, 1, 2]) for _ in range(4)]
+        return Rect(PLACE.x + off[0], PLACE.y + off[1], PLACE.width + off[2], PLACE.height + off[3])
+
+    proven, boxes = rng.random() < 0.3, rng.random() < 0.3
+    texts = rng.sample(["Start", "Jog", "Reset", "Auto"], 4)
+    # Only the first one of these three gets the role of a Stop.
+    texts.insert(rng.choice([0, 0, 1, 4]), rng.choice(["Stop", "E-STOP", "Pump Stop"]))
+    found: dict[str, StyledObject] = {}
+
+    def button(text: str, rect: Rect, *, plain: bool = False, **options: Any) -> None:
+        face = Caption(text=text, font=Font("Arial", 9))
+        tag = f"BIT_{len(found) + 1}"
+        plain = plain or text == "Stop"
+        action = rng.choice(
+            [ButtonAction.MOMENTARY_ON, ButtonAction.MOMENTARY_ON, ButtonAction.TOGGLE]
+        )
+        look: Any = {"on": face, "off": face, "tag": tag, **options}
+        kind = rng.random()
+        if 0.3 <= kind < 0.45 and not plain:
+            found[text] = StaticText(text, rect, content=face, **options)
+            return
+        if not plain and rng.random() < 0.6:
+            font = Font("Arial", rng.choice([9, 20]))
+            position = rng.choice([LabelPosition.TOP, LabelPosition.BOTTOM])
+            look["label"] = Label(True, text, font=font, position=position)
+        if kind < 0.15 and not plain:
+            found[text] = IndicatorLight(text, rect, **look)
+        elif kind < 0.3 and not plain:
+            found[text] = IndicatorButton(text, rect, lamp="BIT_8", action=action, **look)
+        else:
+            action = ButtonAction.MOMENTARY_ON if plain else action
+            found[text] = PushButton(text, rect, action=action, **look)
+
+    beside = Rect(PLACE.x + 60, PLACE.y + 40, PLACE.width, PLACE.height)
+    crosses = None if micro or boxes else rng.choice([None, None, "below", "above"])
+    alone = not (crosses or boxes) and rng.random() < 0.6
+    if crosses == "below":
+        button("Beside", beside)
+    for n in range(rng.choice([2, 2, 3, 4])):
+        shows = Visibility(True, f"BIT_{n + 7}", Condition.EQUAL, 1.0)
+        if proven:
+            shows = Visibility(True, "WORD_1", Condition.EQUAL, float(n))
+        # `write_micro` refuses an object that always lies above another one.
+        if rng.random() < 0.2 and not (micro and n):
+            shows = Visibility()
+        if boxes:
+            found[f"R{n}"] = Rectangle(f"R{n}", near(), visibility=shows)
+        else:
+            button(texts[n], near(), visibility=shows)
+    if boxes and not micro:
+        button("Above", Rect(20, 20, 60, 40))
+    if crosses == "above":
+        button("Beside", beside)
+    if not alone:
+        for text, rect in AROUND.items():
+            button(text, rect, plain=True)
+    return found
+
+
+def _named_pairs(warned: Iterable[str]) -> set[frozenset[str]]:
+    """Return the texts of each two objects for which one of *warned* says that a press works only the upper one."""
+    two = re.compile(
+        r'Screen \d+ "[^"]*": \w+ "([^"]*)".* overlaps \w+ "([^"]*)".* A press there works only '
+    )
+    return {frozenset(found.groups()) for each in warned if (found := two.match(each))}
+
+
+def _stacks(code: str, keys: Iterable[str]) -> Iterator[list[str]]:
+    """Yield those of *keys* that are in each `stack` with ``at=`` of *code*, with the highest one first."""
+    for _, inside in re.findall(r"^( *)with stack\(at=.*\n((?:\1 .*\n)*)", code, re.M):
+        if inside:
+            places = {key: inside.find(f'"{key}"') for key in keys}
+            yield sorted((key for key in keys if places[key] >= 0), key=places.__getitem__)
+
+
+def crowd_faults(seeds: Iterable[int], *, micro: bool, exact: bool) -> list[str]:
+    """Run the script of a project with a screen for each `_crowd`. Return what the script says wrongly, or hides."""
+    size = PANEL_EA3_4IN if micro else PANEL_7IN
+    crowds = {seed: _crowd(seed, micro=micro) for seed in seeds}
+    pages = [
+        Screen(n, f"Page {n}", tuple(old.values()), panel=size)
+        for n, old in enumerate(crowds.values(), 1)
+    ]
+    path = Path("old.mgp" if micro else "old.eap9")
+    project = ScreenProject(size, tuple(pages), TAGS, (), path=path)
+    code = made_script(project, exact=exact).text
+    top, _, body = code.partition("\nfrom ")
+    blocks = body.partition("\nhmi.")[0].split("\n    with screen(")[1:]
+    names: dict[str, Any] = {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", LayoutWarning)
+        execute(code.partition("\nhmi.save_preview")[0], project, names)
+    hmi = names["hmi"]
+    found = []
+    for (seed, old), new, block in zip(crowds.items(), hmi.screens, blocks, strict=True):
+        here = re.compile(rf"Screen {new.number} |on screen {new.number}\b")
+        warned = [each for each in hmi.warnings if here.search(each)]
+        objects = {_key(o): o for o in new.objects if isinstance(o, StyledObject)}
+        said = _crowd_faults(old, objects, f"{block}\n", " ".join(top.split()), warned)
+        found += [f"seed {seed}: {each}" for each in said]
+        # A C-more Micro has one warning for all of them, also for those in a stack.
+        named = _named_pairs(warned)
+        for (one, first), (other, second) in combinations([] if micro else objects.items(), 2):
+            pressed = press_both(first, second, micro=False)
+            if pressed and not first.visibility.never_with(second.visibility):
+                if {one, other} not in named:
+                    found.append(f"seed {seed}: no warning about a press on {one} and {other}")
+    return found
+
+
+def _crowd_faults(
+    old: Mapping[str, StyledObject],
+    new: Mapping[str, StyledObject],
+    code: str,
+    top: str,
+    warned: list[str],
+) -> Iterator[str]:
+    """Yield what is wrong with the objects *new*, which the *code* of a screen made from *old*."""
+
+    def off(one: Rect, other: Rect) -> int:
+        sides = ("x", "y", "width", "height")
+        return max(abs(getattr(one, side) - getattr(other, side)) for side in sides)
+
+    said = re.search(r"in a stack\(\) with one at=.*differed by at most (\d+) pixels", top)
+    stacks = list(_stacks(code, old))
+    stacked = {key for keys in stacks for key in keys}
+    for key, obj in old.items():
+        if key not in new:
+            yield f"{key} is gone"
+            return
+        # Without the buttons around them, the objects are in rows.
+        if "Go" in old and (moved := off(obj.rect, new[key].rect)) > (
+            int(said[1]) if said and key in stacked else 0
+        ):
+            yield f"{key} moved by {moved} pixels"
+    for upper, lower in (pair for keys in stacks for pair in combinations(keys, 2)):
+        one, two = old[upper], old[lower]
+        if (apart := off(one.rect, two.rect)) > 2:
+            yield f"{upper} and {lower} are {apart} pixels apart"
+        if not (one.visibility.enabled and two.visibility.enabled):
+            yield f"{upper} or {lower} always shows"
+        if "take turns" in top and not one.visibility.never_with(two.visibility):
+            yield f"{upper} and {lower} do not take turns"
+    order = [*new]
+    for lower, upper in combinations(old, 2):
+        if not overlap(old[lower].rect, old[upper].rect):
+            continue
+        if order.index(lower) > order.index(upper):
+            yield f"{upper} no longer lies above {lower}"
+        if lower == "Stop" and not old[upper].visibility.never_with(old[lower].visibility):
+            words = r'(overlaps|lies above|can lie above) .*button "Stop"|button "Stop" \(\w+\) overlaps'
+            if not any(re.search(words, each) for each in warned):
+                yield f"no warning says that {upper} can cover the Stop"
+        if upper == "Above" and any(
+            '"Above"' in each and "overlaps box" in each for each in warned
+        ):
+            yield "a warning about a box behind a button"
+
+
+def _key(obj: StyledObject) -> str:
+    """Return the text of a button of `_crowd`, or the name of a box."""
+    face = getattr(obj, "content", getattr(obj, "off", None))
+    return first_text(face.text) if isinstance(face, Caption) else obj.name
+
+
+@pytest.mark.parametrize("exact", [False, True], ids=["tidy", "exact"])
+@pytest.mark.parametrize("micro", [True, False], ids=["micro", "ea9"])
+def test_the_script_is_right_about_objects_in_nearly_one_place(micro: bool, exact: bool) -> None:
+    assert crowd_faults(range(60), micro=micro, exact=exact) == []

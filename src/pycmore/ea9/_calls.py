@@ -25,7 +25,7 @@ from ._arguments import OFF_NAMES, Faults, off_problem, replacement, unknown_pro
 from ._checks import PanelTags, comparison_problems, tag_problems, with_bit_values
 from ._draw import drawn_frame, frame_growth
 from ._fonts import Font, panel_fonts
-from ._layout import Leaf, Options
+from ._layout import Flaw, Leaf, Options
 from ._micro import (
     missing,
     nearest_frame,
@@ -104,7 +104,8 @@ class Common(TypedDict, Generic[_Settings], total=False):
     ``{"on.text_blink": True}``. The theme does not change them. None is C-more's own default. It also
     accepts the names of `pycmore.ea9._schema.OPTIONS`, such as ``{"press_delay": 2}``.
 
-    ``style`` is a `Style`, which chooses the frame and the fonts in place of the theme.
+    ``style`` is a `Style`, which chooses the frame and the fonts in place of the theme. ``font=Font("Arial", 16)`` is
+    short for ``style=Style(font=Font("Arial", 16))``. It replaces the font of ``style``.
     """
 
     width: int | None
@@ -119,6 +120,7 @@ class Common(TypedDict, Generic[_Settings], total=False):
     # The mapping is for a dict in a variable. A type checker would reject it as `_Settings`.
     settings: _Settings | Mapping[str, Any] | None
     style: Style | None
+    font: Font | None
 
 
 @dataclass(frozen=True)
@@ -321,6 +323,8 @@ def _accepted(function: str, passed: set[str]) -> list[str]:
     closed |= {name for name in of_forms if not any({name, *used} <= form for form in forms)}
     if "states" not in passed:
         closed.add("roles")
+    if "look" in passed and not all(map(_takes_font, kind.classes)):
+        closed.add("font")  # Such as a clock with hands.
     return [
         name
         for name in (*_own(function), *Common.__annotations__)
@@ -331,7 +335,29 @@ def _accepted(function: str, passed: set[str]) -> list[str]:
 def _has(kind: Kind, argument: str) -> bool:
     """Return whether a call of *kind* can have *argument* in the open block and on the open panel."""
     lacks = _blocks.is_micro() and _micro_lacks(kind, argument)
+    if argument == "font":
+        lacks = not _takes_font(kind.cls)
     return not lacks and argument not in _blocks.refused_options()
+
+
+def _takes_font(cls: type[StyledObject]) -> bool:
+    return bool(_font_paths(cls("?", NO_RECT), cls.ROLES[0]))
+
+
+def _font_paths(obj: StyledObject, role: str) -> list[str]:
+    """Return the settings of *obj* that ``font=`` sets on the open panel."""
+    theme = current_theme()
+    reasons = theme.style(obj, role).ignored()
+    # The numbers of a scale keep the font of the theme, because they are smaller than the value. The label has a
+    # font of its own.
+    return [
+        path
+        for path in obj.look(theme, role)
+        if path.rpartition(".")[2] in ("font", "fonts")
+        and path not in ("divisions.font", "label.font")
+        and reason_for(path, reasons) is None
+        and not (_blocks.is_micro() and missing(type(obj), path))
+    ]
 
 
 def _micro_lacks(kind: Kind, argument: str) -> bool:
@@ -451,6 +477,8 @@ class PanelContext:
     rooms: dict[int, Rect] = field(default_factory=dict)
     #: The role of each object, by the number of its screen and its name.
     roles: dict[tuple[int, str], str] = field(default_factory=dict)
+    #: The call that made each object, by the same numbers and names.
+    leaves: dict[tuple[int, str], Leaf] = field(default_factory=dict)
     #: A `pycmore.ea9._windows.Window` for each call of `popup`.
     windows: list[Any] = field(default_factory=list)
     #: The Python file that calls `panel`. The search for the folder of a C-more program starts there.
@@ -815,6 +843,7 @@ class Call:
         common: dict[str, Any] = dict(self._common)
         name, visible = common.pop("name", None), common.pop("visible", None)
         settings, style = common.pop("settings", None), common.pop("style", None)
+        font = common.pop("font", None)
         if name is not None:
             self.set("name", name, {"name": name})
         if visible is not None:
@@ -832,8 +861,8 @@ class Call:
             )
         if settings is not None or self._options:
             obj = self._with_settings(obj, settings)
-        if style is not None:
-            obj = self._with_style(obj, style, str(role))
+        if style is not None or font is not None:
+            obj = self._with_style(obj, style, font, str(role))
         if faults := self._faults.problems:
             # The function got None for a missing argument, and one of the faults says that it is missing.
             none = tuple(f"{name} is None. " for name in self._faults.missing)
@@ -1150,33 +1179,40 @@ class Call:
                 self.problems.append(f"{self._names[path]} has no effect, because {reason}")
         return changed
 
-    def _with_style(self, obj: StyledObject, style: object, role: str) -> StyledObject:
-        """Return *obj* with what `style=` sets and `settings=` leaves open."""
-        if not isinstance(style, Style):
+    def _with_style(
+        self, obj: StyledObject, style: object, own_font: object, role: str
+    ) -> StyledObject:
+        """Return *obj* with what `style=` and `font=` set and `settings=` leaves open."""
+        given = "font" if style is None else "style"
+        if not isinstance(style, Style | None):
             self.wrong("style", style, 'Pass a Style, such as Style(frame="simple").')
-            return obj
-        for name, font in (("font", style.font), ("label_font", style.label_font)):
+            style = None
+        if not isinstance(own_font, Font | None):
+            self.wrong("font", own_font, 'Pass a Font, such as Font("Arial", 16).')
+            own_font = None
+        style = style or Style()
+        for name, font in (
+            ("font", own_font),
+            ("style.font", style.font),
+            ("style.label_font", style.label_font),
+        ):
             if font and (problem := panel_fonts(_blocks.is_micro()).missing(font)):
-                self.problems.append(f"style.{name} is not valid. {problem}")
+                self.problems.append(f"{name} is not valid. {problem}")
         if self.problems:
             return obj
         theme = current_theme()
         reasons, look = theme.style(obj, role).ignored(), obj.look(theme, role)
         paths = [path for path in look if reason_for(path, reasons) is None]
-        # The numbers of a scale keep the font of the theme, because they are smaller than the value.
-        names = ("font", "fonts")
-        fonts = [p for p in paths if p.rpartition(".")[2] in names and p != "divisions.font"]
-        if _blocks.is_micro():
-            fonts = [path for path in fonts if missing(self.cls, path) is None]
+        fonts = _font_paths(obj, role)
         found = {
             "frame": (style.frame, [path for path in paths if path == "frame"]),
-            "setting for a font": (style.font, fonts),
+            "setting for a font": (own_font or style.font, fonts),
             "label": (style.label_font, ["label.font"] if obj.shown_label() else []),
         }
         wanted = {what: places for what, (value, places) in found.items() if value is not None}
         if wanted and not any(wanted.values()):
             lacks = word_list(f"no {what}" for what in wanted)
-            self.warnings.append(f"has style=, which changes nothing. It has {lacks}.")
+            self.warnings.append(f"has {given}=, which changes nothing. It has {lacks}.")
         fields: dict[str, Any] = {
             path: self._frame(value) if path == "frame" else value
             for value, places in found.values()
@@ -1210,18 +1246,28 @@ class Call:
                 name = names.get(mark, "label_font")
                 if (size := min(font.size for font in fonts)) < least_size(theme, name):
                     small.setdefault(LIMITS[name], []).append(size)
-        found, lower = [], []
+        found, lower, place = [], [], ""
         for limit, sizes in sorted(small.items()):
             place = panel_context().file.place(limit)
             found.append(
                 f"a font of {min(sizes)} points, below the {limit} of {getattr(theme, limit)}{place}"
             )
             lower.append(f"{limit} to {min(sizes)}")
-        if found:
-            self.warnings.append(
-                f"has {', and '.join(found)}. Use a larger font, or set {' and '.join(lower)} in the "
-                "theme."
+        if not found:
+            return
+        text = (
+            f"has {', and '.join(found)}. Use a larger font, or set {' and '.join(lower)} in the "
+            "theme."
+        )
+        if len(small) == 1:
+            ((limit, sizes),) = small.items()
+            text = Flaw(
+                text,
+                what=f"objects have a font below the {limit} of {getattr(theme, limit)}{place}",
+                detail=f"{min(sizes)} points",
+                advice=f"Use a larger font, or a lower {limit} in the theme.",
             )
+        self.warnings.append(text)
 
     def _frame(self, value: object) -> Frame:
         """Return the frame *value*, or the nearest one that the panel has, with a warning."""

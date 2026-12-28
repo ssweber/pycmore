@@ -23,6 +23,7 @@ from __future__ import annotations
 import ast
 import inspect
 import itertools
+import os
 import re
 import sys
 import warnings
@@ -31,7 +32,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, fields, replace
-from itertools import islice, zip_longest
+from itertools import combinations, islice, zip_longest
 from pathlib import Path
 from statistics import median_low
 from tempfile import TemporaryDirectory
@@ -42,7 +43,19 @@ from ..tags import Device, Tag, TagDataType
 from ._blocks import gives_advice
 from ._calls import COMPARISONS, KINDS, NAME_LENGTH, When, name_words
 from ._checks import nearest, one_project, with_bit_values
-from ._code import WIDTH, broken, call, code, comment, filled, flat, named, with_block
+from ._code import (
+    HERE,
+    WIDTH,
+    Beside,
+    broken,
+    call,
+    code,
+    comment,
+    filled,
+    flat,
+    named,
+    with_block,
+)
 from ._drawings import check_settings
 from ._fonts import LAST_SIZE, Font, PanelFonts, koyo_font
 from ._guesses import heading_of, links, start_or_stop
@@ -69,7 +82,7 @@ from ._object import (
     reason_for,
     with_fields,
 )
-from ._overlaps import pairs_of
+from ._overlaps import pairs_of, press_both
 from ._palette import hue
 from ._panels import (
     CM5_PANELS,
@@ -83,15 +96,18 @@ from ._program import PROGRAMS, Program
 from ._records import Property
 from ._rect import Rect
 from ._rows import (
+    BY_HAND,
     SLACK,
     Block,
     arranged,
     body_code,
+    by_hand,
     cut,
     has_middle,
     in_rows,
     leaves,
     lie_apart,
+    one_place,
     rows_of,
 )
 from ._schema import LAST_SCREEN, OPTIONS, Condition, Each, Frame, LanguageText
@@ -180,7 +196,17 @@ _TARGETS = {
 # The settings that a theme decides, by the last part of the path. Unless the script is exact, it leaves them
 # out and says so at its top. A blink, leading zeros and the form of a shape are not among them.
 _THEMED = {"frame", "font", "text_color", "back_color", "back_effect", "alignment", "position"}
-_THEMED |= {"on_color", "off_color", "line_color"}
+_THEMED |= {"on_color", "off_color", "line_color", "INNERLINE"}
+# It helps to draw a line in the editor. In the simulator of C-more Micro, a line with it looked the same.
+_THEMED |= {"fixed"}
+# What an old object looks like if it turns off a setting that pycmore cannot write, by the name of the setting. On is
+# the default.
+_TURNED_OFF = {
+    "INNERLINE": "had no line around the value inside the frame",
+    "OUTLINE": "had no line around the bar",
+}
+# `bar` sets these itself, if the call has another setting of the target line.
+_FOLLOWS = {"target.enabled", "target.source"}
 _PROTECTIONS = ("password", "interlock", "delay")
 """What keeps an operator from a press, as a part of the name of a setting."""
 _FILE = "<script>"
@@ -259,6 +285,9 @@ def meaning(obj: StyledObject, *, micro: bool = True) -> _Values:
         found[prop.path] = value
     if found.get("fill") is False:
         found.pop("on_color", None)
+    for path in ("target.enabled", "target.colors_above"):
+        if found.get(path) is False:
+            found[path] = None  # Off, as in a bar without the setting.
     if isinstance(full, IncDecValue) and full.object_style != UpDownStyle.UP_DOWN:
         # One button either adds or subtracts.
         adds = full.operation == StepOperation.ADD
@@ -596,11 +625,11 @@ _OTHER_WAYS = {
 """What to do instead for a type that has no row in `CALLS`."""
 # The argument of `Style` for a setting.
 _STYLE = {
-    **dict.fromkeys(("on.font", "off.font", "value.font"), "font"),
+    **dict.fromkeys(("content.font", "on.font", "off.font", "value.font"), "font"),
     "label.font": "label_font",
     "frame": "frame",
 }
-_LAST = ("digits", "decimals", "limits", "suffix", "role", "visible", "name")
+_LAST = ("digits", "decimals", "limits", "suffix", "role", "visible", "name", "font")
 """The arguments that come after the others, in this order."""
 
 
@@ -685,6 +714,8 @@ class Item:
                 style[_STYLE[path]] = value
             else:
                 rest[name if name in settings else path] = value
+        if "font" in style:
+            given["font"] = style.pop("font")
         order = sorted(given, key=lambda name: _LAST.index(name) + 1 if name in _LAST else 0)
         found = [] if self.text is None else [code(self.text)]
         found += named({name: given[name] for name in order})
@@ -735,6 +766,8 @@ class Page:
     write: Callable[[], str] = str
     #: Whether each object has its old place.
     placed: bool = False
+    #: The items of each `stack` with ``at=``. Their own places differed by at most `BY_HAND` pixels.
+    stacked: list[list[Item]] = field(default_factory=list)
     #: Whether the screen keeps its old look.
     exact: bool = False
     #: Whether another screen shows this one in a window, which shows only the upper left part of it.
@@ -756,6 +789,27 @@ class Page:
         """Return the other old objects, by their places in the order of drawing."""
         bar = self.made_by_screen()
         return {n: obj for n, obj in enumerate(_styled(self.old)) if id(obj) not in bar}
+
+    def overlaps_outside_stacks(self, *, micro: bool) -> bool:
+        """Return whether old objects lie on each other that are not both in the same `stack` with ``at=``."""
+        drawn = self.drawn()
+        stack = {id(item.obj): n for n, group in enumerate(self.stacked) for item in group}
+        for pair in pairs_of(drawn, micro=micro):
+            one, other = (stack.get(id(drawn[number])) for number in pair[:2])
+            if one is None or one != other:
+                return True
+        return False
+
+    def takes_turns(self) -> bool:
+        """Return whether no two objects in the stacks with ``at=`` can show at a time in one place.
+
+        Two stacks can be in the same place.
+        """
+        objects = _objects([item for group in self.stacked for item in group])
+        return all(
+            one.visibility.never_with(other.visibility) or not one.rect.overlaps(other.rect)
+            for one, other in combinations(objects, 2)
+        )
 
     def objects(self, new: Screen) -> list[StyledObject]:
         """Return the objects of the screen *new* without the text that `screen` adds to color the page."""
@@ -795,6 +849,8 @@ class _Writer:
         self.project = project
         #: The path of the script. Its pictures go beside it.
         self.path = script
+        #: The old project and the one that the script writes, as `code` needs them.
+        self.old_path = _beside(project.path, script)
         #: Whether every screen keeps its old look. The panel then has the theme of the old project.
         self.exact = all(screen.number in exact for screen in project.screens)
         #: The folder of the previews, and the end of the name of the project that the script writes. A script with the
@@ -931,7 +987,7 @@ class _Writer:
         return _Values({path: _shipped(value, self.fonts) for path, value in has.items()})
 
     def saved(self, file: PictureFile) -> str:
-        """Return the path that *file* gets beside the script.
+        """Return the name that *file* gets beside the script.
 
         The number in the name is pycmore's. A name from the project could have characters that a file name cannot
         have, or name a file in another folder. If a file of the user has the name, the picture gets the next number.
@@ -946,8 +1002,8 @@ class _Writer:
                 for path in paths
                 if path not in taken and (not path.exists() or _holds(path, data))
             )
-            self.held[path.as_posix()] = decode_file(data)
-        return self.files[data].as_posix()
+            self.held[str(path)] = decode_file(data)
+        return Beside(self.files[data].name)
 
     def without_triggers(self, project: ScreenProject) -> ScreenProject:
         """Return *project* with a ``visible=`` for each trigger of a text display, if one can say the same."""
@@ -1090,6 +1146,7 @@ class _Writer:
             **self.names,
             "size": self.project.panel,
             "tags": self.project.tags,
+            HERE: self.path.parent,
         }
         names |= {"look": self.old if self.exact else self.standard, "replace": replace}
         names[self.old_name] = self.old
@@ -1145,7 +1202,8 @@ class _Writer:
                 parts = tuple(value.split("\t"))
                 value = parts if len({*parts}) > 1 else parts[0]
             name = paths.get(item.id) or old.setting_name(item.id) or f"{item.id:#06x}"
-            twice[f"{name} (again)" if name in twice else name] = value
+            if name not in _TURNED_OFF or value is False:
+                twice[f"{name} (again)" if name in twice else name] = value
         # An entry with another value in the field no longer counts.
         for setting, value, _, held, no_effect in old.unread:
             if not no_effect and (setting not in paths.values() or get_field(old, setting) == held):
@@ -1350,6 +1408,11 @@ class _Writer:
                 break
             tried |= new.keys()
             made = self.add(item, new) or made
+        for path in sorted(_FOLLOWS & item.settings.keys()):
+            rest = {p: v for p, v in item.settings.items() if p != path}
+            other, _ = self.trial(replace(item, settings=rest), {})
+            if other and self.lost(item.obj, other) == self.lost(item.obj, made):
+                item.settings, made = rest, other
         if isinstance(value := getattr(made, "value", None), ValueStyle):
             item.font = value.font
         item.lost = self.lost(item.obj, made)
@@ -1527,6 +1590,51 @@ class _Writer:
             made = [item for item in page.items if item.made]
             blamed = self.blamed(page, problems[0]) or made[-1]
             blamed.refused = f"pycmore refuses this call: {_reason(problems[0])}"
+        self.stack(page)
+
+    def stack(self, page: Page) -> None:
+        """Write the objects of *page* in one place as a `stack` with the place that most of them have.
+
+        *page* has the code of `place`. The objects keep their own places if pycmore refuses the stack, or if it
+        `_hides_a_press`.
+        """
+        stacks: list[tuple[Rect, list[Item]]] = []
+        for group in one_place([item for item in page.items if item.made]):
+            rect = Counter(item.rect for item in group).most_common(1)[0][0]
+            stacks.append((rect, group))
+            items, write, before = page.items, page.write, [_copy(item) for item in page.items]
+            self.write_stacks(page, stacks)
+            new, _ = self.fitted(page)
+            if new is None or _hides_a_press(new):
+                stacks.pop()
+                page.items, page.write = items, write
+                _restore(items, before)
+        page.stacked = [group for _, group in stacks]
+
+    def write_stacks(self, page: Page, stacks: Sequence[tuple[Rect, list[Item]]]) -> None:
+        """Give *page* the code with *stacks*. Each has its place and its objects, with the lowest one first."""
+        groups = {id(group[0]): (rect, group) for rect, group in stacks}
+        others = {id(item) for _, group in stacks for item in group[1:]}
+        parts = [
+            groups.get(id(item), item)
+            for item in sorted(page.items, key=lambda item: item.layer)
+            if id(item) not in others
+        ]
+
+        def code_of(part: Item | tuple[Rect, list[Item]]) -> str:
+            if isinstance(part, Item):
+                return _at(part)
+            rect, group = part
+            place = named({"at": (rect.x, rect.y, rect.width, rect.height)})
+            # The first object of a stack lies on top.
+            return with_block(call("stack", place), [item.code({}) for item in reversed(group)])
+
+        page.items = [
+            item
+            for part in parts
+            for item in ([part] if isinstance(part, Item) else reversed(part[1]))
+        ]
+        page.write = lambda: "\n".join(map(code_of, parts))
 
     def tidy(self, page: Page) -> bool:
         """Give *page* a title bar, if it fits, and rows and columns. Return False if rows and columns do not work."""
@@ -1620,15 +1728,13 @@ class _Writer:
         before = [_copy(item) for item in page.items]
 
         def tried() -> tuple[int, ...] | None:
-            for item, first in zip(page.items, before, strict=True):
-                item.rect, item.font, item.arguments = first.rect, first.font, first.arguments
-                item.settings = {**first.settings}
+            _restore(page.items, before)
             old = {id(item): item.rect for item in page.items}
             new, _ = self.fitted(page)
             if new is not None and behind:
                 _fit_frames(behind, old, page.made(new), TITLE_HEIGHT * bool(page.bar))
                 new, _ = self.fitted(page)
-            if new is None:
+            if new is None or _hides_a_press(new):
                 return None
             made = page.made(new)
             drawn = {id(obj): n for n, obj in enumerate(new.objects)}
@@ -1643,7 +1749,7 @@ class _Writer:
                 (item.font, item.arguments) != (first.font, first.arguments)
                 for item, first in zip(page.items, before, strict=True)
             )
-            return outside, changed, len(self.hmi.warnings)
+            return outside, changed, len(self.hmi._warnings)
 
         best = tried()
         # The rows can need the free space below them, and a long text the width that it had.
@@ -1707,6 +1813,7 @@ class _Writer:
             ]
             if page.area is not None and (area := _page_area(new)) is not None:
                 pairs.append((page.area, area, None))
+            told: dict[str, list[str]] = {}
             for old, obj, item in pairs:
                 assert isinstance(old, StyledObject)
                 found = self.lost(old, obj)
@@ -1725,19 +1832,33 @@ class _Writer:
                         "The old list showed every screen, also one that you add later."
                     )
                 if page.placed and old.rect != obj.rect:
-                    found["rect"] = old.rect
+                    if not any(item in group for group in page.stacked) or not by_hand(
+                        old.rect, obj.rect
+                    ):
+                        found["rect"] = old.rect
                 before_bar = None if item else page.moved.get(obj.name)
                 odd = {**each.left_out} if (each := item or before_bar) else {}
                 # No field holds these, so the theme does not decide them.
                 odd |= {each.setting: each.reason for each in old.unread if not each.no_effect}
                 there = {p: v for p, v in found.items() if p in odd or not self.is_look(page, p, v)}
+                # The number or the name of such a setting says nothing to the reader.
+                for path in [p for p in there if p.startswith("0x") or p in _TURNED_OFF]:
+                    del there[path]
+                    who = f"{item.function} {self.said_of(item)}" if item else None
+                    names = told.setdefault(_TURNED_OFF.get(path, ""), [])
+                    if (who := who or _BAR_PARTS.get(obj.name, "the page")) not in names:
+                        names.append(who)
+                if "target.tag" in there or "target.value" in there:
+                    there = {p: v for p, v in there.items() if p not in _FOLLOWS}
                 if there:
                     said = [_difference(there)]
                     # Without this, a password of Back looks like one of the screen.
                     unclear = page.heading or any(map(_protects, there))
                     if item is None and unclear and obj.name in _BAR_PARTS:
                         said.insert(0, f"This is about {_BAR_PARTS[obj.name]}.")
-                    reasons = {path: why for path, why in odd.items() if path in there}
+                    reasons = _without_consequences(
+                        {path: why for path, why in odd.items() if path in there}
+                    )
                     for n, (path, why) in enumerate(reasons.items()):
                         # If the reason is that an earlier setting of these is missing, it does not help.
                         states = (
@@ -1765,6 +1886,7 @@ class _Writer:
                     if item:
                         what = f"{item.function} {self.said_of(item)}"
                     self.protected.append(f"{where}, {what}: {', '.join(gone)}")
+            page.said += [_told(what, names) for what, names in told.items()]
 
     def tag_code(self, rest: str) -> TagCode:
         """Return the code for the tags that the script needs. *rest* is the other code of the script."""
@@ -1780,8 +1902,18 @@ class _Writer:
         }
         # A call that is a comment has its tags too, because the user can change the call.
         used |= {name for name in project.tags if f'"{name}"' in rest or f"'{name}'" in rest}
-        source = f"{self.target.program.reader}({code(project.path.as_posix())}).tags"
-        taken = {*self.names, "replace", "Device", "hmi", "messages", "alarms", "font"}
+        source = f"{self.target.program.reader}({code(self.old_path)}).tags"
+        taken = {
+            *self.names,
+            "replace",
+            "Device",
+            "Path",
+            HERE,
+            "hmi",
+            "messages",
+            "alarms",
+            "font",
+        }
         return tag_code(project.tags, used, source, taken | {self.old_name})
 
     def write_problems(self, made: TagCode) -> list[str]:
@@ -1794,6 +1926,7 @@ class _Writer:
         old = self.project.path
         assert old is not None  # `made_script` checked it.
         names: dict[str, Any] = {"Device": Device, "Tag": Tag, "replace": replace}
+        names[HERE] = self.path.parent
         names[self.target.program.reader] = lambda path: self.project
         exec(compile(flat(made.text), _FILE, "exec"), names)
         tags, workspace = names["tags"], old if old.is_file() else None
@@ -1832,9 +1965,10 @@ class _Writer:
                 good = (m for m in project.messages.values() if not [*message_problems([m])])
                 self.messages = [*good]
             shown = shown and bool(project.messages)
-            texts, write = _micro_code(project, self.word, messages=shown)
+            texts, options = _micro_code(project, messages=shown)
         else:
-            texts, write = _ea9_code(project, self.word)
+            texts, options = [], []
+        write = self.write_code(options)
         main = []
         if self.changed:
             main += ["# The look that most objects of the old project have"]
@@ -1846,24 +1980,46 @@ class _Writer:
         )
         pages = "\n\n".join(page.code(page.write()) for page in self.pages)
         main += [with_block(f"{head} as hmi", [pages])]
-        main += ["", *texts, f"hmi.save_preview({code(self.folder)})", "", write, ""]
+        main += ["", *texts, f"hmi.save_preview({code(Beside(self.folder))})", "", write, ""]
         rest = "\n".join(main)
         tags = self.tag_code(flat(rest))
-        body = "\n".join(map(broken, f"{tags.text}\n\n{rest}".split("\n")))
+        here = f"# The pictures and the new project go into the folder of this script.\n{HERE} = Path(__file__).parent"
+        body = "\n".join(map(broken, f"{here}\n\n{tags.text}\n\n{rest}".split("\n")))
         used = {node.id for node in ast.walk(ast.parse(body)) if isinstance(node, ast.Name)}
         names = sorted(self.names.keys() & used, key=lambda name: (not name.isupper(), name))
         listed = indent("\n".join(wrap(", ".join(names) + ",", WIDTH - 4)), "    ")
         imports = f"from pycmore.screens import (\n{listed}\n)"
         if records := ", ".join(sorted({"Device", "Tag"} & used)):
             imports = f"from pycmore import {records}\n{imports}"
-        if "replace" in used:
-            imports = f"from dataclasses import replace\n\n{imports}"
+        standard = "from dataclasses import replace\n" * ("replace" in used)
+        imports = f"{standard}from pathlib import Path\n\n{imports}"
         lost = sum(not item.made for item in items)
         problems = tuple(self.write_problems(tags))
         text = f'"""{self.head(lost, problems, tags.others)}"""\n\n{imports}\n\n{body}'
         # A call that is only a comment has its picture too, because the user can change the call.
         pictures = {path: data for data, path in self.files.items()}
         return Script(text, lost, problems, pictures)
+
+    def write_code(self, options: Sequence[str]) -> str:
+        """Return what writes the new project, with *options* between the panel and ``workspace=``."""
+        program = self.target.program
+        said = (
+            "workspace= names the project that you import the screens into. For a project of C-more 9.03, run "
+            "pycmore pull and pass the folder that it wrote."
+        )
+        if self.project.panel.micro:
+            said = (
+                "workspace= names the project that you import the screens into. For another one, pass its .mgp file "
+                "or the folder that pycmore pull wrote. If you change this script for a CM5, use write_ea9 and pass "
+                "the folder of pycmore pull for the CM5 project."
+            )
+        old = self.project.path
+        assert old is not None  # `made_script` checked it.
+        new = Beside(f"{old.stem} {self.word}{program.form.suffix}")
+        made = call(
+            program.writer, [code(new), "hmi", *options, f"workspace={code(self.old_path)}"]
+        )
+        return f"{comment(said)}\n{made}"
 
     def head(self, lost: int, problems: Sequence[str], others: int) -> str:
         """Return the docstring of the script, with what it lacks and what pycmore guessed.
@@ -1890,9 +2046,7 @@ class _Writer:
                     "Correct such a tag, or take it out of tags and give the objects that use it another one."
                 )
         if others:
-            tag = (
-                f'{self.target.program.reader}({code(self.project.path.as_posix())}).tags["NAME"],'
-            )
+            tag = f'{self.target.program.reader}({code(self.old_path)}).tags["NAME"],'
             more = "1 more tag" if others == 1 else f"{others} more tags"
             say(
                 f"The old project has {more}, which no object here uses. An import of the screens changes no tag "
@@ -1928,7 +2082,7 @@ class _Writer:
         shared = [
             f"screen {page.number} {code(page.title)}"
             for page in self.pages
-            if any(pairs_of(page.drawn(), micro=self.project.panel.micro))
+            if page.overlaps_outside_stacks(micro=self.project.panel.micro)
         ]
         if shared:
             apart = (
@@ -1938,6 +2092,15 @@ class _Writer:
                 "On these screens of the old project, objects lie on each other. The one on top is on top here too."
                 + apart * (not self.exact),
                 shared,
+            )
+        if any(page.stacked for page in self.pages):
+            what = "Objects that lie in one place"
+            each = " Each has a condition of its own, and more than one of them can show at a time."
+            if all(page.takes_turns() for page in self.pages):
+                what, each = "Objects that take turns in one place", ""
+            say(
+                f"{what} are in a stack() with one at=.{each} Their old places and sizes differed by at most {BY_HAND} "
+                "pixels."
             )
         if lost:
             say(f'Objects that this script cannot make: {lost}. Search for "Missing:".')
@@ -2073,6 +2236,13 @@ def _copy(item: Item) -> Item:
     return replace(item, settings={**item.settings})
 
 
+def _restore(items: Iterable[Item], before: Iterable[Item]) -> None:
+    """Give each of *items* what `_Writer.fitted` and `_fit_frames` can change, from its copy in *before*."""
+    for item, first in zip(items, before, strict=True):
+        item.rect, item.font, item.arguments = first.rect, first.font, first.arguments
+        item.settings = {**first.settings}
+
+
 def _uses(obj: ScreenObject) -> str:
     """Return the sentences that name the tags of *obj* and the screen that it opens."""
     if not isinstance(obj, StyledObject):
@@ -2114,10 +2284,57 @@ def _with_objects(
     return replace(project, screens=tuple(screens))
 
 
+def _objects(items: Iterable[Item]) -> list[StyledObject]:
+    """Return the old objects of *items*, with the lowest one first."""
+    found = [item.obj for item in sorted(items, key=lambda item: item.layer) if item.made]
+    return [obj for obj in found if isinstance(obj, StyledObject)]
+
+
+def _hides_a_press(screen: Screen) -> bool:
+    """Return whether a `stack` of *screen* can hide that a press works another object than the operator expects.
+
+    `panel` warns about each two objects with places of their own that an operator can press in the same spot. In a
+    `stack`, it says nothing about most of them, and it has one warning for the whole stack and another object. On a
+    C-more Micro, it names the objects of a stack too.
+    """
+    assert screen.panel is not None  # `panel` sets it.
+    # Only the lowest object of a stack has a number in `above`.
+    return not screen.panel.micro and any(
+        (one.in_stack or one.above or other.in_stack or other.above)
+        and press_both(one, other, micro=False)
+        and not one.visibility.never_with(other.visibility)
+        for one, other in combinations(_styled(screen), 2)
+    )
+
+
 def _line(obj: StyledObject) -> int:
     """Return the line of the script that made *obj*, or 0."""
     found = re.search(rf"{_FILE}:(\d+)", obj.added_by or "")
     return int(found[1]) if found else 0
+
+
+def _told(what: str, names: Sequence[str]) -> str:
+    """Return the comment of a screen for the objects *names*, which *what* describes in the old project.
+
+    If *what* is "", they have a setting that pycmore does not know.
+    """
+    listed = word_list(names)
+    if what:
+        return f"In the old project, {listed} {what}."
+    it = "it" if len(names) == 1 else "them"
+    return f"pycmore does not know a setting of {listed}. Compare {it} with the old screen."
+
+
+def _without_consequences(reasons: Mapping[str, str]) -> dict[str, str]:
+    """Return *reasons* with one reason if pycmore refuses a whole target line, or else as they are.
+
+    Without its tag or its number, pycmore refuses each other setting of the line too, and those reasons do not help.
+    """
+    line = [path for path in reasons if path.startswith("target.")]
+    if not {"target.enabled", "target.tag", "target.value"}.intersection(line):
+        return {**reasons}
+    main = next((path for path in ("target.tag", "target.value") if path in line), line[0])
+    return {path: why for path, why in reasons.items() if path == main or path not in line}
 
 
 def _difference(found: Mapping[str, Any]) -> str:
@@ -2331,26 +2548,14 @@ def _is_automatic(obj: StyledObject) -> bool:
     )
 
 
-def _new_path(project: ScreenProject, word: str) -> Path:
-    """Return the path of the project that the script writes. *word* comes after the old name."""
-    old = project.path
-    assert old is not None  # `made_script` checked it.
-    return old.with_name(f"{old.stem} {word}{PROGRAMS[project.panel.micro].form.suffix}")
-
-
-def _ea9_code(project: ScreenProject, word: str) -> tuple[list[str], str]:
-    """Return what `_micro_code` does, for an `.eap9` file. `write_ea9` writes no messages."""
-    assert project.path is not None  # `made_script` checked it.
-    said = comment(
-        "workspace= names the project that you import the screens into. For a project of C-more 9.03, run pycmore "
-        "pull and pass the folder that it wrote."
-    )
-    new = [code(_new_path(project, word).as_posix()), "hmi", _workspace(project.path)]
-    return [], f"{said}\n{call('write_ea9', new)}"
-
-
-def _workspace(path: Path) -> str:
-    return f"workspace={code(path.as_posix())}"
+def _beside(path: Path | None, script: Path) -> str:
+    """Return *path* as *script* names it: from the folder of the script if the file is in there, or whole."""
+    assert path is not None  # `made_script` checked it.
+    whole = Path(os.path.abspath(path))
+    folder = Path(os.path.abspath(script)).parent
+    if whole.is_relative_to(folder):
+        return Beside(whole.relative_to(folder).as_posix())
+    return whole.as_posix()
 
 
 def _message_code(message: MicroMessage, losses: Iterable[Loss], font: Font | None) -> str:
@@ -2413,15 +2618,13 @@ def _alarms_code(project: ScreenProject) -> list[str]:
     ]
 
 
-def _micro_code(project: ScreenProject, word: str, *, messages: bool) -> tuple[list[str], str]:
-    """Return the code for the messages and the alarms, and what writes the new project.
+def _micro_code(project: ScreenProject, *, messages: bool) -> tuple[list[str], list[str]]:
+    """Return the code for the messages and the alarms, and the arguments of `write_micro` for them.
 
-    There is no code for the messages unless *messages* is True. *word* is that of `_new_path`.
+    There is no code for the messages unless *messages* is True.
     """
-    old, new = project.path, _new_path(project, word)
-    assert old is not None  # `made_script` checked it.
-    options = [code(new.as_posix()), "hmi"]
-    texts = []
+    options: list[str] = []
+    texts: list[str] = []
     if messages:
         losses = [loss for loss in project.losses if loss.kind == "Message"]
         good = [m for m in project.messages.values() if not [*message_problems([m])]]
@@ -2446,12 +2649,7 @@ def _micro_code(project: ScreenProject, word: str, *, messages: bool) -> tuple[l
     if project.alarms:
         texts += _alarms_code(project)
         options.append("alarms=alarms")
-    said = comment(
-        "workspace= names the project that you import the screens into. For another one, pass its .mgp file or the "
-        "folder that pycmore pull wrote. If you change this script for a CM5, use write_ea9 and pass the folder of "
-        "pycmore pull for the CM5 project."
-    )
-    return texts, f"{said}\n{call('write_micro', [*options, _workspace(old)])}"
+    return texts, options
 
 
 def _exact_screens(project: ScreenProject, exact: bool | Iterable[int | str]) -> set[int]:
@@ -2557,8 +2755,11 @@ def write_script(
     says it.
 
     If objects of the project show pictures, the script reads them from PNG files. This function saves them in the
-    folder of *path*, with names such as ``line3_picture_1.png``. The script has the path of each file as *path*
-    has it. So run the script in the folder in which you called this function, or pass the whole path.
+    folder of *path*, with names such as ``line3_picture_1.png``.
+
+    The script writes its previews and the new project into its own folder, and finds the pictures there. So you can
+    run it from any folder, and move its folder. It finds the old project there too, if that is in the same folder.
+    Otherwise the script has the whole path of the old project.
 
     This function replaces a script that is already at *path* without asking. It never replaces a picture. If another
     file has the name, the picture gets the next number.

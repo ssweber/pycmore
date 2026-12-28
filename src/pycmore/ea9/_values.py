@@ -69,6 +69,11 @@ def is_whole(value: object, least: int) -> bool:
     return type(value) is int and value >= least
 
 
+LISTED = 3
+"""How many names `some_of` returns."""
+
+
 def some_of(names: Sequence[str]) -> str:
-    """Return the first three of *names* as a list for a sentence, and how many more there are."""
-    return word_list([*names[:3], *([f"{len(names) - 3} more"] if len(names) > 3 else [])])
+    """Return the first `LISTED` of *names* as a list for a sentence, and how many more there are."""
+    more = len(names) - LISTED
+    return word_list([*names[:LISTED], *([f"{more} more"] if more > 0 else [])])
