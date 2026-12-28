@@ -14,6 +14,8 @@ cd plant-hmi
 uv add "pycmore[click]"
 ```
 
+If `uv add` says that your Python is older than 3.11, delete `pyproject.toml` and run `uv init --bare --python 3.13` in the folder first.
+
 Without uv, run `pip install "pycmore[click]"` and leave out `uv run` in the commands on this page.
 
 ## Copy your project
