@@ -28,7 +28,7 @@ count = write_tags_csv("tags.csv", [pump_fault, tank_level, batch_count])
 print(count)  # 3
 ```
 
-`Device("click")` is a CLICK on Ethernet with the name `DEV001`. If the CLICK has another name in your C-more project, pass that name: `Device("click", "PRESS")`. For a CLICK on the serial port, write `Device("click serial")`. For a Productivity, write `Device("productivity").tag("Speed", "S16-000001")`. For a Do-more, write `Device("do-more").tag("Speed", "N20")`. [A Productivity](screens.md#a-productivity) and [A Do-more](screens.md#a-do-more) say more. `Device` makes no tags of another PLC. To change such tags, export the Tag Name Database, read the file with `read_tags_csv` and change the tags with `dataclasses.replace`.
+`Device("click")` is a CLICK on Ethernet with the name `DEV001`. If the CLICK has another name in your C-more project, pass that name: `Device("click", "PRESS")`. For a CLICK on the serial port, write `Device("click serial")`. For a Productivity, write `Device("productivity").tag("Speed", "S16-000001")`. For a Do-more, write `Device("do-more").tag("Speed", "N20")`. [A Productivity](screens-tags.md#a-productivity) and [A Do-more](screens-tags.md#a-do-more) say more. `Device` makes no tags of another PLC. To change such tags, export the Tag Name Database, read the file with `read_tags_csv` and change the tags with `dataclasses.replace`.
 
 `Tag` accepts a data type as text or as a `TagDataType` member, and raises `ValueError` for any other text. The other classes treat their fixed choices in the same way.
 
@@ -144,7 +144,7 @@ Start from an export. The import replaces all nine texts of each row in the file
 
 **An import that changes language 1 of an object's `OffText`, of an `OffTextArray` (selector), of a `TextArray` (valve) or of the `Text` of a box can make C-more 9.03 crash.** After such an import, save the project with Save Project As, close C-more, start it again and open the saved project. Until then, do not run `pycmore push`, and do not open the Tag Name Database or the Message Database. [Language Edit can crash C-more](../limits.md#language-edit-can-crash-c-more) has the details.
 
-If pycmore wrote the screens of the project, `pycmore check-languages` finds a translation that is too long for its object. [Translations](screens.md#translations) has the steps.
+If pycmore wrote the screens of the project, `pycmore check-languages` finds a translation that is too long for its object. [Translations](screens-import.md#translations) has the steps.
 
 ## Limits
 

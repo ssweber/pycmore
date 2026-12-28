@@ -186,7 +186,7 @@ class _Edit(ast.NodeTransformer):
 def test_an_old_project_gets_its_screens_back_from_a_script(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Take the steps of "Start from an old C-more Micro project" in docs/guides/screens.md, also the last one."""
+    """Take the steps of "Start from an old project" in docs/guides/screens-old-project.md, also the last one."""
     monkeypatch.chdir(tmp_path)
     tags = [
         Tag("PUMP", TagDataType.DISCRETE, "C1", Device("click serial", "LINE3")),
@@ -256,7 +256,7 @@ def test_an_old_project_gets_its_screens_back_from_a_script(
 
 
 def test_new_screens_get_the_numbers_of_the_old_ones(tmp_path: Path) -> None:
-    """Take the steps of "Screen numbers" in docs/guides/screens.md. Every button must follow its screen."""
+    """Take the steps of "Screen numbers" in docs/guides/screens-import.md. Every button must follow its screen."""
 
     def write(name: str, first: int) -> Path:
         with panel(PANEL_EA3_4IN) as hmi:

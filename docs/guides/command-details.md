@@ -10,7 +10,7 @@ Every option, rule and exit code of the `pycmore` command. [The pycmore command]
 | `--force` | `convert-screens` | Replace the `.cmpv` file if it exists. Without it, `convert-screens` refuses. |
 | `--force` | `add-screens` | Go on if the screens do not fit on the panel. It does not skip the check of the tags. |
 | `--no-agents` | `pull`, `write-script` | Do not write [the guide for AI agents](command.md#work-with-an-ai-agent) and the cheat sheet, and do not change `AGENTS.md` or `CLAUDE.md`. |
-| `--exe PATH` | `convert-screens` | Use this `EA-PGM.exe` of C-more 9.03. You need it only if pycmore does not [find C-more](screens.md#where-c-more-is-installed). |
+| `--exe PATH` | `convert-screens` | Use this `EA-PGM.exe` of C-more 9.03. You need it only if pycmore does not [find C-more](screens-import.md#where-c-more-is-installed). |
 | `--timeout SECONDS` | `convert-screens` | Set the longest that one step in C-more may take. The default is 300. |
 | `--dry-run` | `push`, `undo`, `add-nicknames`, `add-screens` | Show the changes and write nothing. `push --dry-run` fails if a push would refuse now. |
 | `--backup-dir DIR` | `push`, `undo` | Put the backup in this folder, not in the workspace. |
@@ -407,13 +407,13 @@ With `--json`, the command prints these fields:
 
 ## What `write-script` writes
 
-`pycmore write-script OLD NEW.py` reads the project `OLD` and writes the script `NEW.py`. `OLD` is an `.eap9` file of the EA9 editor 6.52 or 6.80, or an `.mgp` file of C-more Micro. pycmore looks at the contents of the file, not at its ending. It needs Windows, and no C-more. [Start from an old project](screens.md#start-from-an-old-project) says what the script has.
+`pycmore write-script OLD NEW.py` reads the project `OLD` and writes the script `NEW.py`. `OLD` is an `.eap9` file of the EA9 editor 6.52 or 6.80, or an `.mgp` file of C-more Micro. pycmore looks at the contents of the file, not at its ending. It needs Windows, and no C-more. [Start from an old project](screens-old-project.md) says what the script has.
 
 - `--exact` keeps the old places, sizes, colors, fonts and frames of all screens. The script then saves its previews in another folder and gives its project another name. So a tidy and an exact script can be in one folder. `--exact Main 5` keeps only those of the screens that you name, by the title or by the number in the old project. Put it after the two files.
 - If `NEW.py` exists, the command writes nothing, because the file can have your changes. `--force` replaces it.
 - The command saves the pictures of the project beside `NEW.py`, as `NEW_picture_1.png` and so on. It never replaces a file for them, also not with `--force`. If you run the command again, it uses the files that it saved before.
 - The command names the old file first. In Python, `write_script` takes the new file first.
-- If `write_ea9` or `write_micro` refuses the project, for example because a screen uses a system tag, the command still writes the script and exits with 0. It prints the first reason to stderr. [If pycmore refuses the project](screens.md#if-pycmore-refuses-the-project) says what you can do.
+- If `write_ea9` or `write_micro` refuses the project, for example because a screen uses a system tag, the command still writes the script and exits with 0. It prints the first reason to stderr. [If pycmore refuses the project](screens-old-project.md#if-pycmore-refuses-the-project) says what you can do.
 - If `OLD` is in the folder of the script or below it, you can move that folder. Otherwise the script has the whole path of `OLD`.
 
 With `--json`, the command prints these fields:

@@ -29,7 +29,7 @@ Most commands also work on a project that is open in the EA9 editor or in C-more
 | `pycmore add-screens FILE.eap9 DIR` | Check the tags of an `.eap9` or `.mgp` file before you import its screens, and add the missing ones to the workspace `DIR`. See [Check screens before an import](#check-screens-before-an-import). |
 | `pycmore convert-screens FILE.eap9` | Make a `.cmpv` file for C-more from an `.eap9` file that pycmore wrote. See [Convert screens](#convert-screens). |
 | `pycmore check-languages FILE.eap9 TEXTS.xls` | Check the translations in a Language Edit file before you import it. See [Check translations](#check-translations). |
-| `pycmore write-script OLD.eap9 NEW.py` | Write a Python script that makes the screens of an old project of the EA9 editor or of C-more Micro. See [Start from an old project](screens.md#start-from-an-old-project). |
+| `pycmore write-script OLD.eap9 NEW.py` | Write a Python script that makes the screens of an old project of the EA9 editor or of C-more Micro. See [Start from an old project](screens-old-project.md). |
 
 Inside a workspace, you can leave out `DIR`: after `cd plant`, run `pycmore push`. This works for `pull`, `diff`, `push`, `undo` and `add-screens`. `restore` and `add-nicknames` need the folder, such as `pycmore restore .`.
 
@@ -254,13 +254,13 @@ If the number of a screen is taken, C-more gives the screen another free number.
 The screens and tags that your project has already stay as they are.
 ```
 
-The command starts a C-more of its own on a desktop that you cannot see, and ends it afterwards. You can keep working in the C-more that you have open. When C-more 9.03 starts, it can connect to the panel whose address it saved last. That holds for this hidden C-more too. pycmore transfers nothing to a panel. If `station.cmpv` exists already, add `--force` to replace it. pycmore finds C-more 9.03 where it is installed, and you can [name the folder](screens.md#where-c-more-is-installed). [What `convert-screens` does](command-details.md#what-convert-screens-does) has the details.
+The command starts a C-more of its own on a desktop that you cannot see, and ends it afterwards. You can keep working in the C-more that you have open. When C-more 9.03 starts, it can connect to the panel whose address it saved last. That holds for this hidden C-more too. pycmore transfers nothing to a panel. If `station.cmpv` exists already, add `--force` to replace it. pycmore finds C-more 9.03 where it is installed, and you can [name the folder](screens-import.md#where-c-more-is-installed). [What `convert-screens` does](command-details.md#what-convert-screens-does) has the details.
 
 ## Check translations
 
 **This is early work**, as `add-screens` is.
 
-`check-languages` compares a file of C-more's Language Edit with an `.eap9` file that pycmore wrote. Run it after somebody has translated the texts, and before you import them. [Translations](screens.md#translations) has all the steps.
+`check-languages` compares a file of C-more's Language Edit with an `.eap9` file that pycmore wrote. Run it after somebody has translated the texts, and before you import them. [Translations](screens-import.md#translations) has all the steps.
 
 ```bash
 pycmore check-languages station.eap9 texts.xls

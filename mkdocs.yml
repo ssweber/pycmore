@@ -10,11 +10,19 @@ theme:
 nav:
   - Home: index.md
   - Getting Started:
+      - Your first screen: getting-started/first-screen.md
       - Quickstart: getting-started/quickstart.md
-  - Guides:
+  - Screens:
       - Screens from Python: guides/screens.md
+      - Objects and roles: guides/screens-objects.md
+      - Tags and PLCs: guides/screens-tags.md
+      - Sizes, fonts and colors: guides/screens-look.md
+      - Into your project: guides/screens-import.md
+      - C-more Micro: guides/screens-micro.md
+      - Start from an old project: guides/screens-old-project.md
       - Screens cheat sheet: guides/cheatsheet.md
       - Screen examples: guides/examples.md
+  - Guides:
       - The pycmore command: guides/command.md
       - Command details: guides/command-details.md
       - CLICK nicknames: guides/nicknames.md

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>StaticText ST_TitleBar</title>
+<rect x="0" y="0" width="800" height="60" fill="#424142"/>
+</g>
+<g><title>StaticText ST_Title</title>
+<rect x="16" y="0" width="784" height="60" fill="#424142"/>
+<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="69.42" lengthAdjust="spacingAndGlyphs">Pump</text>
+</g>
+<g><title>PushButton PB_First_Start</title>
+<rect x="16" y="76" width="160" height="80" fill="#00c300"/>
+<rect x="16" y="76" width="160" height="1" fill="#006100"/>
+<rect x="16" y="76" width="1" height="80" fill="#006100"/>
+<rect x="175" y="76" width="1" height="80" fill="#006100"/>
+<rect x="16" y="146" width="160" height="2" fill="#00b900"/>
+<rect x="16" y="148" width="160" height="2" fill="#00aa00"/>
+<rect x="16" y="150" width="160" height="2" fill="#009c00"/>
+<rect x="16" y="152" width="160" height="2" fill="#009200"/>
+<rect x="16" y="154" width="160" height="2" fill="#008200"/>
+<text x="96" y="123.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="45.53" lengthAdjust="spacingAndGlyphs">Start</text>
+</g>
+<g><title>PushButton PB_First_Stop</title>
+<rect x="192" y="76" width="160" height="80" fill="#940000"/>
+<rect x="192" y="76" width="160" height="1" fill="#4a0000"/>
+<rect x="192" y="76" width="1" height="80" fill="#4a0000"/>
+<rect x="351" y="76" width="1" height="80" fill="#4a0000"/>
+<rect x="192" y="146" width="160" height="2" fill="#8c0000"/>
+<rect x="192" y="148" width="160" height="2" fill="#810000"/>
+<rect x="192" y="150" width="160" height="2" fill="#760000"/>
+<rect x="192" y="152" width="160" height="2" fill="#6f0000"/>
+<rect x="192" y="154" width="160" height="2" fill="#620000"/>
+<text x="272" y="123.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="44.39" lengthAdjust="spacingAndGlyphs">Stop</text>
+</g>
+<g><title>NumericDisplay ND_First_Speed</title>
+<rect x="16" y="172" width="200" height="96" fill="#d6d3d6"/>
+<rect x="18" y="190" width="196" height="1" fill="#000000"/>
+<rect x="17" y="191" width="198" height="1" fill="#ffffff"/>
+<rect x="17" y="192" width="198" height="75" fill="#e7e3e7"/>
+<rect x="17" y="192" width="198" height="1" fill="#737173"/>
+<rect x="17" y="192" width="1" height="75" fill="#737173"/>
+<rect x="214" y="192" width="1" height="75" fill="#737173"/>
+<rect x="17" y="257" width="198" height="2" fill="#dbd7db"/>
+<rect x="17" y="259" width="198" height="2" fill="#cac6ca"/>
+<rect x="17" y="261" width="198" height="2" fill="#b8b5b8"/>
+<rect x="17" y="263" width="198" height="2" fill="#adaaad"/>
+<rect x="17" y="265" width="198" height="2" fill="#9a979a"/>
+<rect x="16.5" y="172.5" width="199" height="95" fill="none" stroke="#6b696b"/>
+<rect x="16" y="267" width="200" height="1" fill="#8e8c8e"/>
+<text x="116" y="239.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="62.22" lengthAdjust="spacingAndGlyphs">  850</text>
+<text x="116" y="186.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.42" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
+</g>
+</svg>

@@ -1,9 +1,16 @@
-"""Validate generated documentation inputs and their published routes."""
+"""Validate generated documentation inputs, their published routes and the links to them.
+
+`zensical build --strict` checks the links from one page of the site to another. `broken_links` checks those that
+it does not see: a full URL in any file of `linking_files`, and a relative link in a Markdown file that is not on
+the site.
+"""
 
 from __future__ import annotations
 
 import argparse
 import re
+from collections.abc import Iterator
+from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlparse
 
@@ -20,6 +27,7 @@ EXPECTED_REFERENCE_SOURCES = {
 }
 EXPECTED_AUTHORED_SOURCES = {
     PurePosixPath("index.md"),
+    PurePosixPath("getting-started/first-screen.md"),
     PurePosixPath("getting-started/quickstart.md"),
     PurePosixPath("guides/command.md"),
     PurePosixPath("guides/command-details.md"),
@@ -27,6 +35,12 @@ EXPECTED_AUTHORED_SOURCES = {
     PurePosixPath("guides/screenshots.md"),
     PurePosixPath("guides/files.md"),
     PurePosixPath("guides/screens.md"),
+    PurePosixPath("guides/screens-objects.md"),
+    PurePosixPath("guides/screens-tags.md"),
+    PurePosixPath("guides/screens-look.md"),
+    PurePosixPath("guides/screens-import.md"),
+    PurePosixPath("guides/screens-micro.md"),
+    PurePosixPath("guides/screens-old-project.md"),
     PurePosixPath("guides/cheatsheet.md"),
     PurePosixPath("guides/examples.md"),
     PurePosixPath("limits.md"),
@@ -39,6 +53,11 @@ EXPECTED_AUTHORED_SOURCES = {
 }
 EXPECTED_SITEMAP_SOURCES = EXPECTED_AUTHORED_SOURCES | EXPECTED_REFERENCE_SOURCES
 MARKDOWN_LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+ROOT = Path(__file__).resolve().parent.parent
+SITE_URL = "https://pyrung.com/pycmore"
+SITE_LINK = re.compile(re.escape(SITE_URL) + r"/[^\s()<>\[\]\"'`\\]*")
+# `src/pycmore/_agents.py` writes the address of the site as one of these.
+SITE_NAMES = re.compile(r"\{(?:DOCS|docs)\}")
 
 
 def ascii_text(value: object) -> str:
@@ -61,6 +80,64 @@ def _route_for_url(url: str, site_prefix: str) -> PurePosixPath | None:
         return PurePosixPath(relative) / "index.html"
     candidate = PurePosixPath(relative)
     return candidate if candidate.suffix else candidate / "index.html"
+
+
+class _Anchors(HTMLParser):
+    """Collect the `id` of each element of a page."""
+
+    def __init__(self, html: str) -> None:
+        super().__init__()
+        self.found: set[str] = set()
+        self.feed(html)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.found |= {value for name, value in attrs if name == "id" and value}
+
+
+def linking_files(root: Path) -> Iterator[Path]:
+    """Yield the files of the repository that can link to the site."""
+    yield from (root / name for name in ("README.md", "CHANGELOG.md", "AGENTS.md"))
+    for folder, pattern in (("docs", "*.md"), ("src", "*.md"), ("src", "*.py")):
+        yield from sorted((root / folder).rglob(pattern))
+
+
+def broken_links(root: Path, site: Path) -> list[str]:
+    """Return a line for each link in *root* to a page or an anchor that *site* does not have."""
+    anchors: dict[PurePosixPath, set[str]] = {}
+    errors = []
+
+    def check(file: Path, link: str, route: PurePosixPath, anchor: str) -> None:
+        page = site / route
+        name = file.relative_to(root).as_posix()
+        if not page.is_file():
+            errors.append(f"{name} links to a page that the site does not have: {link}")
+        elif anchor:
+            if route not in anchors:
+                anchors[route] = _Anchors(page.read_text(encoding="utf-8")).found
+            if unquote(anchor) not in anchors[route]:
+                errors.append(f"{name} links to an anchor that the page does not have: {link}")
+
+    for file in linking_files(root):
+        text = SITE_NAMES.sub(SITE_URL, file.read_text(encoding="utf-8"))
+        for link in SITE_LINK.findall(text):
+            link = link.rstrip(".,:;")
+            route = _route_for_url(link, "/pycmore/")
+            assert route is not None
+            check(file, link, route, urlparse(link).fragment)
+        in_docs = file.is_relative_to(root / "docs")
+        if file.suffix != ".md" or (in_docs and "research" not in file.parts):
+            continue
+        for link in MARKDOWN_LINK.findall(text):
+            path, _, anchor = link.partition("#")
+            target = (file.parent / path).resolve()
+            if "://" in link or not path or not target.is_relative_to(root / "docs"):
+                continue
+            source = PurePosixPath(target.relative_to(root / "docs").as_posix())
+            if source in EXPECTED_AUTHORED_SOURCES:
+                check(file, link, _route_for_source(source), anchor)
+            elif not target.exists():
+                errors.append(f"{file.relative_to(root).as_posix()} links to no file: {link}")
+    return errors
 
 
 def main() -> int:
@@ -127,6 +204,8 @@ def main() -> int:
             if route is not None and not (site / Path(route.as_posix())).is_file():
                 errors.append(f"llms.txt target is not published: {url}")
 
+    errors.extend(broken_links(ROOT, site))
+
     for llms_full in (docs / "llms-full.txt", site / "llms-full.txt"):
         if llms_full.exists():
             errors.append(f"llms-full.txt must not be generated: {llms_full}")
@@ -137,7 +216,7 @@ def main() -> int:
         print(f"ERROR: docs-site check found {len(errors)} problem(s).")
         return 1
 
-    print("OK: authored/generated docs inputs, routes, and llms.txt match.")
+    print("OK: authored/generated docs inputs, routes, llms.txt and the links to the site match.")
     return 0
 
 

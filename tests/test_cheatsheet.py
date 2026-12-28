@@ -220,7 +220,7 @@ Open a copy of the project file, because C-more can save by itself.
     docs/limits.md: **Auto Save of EA9 can write the change into your `.eap9` file before that, with no question.**
 If it has another file name, run `pycmore pull plant --force` once.
     tests/test_cli.py: def test_pull_replaces_a_workspace_of_another_project_only_with_force
-    docs/guides/screens.md: If the copy has another file name than the last one, run `pycmore pull plant --force` once
+    docs/guides/screens-import.md: If the copy has another file name than the last one, run `pycmore pull plant --force` once
 Run `pycmore add-screens pump.eap9 plant` and `pycmore push plant`.
     test_the_commands_exist
 They add the tags that your project lacks.
@@ -242,19 +242,19 @@ Tick Screen Data and Tag Name Database, and nothing else.
 Without the second tick, new tags get no address.
     docs/research/ea9-architecture.md: | Not ticked | None | C-more adds an internal tag with no address |
 Select all screens and press OK.
-    docs/guides/screens.md: Without the second tick, new tags get no address in the PLC. Select all screens and press OK.
+    docs/guides/screens-import.md: Without the second tick, new tags get no address in the PLC. Select all screens and press OK.
 To start the panel with a new screen such as 101, set the Start Screen Number under Setup > Panel Manager, in C-more 9.03 under Home > Panel Manager.
     docs/research/micro-screens.md: The panel starts with the screen of the Start Screen Number
     docs/research/micro-screens.md: The menu items are from the menus in the three EXE files, and Home > Panel Manager from a picture of C-more 9.03.
-    docs/guides/screens.md: It is under Home in C-more 9.03 and under Setup in the other two programs.
+    docs/guides/screens-import.md: It is under Home in C-more 9.03 and under Setup in the other two programs.
 For a new C-more Micro panel, the `.mgp` file is the whole project.
     tests/test_micro_project_live.py: def test_ea1_pgm_keeps_every_setting_and_tag
 Its Start Screen Number is 1, so give your first screen the number 1.
     docs/research/micro-screens.md: The Panel Manager showed the Start Screen Number 1 for a file of `write_micro` that had only the screens 101 and 102.
 For a new CM5 or EA9 panel, first make a project for your panel type in C-more.
-    docs/guides/screens.md: is only for an import, because it is always a project for a 7 inch panel
+    docs/guides/screens-import.md: is only for an import, because it is always a project for a 7 inch panel
 It has an empty screen 1, so do step 5.
-    docs/guides/screens.md: A new project has an empty screen 1 already.
+    docs/guides/screens-import.md: A new project has an empty screen 1 already.
 
 **A screen number that is taken.** The new screen gets another number.
     docs/research/screen-import-tags.md: Both programs gave the screens 1 and 2 of the file the free numbers 3 and 4.
@@ -290,9 +290,9 @@ No button below an open `popup` works without `modal=False`, so put a Stop into 
     tests/test_simulator_live.py: def test_a_modal_window_blocks_the_screen_and_takes_the_keypad
     tests/test_simulator_live.py: def test_a_touch_on_an_empty_part_of_a_modeless_window_presses_nothing
 **Outputs.** If a button and the PLC program both write `Y1`, the press has no lasting effect.
-    docs/guides/screens.md: If the PLC program writes it too, the press has no effect or only a short one.
+    docs/guides/screens-objects.md: If the PLC program writes it too, the press has no effect or only a short one.
 Let the button write a bit such as `C1`.
-    docs/guides/screens.md: give each button a bit of its own, such as C1
+    docs/guides/screens-objects.md: give each button a bit of its own, such as C1
 **A number without a text.** `text_display` is then empty.
     test_a_number_without_a_text
     tests/test_simulator_live.py: def test_a_text_display_shows_the_text_of_a_bit_and_of_a_number

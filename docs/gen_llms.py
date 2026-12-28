@@ -11,13 +11,30 @@ DOCS_DIR = Path(__file__).resolve().parent
 CONFIG_FILE = DOCS_DIR.parent / "mkdocs.yml"
 
 SECTIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
-    ("Getting Started", (("Quickstart", "getting-started/quickstart.md"),)),
+    (
+        "Getting Started",
+        (
+            ("Your first screen", "getting-started/first-screen.md"),
+            ("Quickstart", "getting-started/quickstart.md"),
+        ),
+    ),
+    (
+        "Screens",
+        (
+            ("Screens from Python", "guides/screens.md"),
+            ("Objects and roles", "guides/screens-objects.md"),
+            ("Tags and PLCs", "guides/screens-tags.md"),
+            ("Sizes, fonts and colors", "guides/screens-look.md"),
+            ("Into your project", "guides/screens-import.md"),
+            ("C-more Micro", "guides/screens-micro.md"),
+            ("Start from an old project", "guides/screens-old-project.md"),
+            ("Screens cheat sheet", "guides/cheatsheet.md"),
+            ("Screen examples", "guides/examples.md"),
+        ),
+    ),
     (
         "Guides",
         (
-            ("Screens from Python", "guides/screens.md"),
-            ("Screens cheat sheet", "guides/cheatsheet.md"),
-            ("Screen examples", "guides/examples.md"),
             ("The pycmore command", "guides/command.md"),
             ("Command details", "guides/command-details.md"),
             ("CLICK nicknames", "guides/nicknames.md"),

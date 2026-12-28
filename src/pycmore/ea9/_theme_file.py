@@ -1,6 +1,6 @@
 """Read `pycmore.toml`, or `[tool.pycmore]` in `pyproject.toml`: the theme and the program folders.
 
-`docs/guides/screens.md` has an example. The docstring of `panel` says which file pycmore reads.
+`docs/guides/screens-look.md` has an example. The docstring of `panel` says which file pycmore reads.
 The key `theme` names one of the themes of pycmore. Each other key is a field of `Theme` and changes that
 theme. The table `panel_4in` has the same keys except `theme`, and changes the theme again for a 4 inch panel.
 Its table `roles` adds to the roles above it, or changes the colors of one.

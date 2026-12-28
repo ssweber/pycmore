@@ -1,6 +1,6 @@
 # Quickstart
 
-Add a tag and an alarm to a project that is open in C-more. You need C-more Programming Software 9.03 on Windows. Try it on a copy of a project first.
+Add a tag and an alarm to a project that is open in C-more. You need C-more Programming Software 9.03 on Windows. Try it on a copy of a project first. To write a screen in Python instead, follow [Your first screen](first-screen.md).
 
 ## Install
 
@@ -10,11 +10,11 @@ Install the `pycmore` command with [uv](https://docs.astral.sh/uv/getting-starte
 uv tool install "pycmore[click]"
 ```
 
-The `click` extra installs pyclickplc, which `add-nicknames` uses. Every other command works without it.
+The `click` extra installs pyclickplc. `add-nicknames` needs it, and so does a script that makes tags with `Device("click")`. Every other command works without it.
 
 If the terminal does not find `pycmore`, run `uv tool update-shell` and open a new terminal.
 
-To use pycmore from your own Python code, install it in your environment with `pip install "pycmore[click]"`. It needs Python 3.11 or later.
+To write screens or other Python code, install pycmore with `uv add` instead, as in [Your first screen](first-screen.md#install). A script cannot import what `uv tool install` installed. pycmore needs Python 3.11 or later.
 
 ## Check that pycmore finds your project
 
@@ -112,6 +112,7 @@ Removing a line from a file deletes nothing in the project. To delete a record o
 
 ## Next steps
 
+- [Your first screen](first-screen.md): write a screen in Python and import it
 - [The pycmore command](../guides/command.md): every command, and how to take a push back
 - [CLICK nicknames](../guides/nicknames.md): add the tags of a whole CLICK program
 - [Screen pictures](../guides/screenshots.md): save each screen as a PNG file

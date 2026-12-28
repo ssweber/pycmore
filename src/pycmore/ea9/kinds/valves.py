@@ -424,7 +424,7 @@ def valve(
     it is yellow and says MOVING.
 
     C-more also shows MOVING while both tags are on. That is a fault of the limit switches, and the valve
-    can then be open or closed. This was seen in C-more's simulator. The guide "Screens from Python" shows
+    can then be open or closed. This was seen in C-more's simulator. The guide "Objects and roles" shows
     a valve that says FAULT for it.
 
     For a valve with one limit switch, use a `lamp`:

@@ -122,13 +122,14 @@ _LIMITS = """
 `pycmore push . --dry-run` names each value that is past a limit.
 
 If `write-script` of pycmore wrote a Python script here, read the comment at the top of the script first.
-Before an import of its screens, read [the steps for an old project]({docs}/guides/screens/#start-from-an-old-project).
+Before an import of its screens, read [the steps for an old project]({docs}/guides/screens-old-project/).
 """
 
 _COMMANDS = """\
 ## Commands
 
-Run the commands in this folder. The `.` is this folder. `pycmore pull --help` lists the options of `pull`.
+Run the commands in this folder. The `.` is this folder. If a `pyproject.toml` here or in a folder above
+has pycmore in it, write `uv run` before each command. `pycmore pull --help` lists the options of `pull`.
 With `--json`, a command prints one JSON object. [The guide to the commands]({docs}/guides/command/) has the details.
 Only `push` and `undo` change the project that the user has open.
 
@@ -192,8 +193,9 @@ You write screens as Python code. {python} This example runs in this folder on W
 """
 
 _PYTHON = """\
-Run `python -c "import pycmore.screens"` first. If it
-fails, use one of these files in place of `python`:
+If a `pyproject.toml` in this
+folder or in a folder above it has pycmore in its `dependencies`, run each script with `uv run python`.
+Otherwise run `python -c "import pycmore.screens"` first. If it fails, use one of these files in place of `python`:
 
 - After `uv tool install`: `pycmore\\Scripts\\python.exe` in the folder that `uv tool dir` prints.
 - In a project with its own environment: often `.venv\\Scripts\\python.exe` in the folder of that project.
@@ -260,7 +262,7 @@ _EA9_IMPORT = """\
 - If the Tag Name Database has a tag such as `Speed(1)` after the import, the user closes the project without
   saving. Correct the address.
 - The user looks at each new screen before they save. The editor draws some texts up to 5% wider than the preview.
-- This was tested in the EA9 editor 6.80, and not on a panel. Tell the user that. [The guide]({docs}/guides/screens/#import-into-an-ea9-project) has more.
+- This was tested in the EA9 editor 6.80, and not on a panel. Tell the user that. [The guide]({docs}/guides/screens-import/#import-into-an-ea9-project) has more.
 """
 
 _NEVER = """\
@@ -312,8 +314,8 @@ Give it a new name. `--force` replaces a script, and your changes with it.
 ### Get the screens into the project
 
 pycmore does not import screens. The user does that. For an `.eap9` file, follow
-[Import into an EA9 project]({DOCS}/guides/screens/#import-into-an-ea9-project), or
-[Into your project]({DOCS}/guides/screens/#into-your-project) if the user has a CM5 now. For an `.mgp` file, the user
+[Import into an EA9 project]({DOCS}/guides/screens-import/#import-into-an-ea9-project), or
+[Into your project]({DOCS}/guides/screens-import/) if the user has a CM5 now. For an `.mgp` file, the user
 does this in C-more Micro:
 
 1. They make a copy of the old project and open the copy.
@@ -325,10 +327,10 @@ does this in C-more Micro:
 - The old `.mgp` project still has its alarms, so nobody has to type them again. An import leaves the alarms of
   the script behind. If you changed one, the user changes it under Setup > Alarm Control Setup too.
 - If the script has `messages`, read
-  [Messages of an old Micro project]({DOCS}/guides/screens/#messages-of-an-old-micro-project) before the import.
+  [Messages of an old Micro project]({DOCS}/guides/screens-old-project/#messages-of-an-old-micro-project) before the import.
   Otherwise the panel can show wrong texts.
 - The script of an `.eap9` file does not make the events. Its top says how many the old project has.
-- [Start from an old project]({DOCS}/guides/screens/#start-from-an-old-project) has all the steps, also those for the
+- [Start from an old project]({DOCS}/guides/screens-old-project/) has all the steps, also those for the
   old screens.
 """
 

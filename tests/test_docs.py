@@ -1,9 +1,9 @@
 """Tests that run what the README and the docs site show.
 
-A ```text block whose commands start with `> pycmore` is a transcript. The test runs each
+A ```text block whose commands start with `> pycmore` or `> uv run pycmore` is a transcript. The test runs each
 command against the fakes of EA-PGM and `EA_.mdb`, and compares the output with the block.
 `convert-screens` runs against a fake of the C-more that pycmore starts. A ```csv block is a line
-that the page tells the reader to add to `tags.csv`, except on the page about screens, where it is the
+that the page tells the reader to add to `tags.csv`, except on the page about tags and PLCs, where it is the
 `tags.csv` that `pull` writes for a Modbus device. A ```json block before a transcript is an event for
 `events.json`. The ```python blocks of a page run in order, in one namespace. If a block
 about screens gives a `LayoutError` or a `LayoutWarning`, the ```text block after it has the message.
@@ -35,6 +35,7 @@ from typing import Any
 
 import pytest
 
+from devtools.check_docs_site import broken_links
 from pycmore import screens
 from pycmore.cli import EXIT_OK, Env, main
 from pycmore.ea9._images import PictureFile, png_of
@@ -54,8 +55,9 @@ FIXTURES = ROOT / "tests" / "fixtures" / "cmore" / "v9.03"
 PAGES = [ROOT / "README.md", *sorted(DOCS.glob("**/*.md"))]
 PAGES = [p for p in PAGES if p.name != "prd.md" and "research" not in p.parts]
 FENCE = re.compile(r"^```(\w+)\n(.*?)^```$", re.MULTILINE | re.DOTALL)
-PROMPT = "> pycmore "
+PROMPT = re.compile(r"^> (?:uv run )?pycmore ", re.MULTILINE)
 TRANSCRIPT_PAGES = [
+    "docs/getting-started/first-screen.md",
     "docs/getting-started/quickstart.md",
     "docs/guides/command.md",
     "docs/guides/command-details.md",
@@ -63,23 +65,46 @@ TRANSCRIPT_PAGES = [
     "docs/guides/screens.md",
     "docs/guides/screenshots.md",
 ]
+FIRST_SCREEN_PAGE = DOCS / "getting-started" / "first-screen.md"
 SCREENS_PAGE = DOCS / "guides" / "screens.md"
+OBJECTS_PAGE = DOCS / "guides" / "screens-objects.md"
+TAGS_PAGE = DOCS / "guides" / "screens-tags.md"
+LOOK_PAGE = DOCS / "guides" / "screens-look.md"
+IMPORT_PAGE = DOCS / "guides" / "screens-import.md"
+MICRO_PAGE = DOCS / "guides" / "screens-micro.md"
+OLD_PROJECT_PAGE = DOCS / "guides" / "screens-old-project.md"
+# The examples of these pages need the files that `prepare_screens` writes.
+PAGES_ABOUT_SCREENS = [
+    FIRST_SCREEN_PAGE,
+    SCREENS_PAGE,
+    OBJECTS_PAGE,
+    TAGS_PAGE,
+    LOOK_PAGE,
+    IMPORT_PAGE,
+    MICRO_PAGE,
+    OLD_PROJECT_PAGE,
+]
 EXAMPLES_PAGE = DOCS / "guides" / "examples.md"
 CHEATSHEET = ROOT / "src" / "pycmore" / "cmore-cheatsheet.md"
 # Each picture of these pages, and the file that the examples of the page save.
 PICTURES = {
+    FIRST_SCREEN_PAGE: {"first-screen.svg": "preview/101 - Pump.svg"},
     SCREENS_PAGE: {
         "conveyor.svg": "preview/1 - Conveyor.svg",
         "rows.svg": "preview/1 - Rows.svg",
         "groups.svg": "preview/2 - Groups.svg",
+        "pumps.svg": "preview/7 inch/11 - Pumps 2 of 3.svg",
+        "pumps-4-inch.svg": "preview/4 inch/11 - Pumps 2 of 3.svg",
+        "too-wide.svg": "preview/too wide/1 - Pumps.svg",
+    },
+    OBJECTS_PAGE: {
         "objects.svg": "preview/1 - Mixer.svg",
         "roles.svg": "preview/1 - Roles.svg",
         "trend.svg": "preview/1 - History.svg",
-        "pumps.svg": "preview/7 inch/11 - Pumps 2 of 3.svg",
         "stacks.svg": "preview/1 - Pump 1.svg",
         "popup.svg": "preview/101 - Pump 1.svg",
-        "pumps-4-inch.svg": "preview/4 inch/11 - Pumps 2 of 3.svg",
-        "too-wide.svg": "preview/too wide/1 - Pumps.svg",
+    },
+    LOOK_PAGE: {
         "look.svg": "preview/1 - Pump.svg",
         "grow.svg": "preview/1 - Large texts.svg",
         "frames.svg": "preview/1 - Frames.svg",
@@ -123,8 +148,8 @@ def transcript(text: str) -> list[tuple[str, list[str]]]:
     """Return each command of a transcript with the lines that the block shows under it."""
     steps: list[tuple[str, list[str]]] = []
     for line in text.splitlines():
-        if line.startswith(PROMPT):
-            steps.append((line.removeprefix(PROMPT), []))
+        if found := PROMPT.match(line):
+            steps.append((line[found.end() :], []))
         else:
             steps[-1][1].append(line)
     return steps
@@ -154,7 +179,7 @@ def plant(*, enabled: bool = True) -> FakeDatabase:
 
 
 def modbus_drive() -> FakeDatabase:
-    """Return the project with a Modbus TCP device that the page about screens uses."""
+    """Return the project with a Modbus TCP device that the page about tags and PLCs uses."""
     empty = {name: [] for name in ("Message", "Alarm", "AlarmEventTag", "AlarmActionAlarm")}
     return FakeDatabase(
         {
@@ -247,7 +272,7 @@ def run(
 
 
 def test_every_page_with_a_transcript_is_tested() -> None:
-    pages = {page_name(p) for p in PAGES if f"\n{PROMPT}" in p.read_text(encoding="utf-8")}
+    pages = {page_name(p) for p in PAGES if PROMPT.search(p.read_text(encoding="utf-8"))}
     assert pages == set(TRANSCRIPT_PAGES)
 
 
@@ -270,11 +295,15 @@ def test_commands_print_what_the_page_shows(
         convert = converter(tmp_path / "converter")
         run(["pull", "plant"], system, db)
         edit_for_command_page(workspace)
-    if name.endswith("screens.md"):
+    script_pages = {page_name(FIRST_SCREEN_PAGE), page_name(SCREENS_PAGE)}
+    if name in script_pages:
         pytest.importorskip("pyclickplc")
         system.capture_result = picture(800, 480)
         tags = [Device("click").tag("Jog", "C1"), Device("click").tag("Speed", "DS1")]
         write_screens(tmp_path / "conveyor.eap9", tags, titles=("Conveyor",))
+        tags = [Tag("First_Start", "Discrete"), Tag("First_Stop", "Discrete")]
+        tags.append(Tag("First_Speed", "Signed_int_16"))
+        write_screens(tmp_path / "pump.eap9", tags, titles=("Pump",))
         convert = converter(tmp_path / "converter")
     if name.endswith("nicknames.md"):
         pytest.importorskip("pyclickplc")
@@ -286,12 +315,12 @@ def test_commands_print_what_the_page_shows(
 
     commands = 0
     for language, text in blocks(ROOT / name):
-        if language == "csv" and ROOT / name != SCREENS_PAGE:
+        if language == "csv":
             with (workspace / "tags.csv").open("ab") as file:
                 file.write(text.replace("\n", "\r\n").encode("cp1252"))
         elif language == "json" and "trigger" in (event := json.loads(text)):
             add_event(workspace / "events.json", event)
-        elif language == "text" and text.startswith(PROMPT):
+        elif language == "text" and PROMPT.match(text):
             for command, shown in transcript(text):
                 printed = run(shlex.split(command), system, db, convert)
                 # pycmore prints the paths of the system that runs it.
@@ -299,10 +328,12 @@ def test_commands_print_what_the_page_shows(
                     line.replace("\\", "/") for line in shown
                 ], command
                 commands += 1
-        elif language == "bash" and name.endswith("screens.md"):
+        elif language == "bash" and name in script_pages:
             for command in text.splitlines():
-                run(shlex.split(command.removeprefix("pycmore ")), system, db, convert)
-    assert commands
+                if command.startswith("uv run pycmore "):
+                    run(shlex.split(command)[3:], system, db, convert)
+                    commands += 1
+    assert commands >= (4 if name in script_pages else 1)
 
 
 def test_the_event_file_of_the_command_page_is_valid(tmp_path: Path) -> None:
@@ -335,6 +366,10 @@ def run_python(page: Path, *, pyrung: bool = False) -> None:
     pyrung is not a dependency of pycmore, so most environments do not have it.
     """
     namespace: dict[str, Any] = {}
+    if page == IMPORT_PAGE:  # The page says that `hmi` is the panel of the reader.
+        with screens.panel(screens.PANEL_7IN) as hmi, screens.screen(1, "Main"):
+            screens.text("Hello")
+        namespace["hmi"] = hmi
     found = blocks(page)
     for (language, text), (_, after) in pairwise([*found, ("", "")]):
         if language == "toml" and not text.startswith("[programs]"):
@@ -409,7 +444,8 @@ def test_python_examples_run(page: Path, tmp_path: Path, monkeypatch: pytest.Mon
         write_nicknames(tmp_path / "nicknames.csv", page)
         write_nicknames(tmp_path / "line2.csv")
     monkeypatch.chdir(tmp_path)
-    if page == SCREENS_PAGE:
+    if page in PAGES_ABOUT_SCREENS:
+        pytest.importorskip("pyclickplc")
         prepare_screens(tmp_path, monkeypatch)
     run_python(page)
 
@@ -443,7 +479,7 @@ def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     shutil.copy(ROOT / "tests" / "fixtures" / "domore" / "line.csv", folder)
     run(["pull", "plant"], FakeSystem(folder / "temp"), plant())
     run(["pull", "drive"], FakeSystem(folder / "temp of the drive"), modbus_drive())
-    (rows,) = [text for language, text in blocks(SCREENS_PAGE) if language == "csv"]
+    (rows,) = [text for language, text in blocks(TAGS_PAGE) if language == "csv"]
     assert (folder / "drive" / "tags.csv").read_text(encoding="cp1252") == rows
     shutil.copy(FIXTURES / "fixture_language.XLS", folder / "texts.xls")
     for name in ("logo", "run", "stop", "pump"):
@@ -456,7 +492,8 @@ def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         for reader in ("read_ea9", "read_micro"):
             monkeypatch.setattr(screens, reader, lambda path: SimpleNamespace(messages={}))
         return
-    # The old project of the examples for a C-more Micro.
+    # The old projects of the examples.
+    screens.write_ea9(folder / "drinks.eap9", [Screen(1, "Main")])
     blank = Screen(1, "Main", panel=screens.PANEL_EA3_4IN)
     screens.write_micro(folder / "line3.mgp", [blank], messages={3: "Stopped"})
 
@@ -466,15 +503,14 @@ def test_the_pictures_are_those_of_the_examples(
     page: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("pyclickplc")
-    shown = re.findall(r"\(images/(.+?)\)", page.read_text(encoding="utf-8"))
+    shown = re.findall(r"\((?:\.\./guides/)?images/(.+?)\)", page.read_text(encoding="utf-8"))
     assert shown == list(PICTURES[page])
     write_nicknames(tmp_path / "nicknames.csv", page)
     monkeypatch.chdir(tmp_path)
     prepare_screens(tmp_path, monkeypatch)
     run_python(page)
-    images = page.parent / "images"
     for name, saved in PICTURES[page].items():
-        compare_picture(images / name, Path(saved))
+        compare_picture(DOCS / "guides" / "images" / name, Path(saved))
 
 
 def compare_picture(image: Path, saved: Path) -> None:
@@ -538,7 +574,8 @@ def test_a_panel_reads_the_example_of_pycmore_toml(
 ) -> None:
     """`panel` refuses a file with a wrong key, so this test fails if the page shows one."""
     monkeypatch.chdir(tmp_path)
-    (example, programs) = [text for language, text in blocks(SCREENS_PAGE) if language == "toml"]
+    (example,) = [text for language, text in blocks(LOOK_PAGE) if language == "toml"]
+    (programs,) = [text for language, text in blocks(IMPORT_PAGE) if language == "toml"]
     assert read_programs_of(programs, tmp_path).keys() == {"cm5", "ea9", "micro"}
     Path("pycmore.toml").write_text(example, encoding="utf-8")
     code = f"""
@@ -549,6 +586,37 @@ with panel({size}) as hmi, screen(1, "Main"):
     assert said_by(compile(code, "hmi.py", "exec"), names) == []
     assert names["hmi"].theme_file == tmp_path / "pycmore.toml"
     assert names["hmi"].screens[0].objects[-1].value.font.size == points
+
+
+def test_the_check_of_the_site_finds_each_broken_link(tmp_path: Path) -> None:
+    """`make docs-check` runs this check with the built site. Here the site has one page."""
+    site, root = tmp_path / "site", tmp_path / "repo"
+    (site / "guides" / "files").mkdir(parents=True)
+    (site / "guides" / "files" / "index.html").write_text("<h2 id=tags>Tags</h2>", "utf-8")
+    url = "https://pyrung.com/pycmore/guides"
+    files = {
+        "README.md": f"[a]({url}/files/) [b]({url}/files/#tags) [c]({url}/files/#gone)",
+        "CHANGELOG.md": f"[a]({url}/gone/#tags)",
+        "AGENTS.md": "[a](docs/guides/files.md#tags) [b](docs/guides/files.md#gone) [c](docs/no.md)",
+        "docs/research/plan.md": "[a](../guides/files.md) [b](../guides/files.md#away)",
+        "src/pycmore/_agents.py": 'f"[a]({DOCS}/guides/files/#tags) [b]({docs}/guides/files/#gone)."',
+        "src/pycmore/cli.py": f'GUIDE = "{url}/files/#moved"',
+    }
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, "utf-8")
+    found = [
+        (line.split(" links to ")[0], line.split(": ")[-1]) for line in broken_links(root, site)
+    ]
+    assert found == [
+        ("README.md", f"{url}/files/#gone"),
+        ("CHANGELOG.md", f"{url}/gone/#tags"),
+        ("AGENTS.md", "docs/guides/files.md#gone"),
+        ("AGENTS.md", "docs/no.md"),
+        ("docs/research/plan.md", "../guides/files.md#away"),
+        ("src/pycmore/_agents.py", f"{url}/files/#gone"),
+        ("src/pycmore/cli.py", f"{url}/files/#moved"),
+    ]
 
 
 def test_docs_pages_name_no_person_and_no_local_path() -> None:

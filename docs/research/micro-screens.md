@@ -740,7 +740,7 @@ Runs on December 27, 2026 showed what screen numbers do in EA1-PGM:
 - **The PLC of another project.** A file for an EA3-T6CL had the project of an EA3-T4CL as `workspace`. EA1-PGM opened
   and saved it, and the CLICK had the IP address of that project.
 
-The section "Into your project" of the guide also has these claims from the installed help of the three programs. The
+The page "Into your project" of the guide also has these claims from the installed help of the three programs. The
 topics CM are in the help of C-more 9.03 and of the EA9 editor, and CMM in that of C-more Micro. No run has checked them:
 
 - The panel starts with the screen of the Start Screen Number: "Panel Manager", CM300 and CMM164.

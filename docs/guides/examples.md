@@ -2,9 +2,9 @@
 
 Copy an example, and change its function until it fits your machine. pycmore has no `pump()` or `tank()`, because every plant has its own.
 
-[Screens from Python](screens.md) explains the functions that the examples call. Each example runs on its own and saves a preview. To get a file that C-more can convert, import `write_ea9` from `pycmore.screens` and add `write_ea9("plant.eap9", hmi)` at the end. [Into your project](screens.md#into-your-project) has the next steps.
+[Screens from Python](screens.md) explains the functions that the examples call. Each example runs on its own and saves a preview. To get a file that C-more can convert, import `write_ea9` from `pycmore.screens` and add `write_ea9("plant.eap9", hmi)` at the end. [Into your project](screens-import.md) has the next steps.
 
-The names and addresses are made up, and no two examples use the same address. The examples are for a CM5 panel with 7 inch in landscape. If something does not fit on another CM5 panel, you get a warning or an error. [C-more Micro](screens.md#c-more-micro) lists what those panels can show.
+The names and addresses are made up, and no two examples use the same address. The examples are for a CM5 panel with 7 inch in landscape. If something does not fit on another CM5 panel, you get a warning or an error. [C-more Micro](screens-micro.md) lists what those panels can show.
 
 ## In the PLC, for every example
 
@@ -203,7 +203,7 @@ hmi.save_preview("preview")
 
 **In the PLC:** a press turns the output for its direction on, and the other output off. Turn the output off when the limit switch of that direction is on, or after a time limit. After the time limit, also turn on a fault.
 
-The valve says MOVING while both switches are off. It also says MOVING while both are on, which is a fault of a switch. [Valves](screens.md#valves) shows how to tell the two apart.
+The valve says MOVING while both switches are off. It also says MOVING while both are on, which is a fault of a switch. [Valves](screens-objects.md#valves) shows how to tell the two apart.
 
 **To change it:** for a valve with one limit switch, replace `valve` with a `lamp`.
 
@@ -292,7 +292,7 @@ setpoint_screens(PANEL_EA3_4IN, rows=3).save_preview("preview/EA3-T4CL")
 setpoint_screens(PANEL_EA3_6IN, rows=2).save_preview("preview/EA3-T6CL")
 ```
 
-To get the file for C-more Micro, pass what `setpoint_screens` returns to [`write_micro`](screens.md#c-more-micro).
+To get the file for C-more Micro, pass what `setpoint_screens` returns to [`write_micro`](screens-micro.md).
 
 ## Hand, Off, Auto and the step of a sequence
 
@@ -389,4 +389,4 @@ hmi.save_preview("preview")
 
 **To change it:** replace the lamps with your own functions, such as `pump` and `tank` above, and add their tags. A button of the menu finds its screen by the title.
 
-The language buttons change only texts that have a translation, and pycmore writes the same text for every language. So [translate the texts](screens.md#translations) after the import, or remove the row.
+The language buttons change only texts that have a translation, and pycmore writes the same text for every language. So [translate the texts](screens-import.md#translations) after the import, or remove the row.

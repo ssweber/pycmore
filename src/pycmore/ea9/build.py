@@ -1,6 +1,6 @@
 """The functions of `pycmore.screens` that open a block, and those that link the screens of a panel.
 
-`docs/guides/screens.md` describes them for an author. `_layout` has the rules for places and sizes,
+`docs/guides/screens.md` and the pages that it lists describe them for an author. `_layout` has the rules for places and sizes,
 `_blocks` those for the `with` blocks, and `_calls` turns the arguments of a call into an object. The
 functions that add an object are in `kinds`.
 """

@@ -64,7 +64,9 @@ def test_the_module_and_its_docs_name_no_enum() -> None:
     """A user writes a word for each choice."""
     assert len(ENUMS) > 45
     assert not [name for name in vars(screens) if name in ENUMS]
-    pages = [(DOCS / "guides" / "screens.md").read_text(encoding="utf-8")]
+    guides = sorted((DOCS / "guides").glob("screens*.md"))
+    assert len(guides) == 8  # The seven pages about screens, and the one about pictures of them.
+    pages = [guide.read_text(encoding="utf-8") for guide in guides]
     pages += [inspect.getdoc(getattr(screens, name)) or "" for name in screens.__all__]
     pages += [screens.__doc__ or "", build.__doc__ or "", _reference()._settings_tables()]
     any_enum = "|".join(ENUMS)

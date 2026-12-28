@@ -329,7 +329,7 @@ def _settings_tables() -> str:
     lines = [
         "The settings that `settings=` of each function accepts, and the values of each. "
         "They can still change in any release. [Screens from Python]"
-        "(../../guides/screens.md#other-settings) has an example.",
+        "(../../guides/screens-objects.md#other-settings) has an example.",
         "",
         "If you pass an argument that sets the same thing, pycmore refuses the setting and names "
         "the argument. The tables leave out a setting that the function always refuses.",
@@ -356,7 +356,7 @@ def _settings_tables() -> str:
         "## Frames",
         "",
         f"The setting `frame` takes one of these names: {_quoted(schema.FRAMES)}. "
-        "[The frames](../../guides/screens.md#the-frames) describes them.",
+        "[The frames](../../guides/screens-look.md#the-frames) describes them.",
         "",
         "## Fill effects",
         "",

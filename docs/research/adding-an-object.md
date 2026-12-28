@@ -126,7 +126,7 @@ The simulator is not a panel. Fingers, a restart, a power loss and a real PLC ne
 
 - Add the function to `src/pycmore/screens.py`, and the names that C-more gives the object to `OBJECTS` in `docs/gen_reference.py`.
 - Run `uv run python devtools/gen_settings.py`. It writes the type of `settings=`, from which an editor suggests names and words.
-- Name the function in [the guide](../guides/screens.md). Add an example only if the call is not obvious.
+- Name the function in [the guide](../guides/screens-objects.md). Add an example only if the call is not obvious.
 - Write what you measured into [ea9-architecture.md](ea9-architecture.md).
 - Write a line in `CHANGELOG.md`.
 - Tick the type in issue #108 after the merge.
