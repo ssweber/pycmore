@@ -446,9 +446,11 @@ def test_limits_that_another_object_reads_in_tenths_warn(
 
     found = report(fill)
     assert not found.errors
-    assert len(found.warnings) == (needed is not None)
+    # Another warning can ask the user to check the limits. `tests/test_ea9_tag_numbers.py` tests it.
+    warned = [text for text in found.warnings if "Please check what" not in text]
+    assert len(warned) == (needed is not None)
     if needed is not None:
-        assert found.warnings[0].endswith(
+        assert warned[0].endswith(
             f", pass {needed}. If the other tags of the trend have no point, make a trend for each."
         )
 

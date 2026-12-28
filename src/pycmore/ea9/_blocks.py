@@ -127,6 +127,7 @@ gives_advice: ContextVar[bool] = ContextVar("pycmore_gives_advice", default=True
 """Whether a panel builds its screens again to find a change after which everything fits.
 
 `pycmore.ea9._script` turns this off, because it builds each screen several times and only counts the warnings.
+The panel then has no list of the numbers to check either.
 """
 
 
@@ -377,6 +378,8 @@ class PanelBlock(_Block):
         self._padding = padding
         self._screens: list[Any] = []
         self._warnings: list[Warned] = []
+        #: What Python prints in place of a long text of `warnings`.
+        self._printed: dict[str, str] = {}
         #: What `advise_grow` calls for the messages about all screens together.
         self._more: Callable[[Mapping[object, Any]], Collection[str]] = lambda built: ()
 
@@ -387,7 +390,10 @@ class PanelBlock(_Block):
 
     @property
     def warnings(self) -> tuple[str, ...]:
-        """The text of each `LayoutWarning` so far: about the theme, and about each closed screen."""
+        """The text of each `LayoutWarning` so far: about the theme, and about each closed screen.
+
+        The list of the numbers to check is whole here, and the `LayoutWarning` has only the first ones.
+        """
         return tuple(text for _, text in merged(self._warnings))
 
     def _warn(self, text: str) -> None:
@@ -446,6 +452,7 @@ class PanelBlock(_Block):
                     _STACK.reset(token)
             try:
                 for source, text in merged(self._warnings):
+                    text = self._printed.get(text, text)
                     warnings.warn_explicit(text, LayoutWarning, source.file, source.line)
             finally:
                 # The error also comes if a filter turns the warnings into errors.

@@ -259,12 +259,12 @@ class CallRecipe(StyledObject):
             return self.access in (RecipeAccess.LOAD, RecipeAccess.EDIT)
         return super().writes(path)
 
-    def tag_numbers(self) -> Iterator[tuple[str, tuple[float, ...]]]:
+    def tag_numbers(self) -> Iterator[tuple[str, tuple[str, ...], tuple[float, ...]]]:
         # `recipes` has no setting in the object, so `IN_TAG` cannot name it.
-        for _, values in self.recipes.recipes if self.recipes else ():
+        for recipe, values in self.recipes.recipes if self.recipes else ():
             for name, value in zip(self.recipes.tags if self.recipes else (), values, strict=False):
                 if not isinstance(value, str):
-                    yield name, (value,)
+                    yield name, (f"recipes[{str(recipe)!r}]",), (value,)
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         name = self.sheet or ""

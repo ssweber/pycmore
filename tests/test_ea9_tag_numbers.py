@@ -8,18 +8,23 @@ from __future__ import annotations
 
 import ast
 import re
+import runpy
+import sys
 import warnings
 from collections.abc import Callable
 from dataclasses import replace
+from enum import StrEnum
 from functools import partial
 from itertools import permutations
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from pycmore.ea9 import project
+from pycmore.ea9._micro_alarms import MicroAlarm, comparisons
 from pycmore.ea9._object import StyledObject
-from pycmore.ea9._schema import Each, Number
+from pycmore.ea9._schema import Condition, Each, Number
 from pycmore.ea9.build import (
     PANEL_7IN,
     PANEL_10IN,
@@ -46,6 +51,7 @@ from pycmore.ea9.build import (
     when,
 )
 from pycmore.ea9.kinds import CLASSES
+from pycmore.screens import read_ea9, write_ea9, write_script
 from pycmore.tags import Tag, TagDataType
 from tests.ea9_reports import report
 
@@ -62,7 +68,10 @@ Fill = Callable[[], object]
 
 
 def said(*calls: Fill, tags: Any = TAGS, size: PanelSize = PANEL_10IN) -> tuple[str, ...]:
-    """Return the warnings about the numbers of *calls*, each on a screen of its own."""
+    """Return the warnings about the numbers of *calls*, each on a screen of its own.
+
+    Leave out the list of the numbers that the user has to check. The tests of `listed` are about that one.
+    """
 
     def fill() -> None:
         with panel(size, tags=tags):
@@ -72,7 +81,28 @@ def said(*calls: Fill, tags: Any = TAGS, size: PanelSize = PANEL_10IN) -> tuple[
 
     errors, found = report(fill)
     assert errors == ()
-    return tuple(text.partition(": ")[2] for text in found)
+    return tuple(text.partition(": ")[2] for text in found if "Please check what" not in text)
+
+
+def listed(fill: Callable[[], object]) -> tuple[str, list[str]]:
+    """Return what Python prints about the numbers to check, and the lines of the whole list, for a panel with the
+    screen that *fill* fills. The lines have ``line N`` in place of their number.
+    """
+    kept = []
+
+    def panels() -> None:
+        with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Test"):
+            kept.append(hmi)
+            fill()
+
+    errors, found = report(panels)
+    assert errors == ()
+    printed = [text for text in found if "Please check what" in text]
+    whole = [text for text in kept[0].warnings if "Please check what" in text]
+    assert len(printed) == len(whole) <= 1
+    if not whole:
+        return "", []
+    return printed[0].partition(": ")[2], re.sub(r"line \d+", "line N", whole[0]).split("\n")[1:]
 
 
 def by_tag(name: str) -> dict[str, Any]:
@@ -92,6 +122,302 @@ SCALED = {
     "scaling.display1": 0,
     "scaling.display2": 100,
 }
+
+
+# The numbers that the user has to check
+
+
+def test_the_list_has_each_number_in_the_tag_with_what_the_operator_reads() -> None:
+    def fill() -> None:
+        ENTRY(visible=when("Level", ">", 505))
+        trend(tag="Level", limits=(0, 1000))
+        up_down("U", tag="Level", step=10, limits=(0, 900))
+        recipe_button("R", values={"Level": 250, "Speed": 7})
+        recipe_table_button(
+            "T", sheet="B", recipes={"Rye": {"Level": 220}, "Rolls": {"Level": 180}}
+        )
+        numeric_entry("E", tag="Speed", settings={"object_style": "no_keypad", "focus.enabled": True, "focus.tag": "Level", "focus.condition": "greater", "focus.value": 600})  # fmt: skip
+
+    printed, lines = listed(fill)
+    assert lines == [
+        "Level shows with 1 decimal:",
+        "  line N: when('Level', '>', 505) means 50.5",
+        "  line N: trend limits=(0, 1000) means 0.0 to 100.0",
+        "  line N: up_down limits=(0, 900) means 0.0 to 90.0",
+        "  line N: up_down step=10 means 1.0",
+        "  line N: recipe_button 'Level': 250 in values means 25.0",
+        "  line N: recipe_table_button 'Level': 220 in recipes['Rye'] means 22.0",
+        "  line N: recipe_table_button 'Level': 180 in recipes['Rolls'] means 18.0",
+        "  line N: focus.value=600 means 60.0",
+    ]
+    assert printed.startswith(
+        "8 places use the number in a tag that the operator reads with decimals."
+    )
+    assert "\n" not in printed and re.search(
+        r"when\('Level', '>', 505\) \(line \d+\) means 50.5, ", printed
+    )
+    assert printed.endswith(" and 5 more. index.html of save_preview() lists all of them.")
+
+
+def test_the_list_leaves_out_what_needs_no_check() -> None:
+    def fill() -> None:
+        ENTRY(visible=when("Level", ">", 0))  # 0 is 0.0.
+        gauge("G", tag="Level", limits=(0, 100), decimals=1)  # It has the numbers of the operator.
+        numeric_display("F", tag="Flow", decimals=1)
+        trend(tag="Flow", limits=(0, 50))
+        numeric_display("S", tag="Speed", visible=when("Speed", ">", 50))  # No decimals.
+        text("X", visible=when("Show", "==", 1))
+
+    assert listed(fill) == ("", [])
+
+
+def test_a_number_with_a_warning_of_its_own_is_not_in_the_list() -> None:
+    def fill() -> None:
+        ENTRY()
+        text("HOT", visible=when("Level", ">", 80))
+        text("WARM", visible=when("Level", ">", 700))
+
+    printed, lines = listed(fill)
+    assert lines == ["Level shows with 1 decimal:", "  line N: when('Level', '>', 700) means 70.0"]
+    assert printed.startswith("1 place uses") and printed.endswith("means 70.0.")
+
+
+def test_the_list_does_not_pick_one_of_several_decimals() -> None:
+    def fill() -> None:
+        DISPLAY(visible=when("Level", ">", 505))
+        numeric_display("B", tag="Level", decimals=2)
+        numeric_display("C", tag="Speed", settings=by_tag("Point"), visible=when("Speed", ">", 505))
+
+    assert listed(fill)[1] == [
+        "Level shows with 1 decimal or 2 decimals:",
+        "  line N: when('Level', '>', 505) means 50.5 with 1 decimal or 5.05 with 2 decimals",
+        "Speed shows with the decimals that the tag 'Point' sets:",
+        "  line N: when('Speed', '>', 505) means 505 with the decimals that the tag 'Point' sets",
+    ]
+
+
+def test_a_warning_about_one_place_does_not_hide_an_equal_number_in_another() -> None:
+    def fill() -> None:
+        ENTRY()
+        recipe_button("R", values={"Level": 101}, visible=when("Level", "!=", 101))
+        recipe_table_button("T", sheet="B", recipes={"A": {"Level": 7}, "B": {"Level": 7}})
+        up_down("U", tag="Level", step=50, limits=(0, 100), visible=when("Level", "<", 1005))
+
+    # One of these has the warning about a number that is very likely wrong.
+    assert [text for text in said(fill) if "uses 0 to 100 as numbers in the tag" in text]
+    assert [line for line in listed(fill)[1] if line.startswith("  ")] == [
+        "  line N: recipe_button 'Level': 101 in values means 10.1",
+        "  line N: when('Level', '!=', 101) means 10.1",
+        "  line N: recipe_table_button 'Level': 7 in recipes['A'] means 0.7",
+        "  line N: recipe_table_button 'Level': 7 in recipes['B'] means 0.7",
+        "  line N: up_down step=50 means 5.0",
+        "  line N: when('Level', '<', 1005) means 100.5",
+    ]
+
+    def equal() -> None:
+        NARROW()
+        recipe_button("R", values={"Level": 50}, visible=when("Level", "==", 50))
+
+    # The warning is about the 50 in values, so the list has the one in when.
+    assert len(said(equal)) == 1
+    assert listed(equal)[1][1:] == ["  line N: when('Level', '==', 50) means 5.0"]
+
+
+def test_the_list_does_not_round() -> None:
+    def fill() -> None:
+        DISPLAY()
+        trend(tags=["Level", "Flow"], limits=(-0.5, 50.5))
+
+    assert listed(fill)[1][1:] == ["  line N: trend limits=(-0.5, 50.5) means -0.05 to 5.05"]
+
+
+def test_a_loop_has_one_line_for_each_tag() -> None:
+    def fill() -> None:
+        for tag in ("Level", "Level", "Speed"):
+            numeric_display("D", tag=tag, decimals=1, visible=when(tag, ">", 700))
+
+    assert [line for line in listed(fill)[1] if line.startswith("  ")] == [
+        "  line N: when('Level', '>', 700) means 70.0",
+        "  line N: when('Speed', '>', 700) means 70.0",
+    ]
+
+
+def test_the_page_has_the_whole_list(tmp_path: Path) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Test"):
+            DISPLAY()
+            for value in range(501, 509):
+                text("X", visible=when("Level", ">", value))
+    hmi.save_preview(tmp_path)
+    page = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert all(
+        f"&gt;&#x27;, {value}) means 50.{value - 500}\n" in page for value in range(501, 508)
+    )
+    assert page.count("white-space: pre-wrap") == 1
+    # Another page has nothing for the list.
+    with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Test"):
+        DISPLAY()
+    hmi.save_preview(tmp_path)
+    assert "pre-wrap" not in (tmp_path / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_writer_lists_only_what_the_panel_did_not() -> None:
+    def written(known: Any, alarms: Any = ()) -> list[str]:
+        with warnings.catch_warnings(record=True) as found:
+            warnings.simplefilter("always")
+            with panel(PANEL_10IN, tags=known) as hmi, screen(1, "Main"):
+                ENTRY(visible=when("Level", ">", 505))
+            del found[:]
+            tags = {tag.tag_name: tag for tag in TAGS}
+            project.checked(hmi.screens, tags, lambda *_: None, alarms=alarms)
+        return [str(each.message) for each in found]
+
+    assert written(TAGS) == []
+    (warning,) = written(None)
+    # No panel is open, so the place has the name of its file.
+    assert re.search(
+        r"when\('Level', '>', 505\) \(test_ea9_tag_numbers.py:\d+\) means 50.5", warning
+    )
+    alarm = "Alarm 'Hot'", "Level", Condition.GREATER, 900
+    (warning,) = written(TAGS, [(*alarm, False)])
+    assert warning.endswith(": when('Level', '>', 900) (Alarm 'Hot') means 90.0.")
+    # An alarm of an old project is not in the list because of a new display.
+    assert written(TAGS, [(*alarm, True)]) == []
+
+
+def test_a_new_alarm_on_the_screens_of_an_old_project_is_in_the_list() -> None:
+    tags = {tag.tag_name: tag for tag in TAGS}
+    with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Main"):
+        numeric_display("W", tag="Word", decimals=1)
+    (page,) = hmi.screens
+    key: Any = object()
+    objects = tuple(replace(obj, project=key, added_by="") for obj in page.objects)
+    old = replace(MicroAlarm("Old", when("Word", ">", 50)), project=key)
+    new = MicroAlarm("New", when("Word", ">", 60))
+    found = [(call, *each) for call, each in comparisons([old, new], tags)]
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        project.checked((replace(page, objects=objects),), tags, lambda *_: None, alarms=found)
+    (warning,) = [str(each.message) for each in caught]
+    assert warning.endswith(": when('Word', '>', 60) (Alarm 'New') means 6.0.")
+
+
+def test_the_objects_of_an_old_project_are_not_in_the_list() -> None:
+    with warnings.catch_warnings(record=True) as found:
+        warnings.simplefilter("always")
+        with panel(PANEL_10IN) as hmi, screen(1, "Main"):
+            ENTRY(visible=when("Level", ">", 505))
+        (page,) = hmi.screens
+        key: Any = object()
+        old = tuple(replace(obj, project=key, added_by="") for obj in page.objects)
+        tags = {tag.tag_name: tag for tag in TAGS}
+        project.checked((replace(page, objects=old),), tags, lambda *_: None)
+    assert found == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="write_ea9 needs Windows")
+def test_the_script_of_an_old_project_gives_one_short_warning(tmp_path: Path) -> None:
+    names = [f"T{n}" for n in range(6)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with (
+            panel(PANEL_10IN, tags=[Tag(name, T.SIGNED_INT_16) for name in names]) as hmi,
+            screen(1, "Main"),
+        ):
+            for name in names:
+                with row():
+                    numeric_display("D", tag=name, decimals=1)
+                    text("HOT", visible=when(name, ">", 505))
+        write_ea9(tmp_path / "old.eap9", hmi)
+        path = tmp_path / "new.py"
+        write_script(path, read_ea9(tmp_path / "old.eap9"))
+    code = path.read_text(encoding="utf-8")
+    assert code.count('">", 505)') == 6
+
+    with warnings.catch_warnings(record=True) as found:
+        warnings.simplefilter("always")
+        runpy.run_path(str(path))
+    (warning,) = [str(each.message) for each in found if "Please check what" in str(each.message)]
+    assert warning.startswith("6 places") and "and 3 more. index.html" in warning
+    page = (tmp_path / "preview tidy" / "index.html").read_text(encoding="utf-8")
+    assert page.count("505) means 50.5") == 6
+
+
+def test_the_name_of_a_recipe_can_be_an_enum() -> None:
+    class Row(StrEnum):
+        OAT = "Oat"
+
+    def fill() -> None:
+        DISPLAY()
+        rows: Any = {Row.OAT: {"Level": 50}}
+        recipe_table_button("T", sheet="B", recipes=rows)
+
+    assert "'Level': 50 in recipes['Oat'] means 5.0" in "\n".join(listed(fill)[1])
+
+
+@pytest.mark.parametrize("raw", [False, True])
+def test_the_writer_reads_a_tag_as_the_whole_panel(raw: bool) -> None:
+    """Another screen shows the tag with 1 decimal. With *raw*, the first screen shows it without."""
+    tags = {tag.tag_name: tag for tag in TAGS}
+
+    def written(value: Any, known: Any = TAGS) -> list[str]:
+        with warnings.catch_warnings(record=True) as found:
+            warnings.simplefilter("always")
+            with panel(PANEL_10IN, tags=known) as hmi:
+                with screen(1, "One"):
+                    trend(tag="Level", limits=(0, value))
+                    if raw:
+                        numeric_display("Raw", tag="Level")
+                with screen(2, "Two"):
+                    DISPLAY()
+            del found[:]
+            project.checked(hmi.screens[:1], tags, lambda *_: None)
+        return [str(each.message) for each in found]
+
+    assert written(1000) == []
+    # The panel did not know the type of the tag, and the writer does.
+    (warning,) = [each for each in written(1000, None) if "Please check what" in each]
+    ways = "0 to 1000 with 0 decimals or 0.0 to 100.0 with 1 decimal"
+    assert (ways if raw else "means 0.0 to 100.0") in warning
+
+
+# One button copies the number of a tag to another tag, and the operator reads that one
+
+
+def copies(*pairs: tuple[str, str]) -> list[Fill]:
+    """Return a button for each pair, the tag that it reads and the tag that it writes."""
+    return [partial(recipe_button, "Load", values_from={to: source}) for source, to in pairs]
+
+
+@pytest.mark.parametrize(
+    "ways",
+    [
+        copies(("Level", "Speed")),
+        copies(("Level", "High"), ("High", "Speed")),
+        copies(("Level", "High"), ("High", "Speed"), ("Speed", "Level")),
+    ],
+)
+def test_the_list_says_where_the_number_goes(ways: list[Fill]) -> None:
+    def fill() -> None:
+        numeric_display("Far", tag="Speed", decimals=1)
+        recipe_button("Set", values={"Level": 50})
+        for call in ways:
+            call()
+
+    lines = listed(fill)[1]
+    assert "Level (its number goes to 'Speed') shows with 1 decimal:" in lines
+    assert any("50 in values means 5.0" in line for line in lines)
+
+
+def test_a_step_is_added_to_the_number_of_another_tag() -> None:
+    def fill() -> None:
+        numeric_display("Far", tag="Level", decimals=1)
+        up_down("U", tag="Speed", step=5, settings={"read_tag": "Level"})
+
+    lines = listed(fill)[1]
+    assert "Speed (its number comes from 'Level') shows with 1 decimal:" in lines
+    assert any("step=5 means 0.5" in line for line in lines)
 
 
 # Two objects that show one tag
@@ -770,9 +1096,8 @@ def test_every_type_with_a_number_of_digits_says_where_its_point_is() -> None:
 
 def test_every_number_of_a_type_has_a_tag_or_a_reason() -> None:
     reasons = {
-        # A step can be small. The scaled numbers are not those of the tag.
-        *("add_amount", "subtract_amount", "scaling.plc1", "scaling.plc2"),
-        *("scaling.display1", "scaling.display2"),
+        # The scaled numbers are not those of the tag.
+        *("scaling.plc1", "scaling.plc2", "scaling.display1", "scaling.display2"),
         # `_comparisons` of `pycmore.ea9._checks` finds these.
         *("visibility.value", "focus.value"),
         "corner",  # The corner of a rectangle has no tag.

@@ -419,7 +419,7 @@ class Pointed(StyledObject):
         point = getattr(self, "decimal_point_tag", None) if by_tag else None
         yield "tag", point or get_field(self, self.POINT) or 0
 
-    def tag_numbers(self) -> Iterator[tuple[str, tuple[float, ...]]]:
+    def tag_numbers(self) -> Iterator[tuple[str, tuple[str, ...], tuple[float, ...]]]:
         # With scaling, C-more compares the scaled number.
         if not get_field(self, "scaling.enabled"):
             yield from super().tag_numbers()

@@ -301,8 +301,10 @@ class Panel(_blocks.PanelBlock):
         self._more = more
         screens, found, warnings, covered = add_windows(self._context, before, _number)
         tags = self.tags
-        numbers, addresses = [*number_warnings(screens, tags)], [*address_warnings(screens, tags)]
-        warned = (*(about for each in numbers for about in each.about), *addresses)
+        numbers, to_check, shown = number_warnings(screens, tags, file=self._source.file)
+        addresses = [*address_warnings(screens, tags)]
+        told = (*numbers, *([to_check] if to_check else []))
+        warned = (*(about for each in told for about in each.about), *addresses)
         self._screens[:] = [
             replace(
                 screen,
@@ -313,6 +315,7 @@ class Panel(_blocks.PanelBlock):
                     for obj in screen.objects
                 ),
                 warned=warned,
+                shown=shown,
             )
             for screen in screens
         ]
@@ -321,6 +324,11 @@ class Panel(_blocks.PanelBlock):
         for text in (*(each.text for each in numbers), *addresses, *covered):
             self._warn(text)
         self._warnings += press_warnings(screens, self._context)
+        # The numbers can all be right, so they must not count when `pycmore.ea9._script` compares layouts.
+        if to_check and _blocks.gives_advice.get():
+            self._warn(to_check.text)
+            advice = " index.html of save_preview() lists all of them."
+            self._printed[to_check.text] = to_check.short(advice)
 
     def _all_screens(self, caller: str) -> tuple[Screen, ...]:
         """Return the screens for *caller*, or raise `LayoutError` if some of them can be missing."""
@@ -383,12 +391,13 @@ class Panel(_blocks.PanelBlock):
         files = {each.source.file for each in self._warnings} - {_layout.NOWHERE.file}
         items = []
         for source, _, text, has_lines in found:
+            style = ' style="white-space: pre-wrap"' if text in self._printed else ""
             for file in sorted(files, key=len, reverse=True):
                 text = text.replace(file, Path(file).name)
             place = Path(source.file).name
             if not has_lines:
                 place += f":{source.line}"
-            items.append(f"<li>{escape(text)} <small>{escape(place)}</small></li>")
+            items.append(f"<li{style}>{escape(text)} <small>{escape(place)}</small></li>")
         count = "1 warning" if len(items) == 1 else f"{len(items)} warnings"
         return [f"<p>{count}:</p>", "<ul>", *items, "</ul>"]
 
@@ -532,7 +541,8 @@ def panel(
       object has a dashed magenta outline too. Point at the object in a browser to read why. A text that is
       too long for its object has a dashed red outline. A `stack` has a dotted blue outline if the
       picture shows only its last object.
-    - `hmi.warnings` is a tuple with the text of each `LayoutWarning`.
+    - `hmi.warnings` is a tuple with the text of each `LayoutWarning`. For the numbers that you have to check,
+      the text has all of them, and the `LayoutWarning` only the first ones.
     - `hmi.screens`, `hmi.tags` and `hmi.size` are what `write_ea9` and `write_micro` read.
     - `hmi.theme_file` is the path of the file that pycmore read the theme from, or None.
 

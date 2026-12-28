@@ -731,7 +731,7 @@ converting it and the warnings. `problems` then checks the converted object. The
 | `limits` with a `display_tag`, if only one of the two tags holds whole numbers | The simulator compares the number for `tag`, but its keypad shows the limits wrong, such as 1000 or 100..0 for 100.0 | Moves the point for `tag` and warns |
 | `limits` of `numeric_entry` on a C-more Micro | C-more's simulator compares the number in the tag. No one has tested a panel | Moves the point |
 | `limits` of `up_down` and `trend`, the values of a recipe, `when`, `focus.value` | They are numbers in the tag | Leaves them as they are. Warns if another object shows the tag with a point and the numbers look like those of the operator |
-| `step` of `up_down` | It is a number in the tag | Nothing. The docstring says so |
+| `step` of `up_down` | It is a number in the tag | Leaves it as it is. `ToCheck` lists it |
 
 `src/pycmore/ea9/_tag_numbers.py` compares all objects of a panel that use one tag. It warns about these:
 
@@ -756,8 +756,20 @@ The limits are those of each object with a point. If none of them has limits, th
 object that uses the number in the tag, such as a `trend`. A number gets a warning only if it fits none of the
 limits. The number 0 gets none, because it is the same with a point and without.
 
-It says nothing if it cannot tell: about a value of 50 in a recipe for 0.0 to 100.0, about a step, about an
-object with scaling, and about the numbers of a recipe or a comparison if no object of the tag has limits.
+It cannot tell whether other numbers are wrong, such as a value of 50 in a recipe for 0.0 to 100.0, a step, or the
+number of a comparison if no object of the tag has limits. If the operator reads the tag with decimals, `ToCheck` lists
+these numbers. The panel gives one warning for all of them. Python prints the first ones, and `hmi.warnings`
+and `index.html` have the list. 0, the objects and alarms of an old project, and the numbers with a warning of
+their own are not in it. A warning is about one place, so an equal number in another place of the same call is in
+the list. It lacks the numbers of `states=`, and it says nothing about an object with scaling.
+
+`Readings` in `_tag_numbers.py` says how the operator reads the number of a tag. The list and the writers ask it:
+
+- A button can copy the number of a tag to another one, also over several copies. Then the objects of both tags show it.
+  `StyledObject.tag_copies` yields the two tags. An `up_down` with a `read_tag` counts as a copy too.
+- If no object shows the tag or one that gets its number, the tags that its number comes from tell.
+- `Screen.shown` has what `Readings` needs from all screens of the panel. So a writer that gets only some of the screens
+  gives the same answers. With the screens of several panels, it takes the objects of all of them.
 
 One line of code gets one warning, with the number of the screens. If one object has a fault with several tags,
 there is one for each tag. `Screen.warned` has what the panel said. A writer does not repeat it.

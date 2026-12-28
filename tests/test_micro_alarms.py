@@ -139,7 +139,12 @@ def test_a_number_of_a_tag_with_decimals_gets_a_warning(tmp_path: Path) -> None:
     assert warning.startswith("Alarm 'Tank full' uses 90 as a number in the tag 'UNSIGNED_INT_16'.")
     assert "To the operator, that is 9.0" in warning
     assert "If you mean 90.0, pass 900." in warning
-    assert write(900) == []
+    # This one can be right, so the user has to check it.
+    (warning,) = write(900)
+    assert warning.startswith(
+        "1 place uses the number in a tag that the operator reads with decimals."
+    )
+    assert "900) (Alarm 'Tank full') means 90.0." in warning
 
 
 @windows

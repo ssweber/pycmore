@@ -567,7 +567,9 @@ def test_a_scale_with_a_point_does_not_need_the_data_type_of_its_tag(add: Any) -
     # Another argument of the call can have the tag with its type.
     shown_by = when(Tag("Pressure", TagDataType.SIGNED_INT_16), ">", 3)
     numbers, warned = scale_of(add, "Pressure", limits=(0, 10), decimals=1, visible=shown_by)
-    assert (numbers[-1], warned) == ("10.0", ())
+    assert numbers[-1] == "10.0"
+    (warning,) = warned
+    assert "means 0.3" in warning
 
 
 @pytest.mark.parametrize("add", SCALES)

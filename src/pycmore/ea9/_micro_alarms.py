@@ -15,7 +15,7 @@ from typing import Any, Literal, NamedTuple, get_args
 
 from ..tags import Tag, TagDataType
 from ._calls import COMPARISONS, When, tag_name
-from ._checks import _bit_value, _similar, better, range_problem, two_tags
+from ._checks import _bit_value, _similar, better, is_old, range_problem, two_tags
 from ._object import Visibility
 from ._panels import PanelSize
 from ._schema import NUMBER, Condition
@@ -161,6 +161,8 @@ class _Compared(NamedTuple):
     tag: str
     condition: Condition
     value: int
+    old: bool = False
+    """Whether `read_micro` returned the alarm."""
 
 
 def comparisons(
@@ -169,7 +171,10 @@ def comparisons(
     """Yield the words for each of *alarms* that has no problem in its condition, and the comparison."""
     for number, alarm in enumerate(alarms, 1):
         if not isinstance(found := _compared(alarm.condition, tags), str):
-            yield f"Alarm {shown(alarm.text) if alarm.text else number}", found
+            yield (
+                f"Alarm {shown(alarm.text) if alarm.text else number}",
+                found._replace(old=is_old(alarm)),
+            )
 
 
 def _compared(condition: object, tags: Mapping[str, Tag]) -> _Compared | str:
@@ -282,7 +287,7 @@ def with_alarms(
 def _record(alarm: MicroAlarm, tags: Mapping[str, Tag], numbers: Mapping[str, int]) -> bytes:
     compared = _compared(alarm.condition, tags)
     assert not isinstance(compared, str)  # `alarm_problems` checked it.
-    name, condition, value = compared
+    name, condition, value, _ = compared
     if tags[name].data_type == TagDataType.DISCRETE:
         event = (0, _ON * value, 0)
         value = 0

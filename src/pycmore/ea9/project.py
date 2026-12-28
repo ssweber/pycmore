@@ -388,7 +388,7 @@ def checked(
     notes: Iterable[str] = (),
     *,
     micro: bool = False,
-    alarms: Iterable[tuple[str, str, Condition, float]] = (),
+    alarms: Iterable[tuple[str, str, Condition, float, bool]] = (),
     more: Iterable[str] = (),
 ) -> tuple[Screen, ...]:
     """Check *screens*, give the warnings about them, and return them as the file needs them.
@@ -400,7 +400,11 @@ def checked(
     """
     check(screens, False)
     given = {each for screen in screens for each in screen.warned}
-    numbers = [each.text for each in number_warnings(screens, tags, given, alarms)]
+    found, to_check, _ = number_warnings(screens, tags, given, alarms)
+    numbers = [each.text for each in found]
+    if to_check:
+        advice = " If you pass the tags to panel() too, index.html of save_preview() lists all numbers of the screens."
+        numbers.append(to_check.short(advice))
     addresses = [text for text in address_warnings(screens, tags) if text not in given]
     for text in (*notes, *numbers, *addresses, *more):
         warnings.warn(text, LayoutWarning, stacklevel=3)

@@ -176,7 +176,8 @@ You write screens as Python code. {python} This example runs in this folder on W
 
 `save_preview` saves one SVG file for each screen in the folder `preview`, and one page with all of them. Open
 `preview/index.html` in a browser and look at it. A red dashed outline marks a text that does not fit. Python
-also prints a `LayoutWarning` for it, which says what helps. Correct each one, then show the user the picture.
+also prints a `LayoutWarning` for it, which says what helps. Correct each one, then show the user the picture. One
+warning only asks you to check numbers such as 505 for 50.5. If the PLC program does not show what is right, ask the user.
 
 """
 
@@ -316,7 +317,9 @@ the tags or messages of the project that they have open, run `pycmore pull plant
    writes `<old name> tidy.eap9` or `<old name> tidy.mgp`. Both are next to the script. The old project stays
    as it is.
 3. Open the previews in a browser and look at them. A red dashed outline marks a text that does not fit.
-   Python also prints a `LayoutWarning` for it, which says what helps.
+   Python also prints a `LayoutWarning` for it, which says what helps. One warning asks you to check numbers
+   such as 505 for 50.5. They are those of the old project, so change one only if you change the decimals or
+   if the user asks for it. The warning stays.
 4. Search the script for `Missing:`, `Different in the old project:`, `The old file has no`, `In the old project,` and
    `does not know a setting of`. These comments say what pycmore could not write, and what differs.
 5. If the old project had pictures, `write-script` saved them beside the script, with names such as

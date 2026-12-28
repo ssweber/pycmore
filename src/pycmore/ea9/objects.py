@@ -104,6 +104,9 @@ class Screen:
     the `address_warnings`, and the `NumberWarning.about` of the `number_warnings`. A writer does not give them
     again.
 
+    `shown` has the objects of all screens of the panel that show the number of a tag or copy it. A writer can get only
+    some of the screens, and `pycmore.ea9._tag_numbers.Readings` still knows how the operator reads the tag.
+
     `project` is the old project that a reader took the screen from, or None. `StyledObject.project` is the same for
     an object, which can get to another screen.
     """
@@ -117,6 +120,7 @@ class Screen:
     note: str = ""
     panel: PanelSize | None = field(default=None, compare=False)
     warned: tuple[object, ...] = field(default=(), compare=False, repr=False)
+    shown: tuple[Any, ...] = field(default=(), compare=False, repr=False)
     project: Any = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:

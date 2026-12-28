@@ -265,8 +265,9 @@ class IncDecValue(StyledObject):
         | {prop.path for prop in RANGE}
     )
 
-    # A step is a distance, and a small one can be right.
-    IN_TAG: ClassVar[Mapping[str, str]] = dict.fromkeys(LIMITS_IN_TAG, "write_tag")
+    IN_TAG: ClassVar[Mapping[str, str]] = dict.fromkeys(
+        (*LIMITS_IN_TAG, "add_amount", "subtract_amount"), "write_tag"
+    )
 
     _: KW_ONLY
     read_tag: str | None = None
@@ -287,6 +288,11 @@ class IncDecValue(StyledObject):
             "frame": theme.frame,
             **colored("content", theme.colors(role), theme.button_font),
         }
+
+    def tag_copies(self) -> Iterator[tuple[str, str]]:
+        # The tag gets the other number with a step added, so the point is at the same place.
+        if self.read_tag and self.write_tag and self.read_tag != self.write_tag:
+            yield self.read_tag, self.write_tag
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         tag = self.known_tag(project, "write_tag")

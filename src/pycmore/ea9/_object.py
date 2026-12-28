@@ -348,8 +348,7 @@ class StyledObject:
     """The paths of the numbers that C-more compares with a tag or writes to it, each with the path of the tag.
 
     A number that the operator reads as 50.5 is 505 there, if the tag holds whole numbers. `tag_numbers` uses
-    this. Leave out a step, because no check can tell a wrong one. The value of a comparison, such as
-    `visibility.value`, needs no entry.
+    this. The value of a comparison, such as `visibility.value`, needs no entry.
     """
     COUNTS_FRAME: ClassVar[bool] = False
     """True if `standard_width` and `standard_height` have room for a frame of any thickness."""
@@ -626,7 +625,10 @@ class StyledObject:
         return None
 
     def tag_copies(self) -> Iterator[tuple[str, str]]:
-        """Yield two tags for each value that a press copies: the one that it reads and the one that it writes."""
+        """Yield two tags for each value that a press copies: the one that it reads and the one that it writes.
+
+        The operator reads the numbers of both in the same way, also if the press adds a step to the number.
+        """
         yield from ()
 
     def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
@@ -741,21 +743,25 @@ class StyledObject:
         """
         yield from ()
 
-    def tag_numbers(self) -> Iterator[tuple[str, tuple[float, ...]]]:
-        """Yield the name of each tag of `IN_TAG`, with one number, or with the two numbers of a range."""
+    def tag_numbers(self) -> Iterator[tuple[str, tuple[str, ...], tuple[float, ...]]]:
+        """Yield the name of each tag of `IN_TAG`, the path of its number, and the number.
+
+        For a range, yield both paths and both numbers.
+        """
         names: dict[str, list[str]] = {}
         for path, name, _ in self.used_tags():
             names.setdefault(path.partition("[")[0], []).append(name)
-        ranges: dict[tuple[str, str], list[float]] = {}
+        ranges: dict[tuple[str, str], dict[str, float]] = {}
         for path, tag in self.IN_TAG.items():
             value = get_field(self, path)
             if isinstance(value, tuple):  # A number for each tag.
                 pairs = zip(names.get(tag, ()), value, strict=False)
-                yield from ((name, (each,)) for name, each in pairs if each is not None)
+                yield from ((name, (path,), (each,)) for name, each in pairs if each is not None)
             elif value is not None:
-                ranges.setdefault((tag, path.rpartition(".")[0]), []).append(value)
-        for (tag, _), numbers in ranges.items():
-            yield from ((name, tuple(numbers)) for name in names.get(tag, ()))
+                group = path.rpartition(".")[0] or path
+                ranges.setdefault((tag, group), {})[path] = value
+        for (tag, _), found in ranges.items():
+            yield from ((name, tuple(found), tuple(found.values())) for name in names.get(tag, ()))
 
     def is_on(self, path: str) -> bool:
         """Return True if the setting at *path* is on, so that the object needs the tag for it.
