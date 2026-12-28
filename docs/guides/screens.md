@@ -979,7 +979,7 @@ In the upper row, each button finds its own size. In the lower row, the buttons 
 - An `alarm_list` keeps its font, because larger letters leave room for fewer alarms. A `switch` with the usual round knob keeps it too, because larger texts could cover the knob. With another `look=`, its texts grow.
 - A `screen_list` with the names of screens keeps its font, and so does a `text_display` or a `text_entry` if pycmore does not know its tag. pycmore cannot tell which texts these show.
 - An object that would get a warning at the size of the others finds its own size, and does not hold them back. For example, larger digits in a `brightness` leave less room to press its arrows.
-- pycmore does not know which words your PLC writes into a text tag. So each line of a `text_display` or a `text_entry` keeps room for the longest text of the tag, or for a word of 16 letters if the text can be longer. If your texts are always shorter, pass `longest_text=`. They can then be larger.
+- pycmore does not know which words your PLC writes into a text tag. So each line of a `text_display` or a `text_entry` keeps room for the longest text of the tag, or for a word of 16 letters if the text can be longer. A word with several wide letters, such as WARMUP, can need more room than that. If your texts are always shorter, pass `longest_text=`. They can then be larger.
 
 A `Font` works on these blocks too. `row(font=Font("Arial", 32))` is the font for every object in the row that has none of its own.
 

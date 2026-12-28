@@ -753,7 +753,8 @@ class StyledObject:
     def longest_word(self, project: ProjectContents) -> int:
         """Return the length of the longest word that a line has room for, if the texts come from a tag, or 0.
 
-        ``font="grow"`` never makes it smaller. It counts only as far as a word in the tag can go.
+        ``font="grow"`` never makes it smaller. A type returns at most the length of the longest word that its tag can
+        have.
         """
         return 0
 
