@@ -8,15 +8,17 @@ so it does not rest on the IDs of `SETTINGS`. The table has no labels for a
 
 from __future__ import annotations
 
+import math
 import struct
 from dataclasses import fields, replace
+from itertools import combinations
 from typing import Any
 
 import pytest
 
 from pycmore.ea9._convert import screen_fonts, screen_to_record
 from pycmore.ea9._fonts import Font, add_fonts
-from pycmore.ea9._palette import PALETTE, contrast
+from pycmore.ea9._palette import PALETTE, contrast, hue
 from pycmore.ea9._records import (
     ObjectRecord,
     Property,
@@ -56,6 +58,7 @@ from pycmore.ea9.themes import (
     PLANT_DARK,
     PLANT_LIGHT,
     PLANT_LIGHT_PLAIN_BUTTONS,
+    STATES,
     Colors,
     Theme,
 )
@@ -430,12 +433,12 @@ def test_a_style_sets_only_colors_fonts_and_the_frame(cls: type, role: str) -> N
 @pytest.mark.parametrize(
     ("cls", "role", "roles"),
     [
-        (PushButton, "fault", "neutral, start, stop, reset, run"),
-        (IndicatorLight, "start", "run, warning, fault, reading"),
-        (NumericEntry, "run", "setpoint, reading"),
+        (PushButton, "current", "secondary .*, primary .*, start .*, stop .*, success .*, light"),
+        (IndicatorLight, "start", "success .*, info .*, warning .*, danger .*, light .*, reading"),
+        (NumericEntry, "success", "setpoint, reading"),
         (NumericDisplay, "setpoint", "reading"),
-        (ChangeScreen, "start", "neutral, current"),
-        (StaticText, "neutral", "label, title, page"),
+        (ChangeScreen, "start", "secondary .*, primary .*, current"),
+        (StaticText, "secondary", "label, title, page"),
     ],
 )
 def test_a_role_that_does_not_fit_lists_the_roles_that_do(cls: type, role: str, roles: str) -> None:
@@ -446,7 +449,7 @@ def test_a_role_that_does_not_fit_lists_the_roles_that_do(cls: type, role: str, 
 def test_a_raw_object_has_no_role() -> None:
     record = ObjectRecord("Line", (0, 0, 9, 9), ())
     with pytest.raises(TypeError, match="RawObject"):
-        PLANT_LIGHT.style(RawObject(record), "run")  # ty: ignore
+        PLANT_LIGHT.style(RawObject(record), "success")  # ty: ignore
 
 
 def test_a_button_has_the_colors_of_its_role_in_both_states() -> None:
@@ -464,7 +467,7 @@ def test_the_button_of_the_open_screen_has_the_colors_of_its_theme(theme: Theme)
     current = theme.current if theme is PLANT_DARK else theme.title
     assert (theme.current is None) == (theme is not PLANT_DARK)
     assert current is not None
-    for role, colors in (("neutral", theme.neutral), ("current", current)):
+    for role, colors in (("secondary", theme.secondary), ("current", current)):
         content = theme.style(ChangeScreen("SB", RECT), role).content
         assert (content.text_color, content.back_color) == (colors.text, colors.back)
 
@@ -485,8 +488,8 @@ def test_the_on_state_of_a_button_has_the_pressed_color_of_the_theme() -> None:
     button = theme.style(PushButton("PB", RECT), "start")
     assert (button.on.text_color, button.on.back_color) == (15, 4)
     assert button.off.back_color == theme.start.back
-    lamp = theme.style(IndicatorLight("L", RECT), "run")
-    assert lamp.on.back_color == theme.run.back
+    lamp = theme.style(IndicatorLight("L", RECT), "success")
+    assert lamp.on.back_color == theme.success.back
 
 
 def test_a_property_without_a_field_stays_in_extra() -> None:
@@ -533,7 +536,7 @@ def test_a_flag_that_is_false_in_the_file_stays_false() -> None:
 
 def test_a_style_leaves_a_value_of_extra_alone() -> None:
     lamp = IndicatorLight("Lamp", RECT, extra=(Property(0x30DC, 999),))
-    styled = PLANT_LIGHT.style(lamp, "run")
+    styled = PLANT_LIGHT.style(lamp, "success")
     assert styled.on.back_color is None
     assert properties(styled)[0x30DC] == 999
 
@@ -634,7 +637,7 @@ def test_the_classic_start_button_writes_the_values_that_c_more_converted() -> N
 
 
 def test_a_lamp_that_is_off_is_gray_and_on_has_the_role() -> None:
-    written = properties(PLANT_LIGHT.style(IndicatorLight("Lamp", RECT), "fault"))
+    written = properties(PLANT_LIGHT.style(IndicatorLight("Lamp", RECT), "danger"))
     assert (written[0x30DB], written[0x30DC]) == (15, 17)
     assert (written[0x30DD], written[0x30DE]) == (4, 12)
 
@@ -737,9 +740,9 @@ def test_the_screen_fonts_are_the_ones_that_the_writer_needs() -> None:
 
 
 def test_the_label_is_styled_only_while_it_is_shown() -> None:
-    hidden = properties(PLANT_LIGHT.style(IndicatorLight("L", RECT), "run"))
+    hidden = properties(PLANT_LIGHT.style(IndicatorLight("L", RECT), "success"))
     lamp = IndicatorLight("L", RECT, label=Label(shown=True))
-    shown = properties(PLANT_LIGHT.style(lamp, "run"))
+    shown = properties(PLANT_LIGHT.style(lamp, "success"))
     assert 0x30EE not in hidden and 0x3132 not in hidden
     assert (shown[0x30EE], shown[0x30EF]) == (2, 13)
 
@@ -792,7 +795,7 @@ def test_each_pair_of_a_theme_has_contrast_to_read(theme: Theme) -> None:
         if isinstance(getattr(theme, item.name), Colors)
     }
     # No theme has a pressed color. PLANT_DARK has a color for the current screen.
-    assert len(pairs) == (15 if theme is PLANT_DARK else 14)
+    assert len(pairs) == (17 if theme is PLANT_DARK else 16)
     low = {name: contrast(p.text, p.back) for name, p in pairs.items()}
     assert {name: value for name, value in low.items() if value < 4.5} == {}
 
@@ -806,7 +809,7 @@ def test_the_current_button_of_the_dark_theme_stands_out() -> None:
     assert PLANT_DARK.current is not None
     back = PLANT_DARK.current.back
     assert contrast(back, PLANT_DARK.page.back) >= 3
-    assert contrast(back, PLANT_DARK.neutral.back) >= 3
+    assert contrast(back, PLANT_DARK.secondary.back) >= 3
 
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC])
@@ -825,8 +828,33 @@ def test_start_and_stop_stand_out_on_the_dark_page() -> None:
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK])
 def test_a_running_lamp_of_a_plant_theme_is_a_soft_green(theme: Theme) -> None:
-    red, green, blue = _rgb(theme.run.back)
+    red, green, blue = _rgb(theme.success.back)
     assert green > red and green > blue and red > 100 and blue > 100
+
+
+def _distance(first: Colors, second: Colors) -> float:
+    return math.dist(_rgb(first.back), _rgb(second.back))
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_each_state_looks_different_from_the_others_and_from_a_lamp_that_is_off(
+    theme: Theme,
+) -> None:
+    # The soft green and the gray of PLANT_LIGHT are the two closest colors of a lamp.
+    least = _distance(PLANT_LIGHT.success, PLANT_LIGHT.idle)
+    colors = {role: theme.colors(role) for role in (*STATES, "idle", "page")}
+    pairs = [pair for pair in combinations(colors, 2) if set(pair) != {"idle", "page"}]
+    close = [pair for pair in pairs if _distance(*(colors[role] for role in pair)) < least]
+    assert close == []
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_light_is_white_and_info_is_another_blue_than_primary(theme: Theme) -> None:
+    assert _rgb(theme.light.back) == (255, 255, 255)
+    # A `light` in a `text_display` is lighter than a state without a role.
+    assert contrast(theme.light.back, theme.reading.back) >= 1.25
+    assert hue(theme.info.back) == hue(theme.primary.back) == "blue"
+    assert contrast(theme.info.back, theme.primary.back) >= 3
 
 
 def test_the_palette_has_128_colors() -> None:

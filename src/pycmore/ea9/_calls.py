@@ -68,7 +68,7 @@ from ._sizes import (
 )
 from ._theme_file import ThemeFile
 from ._values import cut, is_whole, plain, shown, word_list
-from .themes import LIMITS, PLANT_LIGHT, Style, Theme, least_size
+from .themes import LIMITS, PLANT_LIGHT, Style, Theme, least_size, role_advice
 
 NO_RECT = Rect(0, 0, 1, 1)
 """The rectangle of an object that waits for its place."""
@@ -849,7 +849,7 @@ class Call:
         if visible is not None:
             self._visible(visible)
         if role not in self.cls.ROLES:
-            self.wrong("role", role, f"Pass one of {', '.join(self.cls.ROLES)}.")
+            self.wrong("role", role, role_advice(role, self.cls.ROLES))
         obj = with_fields(self.cls("?", NO_RECT, given=self.given), self._defaults)
         rules = {prop.path: prop.rule for prop in self.cls.SETTINGS}
         for argument, value, fields in self._arguments:

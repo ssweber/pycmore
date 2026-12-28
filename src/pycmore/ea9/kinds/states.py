@@ -36,6 +36,7 @@ from .._schema import (
     rows,
     tag_row,
 )
+from ..themes import STATES
 
 if TYPE_CHECKING:
     from ..themes import Theme
@@ -139,7 +140,7 @@ class MultiStateIndicator(StyledObject):
         *VISIBILITY,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("reading", "run", "warning", "fault")
+    ROLES: ClassVar[tuple[str, ...]] = ("reading", *STATES)
     MICRO_ADVICE: ClassVar[str] = (
         "In a stack, add a text for each number instead, such as "
         'text("Filling", visible=when("Step", "==", 1)).'

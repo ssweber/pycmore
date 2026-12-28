@@ -121,7 +121,7 @@ def test_every_argument_of_a_number_goes_into_its_own_field() -> None:
     obj = added(
         theme=CLASSIC,
         states={7: "Seven", -1: "Minus", 300: "Many"},
-        roles={-1: "warning", 300: "fault"},
+        roles={-1: "warning", 300: "danger"},
         name="Steps",
         at=(10, 20, 300, 100),
         visible=when("Step", ">", 2),
@@ -140,8 +140,8 @@ def test_every_argument_of_a_number_goes_into_its_own_field() -> None:
         used=(True, True, True),
         numbers=(7, -1, 300),
         texts=("Seven", "Minus", "Many"),
-        text_colors=(CLASSIC.reading.text, CLASSIC.warning.text, CLASSIC.fault.text),
-        back_colors=(CLASSIC.reading.back, CLASSIC.warning.back, CLASSIC.fault.back),
+        text_colors=(CLASSIC.reading.text, CLASSIC.warning.text, CLASSIC.danger.text),
+        back_colors=(CLASSIC.reading.back, CLASSIC.warning.back, CLASSIC.danger.back),
         fonts=(font, font, font),
         text_blinks=(False, False, True),
         label=Label(True, "Step", 0, 12, font=small, position=LabelPosition.TOP),
@@ -163,19 +163,19 @@ def test_a_bit_has_two_texts_with_the_look_of_a_text() -> None:
 
 
 def test_a_number_without_a_role_has_the_same_look_as_the_others() -> None:
-    obj = added(roles={2: "fault"})
+    obj = added(roles={2: "danger"})
 
-    reading, fault = PLANT_LIGHT.reading, PLANT_LIGHT.fault
-    assert obj.back_colors == (reading.back, fault.back, reading.back)
-    assert obj.text_colors == (reading.text, fault.text, reading.text)
+    reading, danger = PLANT_LIGHT.reading, PLANT_LIGHT.danger
+    assert obj.back_colors == (reading.back, danger.back, reading.back)
+    assert obj.text_colors == (reading.text, danger.text, reading.text)
     assert added().back_colors == added(roles={}).back_colors == (reading.back,) * 3
 
 
 def test_settings_replace_the_colors_of_a_role() -> None:
-    obj = added(roles={2: "fault"}, settings={"back_colors": (1, 2, 3)})
+    obj = added(roles={2: "danger"}, settings={"back_colors": (1, 2, 3)})
 
     assert obj.back_colors == (1, 2, 3)
-    assert obj.text_colors[1] == PLANT_LIGHT.fault.text
+    assert obj.text_colors[1] == PLANT_LIGHT.danger.text
 
 
 @pytest.mark.parametrize(
@@ -213,8 +213,8 @@ def test_the_preview_shows_each_text_and_names_the_numbers() -> None:
         ({"tag": "Step", "on": "A", "off": "B"}, "Pass a Discrete tag."),
         ({"tag": "Bit", "states": STEPS}, "For a bit, pass on= and off= in place of states=."),
         ({"tag": "Level", "states": STEPS}, "Pass a tag that holds a whole number."),
-        ({"tag": "Name", "roles": {1: "run"}}, "It is only for states=. Leave it out."),
-        ({**BIT, "roles": {1: "run"}}, "It is only for states=. Leave it out."),
+        ({"tag": "Name", "roles": {1: "success"}}, "It is only for states=. Leave it out."),
+        ({**BIT, "roles": {1: "success"}}, "It is only for states=. Leave it out."),
         ({**BIT, "longest_text": 5}, "It is only for a tag that holds the text. Leave it out."),
         ({**BIT, "on": "A" * 501}, "It has 501 characters. The most is 500."),
         ({**BIT, "settings": {"object_style": "round"}}, "A text_display is always a rectangle."),
@@ -251,10 +251,10 @@ def test_the_forms_do_not_mix(arguments: dict[str, Any], expected: str) -> None:
         ({"states": {7: "\n" * 251}}, "The most is 500. A line break counts as two characters."),
         ({"states": {1: "A", 40000: "B"}}, "There is a text for 40000. The tag 'Step' is of the"),
         ({"tag": "Wide", "states": {-1: "A"}}, "There is a text for -1. The tag 'Wide' is of the"),
-        ({"roles": "fault"}, "Pass a mapping from a number of states to a role"),
-        ({"roles": {4: "fault"}}, "It has 4, which is not a number of states."),
-        ({"roles": {True: "fault"}}, "It has True, which is not a number of states."),
-        ({"roles": {1: "stop"}}, "It has the role 'stop'. Pass one of run, warning, fault."),
+        ({"roles": "danger"}, "Pass a mapping from a number of states to a role"),
+        ({"roles": {4: "danger"}}, "It has 4, which is not a number of states."),
+        ({"roles": {True: "danger"}}, "It has True, which is not a number of states."),
+        ({"roles": {1: "stop"}}, "It has the role 'stop'. Pass one of success (running"),
         ({"longest_text": 5}, "It is only for a tag that holds the text. Leave it out."),
         (
             {"settings": {"fonts": (Font("Arial", 20),)}},

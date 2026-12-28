@@ -252,7 +252,7 @@ def test_a_bar_is_as_long_as_its_number(
 
 def test_the_digits_of_a_gauge_have_the_color_of_the_zone_of_the_number(tmp_path: Path) -> None:
     hmi = made(
-        lambda: gauge("", tag="N", limits=(0, 100), zones={"fault": (80, 100)}), Tag("N", S16)
+        lambda: gauge("", tag="N", limits=(0, 100), zones={"danger": (80, 100)}), Tag("N", S16)
     )
     pictures = [seen(hmi, tmp_path, {"N": value}) for value in (40, 90)]
     # The box of the digits is the last area that the gauge fills.

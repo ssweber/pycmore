@@ -207,7 +207,7 @@ class CallRecipe(StyledObject):
         *PASSWORD,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
+    ROLES: ClassVar[tuple[str, ...]] = ("secondary",)
     PRESSABLE: ClassVar[bool] = True
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
     ARGUMENTS: ClassVar[Mapping[str, str]] = {"recipes": "recipes"}
@@ -411,4 +411,4 @@ def recipe_table_button(
     elif call.setting("access") == RecipeAccess.EDIT:
         call.refuse("access", "edit= is False. Pass edit=True instead.")
     call.default("access", RecipeAccess.LOAD)
-    call.place("neutral")
+    call.place("secondary")

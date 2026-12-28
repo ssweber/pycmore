@@ -120,7 +120,7 @@ def every_type(folder: Path) -> tuple[tuple[Screen, ...], dict[str, Tag]]:
     with panel(PANEL_4IN, tags=[Tag("Other", TagDataType.DISCRETE)]) as more:
         with screen(990, "Other types", title_bar=False), grid(3):
             clock("Time", settings={"seconds": False})
-            circle(tag="Other", role="fault")
+            circle(tag="Other", role="danger")
             line()
             picture(pictures["on"])
             picture(pictures["off"], visible="Other")

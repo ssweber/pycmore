@@ -669,12 +669,12 @@ def test_the_advice_about_a_copy_works_for_a_scale_without_digits(
 
 def test_the_advice_about_a_scale_names_its_other_numbers() -> None:
     level = partial(gauge, "G", tag="Level")
-    raw = partial(level, limits=(0, 1000), zones={"fault": (800, 1000)})
+    raw = partial(level, limits=(0, 1000), zones={"danger": (800, 1000)})
     (warning,) = said(DISPLAY, raw, size=PANEL_EA3_4IN)
     assert warning.endswith("limits= and the numbers of its zones as the operator reads them.")
     (warning,) = said(DISPLAY, partial(raw, settings=NO_TICKS), size=PANEL_EA3_4IN)
     assert "for that range, and change the numbers of its zones in the same way. If you" in warning
-    right = partial(level, limits=(0, 100), zones={"fault": (80, 100)}, decimals=1)
+    right = partial(level, limits=(0, 100), zones={"danger": (80, 100)}, decimals=1)
     assert said(DISPLAY, partial(right, settings=NO_TICKS), size=PANEL_EA3_4IN) == ()
     # Without zones, there is nothing else to change.
     (warning,) = said(
@@ -790,7 +790,7 @@ def test_every_number_of_a_type_has_a_tag_or_a_reason() -> None:
 TANK = [
     ENTRY,
     partial(
-        gauge, "Level, %", tag="Level", limits=(0, 100), decimals=1, zones={"fault": (90, 100)}
+        gauge, "Level, %", tag="Level", limits=(0, 100), decimals=1, zones={"danger": (90, 100)}
     ),
     partial(up_down, "Level", tag="Level", step=10, limits=(0, 1000)),
     partial(text, "TOO HIGH", visible=when("Level", ">", 900)),

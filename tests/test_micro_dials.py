@@ -208,7 +208,7 @@ def test_the_error_for_a_reversed_arc_lists_the_reversed_arcs() -> None:
 def test_the_band_of_a_gauge_from_a_tag_is_refused() -> None:
     settings = {"high.enabled": True, "high.source": "tag", "high.value": 80.0}
     assert "A band starts at a fixed number there." in _problem(gauge, settings=settings)
-    obj = _add(gauge, zones={"warning": (50, 80), "fault": (80, 100)})
+    obj = _add(gauge, zones={"warning": (50, 80), "danger": (80, 100)})
     assert [band.value for band in obj.bands().values()] == [50, 80]
 
 
@@ -321,7 +321,7 @@ def test_a_target_line_can_follow_a_tag(tmp_path: Path) -> None:
 
 def test_one_setting_turns_on_a_target_line_that_a_reader_can_see() -> None:
     target = _add(bar, settings={"target.value": 60}).target
-    assert (target.enabled, target.value, target.color) == (True, 60, PLANT_LIGHT.fault.back)
+    assert (target.enabled, target.value, target.color) == (True, 60, PLANT_LIGHT.danger.back)
     assert target.bar_color is None
     target = _add(bar, settings={"target.value": 60, "target.colors_above": True}).target
     assert (target.bar_color, target.track_color) == (
@@ -468,7 +468,7 @@ def test_each_setting_that_a_bar_does_not_use_is_a_note(tmp_path: Path) -> None:
 
 @windows
 def test_the_tag_of_a_band_is_a_note(tmp_path: Path) -> None:
-    obj = _add(gauge, zones={"fault": (80, 100)})
+    obj = _add(gauge, zones={"danger": (80, 100)})
     tag, source = (0x3079, 1), (0x2328, 1)
     found = _changed(tmp_path, obj, tag, source)
     notes = [(loss.setting, loss.value) for loss in found.losses if loss.note]

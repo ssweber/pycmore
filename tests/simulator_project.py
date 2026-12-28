@@ -404,7 +404,7 @@ def valves() -> None:
 
 SMALL: dict[str, Any] = {"width": 60, "height": 60}
 # What the author of a screen writes for a tag that holds tenths, and for a decimal number.
-ZONES = {"run": (20, 50), "warning": (50, 80), "fault": (80, 100)}
+ZONES = {"success": (20, 50), "warning": (50, 80), "danger": (80, 100)}
 GAUGE_NUMBERS = (-5, 0, 19.9, 20.1, 50, 79.9, 80, 105)
 BAR_NUMBERS = (-60, -50, -25, 0, 50, 60)
 COMPARISONS = ("==", "!=", "<", ">", "<=", ">=")
@@ -546,7 +546,7 @@ def add_presses() -> None:
                 tag="Command",
                 lamp="Set_Bit",
                 on="MMM",
-                role="fault",
+                role="danger",
                 name="Command",
                 **size,
             )
@@ -557,7 +557,7 @@ def add_presses() -> None:
             selector("Select", tags=names, width=140, height=94, vertical="top")
             with column():
                 button("I", tag="Set_Bit", on="MMM", action="toggle", name="Button", **size)
-                lamp("Lamp", tag="Set_Bit", role="fault", on="MMM", off="I", name="Lamp", width=76)
+                lamp("Lamp", tag="Set_Bit", role="danger", on="MMM", off="I", name="Lamp", width=76)
         names = {"Slow_A": "A", "Slow_B": "B"}
         selector("Slow select", tags=names, press_delay=2, at=(4, 186, 160, 82))
 

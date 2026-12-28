@@ -60,13 +60,13 @@ SIGNS = ("==", "!=", "<", ">", "<=", ">=")
 
 
 def three() -> None:
-    lamp("Pump 1", tag="Fault", role="fault", on="FAULT", visible="Fault")
+    lamp("Pump 1", tag="Fault", role="danger", on="FAULT", visible="Fault")
     lamp("Pump 1", tag="Manual", role="warning", on="MANUAL", visible="Manual")
     lamp("Pump 1", tag="Run", on="RUN", off="STOP")
 
 
 def two() -> None:
-    lamp("Pump 1", tag="Fault", role="fault", visible="Fault")
+    lamp("Pump 1", tag="Fault", role="danger", visible="Fault")
     lamp("Pump 1", tag="Run")
 
 
@@ -504,7 +504,7 @@ def test_a_wrong_condition_is_reported_one_time() -> None:
 def test_a_text_does_not_get_the_color_of_a_box_that_never_shows_with_it() -> None:
     def fill() -> None:
         text("Ready", visible="Run")
-        box(role="fault", width=160, height=80, visible=when("Run", "==", 0))
+        box(role="danger", width=160, height=80, visible=when("Run", "==", 0))
 
     def alone() -> None:
         text("Ready", visible="Run")

@@ -41,7 +41,7 @@ frame = "raised"
 smallest_label = 10
 smallest_text = 14
 button_font = { name = "Verdana", size = 15, bold = true }
-run = { text = 0, back = 91 }
+success = { text = 0, back = 91 }
 
 [panel_4in]
 smallest_text = 11
@@ -94,7 +94,7 @@ def test_the_file_sets_the_theme_of_the_panel(folder: Path) -> None:
             smallest_label=10,
             smallest_text=14,
             button_font=Font("Verdana", 15, bold=True),
-            run=Colors(0, 91),
+            success=Colors(0, 91),
         ).with_fonts()
     )
     assert hmi.theme_file == folder / "pycmore.toml"
@@ -110,7 +110,7 @@ def test_a_4_inch_panel_gets_its_own_table_after_the_other_keys(folder: Path) ->
         Font("Verdana", 15, bold=True),
         Font("Verdana", 11),
     )
-    assert small.frame is large.frame and small.run == large.run
+    assert small.frame is large.frame and small.success == large.success
 
 
 @pytest.mark.parametrize("name", [item.name for item in fields(Theme)])
@@ -129,15 +129,15 @@ def test_each_field_of_a_theme_is_a_key(name: str, folder: Path) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "run = { text = 5, back = 6 }",
-        "[run]\ntext = 5\nback = 6",
-        "run.text = 5\nrun.back = 6",
-        '"run" = { text = 5, back = 6 }',
+        "success = { text = 5, back = 6 }",
+        "[success]\ntext = 5\nback = 6",
+        "success.text = 5\nsuccess.back = 6",
+        '"success" = { text = 5, back = 6 }',
     ],
 )
 def test_the_file_can_use_all_of_toml(text: str, folder: Path) -> None:
     (folder / "pycmore.toml").write_text(text, encoding="utf-8")
-    assert theme_of(run(folder / "hmi.py")).run == Colors(5, 6)
+    assert theme_of(run(folder / "hmi.py")).success == Colors(5, 6)
 
 
 @pytest.mark.parametrize("ends", ["\n", "\r\n"])
@@ -259,7 +259,7 @@ def test_all_mistakes_of_the_file_come_at_once(folder: Path) -> None:
 theme = "dark"
 frame = "rised"
 smalest_text = 6
-run = { text = 0, back = 200 }
+success = { text = 0, back = 200 }
 border = 8
 
 [panel_4in]
@@ -271,7 +271,7 @@ theme = "classic"
         "'classic'.",
         "2: frame is not valid. The frame of a theme is 'rised'. Did you mean 'raised'?",
         "3: 'smalest_text' is not a key of this file. Did you mean smallest_text?",
-        "4: run is not valid. A color number is 200. It must be 0 to 127.",
+        "4: success is not valid. A color number is 200. It must be 0 to 127.",
         "8: smallest_text is not valid. The smallest_text of a theme is '11'. Use a whole number of 1 "
         "to 500, or 0 for no warning.",
         "9: theme is for every panel. Write it above [panel_4in].",
@@ -286,16 +286,16 @@ FONT = '{ name = "Verdana", size = 16, bold = true }'
     [
         ("frame = ['raised']", "Pass one of 'none', 'simple', 'raised', "),
         ("frame = '3d1'", "C-more's 3D1 is 'raised' here."),
-        ("run = 90", "run is not valid. Write it as { text = 0, back = 90 }."),
-        ("run = { text = 0 }", "run is not valid. Write it as { text = 0, back = 90 }."),
-        ("run = { text = 0, back = 9.5 }", "A color number is 9.5. It must be 0 to 127."),
+        ("success = 90", "success is not valid. Write it as { text = 0, back = 90 }."),
+        ("success = { text = 0 }", "success is not valid. Write it as { text = 0, back = 90 }."),
+        ("success = { text = 0, back = 9.5 }", "A color number is 9.5. It must be 0 to 127."),
         ("border = true", "A color number is True. It must be 0 to 127."),
         ("button_font = 'Verdana'", f"button_font is not valid. Write it as {FONT}."),
         ("button_font = {name = 'Arial'}", f"button_font is not valid. Write it as {FONT}."),
         ("button_font = {name = 'Arial', sise = 9}", f"It cannot have 'sise'. Write it as {FONT}."),
         (
-            "[run]\ntext = 0\nback = 90\nsmallest_text = 14",
-            "run is not valid. It cannot have 'smallest_text'. Write it as { text = 0, back = 90 }.",
+            "[success]\ntext = 0\nback = 90\nsmallest_text = 14",
+            "success is not valid. It cannot have 'smallest_text'. Write it as { text = 0, back = 90 }.",
         ),
         ("button_font = {name = 'Calibri', size = 9}", "'Calibri' is not a font of C-more. For "),
         (
@@ -312,6 +312,12 @@ FONT = '{ name = "Verdana", size = 16, bold = true }'
         ),
         ("theme = ['classic']", "theme is ['classic']. Use one of 'plant_light', "),
         ("xyz = 1", "'xyz' is not a key of this file. Use one of theme, panel_4in, page, title, "),
+        ("run = 1", "'run' is not a key of this file. Did you mean success?"),
+        ("Fault = 1", "'Fault' is not a key of this file. Did you mean danger?"),
+        (
+            "[panel_4in]\nneutral = 1",
+            "'neutral' is not a key of this file. Did you mean secondary?",
+        ),
         ("panel_4in = 1", "Write [panel_4in] and the keys below it."),
         ("[panel_7in]\nborder = 1", "[panel_7in] is not a table of this file. Only 4 inch panels"),
         ("[tool.pycmore]\nborder = 1", "have no header such as [tool.pycmore]. Remove it."),
@@ -344,8 +350,8 @@ def test_a_mistake_says_what_to_write(text: str, words: str, folder: Path) -> No
             "[panel_4in]\n[panel_4in]",
             "2: This is not valid TOML: Cannot declare ('panel_4in',) twice",
         ),
-        ("run = { text = 0,\nback = 90 }", "1: This is not valid TOML: "),
-        ("run = { text = 0, back = 90, }", "1: This is not valid TOML: "),
+        ("success = { text = 0,\nback = 90 }", "1: This is not valid TOML: "),
+        ("success = { text = 0, back = 90, }", "1: This is not valid TOML: "),
     ],
 )
 def test_a_file_that_is_not_toml(text: str, words: str, folder: Path) -> None:

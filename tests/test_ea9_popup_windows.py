@@ -172,8 +172,8 @@ def test_a_popup_has_every_argument() -> None:
     assert (hmi.screens[1].number, hmi.screens[1].title) == (101, "Pump 1")
     assert (page.rect, bar.rect) == (Rect(0, 0, 400, 300), Rect(0, 0, 400, 60))
     assert title.content.text == "Pump 1"
-    neutral, font = PLANT_LIGHT.neutral, PLANT_LIGHT.with_fonts().button_font
-    words = Caption("Done", neutral.text, neutral.back, font=font)
+    secondary, font = PLANT_LIGHT.secondary, PLANT_LIGHT.with_fonts().button_font
+    words = Caption("Done", secondary.text, secondary.back, font=font)
     assert close == PushButton(
         "PB_Close",
         Rect(312, 0, 88, 60),
@@ -669,7 +669,7 @@ def test_a_modal_window_over_a_stop_gets_a_warning() -> None:
         plant(lambda: button("Stop", **STOP)),
         plant(lambda: picture_button(FILE, **STOP)),
         plant(modal=False),
-        plant(stop=lambda: button("Reset", tag="Reset", role="reset")),
+        plant(stop=lambda: button("Reset", tag="Reset", role="primary")),
         plant(
             lambda: button("Stop", tag="Run", action="set_off", role="stop"),
             stop=lambda: recipe_button("Stop", values={"Run": False}, role="stop"),

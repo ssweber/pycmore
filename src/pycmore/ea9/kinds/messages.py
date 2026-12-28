@@ -566,7 +566,7 @@ class AlarmMessage2(StyledObject):
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         colors = {
             "header": theme.title,
-            "active": theme.fault,
+            "active": theme.danger,
             "active_confirmed": theme.warning,
             "inactive": theme.reading,
             "count": theme.reading,

@@ -161,7 +161,9 @@ def build(size: Any = PANEL_EA3_4IN) -> Any:
                     selector("Mode", tags={"Hand": "H", "Auto": "A"}, off="O", width=186)
             with row(grow=1):
                 with group("Group", grow=1):
-                    button("Test", tag="Test", on="Test is on", role="run", action="toggle", grow=1)
+                    button(
+                        "Test", tag="Test", on="Test is on", role="success", action="toggle", grow=1
+                    )
                 lamp("Pump", tag="Pair_Run", on="Runs", off="Stopped", grow=1)
                 if size == PANEL_EA3_4IN:
                     words: Any = {"on": "Up", "off": "Closed"}
@@ -170,8 +172,8 @@ def build(size: Any = PANEL_EA3_4IN) -> Any:
         with screen(5, SHAPES):
             with row(grow=1):
                 numeric_entry("Count", tag="Count", grow=1)
-                box(name="box", role="run", visible=when("Count", ">", 5), grow=1)
-                circle(name="circle", role="run", visible=when("Count", "<", 5), grow=1)
+                box(name="box", role="success", visible=when("Count", ">", 5), grow=1)
+                circle(name="circle", role="success", visible=when("Count", "<", 5), grow=1)
                 line(name="line", visible=when("Count", ">=", 5))
             with row(grow=1):
                 text("Text", name="text", visible=when("Count", "<=", 5), grow=1)
@@ -771,7 +773,7 @@ def build_dials(size: Any = PANEL_EA3_4IN) -> Any:
                     settings=_GAUGE | few,
                 )
             if whole:
-                zones: Any = {"warning": (50, 80), "fault": (80, 100)}
+                zones: Any = {"warning": (50, 80), "danger": (80, 100)}
                 hidden: Any = {**_GAUGE, "divisions.tick_numbers": False}
                 gauge(
                     "Tenths",

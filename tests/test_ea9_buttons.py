@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 import pytest
@@ -29,6 +30,7 @@ from pycmore.ea9.build import (
     recipe_button,
     recipe_table_button,
     screen,
+    screen_button,
     selector,
     switch,
     text_entry,
@@ -52,7 +54,7 @@ from pycmore.ea9.kinds import (
 from pycmore.ea9.objects import Caption, Label, Screen, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
-from pycmore.ea9.themes import Theme
+from pycmore.ea9.themes import BUTTONS, MEANINGS, Theme
 from pycmore.tags import Tag, TagDataType
 
 from .ea9_one_call import added, problem
@@ -351,38 +353,55 @@ def test_a_button_with_a_lamp_has_the_color_of_its_role_while_the_lamp_is_on(
 ) -> None:
     obj = added(lambda: button("Go", tag="A", lamp="B", role=role), theme)
 
-    look, neutral = getattr(theme, role), theme.neutral
-    dark = look if role == "stop" else neutral
+    look = getattr(theme, role)
+    dark = look if role == "stop" else theme.secondary
     assert (obj.on.back_color, obj.on.text_color) == (look.back, look.text)
     assert (obj.off.back_color, obj.off.text_color) == (dark.back, dark.text)
 
 
 @pytest.mark.parametrize("theme", THEMES)
 @pytest.mark.filterwarnings("ignore:.* has lamp=")
-def test_a_button_without_a_role_is_neutral_and_with_a_lamp_it_runs(theme: Theme) -> None:
+def test_the_role_of_a_button_without_role_depends_on_the_lamp(theme: Theme) -> None:
     def button_with(**options: Any) -> Any:
         return added(lambda: button("Go", tag="A", name="N", **options), theme)
 
-    assert button_with() == button_with(role="neutral")
-    assert button_with(lamp="B") == button_with(lamp="B", role="run")
-    assert button_with(lamp="B") != button_with(lamp="B", role="neutral")
+    assert button_with() == button_with(role="secondary")
+    assert button_with(lamp="B") == button_with(lamp="B", role="success")
+    assert button_with(lamp="B") != button_with(lamp="B", role="secondary")
 
 
-@pytest.mark.parametrize("role", ["warning", "fault"])
-def test_a_role_of_a_lamp_without_a_lamp_says_to_pass_one(role: Any) -> None:
-    found = problem(lambda: button("Go", tag="A", role=role))
+EACH_BUTTON: dict[str, Any] = {
+    "button": lambda **role: button("Go", tag="A", **role),
+    "button with a lamp": lambda **role: button("Go", tag="A", lamp="B", **role),
+    "switch": lambda **role: switch("Go", tag="A", **role),
+    "picture_button": lambda **role: picture_button(PICTURES[0], tag="A", **role),
+    "recipe_button": lambda **role: recipe_button("Go", values={"A": True}, **role),
+}
 
-    assert f"role is '{role}'. Only a button with a lamp has this role. Pass lamp= with" in found
-    assert "or pass one of neutral, start, stop, reset, run." in found
+
+@pytest.mark.parametrize("kind", EACH_BUTTON)
+@pytest.mark.filterwarnings("ignore:.* has lamp=")
+def test_each_button_accepts_every_role_for_a_button(kind: str) -> None:
+    looks = {repr(added(partial(EACH_BUTTON[kind], role=role))) for role in BUTTONS}
+
+    # A theme can give two roles one color, and PLANT_LIGHT does not.
+    assert len(looks) == len(BUTTONS) == 9
 
 
-def test_a_wrong_role_names_the_roles_of_the_button_that_the_call_makes() -> None:
-    wrong: Any = "stopp"
-    plain = problem(lambda: button("Go", tag="A", role=wrong))
-    lit = problem(lambda: button("Go", tag="A", lamp="B", role=wrong))
+@pytest.mark.parametrize("kind", EACH_BUTTON)
+def test_a_wrong_role_lists_each_role_of_a_button_with_its_meaning(kind: str) -> None:
+    found = problem(partial(EACH_BUTTON[kind], role="stopp"))
 
-    assert "Pass one of neutral, start, stop, reset, run." in plain
-    assert "Pass one of neutral, start, stop, reset, run, warning, fault." in lit
+    assert "role is 'stopp'. Pass one of secondary (any other button), primary (the main" in found
+    assert all(f"{role} ({MEANINGS[role]})" in found for role in BUTTONS)
+
+
+@pytest.mark.parametrize("role", ["start", "stop"])
+def test_a_button_that_writes_no_tag_is_no_start_and_no_stop(role: str) -> None:
+    found = problem(lambda: screen_button("Go", to=1, role=role))
+
+    assert f"role is '{role}'. Pass one of secondary (any other button), primary" in found
+    assert found.endswith("light (on, and nothing to do), current.")
 
 
 @pytest.mark.parametrize(

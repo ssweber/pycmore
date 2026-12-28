@@ -150,7 +150,7 @@ def build_pictures(folder: Path) -> tuple[Screen, ...]:
     with panel(PANEL_7IN, PLANT_DARK) as dark, screen(3, "On a box", title_bar=False):
         picture(valve, at=(20, 20, 64, 48))
         picture(valve, at=(100, 20, 200, 90))
-        box(at=(20, 150, 500, 200), role="run")
+        box(at=(20, 150, 500, 200), role="success")
         picture(valve, at=(40, 170, 64, 48))
         picture(valve, at=(120, 170, 200, 90))
         picture(large, at=(340, 170, 90, 60))

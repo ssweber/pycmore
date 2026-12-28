@@ -634,7 +634,7 @@ WITH_NUMBERS: dict[str, Any] = {
         lambda a, b: text_display("T", tag="N", states={a: "A", b: "B"})
     ),
     "roles": _on_a_screen(
-        lambda a, b: text_display("T", tag="N", states={1: "A", 2: "B"}, roles={b: "fault"})
+        lambda a, b: text_display("T", tag="N", states={1: "A", 2: "B"}, roles={b: "danger"})
     ),
     "states of selector": _on_a_screen(
         lambda a, b: selector("T", tag="N", states={a: "A", b: "B"})
@@ -667,7 +667,7 @@ def test_a_member_of_an_int_enum_counts_as_its_number(name: str) -> None:
 
 def test_an_error_about_a_member_shows_its_number() -> None:
     any_display: Any = text_display
-    texts, roles = {Step.FILL: "A", Step.HEAT: None}, {Step.HEAT: "fault"}
+    texts, roles = {Step.FILL: "A", Step.HEAT: None}, {Step.HEAT: "danger"}
 
     (found,) = problems(lambda: any_display("A", tag="N", states=texts))
     assert found == "states has None for 2. Pass a string."

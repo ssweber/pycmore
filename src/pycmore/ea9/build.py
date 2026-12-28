@@ -1020,7 +1020,7 @@ def popup(
 
 def _bar_make(button: StyledObject | None, name: str, theme: Theme, **more: Any) -> Make:
     way = "Use a theme with a smaller button_font"
-    return Make(button, name, theme, "neutral", way=way, **more)
+    return Make(button, name, theme, "secondary", way=way, **more)
 
 
 def _bar_button(make: Make, argument: str, source: _layout.Source, width: int = 0) -> _layout.Leaf:
@@ -1206,7 +1206,7 @@ def stack(
     """Place the objects of the block in one spot, one above the other:
 
         with stack():
-            lamp("Pump 1", tag="Pump1_Fault", role="fault", on="FAULT", visible="Pump1_Fault")
+            lamp("Pump 1", tag="Pump1_Fault", role="danger", on="FAULT", visible="Pump1_Fault")
             lamp("Pump 1", tag="Pump1_Manual", role="warning", on="MANUAL", visible="Pump1_Manual")
             lamp("Pump 1", tag="Pump1_Run", on="RUN", off="STOP")
 

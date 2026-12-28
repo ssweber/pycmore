@@ -9,7 +9,7 @@ import sys
 import warnings
 from collections import Counter
 from collections.abc import Iterator, Mapping
-from dataclasses import replace
+from dataclasses import fields, replace
 from functools import cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -37,7 +37,7 @@ from pycmore.ea9._object import (
 from pycmore.ea9._palette import hue
 from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
-from pycmore.ea9._schema import Alignment, Condition, Justify, LabelPosition
+from pycmore.ea9._schema import Alignment, Condition, Frame, Justify, LabelPosition
 from pycmore.ea9._script import CALLS, Script, made_script, meaning, write_script
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.buttons import ButtonAction, IndicatorButton
@@ -53,6 +53,7 @@ from pycmore.ea9.kinds.pictures import (
     StaticBitmap,
     _Bitmap,
 )
+from pycmore.ea9.kinds.qr_codes import QR
 from pycmore.ea9.kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
 from pycmore.ea9.kinds.screen_buttons import ScreenSelector
 from pycmore.ea9.kinds.selectors import RadioButton, TagOption
@@ -1329,6 +1330,29 @@ def test_the_theme_is_what_its_line_in_the_script_makes() -> None:
         assert eval(line, {**vars(screens), "replace": replace}) == writer.old
 
 
+def _old_theme(*objects: StyledObject) -> screens.Theme:
+    return _script._Writer(project_of(objects), {1}, Path("screens.py")).old
+
+
+def test_a_color_that_no_theme_changes_decides_no_color_of_the_old_theme() -> None:
+    entry = NumericEntry("N", Rect(10, 10, 100, 40), tag="W", value=ValueStyle(9, 10))
+    # With every theme, a new gauge has the same color of its scale, and a new QR code is white.
+    gauges = [AnalogMeter(f"G{n}", Rect(120 * n, 60, 110, 110), normal_color=19) for n in range(3)]
+    codes = [QR(f"Q{n}", Rect(120 * n, 180, 90, 90), back_color=20) for n in range(3)]
+    old = _old_theme(entry, *gauges, *codes)
+
+    assert old.setpoint == Colors(9, 10)
+    used = [getattr(old, f.name) for f in fields(old)]
+    assert not {19, 20} & {n for c in used if isinstance(c, Colors) for n in (c.text, c.back)}
+
+
+def test_a_text_without_a_frame_does_not_decide_the_frame_of_the_old_theme() -> None:
+    texts = [StaticText(f"T{n}", Rect(120 * n, 60, 90, 30), frame=Frame.NONE) for n in range(3)]
+    old = _old_theme(push("Go", (10, 10, 100, 40), frame=Frame.THREE_D_1), *texts)
+
+    assert old.frame == Frame.THREE_D_1
+
+
 @pytest.mark.parametrize("exact", [False, True])
 @pytest.mark.parametrize("seconds", [0.5, 1.5])
 def test_a_button_of_an_ea9_project_keeps_its_delays(seconds: float, exact: bool) -> None:
@@ -2069,6 +2093,7 @@ def test_the_top_lists_each_strong_color_that_is_gone() -> None:
         light("Valve", 10, blue, None),
         light("Door", 110, GREEN, red),
         light("Plain", 210, GREEN, None),
+        light("White", 310, 15, None),
         StaticText("Danger", Rect(10, 100, 200, 40), content=danger),
     )
     top = format_script(project := project_of(objects)).partition("\nfrom ")[0]
@@ -2078,6 +2103,8 @@ def test_the_top_lists_each_strong_color_that_is_gone() -> None:
         '- lamp "Door": red when off',
         '- text "DANGER": red text',
     ]
+    # Blue and white can have many meanings, so pycmore guesses no role from them.
+    assert "role=" not in format_script(project)
     assert "These objects had a color" not in format_script(project, exact=True)
 
 

@@ -255,7 +255,7 @@ class IncDecValue(StyledObject):
         *PASSWORD,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
+    ROLES: ClassVar[tuple[str, ...]] = ("secondary",)
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
     PRESSABLE: ClassVar[bool] = True
     DRAWN: ClassVar[frozenset[str]] = frozenset({"object_style"})
@@ -505,8 +505,8 @@ class Thumbwheel(StyledObject):
         return {
             "frame": theme.frame,
             "back_color": theme.label.back,
-            **{f"{area}.mark_color": theme.neutral.text for area in ("up", "down")},
-            **{f"{area}.back_color": theme.neutral.back for area in ("up", "down")},
+            **{f"{area}.mark_color": theme.secondary.text for area in ("up", "down")},
+            **{f"{area}.back_color": theme.secondary.back for area in ("up", "down")},
             "number.text_color": colors.text,
             "number.back_color": colors.back,
             "number.frame_color": theme.label.text,
@@ -766,7 +766,7 @@ def up_down(
         call.set("step", step, {"add_amount": step, "subtract_amount": step})
     call.tag(tag, path="write_tag")
     double = call.setting("object_style", UpDownStyle.UP_DOWN) == UpDownStyle.UP_DOWN
-    call.place("neutral", parts=(2, 1) if double else (1, 1))
+    call.place("secondary", parts=(2, 1) if double else (1, 1))
 
 
 @adds(Thumbwheel, size=(200, 136), small=(149, 94), prefix="TW")

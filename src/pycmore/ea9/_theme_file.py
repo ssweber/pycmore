@@ -23,7 +23,7 @@ from typing import Any
 from . import themes
 from ._fonts import Font
 from ._values import shown
-from .themes import LIMITS, PLANT_LIGHT, Colors, Theme
+from .themes import LIMITS, PLANT_LIGHT, Colors, Theme, meant_role
 
 _THEMES = {
     "plant_light": PLANT_LIGHT,
@@ -322,7 +322,7 @@ def _unknown(name: str, value: object, inside: bool, header: str) -> str:
     if name.startswith("panel_") and isinstance(value, dict):
         return f"[{name}] is not a table of this file. Only 4 inch panels have one, {header}."
     names = [*_TYPES] if inside else ["theme", _SMALL, *_TYPES]
-    close = get_close_matches(name, names, n=1)
+    close = [meant] if (meant := meant_role(name, names)) else get_close_matches(name, names, n=1)
     if _means_programs(name, value):
         close = [_PROGRAMS]
     if name == "font":

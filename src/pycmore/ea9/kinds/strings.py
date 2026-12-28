@@ -31,7 +31,8 @@ from .._schema import (
 )
 from .._sizes import TOUCH
 from .._values import plain_keys, shown, word_list
-from .lamps import LAMP_ROLES, IndicatorLight
+from ..themes import STATES, role_advice
+from .lamps import IndicatorLight
 from .numbers import (
     ENTRY_STYLE,
     FOCUS,
@@ -433,7 +434,7 @@ def _set_states(call: Call, states: object, roles: object) -> None:
     if roles is None:
         return
     if not isinstance(roles, Mapping):
-        reason = 'Pass a mapping from a number of states to a role, as {3: "fault"}.'
+        reason = 'Pass a mapping from a number of states to a role, as {3: "danger"}.'
         call.wrong("roles", roles, reason)
         return
     for number, role in roles.items():
@@ -441,8 +442,8 @@ def _set_states(call: Call, states: object, roles: object) -> None:
             reason = f"It has {shown(number)}, which is not a number of states."
             call.wrong("roles", roles, reason)
             return
-        if role not in LAMP_ROLES:
-            reason = f"It has the role {shown(role)}. Pass one of {', '.join(LAMP_ROLES)}."
+        if role not in STATES:
+            reason = f"It has the role {shown(role)}. {role_advice(role, STATES)}"
             call.wrong("roles", roles, reason)
             return
     colors = [current_theme().colors(roles.get(number, "reading")) for number in states]
@@ -495,7 +496,7 @@ def text_display(
 
     **A number.** *states* has the text of 1 to 255 numbers, and each text has at most 500 characters. A
     number can be negative if the tag can hold it. *roles* gives some of the numbers a color of `lamp`:
-    ``roles={2: "warning", 3: "fault"}``. A role is ``run``, ``warning`` or ``fault``. A member of an
+    ``roles={2: "warning", 3: "danger"}``. The roles are those of `lamp`. A member of an
     `IntEnum` counts as its number.
 
     **While the tag has a number that is not in** *states*, **the object is empty and gray.** To the

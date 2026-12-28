@@ -79,7 +79,7 @@ def build_decimals() -> tuple[Screen, ...]:
                 start = {"bipolar.enabled": True, "bipolar.value": 50.5}
                 bar("Bar", tag="Level", grow=1, settings=start, **scale)
             with row(grow=1):
-                zones = {"warning": (60, 80.5), "fault": (80.5, 100)}
+                zones = {"warning": (60, 80.5), "danger": (80.5, 100)}
                 gauge("Gauge", tag="Level", zones=zones, grow=2, **scale)
                 numeric_display("In the tag", tag="Level", **size)
                 screen_button("Limits", to=51, **size)

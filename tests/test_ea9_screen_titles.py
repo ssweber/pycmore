@@ -142,9 +142,9 @@ def test_a_button_to_its_own_screen_is_current() -> None:
     found = looks("Overview", "Pumps", "Pumps 2 of 2")
 
     assert found == looks(1, 10, 11) == looks("Overview", "Pumps 1 of 2", 11)
-    current, neutral = found[0], found[2]
-    assert current != neutral
-    assert found == [current, current, neutral, neutral, current]
+    current, secondary = found[0], found[2]
+    assert current != secondary
+    assert found == [current, current, secondary, secondary, current]
 
 
 @pytest.mark.parametrize("argument", ["back", "next"])
@@ -302,7 +302,7 @@ def test_a_call_can_have_two_arguments_with_titles() -> None:
         call.screen("to", to, "button_columns")
         call.screen("over", over, "screens", several=True)
         call.default("all_screens", False)
-        call.place("neutral")
+        call.place("secondary")
 
     def one_panel(to: Any, over: Any) -> tuple[Any, ...]:
         with panel(PANEL_7IN) as hmi:

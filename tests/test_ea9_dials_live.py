@@ -65,7 +65,7 @@ def _shortest(number: int, name: str, theme: Theme) -> tuple[Screen, ...]:
                 slider("Speed, rpm", tag="Speed", limits=(0, 1800))
                 bar("Level, %", tag="Level", limits=(0, 100))
             with row():
-                zones = {"warning": (150, 180), "fault": (180, 200)}
+                zones = {"warning": (150, 180), "danger": (180, 200)}
                 gauge("Pressure, psi", tag="Pressure", limits=(0, 200), zones=zones)
                 up_down("Speed", tag="Speed", step=10, limits=(0, 1800))
                 thumbwheel("Batch", tag="Batch")
@@ -95,9 +95,9 @@ def _others() -> tuple[Screen, ...]:
                     bar(name, tag="Level", limits=(0, 100), height=200, settings=settings)
         with screen(7, "Zones and types"):
             with row():
-                zones = {"fault": ((0, 20), (80, 100)), "warning": ((20, 40), (60, 80))}
+                zones = {"danger": ((0, 20), (80, 100)), "warning": ((20, 40), (60, 80))}
                 gauge("Zones at both ends", tag="Level", limits=(0, 100), zones=zones, width=240)
-                zones = {"warning": (10, 30), "fault": (60, 80)}
+                zones = {"warning": (10, 30), "danger": (60, 80)}
                 gauge("Zones inside", tag="Speed", limits=(0, 100), zones=zones, width=240)
                 gauge("No zones", tag="Flow", limits=(0, 10), width=240)
             with row():

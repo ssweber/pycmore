@@ -56,6 +56,7 @@ from .._schema import (
 )
 from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
 from .._values import shown
+from ..themes import STATES, role_advice
 from .pictures import NO_COLOR, DynamicBitmap, Image, Source
 from .texts import KEPT, StaticText, label_height, label_text, without_label
 
@@ -67,8 +68,6 @@ if TYPE_CHECKING:
 
 __all__ = ["GraphicIndicatorLight", "IndicatorLight", "LampLook", "lamp"]
 
-LAMP_ROLES = ("run", "warning", "fault")
-"""The roles of a lamp, which give it a color while its tag is on."""
 # The EA9 editor allows 40 characters. C-more 9.03 kept 600, and showed 500 in its simulator.
 _TEXT = LanguageText(500)
 
@@ -122,7 +121,7 @@ class IndicatorLight(StyledObject):
         *VISIBILITY,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = (*LAMP_ROLES, "reading")
+    ROLES: ClassVar[tuple[str, ...]] = (*STATES, "reading")
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"INDICATOR LIGHT", "On", "Off"})
 
     _: KW_ONLY
@@ -330,14 +329,19 @@ def lamp(
     tag: object,
     on: str = "ON",
     off: str = "OFF",
-    role: str = "run",
+    role: str = "success",
     look: LampWord | None = None,
     **common: Unpack[Common[LampSettings]],
 ) -> None:
     """Add a lamp that shows a discrete tag, with *label* above it.
 
-    The lamp shows *on* or *off*. *role* is ``run``, ``warning`` or ``fault``. It sets the
-    color of the lamp while the tag is on.
+    The lamp shows *on* or *off*. *role* sets the color of the lamp while the tag is on:
+
+    - ``success``: running, OK, a closed guard.
+    - ``info``: the operator has to do something, or the machine is held.
+    - ``warning``: suspended, or close to a limit.
+    - ``danger``: a fault, or aborted.
+    - ``light``: on, and nothing to do, such as a finished batch.
 
     Each text has at most 500 characters, or 40 on a C-more Micro. C-more continues a long text on the next
     line, and cuts off what does not fit. pycmore gives a warning about such a text. Pass ``width=`` and
@@ -357,7 +361,11 @@ def lamp(
     if isinstance(drawn := call.setting("look"), IntEnum) and drawn.name in Drawing.__members__:
         call.cls = GraphicIndicatorLight
         call.other_type = f"look={shown(drawn)} does not have it. Leave it out."
-        for name, value, usual in (("on", on, "ON"), ("off", off, "OFF"), ("role", role, "run")):
+        for name, value, usual in (
+            ("on", on, "ON"),
+            ("off", off, "OFF"),
+            ("role", role, "success"),
+        ):
             if value != usual:
                 call.wrong(
                     name, value, f"look={shown(drawn)} is a drawing without it. Leave it out."
@@ -377,7 +385,7 @@ def lamp(
     call.other_type = "Only a lamp with a text has it."
     call.text("on", on, "on.text")
     call.text("off", off, "off.text")
-    if role not in LAMP_ROLES:
-        call.wrong("role", role, f"Pass one of {', '.join(LAMP_ROLES)}.")
-        role = LAMP_ROLES[0]
+    if role not in STATES:
+        call.wrong("role", role, role_advice(role, STATES))
+        role = "success"
     call.place(role)

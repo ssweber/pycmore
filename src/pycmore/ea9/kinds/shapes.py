@@ -37,6 +37,7 @@ from .._schema import (
 )
 from .._sizes import BUTTON, SMALL_BUTTON
 from .._values import shown
+from ..themes import STATES, role_advice
 
 if TYPE_CHECKING:
     from .._rect import Rect
@@ -57,7 +58,6 @@ __all__ = [
     "line",
 ]
 
-_STATES = ("run", "warning", "fault")
 _TOLERANCE = 1  # A turned shape may reach this many pixels past the edge of the panel.
 # C-more uses these for a color that is not in the file.
 _BLACK, _RED = 0, 16
@@ -165,7 +165,7 @@ _FILL = rows(
 class _Shape(StyledObject):
     """What the three shapes have in common. It is not a type of the editor."""
 
-    ROLES: ClassVar[tuple[str, ...]] = ("panel", *_STATES)
+    ROLES: ClassVar[tuple[str, ...]] = ("panel", *STATES)
     SHAPE: ClassVar[bool] = True
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({"advanced"})
     DRAWN: ClassVar[frozenset[str]] = frozenset(
@@ -588,9 +588,12 @@ def _role(call: Call, tag: object, role: str | None, common: Common[Any]) -> str
     if tag is None:
         return "panel" if role is None else role
     call.tag(tag)
-    if role == "panel":
-        call.wrong("role", role, f"With tag=, pass one of {', '.join(_STATES)}.")
-    return "run" if role is None else role
+    if role is None or role in STATES:
+        return role or "success"
+    # The type also accepts "panel", for a shape without a tag.
+    reason = "It is for a shape without tag=. " if role == "panel" else ""
+    call.wrong("role", role, f"{reason}{role_advice(role, STATES)}")
+    return "success"
 
 
 def _check_corner(call: Call) -> None:
@@ -635,8 +638,8 @@ def box(
     With *tag*, a Discrete tag, it shows the bit. It has the color of *role* while the bit is on,
     and the color of a lamp that is off while the bit is off.
 
-    *role* is ``panel``, ``run``, ``warning`` or ``fault``. Without *role*, a box with a tag gets
-    ``run``. Any other box gets ``panel``.
+    *role* is ``panel`` or a role of a `lamp`, such as ``success``. Without *role*, a box with a tag gets
+    ``success``. Any other box gets ``panel``.
 
     A box can have another form and be upside down. This one is a hopper:
 

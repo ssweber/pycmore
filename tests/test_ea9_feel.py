@@ -160,7 +160,7 @@ WORDS = {
     # `check_roles` passes each role of the type.
     "role": Word({str: (None, None)}, (5, "no such role")),
     # The role of some of the numbers of `states`.
-    "roles": Word({Mapping[int, str]: ({1: "warning"}, {2: "fault"})}, (5, {1: "no such role"})),
+    "roles": Word({Mapping[int, str]: ({1: "warning"}, {2: "danger"})}, (5, {1: "no such role"})),
     "action": Word(
         {
             ActionName: ("toggle", "set_on"),
@@ -455,8 +455,8 @@ def check_roles(function: str, theme: str, form: int = 0) -> None:
         elif any(p.name == "role" for p in _parameters(function)):
             obj = _add(function, good | {"role": role}, theme)
             assert {path: get_field(obj, path) for path in look} == look, role
-    if {"neutral", "stop"} <= set(plain.ROLES):
-        assert len({str(plain.look(THEMES[theme], role)) for role in ("neutral", "stop")}) == 2
+    if {"secondary", "stop"} <= set(plain.ROLES):
+        assert len({str(plain.look(THEMES[theme], role)) for role in ("secondary", "stop")}) == 2
 
 
 def check_effect(function: str, argument: str, folder: Path, form: int = 0) -> None:
@@ -961,7 +961,7 @@ class Glow(StyledObject):
         *VISIBILITY,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("run", "fault")
+    ROLES: ClassVar[tuple[str, ...]] = ("success", "danger")
 
     _: KW_ONLY
     tag: str | None = None
@@ -988,7 +988,7 @@ def glow(
     tag: object,
     on: str = "ON",
     off: str = "OFF",
-    role: str = "run",
+    role: str = "success",
     **common: Unpack[Common[Any]],
 ) -> None:
     """Add a lamp."""
@@ -1002,7 +1002,7 @@ def glow(
     call.text("on", on, "off.text" if swapped else "on.text")
     call.text("off", off, "on.text" if swapped else "off.text")
     call.tag("Another" if fault == "other tag" else tag)
-    call.place("run" if fault == "ignored role" else role)
+    call.place("success" if fault == "ignored role" else role)
 
 
 def level(
@@ -1053,7 +1053,7 @@ def test_the_checks_accept_a_good_function(bad_functions: None, tmp_path: Path) 
         ("no text in the preview", "The text of on shows in the states"),
         ("swapped texts", r"The text of on shows in the states \['off'\]"),
         ("other tag", "tag has no effect"),
-        ("ignored role", "fault"),
+        ("ignored role", "danger"),
     ],
 )
 def test_the_checks_find_each_fault(
@@ -1095,7 +1095,7 @@ def test_the_checks_find_a_press_that_the_type_does_not_describe(
 def test_the_checks_find_a_role_that_no_theme_has(
     bad_functions: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(Glow, "ROLES", ("run", "glowing"))
+    monkeypatch.setattr(Glow, "ROLES", ("success", "glowing"))
 
     with pytest.raises(AttributeError, match="glowing"):
         check_roles("glow", "light")

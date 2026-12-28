@@ -7,6 +7,7 @@ import inspect
 import random
 import re
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any, get_args
 
 import pytest
@@ -30,8 +31,11 @@ from pycmore.ea9.build import (
     ButtonAction,
     LayoutError,
     PanelSize,
+    box,
     button,
+    circle,
     column,
+    gauge,
     grid,
     group,
     lamp,
@@ -46,9 +50,9 @@ from pycmore.ea9.build import (
     spacer,
     stack,
     text,
+    text_display,
 )
 from pycmore.ea9.kinds import FUNCTIONS
-from pycmore.ea9.kinds.lamps import LAMP_ROLES
 from pycmore.ea9.objects import (
     Caption,
     ChangeScreen,
@@ -63,6 +67,7 @@ from pycmore.ea9.objects import (
     StaticText,
 )
 from pycmore.ea9.svg import to_svg
+from pycmore.ea9.themes import MEANINGS, STATES
 from pycmore.tags import Tag, TagDataType
 
 from .ea9_reports import report
@@ -128,7 +133,7 @@ def pumps() -> tuple[Screen, ...]:
                 with row():
                     button("Start", tag=f"Pump{n}_Start", role="start")
                     button("Stop", tag=f"Pump{n}_Stop", role="stop")
-                    lamp("Running", tag=f"Pump{n}_Run", role="run")
+                    lamp("Running", tag=f"Pump{n}_Run", role="success")
                 numeric_entry("Speed, rpm", tag=f"Pump{n}_Speed", limits=(0, 1800))
     return hmi.screens
 
@@ -265,7 +270,7 @@ def _random_object(rng: random.Random, n: int) -> None:
             **options,
         )
     elif kind is lamp:
-        kind(words, tag="Run", on="Yes", role=rng.choice(LAMP_ROLES), **options)
+        kind(words, tag="Run", on="Yes", role=rng.choice(STATES), **options)
     elif kind is numeric_display:
         kind(words, tag="Speed", decimals=rng.randrange(6), suffix="rpm", **options)
     elif kind is screen_button:
@@ -436,10 +441,10 @@ def test_a_tag_can_be_an_object_with_a_name():
 
 
 def test_the_texts_and_the_role_of_a_lamp():
-    (result,) = added(lambda: lamp("Level", tag="L", on="HIGH", off="OK", role="fault"))
+    (result,) = added(lambda: lamp("Level", tag="L", on="HIGH", off="OK", role="danger"))
 
     assert (result.on.text, result.off.text, result.label.text) == ("HIGH", "OK", "Level")
-    assert (result.on.back_color, result.off.back_color) == (PLANT_LIGHT.fault.back, 12)
+    assert (result.on.back_color, result.off.back_color) == (PLANT_LIGHT.danger.back, 12)
 
 
 @pytest.mark.parametrize(
@@ -515,9 +520,9 @@ def test_a_screen_button_goes_to_its_screen():
             screen=2,
             content=Caption(text="Pump 2\r\nDetails"),
         ),
-        "neutral",
+        "secondary",
     )
-    assert result.content.back_color == PLANT_LIGHT.neutral.back
+    assert result.content.back_color == PLANT_LIGHT.secondary.back
     assert (result.content.font, result.frame) == (PLANT_LIGHT.with_fonts().button_font, 16)
 
 
@@ -532,19 +537,19 @@ def test_a_bar_of_screen_buttons_shows_the_open_screen():
         buttons = [o for o in page.objects if isinstance(o, ChangeScreen)]
         assert [b.screen for b in buttons] == [1, 2, 5]
         for item in buttons:
-            colors = PLANT_LIGHT.title if item.screen == page.number else PLANT_LIGHT.neutral
+            colors = PLANT_LIGHT.title if item.screen == page.number else PLANT_LIGHT.secondary
             assert (item.content.text_color, item.content.back_color) == (colors.text, colors.back)
 
 
 def test_the_role_of_a_screen_button_can_be_given():
     def fill():
         with row():
-            screen_button("This", to=1, role="neutral")
+            screen_button("This", to=1, role="secondary")
             screen_button("Other", to=2, role="current")
 
     this, other = added(fill)
 
-    assert this.content.back_color == PLANT_LIGHT.neutral.back
+    assert this.content.back_color == PLANT_LIGHT.secondary.back
     assert other.content.back_color == PLANT_LIGHT.title.back
 
 
@@ -753,7 +758,11 @@ def test_an_error_names_the_screen_the_object_its_tag_and_the_line():
 
     assert caught.value.problems == (
         f'Screen 2 "Pump": button "Run" (Pump1_Cmd) at {after(where)}: role is \'go\'. '
-        "Pass one of neutral, start, stop, reset, run.",
+        "Pass one of secondary (any other button), primary (the main button of a screen), "
+        "start (a button that starts something, such as a pump), stop (a button that stops something, such as a pump), "
+        "success (running or OK), info (the operator has to do something), "
+        "warning (suspended or close to a limit), danger (fault or aborted), "
+        "light (on, and nothing to do).",
     )
 
 
@@ -796,7 +805,9 @@ any_text: Any = text
         (lambda: any_text(7), "text: text is 7. Pass a string."),
         (
             lambda: any_lamp("L", tag="T", role="stop"),
-            "lamp \"L\" (T): role is 'stop'. Pass one of run, warning, fault.",
+            "lamp \"L\" (T): role is 'stop'. Pass one of success (running or OK), "
+            "info (the operator has to do something), warning (suspended or close to a limit), "
+            "danger (fault or aborted), light (on, and nothing to do).",
         ),
         (
             lambda: any_lamp("L", tag="T", on="x" * 501),
@@ -867,6 +878,60 @@ def test_an_argument_that_is_not_allowed(fill, problem):
     (found,) = problems_of(fill)
 
     assert problem in found
+
+
+# Each call that shows a state of the machine, with a role as its argument.
+WITH_A_STATE: dict[str, Any] = {
+    "lamp": lambda role: lamp("L", tag="T", role=role),
+    "button": lambda role: button("B", tag="T", lamp="Run", role=role),
+    "box": lambda role: box(tag="T", role=role),
+    "circle": lambda role: circle(tag="T", role=role),
+    "line": lambda role: build.line(tag="T", role=role),
+    "text_display": lambda role: text_display("D", tag="N", states={2: "Done"}, roles={2: role}),
+    "gauge": lambda role: gauge("G", tag="N", limits=(0, 100), zones={role: (0, 100)}),
+}
+
+
+@pytest.mark.parametrize("function", WITH_A_STATE)
+def test_each_object_that_shows_a_state_accepts_every_role_for_one(function: str) -> None:
+    # The test of the themes checks that each role has another color.
+    looks = {repr(added(partial(WITH_A_STATE[function], role))) for role in STATES}
+    assert len(looks) == len(STATES)
+
+
+@pytest.mark.parametrize("wrong", ["stopped", "current", "", ["success"]])
+@pytest.mark.parametrize("function", WITH_A_STATE)
+def test_a_role_that_is_no_state_lists_each_state_with_its_meaning(
+    function: str, wrong: Any
+) -> None:
+    if function == "gauge" and isinstance(wrong, list):
+        pytest.skip("A list cannot be the key of a zone.")
+    (problem,) = problems_of(lambda: WITH_A_STATE[function](wrong))
+    assert repr(wrong) in problem
+    assert "Did you mean" not in problem
+    assert all(f"{role} ({MEANINGS[role]})" in problem for role in STATES)
+
+
+# Words that somebody may try, with the role that each one means.
+OTHER_WORDS = {
+    **dict.fromkeys(("error", "fault", "alarm", "critical"), "danger"),
+    **dict.fromkeys(("run", "running", "ok"), "success"),
+    **dict.fromkeys(("operator", "action"), "info"),
+    **dict.fromkeys(("white", "done"), "light"),
+    **dict.fromkeys(("neutral", "default"), "secondary"),
+    "reset": "primary",
+}
+
+
+@pytest.mark.parametrize("word", [*OTHER_WORDS, "Fault", " OK"])
+@pytest.mark.parametrize("function", WITH_A_STATE)
+def test_another_common_word_is_an_error_that_names_the_role(function: str, word: str) -> None:
+    (problem,) = problems_of(lambda: WITH_A_STATE[function](word))
+    meant = OTHER_WORDS[word.strip().lower()]
+    # Only a button is `primary` or `secondary`.
+    known = meant in STATES or function == "button"
+    assert (f"Did you mean '{meant}'? Pass one of" in problem) == known
+    assert ("Did you mean" in problem) == known
 
 
 def test_two_objects_with_one_name():

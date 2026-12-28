@@ -40,6 +40,7 @@ from .._schema import (
 )
 from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
 from .._values import plain, shown
+from ..themes import BUTTONS
 from .numbers import NOTIFICATION, Notification
 
 if TYPE_CHECKING:
@@ -136,7 +137,7 @@ class Recipe(StyledObject):
         *PASSWORD,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("neutral", "start", "stop", "reset", "run")
+    ROLES: ClassVar[tuple[str, ...]] = BUTTONS
     PRESSABLE: ClassVar[bool] = True
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {0x2678: "RECIPE"}
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK | dict.fromkeys(
@@ -457,7 +458,7 @@ def recipe_button(
     *,
     values: Mapping[Any, float | bool | str] | None = None,
     values_from: Mapping[Any, object] | None = None,
-    role: str = "neutral",
+    role: str = "secondary",
     label: str | None = None,
     look: Literal["rectangle", "round"] | None = None,
     **common: Unpack[Common[RecipeButtonSettings]],
@@ -488,7 +489,7 @@ def recipe_button(
     `text_display` then showed a short text without the rest of the longer text before it. No one has
     checked whether the rest stays in a PLC. To be sure, fill the text with spaces.
 
-    *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``, as for `button`.
+    *role* is a role of a `button`.
     """
     call = Call("recipe_button", text, common, label=label, look=look)
     call.text("text", text, "content.text")

@@ -47,10 +47,10 @@ def build_states():
     # Only the text of 499 characters does not fit.
     warns = pytest.warns(LayoutWarning, match="cuts off the text 'MM MM")
     with warns, panel(PANEL_7IN) as hmi, screen(41, "States"), grid(3):
-        for first, role in enumerate(("run", "warning", "fault")):
+        for first, role in enumerate(("info", "warning", "danger")):
             states = {0: f"Zero {role}", -7: "Minus seven", 300 + first: "Many"}
             text_display(
-                f"Step {first}", tag=STEP, states=states, roles={0: role, -7: "fault"}, width=244
+                f"Step {first}", tag=STEP, states=states, roles={0: role, -7: "danger"}, width=244
             )
         text_display("Not 0", tag=STEP, states={1: "One", 2: "Two"}, width=244)
         text_display("Wide", tag=WIDE, states={0: "Zero", 4_000_000_000: "Most"}, width=244)

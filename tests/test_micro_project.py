@@ -78,7 +78,7 @@ from pycmore.ea9.objects import (
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.read import read_ea9
 from pycmore.ea9.svg import to_svg
-from pycmore.ea9.themes import CLASSIC, PLANT_DARK, PLANT_LIGHT
+from pycmore.ea9.themes import BUTTONS, CLASSIC, PLANT_DARK, PLANT_LIGHT
 from pycmore.live._jet import JetDatabase, JetError
 from pycmore.tags import (
     CLICK_KINDS,
@@ -464,11 +464,10 @@ def test_the_builder_does_not_say_how_to_set_a_password(function: Any, tag: str)
     assert "does not have this setting in C-more Micro. Leave it out." in found
 
 
-@pytest.mark.parametrize("role", ["warning", "fault"])
-def test_a_button_with_a_lamp_has_the_roles_of_a_lamp(role: Any) -> None:
-    (error,) = _problems(lambda: button("Go", tag="BIT", role=role))
-    assert "Only a button with a lamp has this role. Pass lamp= with the bit" in error
-    _screen(lambda: button("Go", tag="BIT", lamp="B", role=role))
+@pytest.mark.parametrize("role", BUTTONS)
+def test_a_button_has_each_role_with_and_without_a_lamp(role: Any) -> None:
+    _screen(lambda: button("Go", tag="BIT", role=role))
+    _screen(lambda: button("Go", tag="BIT", lamp="B", on="Gone", role=role))
 
 
 @pytest.mark.parametrize("path", ["read_tag", "write_tag"])

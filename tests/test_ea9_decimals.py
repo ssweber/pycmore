@@ -114,7 +114,7 @@ def test_the_file_has_the_limits_as_the_tag_has_them(
 def test_the_zones_and_the_start_of_a_bar_move_with_the_limits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    zones = {"warning": (60, 80.5), "fault": (80.5, 100)}
+    zones = {"warning": (60, 80.5), "danger": (80.5, 100)}
     options: dict[str, Any] = {"limits": (0, 100), "decimals": 1}
     for tag in (WORD, "N"):
         found = in_file(
@@ -213,7 +213,7 @@ def _changes(add: Any) -> list[tuple[dict[str, Any], dict[str, Any], str]]:
         range_of_file = {"range.enabled": True, "range.minimum": 0, "range.maximum": 1000}
         found.append(({"decimals": 1}, range_of_file, "range.maximum"))
     if add is gauge:
-        zones = {"zones": {"fault": (80, 100)}}
+        zones = {"zones": {"danger": (80, 100)}}
         found.append((limits | {"decimals": 1} | zones, {"high.value": 90}, "high.value"))
     if add is bar:
         start = {"settings": {"bipolar.enabled": True, "bipolar.value": 50}}
@@ -276,7 +276,7 @@ def test_every_function_with_decimals_converts_its_numbers() -> None:
 
 
 def test_a_zone_with_too_many_decimals_is_an_error() -> None:
-    zones = {"fault": (80.25, 100)}
+    zones = {"danger": (80.25, 100)}
     (problem,) = problems(
         lambda: gauge("G", tag=WORD, limits=(0, 100), decimals=1, zones=zones, width=400)
     )

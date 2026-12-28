@@ -45,6 +45,7 @@ from .._schema import (
     tag_row,
 )
 from .._values import shown
+from ..themes import STATES, role_advice
 from ._scales import (
     FILL_COLOR,
     LIMITS,
@@ -809,10 +810,6 @@ _NEEDLE = 0.95  # The length of the needle, as a part of the radius of the arc.
 _LEAST_TIP = 8  # The least length of the needle that the digits leave free. pycmore chose it.
 
 
-ZONE_ROLES = ("run", "warning", "fault")
-"""The roles that a zone of a gauge can have."""
-
-
 @dataclass(frozen=True)
 class AnalogMeter(Scale):
     """A gauge with a needle.
@@ -1083,7 +1080,7 @@ def _set_target(call: Call) -> None:
         return
     if call.setting("target.tag") is not None:
         call.default("target.source", BandSource.TAG)
-    call.default("target.color", theme.fault.back)
+    call.default("target.color", theme.danger.back)
     if call.setting("target.colors_above") is True:
         call.default("target.bar_color", theme.warning.back)
         call.default("target.track_color", theme.reading.back)
@@ -1109,12 +1106,12 @@ def gauge(
     *limits* is the number at each end, the lowest first. *zones* colors parts of the scale:
 
         gauge("Pressure", tag="Pressure", limits=(0, 200),
-              zones={"warning": (150, 180), "fault": (180, 200)})
+              zones={"warning": (150, 180), "danger": (180, 200)})
 
-    The role of a zone is ``run``, ``warning`` or ``fault``. It has the color of a lamp with that
-    role. A role can have several zones, such as ``"warning": ((20, 40), (160, 180))``. The rest of
-    the scale is gray. The zones must be inside *limits*, and they cannot overlap. A scale has at
-    most five parts, and each gray part counts.
+    The roles are those of `lamp`, and a zone has the color of a lamp with its role. A role can have
+    several zones, such as ``"warning": ((20, 40), (160, 180))``. The rest of the scale is gray. The zones
+    must be inside *limits*, and they cannot overlap. A scale has at most five parts, and each gray part
+    counts.
 
     `numeric_display` explains *digits* and *decimals*. They count for the scale too. *limits* and
     *zones* are the numbers that the operator sees. So ``limits=(0, 100), decimals=1`` is a scale from 0.0
@@ -1147,14 +1144,14 @@ def gauge(
 def _set_zones(call: Call, zones: object, limits: tuple[float, float] | None) -> None:
     """Set the bands of a gauge to *zones*. Without valid *limits*, check only each zone."""
     if not isinstance(zones, Mapping) or not zones:
-        example = '{"warning": (150, 180), "fault": (180, 200)}'
+        example = '{"warning": (150, 180), "danger": (180, 200)}'
         call.wrong("zones", zones, f"Pass a mapping from a role to its limits, as {example}.")
         return
     count = len(call.problems)
     spans: list[tuple[float, float, str]] = []
     for role, value in zones.items():
-        if role not in ZONE_ROLES:
-            reason = f"{shown(role)} is not a role of a zone. Use {', '.join(ZONE_ROLES)}."
+        if role not in STATES:
+            reason = f"{shown(role)} is not a role of a zone. {role_advice(role, STATES)}"
             call.wrong("zones", zones, reason)
             continue
         several = isinstance(value, Sequence) and value and not are_limits(value)
@@ -1206,9 +1203,9 @@ def _set_zones(call: Call, zones: object, limits: tuple[float, float] | None) ->
         return _NORMAL_COLOR if role is None else theme.colors(role).back
 
     # C-more has up to two bands on each side of the normal part. Any part can be the normal one,
-    # because a band only has a color. A part without a role is the best choice, then `run`.
+    # because a band only has a color. A part without a role is the best choice, then `success`.
     middle = [n for n in range(len(parts)) if n <= 2 and len(parts) - 1 - n <= 2]
-    normal = min(middle, key=lambda n: {None: 0, "run": 1}.get(parts[n][2], 2))
+    normal = min(middle, key=lambda n: {None: 0, "success": 1}.get(parts[n][2], 2))
     bands = {name: Band(enabled=False) for name in _BANDS}
     for name, n in zip(("low", "low_low"), range(normal - 1, -1, -1), strict=False):
         bands[name] = Band(True, color(parts[n][2]), BandSource.STATIC, parts[n][1])

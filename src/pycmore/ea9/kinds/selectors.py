@@ -329,7 +329,7 @@ class RadioButton(_Buttons):
         *PASSWORD,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
+    ROLES: ClassVar[tuple[str, ...]] = ("secondary",)
     DRAWN: ClassVar[frozenset[str]] = frozenset(
         {"button_count", "object_style", "back_color", "on_texts", "off_texts"}
     )
@@ -497,7 +497,7 @@ class TriStateSwitch(_Buttons):
         *PASSWORD,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
+    ROLES: ClassVar[tuple[str, ...]] = ("secondary",)
     DRAWN: ClassVar[frozenset[str]] = frozenset({"object_style", "texts", "font", "alignment"})
     # What a press does, and SOUNDNAME, PASSWORDMASTER and PASSWORDGROUP.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(
@@ -715,4 +715,4 @@ def selector(
             size = (None if many else count * 120, _HEIGHT)
             small = (None if many else count * 76, 94)
             parts = (count, 1)
-    call.place("neutral", size=size, small=small, parts=parts)
+    call.place("secondary", size=size, small=small, parts=parts)

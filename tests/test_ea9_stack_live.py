@@ -59,14 +59,14 @@ TAGS = [
 
 
 def pump(name: str) -> None:
-    lamp(name, tag="Stack Fault", role="fault", off="FAULT", visible="Stack Fault")
+    lamp(name, tag="Stack Fault", role="danger", off="FAULT", visible="Stack Fault")
     lamp(name, tag="Stack Manual", role="warning", off="MANUAL", visible="Stack Manual")
     lamp(name, tag="Stack Run", on="RUN", off="STOP")
 
 
 def two_lamps() -> None:
     healthy = when("Stack Fault", "==", 0)
-    lamp("Pump 2", tag="Stack Fault", role="fault", off="FAULT", visible="Stack Fault")
+    lamp("Pump 2", tag="Stack Fault", role="danger", off="FAULT", visible="Stack Fault")
     lamp("Pump 2", tag="Stack Run", on="RUN", off="STOP", visible=healthy)
 
 

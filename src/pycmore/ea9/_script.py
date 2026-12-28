@@ -213,7 +213,7 @@ _FILE = "<script>"
 # The setting whose color says what the object means, and the role for each color.
 _LIT = dict.fromkeys(("IndicatorButton", "IndicatorLight"), "on.back_color")
 _LIT |= dict.fromkeys(("Rectangle", "Circle"), "on_color")
-_ROLES = {"red": "fault", "yellow": "warning", "green": "run"}
+_ROLES = {"red": "danger", "yellow": "warning", "green": "success"}
 _RECIPE = ("tags", "numbers", "texts", "data_types", "sources", "source_tags")
 _SIGNS = {condition: sign for sign, condition in COMPARISONS.items()}
 _BUTTONS = ("PushButton", "IndicatorButton")
@@ -1050,18 +1050,8 @@ class _Writer:
 
     def old_theme(self) -> Theme:
         """Return a theme with the frame, the fonts and the colors that most objects of the project have."""
-        # Each field of the theme gets a value of its own. So the look of an object says which field it uses.
-        changes: dict[str, Any] = {"border": 126}
-        marks: dict[Any, tuple[str, str]] = {126: ("border", "")}
-        for number, f in enumerate(fields(Theme)):
-            value = getattr(self.standard, f.name)
-            if isinstance(value, Colors) or f.name == "pressed":
-                changes[f.name] = Colors(2 * number, 2 * number + 1)
-                marks |= {2 * number: (f.name, "text"), 2 * number + 1: (f.name, "back")}
-            elif isinstance(value, Font):
-                changes[f.name] = font = Font("Arial", 100 + number)
-                marks[font] = (f.name, "")
-        marked = replace(self.standard, **changes)
+        # Two themes tell a color of the theme from a constant of an object, which is the same in both.
+        (marked, marks), (other, other_marks) = self.marked_theme(0), self.marked_theme(1)
         votes: dict[tuple[str, str], Counter] = {}
         for screen in self.project.screens:
             if (page := self.page_color(screen)) is not None:
@@ -1070,14 +1060,18 @@ class _Writer:
                 has = self.meanings.get(id(obj))
                 if has is None:
                     continue
-                look = obj.look(marked, "title" if obj.name.startswith("ST_T") else obj.ROLES[0])
+                role = "title" if obj.name.startswith("ST_T") else obj.ROLES[0]
+                look, second = obj.look(marked, role), obj.look(other, role)
                 if has["label.shown"]:
                     look |= colored("label", marked.label, marked.label_font)
+                    second |= colored("label", other.label, other.label_font)
                 # Sorted, a color of off comes before that of on, and the first one wins a tie.
                 for path, value in sorted(look.items()):
-                    key = ("frame", "") if path == "frame" else None
+                    key = ("frame", "") if path == "frame" and second[path] != value else None
                     if path.endswith(("color", "font")):
                         key = marks.get(value)
+                        if other_marks.get(second[path]) != key:
+                            continue
                     if key and has[path] is not None:
                         votes.setdefault(key, Counter())[_shipped(has[path], self.fonts)] += 1
         found: dict[str, Any] = {}
@@ -1088,6 +1082,26 @@ class _Writer:
                 value = replace(base, **{part: value})
             found[name] = value
         return replace(self.standard, **found)
+
+    def marked_theme(self, number: int) -> tuple[Theme, dict[Any, tuple[str, str]]]:
+        """Return a theme with a value of its own in each field, and the field and its part for each of these values.
+
+        So the look of an object with this theme says which field it uses. The theme 0 and the theme 1 have no
+        color and no font in common.
+        """
+        first, border = 60 * number, 126 + number
+        changes: dict[str, Any] = {"border": border, "frame": ("simple", "raised")[number]}
+        marks: dict[Any, tuple[str, str]] = {border: ("border", "")}
+        for n, f in enumerate(fields(Theme)):
+            value = getattr(self.standard, f.name)
+            if isinstance(value, Colors) or f.name == "pressed":
+                text, back = first + 2 * n, first + 2 * n + 1
+                changes[f.name] = Colors(text, back)
+                marks |= {text: (f.name, "text"), back: (f.name, "back")}
+            elif isinstance(value, Font):
+                changes[f.name] = font = Font("Arial", 100 + 50 * number + n)
+                marks[font] = (f.name, "")
+        return replace(self.standard, **changes), marks
 
     @property
     def old_name(self) -> str:

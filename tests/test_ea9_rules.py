@@ -73,7 +73,7 @@ class Several(StyledObject):
         *VISIBILITY,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
+    ROLES: ClassVar[tuple[str, ...]] = ("secondary",)
 
     _: KW_ONLY
     tags: tuple[str | None, ...] | None = None
@@ -345,7 +345,7 @@ def several() -> Iterator[Any]:
         elif form:
             call.tag(tag, path="tags", array=True)
             count = len(states)
-        call.place("neutral", size=(60 * count, 60), parts=(count, 1))
+        call.place("secondary", size=(60 * count, 60), parts=(count, 1))
 
     yield several
     del _calls.KINDS["several"]

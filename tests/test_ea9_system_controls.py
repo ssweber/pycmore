@@ -153,7 +153,7 @@ def _problem(fill: Any) -> str:
 
 def test_a_button_turns_the_screen_off() -> None:
     obj = _added(lambda: system_button("Screen off", action="screen_off", look="round", name="N"))
-    colors, font = PLANT_LIGHT.neutral, PLANT_LIGHT.with_fonts().button_font
+    colors, font = PLANT_LIGHT.secondary, PLANT_LIGHT.with_fonts().button_font
     assert obj == ActiveScreenSaver(
         "N",
         obj.rect,

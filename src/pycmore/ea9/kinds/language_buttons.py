@@ -59,7 +59,7 @@ class SetLanguage(StyledObject):
         *PASSWORD,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
+    ROLES: ClassVar[tuple[str, ...]] = ("secondary",)
     PRESSABLE: ClassVar[bool] = True
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
     # Which language a press shows, PASSWORDMASTER and PASSWORDGROUP.
@@ -114,4 +114,4 @@ def language_button(
         call.set("language", language, {"language_index": language - 1})
     else:
         call.wrong("language", language, f"Pass the number of a language, 1 to {_LANGUAGES}.")
-    call.place("neutral")
+    call.place("secondary")

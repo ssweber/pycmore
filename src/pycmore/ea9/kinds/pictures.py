@@ -1270,7 +1270,7 @@ def picture_button(
     lamp: object = None,
     on: str | Path | None = None,
     off: str | Path | None = None,
-    role: str = "neutral",
+    role: str = "secondary",
     action: ActionName = "momentary_on",
     label: str | None = None,
     press_delay: float | None = None,
@@ -1291,8 +1291,8 @@ def picture_button(
     By default, *tag* is on while the operator presses the button, as for `button`. `ActionName` has every
     action. *label* is a text above the button. Say there what the button does if the picture does not.
 
-    The button has the frame of a `button`. *role* is ``neutral``, ``start``, ``stop``, ``reset`` or
-    ``run``, and gives it the color behind the picture. With *lamp*, it has that color in both states.
+    The button has the frame of a `button`. *role* is a role of a `button`, and sets the
+    color behind the picture. With *lamp*, the button has that color in both states.
     Pass ``role="stop"`` for a Stop, so that pycmore can warn if something covers it.
 
     The button is as large as the picture and its frame, and at least 60 x 60 pixels, so that a finger can

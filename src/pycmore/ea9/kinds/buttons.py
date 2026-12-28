@@ -55,6 +55,7 @@ from .._schema import (
     tag_row,
 )
 from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
+from ..themes import BUTTONS, STATES, meant_role, role_advice
 
 if TYPE_CHECKING:
     from .._settings import ButtonSettings, SwitchSettings
@@ -85,8 +86,6 @@ _EFFECTS: Mapping[ButtonAction, object] = {
     ButtonAction.SET_ON: True,
     ButtonAction.SET_OFF: False,
 }
-# The roles of a lamp that only a button with a lamp has.
-_LAMP_ROLES = ("warning", "fault")
 # SOUNDNAME, PASSWORDMASTER and PASSWORDGROUP. They have no field.
 _NO_FIELD = (0x63BE, 0x141C, 0x241D)
 
@@ -197,7 +196,7 @@ class PushButton(_TextButton):
         *PASSWORD,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("neutral", "start", "stop", "reset", "run")
+    ROLES: ClassVar[tuple[str, ...]] = BUTTONS
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"PUSH BUTTON", "PUSHBUTTON", "On", "Off"})
 
     _: KW_ONLY
@@ -262,7 +261,7 @@ class IndicatorButton(_TextButton):
         *PASSWORD,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = (*PushButton.ROLES, *_LAMP_ROLES)
+    ROLES: ClassVar[tuple[str, ...]] = BUTTONS
     NO_LOOK: ClassVar[frozenset[str | int]] = _Button.NO_LOOK | {"lamp"}
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"INDICATOR BUTTON", "On", "Off"})
 
@@ -276,7 +275,7 @@ class IndicatorButton(_TextButton):
             **colored("on", theme.colors(role), theme.button_font),
             # A Stop without a lamp has its color in both states too.
             **colored(
-                "off", theme.colors(role) if role == "stop" else theme.neutral, theme.button_font
+                "off", theme.colors(role) if role == "stop" else theme.secondary, theme.button_font
             ),
         }
 
@@ -313,11 +312,17 @@ def button(
     ``"Pump1_Start"``, and *lamp* is the bit that lights the button, such as ``"Pump1_Run"``. The button
     then shows *text* and *on* for the state of *lamp*, and nothing on it shows *tag*.
 
-    *role* is ``neutral``, ``start``, ``stop``, ``reset`` or ``run``, and with *lamp* also ``warning`` or
-    ``fault``. Without *role*, a button is ``neutral``, and a button with *lamp* is ``run``. With *lamp*, the
-    button has the color of its role only while *lamp* is on, and otherwise that of a neutral button. Only a
-    Stop has its color in both states. So a Stop or a neutral button shows *lamp* only if you also pass *on*.
-    Pass ``role="stop"`` for each Stop, so that pycmore can warn if something covers it.
+    *role* sets the color of the button:
+
+    - ``start`` and ``stop``: it starts or stops something, such as a pump. Pass ``role="stop"`` for each
+      Stop, so that pycmore can warn if something covers it.
+    - ``primary``: the main button of a screen, such as Reset.
+    - ``secondary``: any other button. A button without *role* and without *lamp* has it.
+    - A role of a `lamp`, such as ``danger``. A button with *lamp* has ``success`` if you pass no *role*.
+
+    With *lamp*, the button has the color of its role only while *lamp* is on, and otherwise that of
+    ``secondary``. Only a Stop has its color in both states. So a button with *lamp* and the role ``stop`` or
+    ``secondary`` shows *lamp* only if you also pass *on*.
 
     By default, *tag* is on while the operator presses the button. The editor's own default
     is Toggle. Pass ``action="toggle"`` for it. `ActionName` has every action. C-more has no password for a
@@ -337,14 +342,33 @@ def button(
         _set_lamp(call, lamp, name)
     else:
         call.decide("lamp", "lamp")
-        others = ", ".join(PushButton.ROLES)
-        advice = f"Pass lamp= with the bit that lights the button, or pass one of {others}."
-        if role in _LAMP_ROLES:
-            call.wrong("role", role, f"Only a button with a lamp has this role. {advice}")
-            role = None
     if role is None:
-        role = "neutral" if lamp is None else "run"
+        role = "secondary" if lamp is None else "success"
+    elif lamp is None and not call.problems and _is_stop(text, on, name, action):
+        role = _checked_stop(call, role)
     call.place(role)
+
+
+def _is_stop(text: str, on: str | None, tag: str | None, action: object) -> bool:
+    """Return whether a button without a lamp clearly stops something, by its texts, its tag and its action."""
+    from .._guesses import start_or_stop  # It imports this module.
+
+    has = {"off.text": text, "on.text": on, "tag": tag, "lamp": None, "off.back_color": None}
+    has["action"] = ButtonAction.TOGGLE if action == "toggle" else action
+    return start_or_stop(has) == "stop"
+
+
+def _checked_stop(call: Call, role: str) -> str:
+    """Return the role for a Stop with the role *role*. Warn if it is one of a state, and report a word like "fault"."""
+    if role in STATES:
+        call.warnings.append(
+            f"has the role {role!r}. So pycmore does not check whether something covers this button. If it stops "
+            'something, pass role="stop".'
+        )
+    elif meant_role(role, STATES) == "danger":
+        call.wrong("role", role, role_advice("stop", BUTTONS))
+        return "stop"
+    return role
 
 
 class SwitchStyle(IntEnum):
@@ -430,7 +454,7 @@ class Switch(_TextButton):
         *PASSWORD,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("neutral", "stop")
+    ROLES: ClassVar[tuple[str, ...]] = BUTTONS
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {0x11FA: "EXTENSION"}
     DRAWN: ClassVar[frozenset[str]] = frozenset({"object_style", "back_color"})
     PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"SWITCH", "On", "Off"})
@@ -558,7 +582,7 @@ def switch(
     tag: object,
     on: str = "ON",
     off: str = "OFF",
-    role: str = "neutral",
+    role: str = "secondary",
     look: Literal[
         "rotary",
         "slide_across",
@@ -577,8 +601,8 @@ def switch(
     Each press changes the tag to its other state. The switch points at *off* or at *on*, so the
     operator sees the state of the tag. Both texts are always visible.
 
-    *role* is ``neutral`` or ``stop``. ``stop`` gives the picture the back color of a Stop in both states.
-    Pass it if the switch stops something, so that pycmore can warn if something covers it.
+    *role* is a role of a `button`. The picture has the back color of the role in both states. Pass
+    ``role="stop"`` if the switch stops something, so that pycmore can warn if something covers it.
 
     *look* is another picture, such as ``lever_up``. The standard one is ``rotary``. `write_ea9`
     refuses *on* and *off* for a rocker, because it shows no text. In ``slide_across`` and

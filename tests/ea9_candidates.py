@@ -145,7 +145,7 @@ def _buttons() -> Screen:
         name = f"{position.name} {alignment.name}"
         label = Label(shown=True, text=name, position=position, alignment=alignment)
         button = PushButton(f"PB {name}", _cell(n), tag=LONG_NAME, label=label)
-        objects.append(theme.style(button, "neutral"))
+        objects.append(theme.style(button, "secondary"))
     delayed = PushButton(
         "PB Delay",
         _cell(12),
@@ -244,7 +244,7 @@ def _navigation() -> Screen:
         button = ChangeScreen(
             f"SB {number}", _cell(n), screen=number, content=Caption(text=f"Screen {number}")
         )
-        objects.append(theme.style(button, "current" if number == NAVIGATION else "neutral"))
+        objects.append(theme.style(button, "current" if number == NAVIGATION else "secondary"))
     full = ChangeScreen(
         "SB Full",
         _cell(8),
@@ -287,7 +287,7 @@ def _navigation() -> Screen:
         locked=True,
         description="Each field",
     )
-    objects += [theme.style(full, "neutral"), theme.style(display, "reading")]
+    objects += [theme.style(full, "secondary"), theme.style(display, "reading")]
     return Screen(NAVIGATION, "Navigation", tuple(objects))
 
 
@@ -312,7 +312,7 @@ def _shapes() -> Screen:
     kinds = (Rectangle, Circle, Line)
     for column, cls in enumerate(kinds):
         for row, role in enumerate(cls.ROLES):
-            rect = _cell(4 * row + column, 60)
+            rect = _cell(4 * row + column, 46)
             if cls is Line:
                 rect = Rect(rect.x, rect.y, rect.width, 1)
             tag = None if role == "panel" else BITS[row].tag_name
@@ -366,8 +366,8 @@ def _shapes() -> Screen:
         ),
         Line("Line Turned", Rect(620, 430, 100, 1), **full),
         # A shape with a condition and no tag.
-        theme.style(Rectangle("Shown", _cell(16, 60), visibility=WHEN), "panel"),
-        theme.style(Line("Shown line", Rect(206, 350, 186, 1), visibility=WHEN), "fault"),
+        theme.style(Rectangle("Shown", Rect(10, 410, 186, 60), visibility=WHEN), "panel"),
+        theme.style(Line("Shown line", Rect(206, 410, 186, 1), visibility=WHEN), "danger"),
         theme.style(
             StaticText(
                 "Shown text", Rect(206, 440, 186, 30), content=Caption(text="Low"), visibility=WHEN

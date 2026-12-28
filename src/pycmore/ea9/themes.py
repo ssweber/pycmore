@@ -1,12 +1,13 @@
 """The themes: the colors, frame and fonts that each role gets.
 
-The code of a screen names a role of an object, such as `run`. `Theme.style` returns a copy of
+The code of a screen names a role of an object, such as `success`. `Theme.style` returns a copy of
 the object with the colors, fonts and frame of that role. `dataclasses.replace` changes one
 role of a theme.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, fields, replace
 from typing import TypeVar
 
@@ -28,6 +29,62 @@ LIMITS = {
     "alarm_button_font": "smallest_label",
 }
 """The field of a `Theme` that limits the size of each of its fonts."""
+
+MEANINGS = {
+    "success": "running or OK",
+    "info": "the operator has to do something",
+    "warning": "suspended or close to a limit",
+    "danger": "fault or aborted",
+    "light": "on, and nothing to do",
+    "primary": "the main button of a screen",
+    "secondary": "any other button",
+    "start": "a button that starts something, such as a pump",
+    "stop": "a button that stops something, such as a pump",
+}
+"""The meaning of each role for a state of the machine and for a button.
+
+The words are those of Bootstrap, except ``start`` and ``stop``. The names of the other colors of a `Theme`, such
+as ``title``, say for which part of a screen a color is.
+"""
+
+STATES = ("success", "info", "warning", "danger", "light")
+"""The roles for a state of the machine."""
+
+BUTTONS = ("secondary", "primary", "start", "stop", *STATES)
+"""The roles for a button. A button has the first one if the caller names none and passes no ``lamp=``."""
+
+_OTHER_WORDS = {
+    "error": "danger",
+    "fault": "danger",
+    "alarm": "danger",
+    "critical": "danger",
+    "run": "success",
+    "running": "success",
+    "ok": "success",
+    "neutral": "secondary",
+    "default": "secondary",
+    "reset": "primary",
+    "operator": "info",
+    "action": "info",
+    "white": "light",
+    "done": "light",
+}
+"""The role that somebody means with another common word. No function accepts these words."""
+
+
+def meant_role(word: object, roles: Iterable[str]) -> str | None:
+    """Return the one of *roles* that somebody means with *word*, or None if that is not clear."""
+    known = word.strip().lower() if isinstance(word, str) else ""
+    known = _OTHER_WORDS.get(known, known)
+    return known if known in roles else None
+
+
+def role_advice(role: object, roles: Sequence[str]) -> str:
+    """Return what to pass in place of *role*, which is not one of *roles*, for an error message."""
+    meant = meant_role(role, roles)
+    guess = f"Did you mean {meant!r}? " if meant else ""
+    known = (f"{role} ({MEANINGS[role]})" if role in MEANINGS else role for role in roles)
+    return f"{guess}Pass one of {', '.join(known)}."
 
 
 @dataclass(frozen=True)
@@ -121,15 +178,17 @@ class Theme:
     title: Colors  # The title bar.
     label: Colors  # A text on the page, and the label of an object.
     idle: Colors  # A lamp that is off.
-    neutral: Colors  # A button with no particular job.
     setpoint: Colors  # A value that the operator can change.
     reading: Colors  # A value that the operator can only read.
-    run: Colors
-    warning: Colors
-    fault: Colors
-    start: Colors
-    stop: Colors
-    reset: Colors
+    success: Colors  # Running or OK.
+    info: Colors  # The operator has to do something.
+    warning: Colors  # Suspended, or close to a limit.
+    danger: Colors  # A fault, or aborted.
+    light: Colors  # On, and nothing to do, such as a finished batch.
+    primary: Colors  # The main button of a screen.
+    secondary: Colors  # Any other button.
+    start: Colors  # A button that starts something, such as a pump.
+    stop: Colors  # A button that stops something, such as a pump.
     panel: Colors  # A quiet area behind other objects, and the texts and labels on it.
     border: int  # The color of a line, and of the edge of a shape or a group.
     frame: FrameName | Frame
@@ -190,8 +249,7 @@ class Theme:
             raise TypeError(f"A {type_name} has no role.")
         if role not in obj.ROLES:
             raise ValueError(
-                f"{type_name} {obj.name!r}: role is {shown(role)}. "
-                f"Pass one of {', '.join(obj.ROLES)}."
+                f"{type_name} {obj.name!r}: role is {shown(role)}. {role_advice(role, obj.ROLES)}"
             )
         theme = self.with_fonts()
         values = obj.look(theme, role)
@@ -231,6 +289,9 @@ def least_size(theme: Theme, name: str) -> int:
     return least
 
 
+# The dark blue of `primary` hardly shows on the page of PLANT_DARK. On this blue, the black digits of a gauge
+# are easy to read too.
+INFO = Colors(0, 49)
 WHITE_START = Colors(0, 15)
 BLACK_STOP = Colors(15, 2)
 
@@ -239,15 +300,17 @@ PLANT_LIGHT = Theme(
     title=Colors(15, 4),
     label=Colors(2, 13),
     idle=Colors(4, 12),
-    neutral=Colors(4, 12),
     setpoint=Colors(0, 15),
     reading=Colors(0, 14),
-    run=Colors(0, 90),
+    success=Colors(0, 90),
+    info=INFO,
     warning=Colors(0, 24),
-    fault=Colors(15, 17),
+    danger=Colors(15, 17),
+    light=Colors(0, 15),
+    primary=Colors(15, 53),
+    secondary=Colors(4, 12),
     start=Colors(0, 33),
     stop=Colors(15, 18),
-    reset=Colors(15, 53),
     panel=Colors(2, 14),
     border=8,
     frame="simple",
@@ -262,15 +325,17 @@ PLANT_DARK = Theme(
     title=Colors(15, 0),
     label=Colors(12, 2),
     idle=Colors(11, 4),
-    neutral=Colors(11, 4),
     setpoint=Colors(15, 0),
     reading=Colors(14, 3),
-    run=Colors(0, 90),
+    success=Colors(0, 90),
+    info=INFO,
     warning=Colors(0, 24),
-    fault=Colors(15, 17),
+    danger=Colors(15, 17),
+    light=Colors(0, 15),
+    primary=Colors(15, 53),
+    secondary=Colors(11, 4),
     start=Colors(0, 33),
     stop=Colors(0, 16),
-    reset=Colors(15, 53),
     panel=Colors(14, 3),
     border=7,
     frame="simple",
@@ -284,15 +349,17 @@ CLASSIC = Theme(
     title=Colors(15, 52),
     label=Colors(0, 12),
     idle=Colors(15, 5),
-    neutral=Colors(15, 5),
     setpoint=Colors(0, 15),
     reading=Colors(32, 0),
-    run=Colors(0, 32),
+    success=Colors(0, 32),
+    info=INFO,
     warning=Colors(0, 24),
-    fault=Colors(15, 17),
+    danger=Colors(15, 17),
+    light=Colors(0, 15),
+    primary=Colors(15, 51),
+    secondary=Colors(15, 5),
     start=Colors(0, 33),
     stop=Colors(15, 18),
-    reset=Colors(15, 51),
     panel=Colors(0, 13),
     border=7,
     frame="raised",

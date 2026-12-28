@@ -144,7 +144,10 @@ def test_a_call_with_every_argument_makes_this_object() -> None:
     [
         ({"on": "Shut"}, "on is 'Shut'. look='lock' is a drawing without it. Leave it out."),
         ({"off": "Open"}, "off is 'Open'. look='lock' is a drawing without it. Leave it out."),
-        ({"role": "fault"}, "role is 'fault'. look='lock' is a drawing without it. Leave it out."),
+        (
+            {"role": "danger"},
+            "role is 'danger'. look='lock' is a drawing without it. Leave it out.",
+        ),
         ({"settings": {"on.text_blink": True}}, "look='lock' does not have it. Leave it out."),
         ({"look": "locked"}, "Did you mean 'lock'?"),
         ({"look": 5}, "look is 5."),

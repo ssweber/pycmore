@@ -232,7 +232,7 @@ tags = read_tags_csv("drive/tags.csv")
 with panel(PANEL_7IN, tags=tags) as hmi:
     with screen(101, "Drive"), row():
         lamp("Drive", tag="Drive_Run", on="RUNNING", off="STOPPED")
-        lamp("Fault", tag="Drive_Fault", role="fault", on="FAULT", off="OK")
+        lamp("Fault", tag="Drive_Fault", role="danger", on="FAULT", off="OK")
         numeric_display("Speed", tag="Drive_Speed", suffix=" rpm")
 
 hmi.save_preview("preview")
@@ -320,7 +320,7 @@ with panel(PANEL_7IN, tags=tags) as hmi:
         with row():
             switch("Automatic", tag="Auto")
             button("Forward", on="Reverse", tag="Reverse", action="toggle")
-            lamp("Fault", tag="Fault", role="fault", on="FAULT", off="OK")
+            lamp("Fault", tag="Fault", role="danger", on="FAULT", off="OK")
             text("Too fast", width=160, visible=when("Speed", ">", 1500))
         with row(grow=1):
             gauge("Speed, rpm", tag="Speed", limits=(0, 1800), grow=1)
@@ -335,8 +335,8 @@ hmi.save_preview("preview")
 
 - A `button` keeps its tag on only while the operator presses it. With `action="toggle"`, each press changes the tag to its other state. Such a button looks the same in both states unless you pass `on=`. Then pycmore gives a warning, unless something else on the screen shows the tag. [`ActionName`](../reference/api/screens.md#pycmore.screens.ActionName) lists the other actions.
 - A `button` with the tag of an output, such as Y1, writes the output itself. If the PLC program writes it too, the press has no effect or only a short one. So on a page that turns on outputs by hand, give each button a bit of its own, such as C1. [Inputs and outputs](examples.md#inputs-and-outputs) shows such a page.
-- `button("Start", tag="Pump1_Start", lamp="Pump1_Run", on="Runs")` writes one bit and shows another. It has the text "Runs" and the color of a running pump only while Pump1_Run is on. That color is the one of the role `run`, which a button with `lamp=` has if you pass no `role=`. A Stop keeps its color in both states, so pass `on=` there. Use `lamp=` if your PLC decides whether a press has an effect. The operator then sees that the pump runs, and not only that the button was pressed.
-- `picture_button("gear.png", tag="Setup")` is a button with a picture from a PNG or BMP file. With `on=` and `off=`, it has a picture for each state of its bit. With `lamp=`, it shows the state of another bit, as a `button` does. `role="stop"` gives it the color of a Stop.
+- `button("Start", tag="Pump1_Start", lamp="Pump1_Run", on="Runs")` writes one bit and shows another. It has the text "Runs" and the color of a running pump only while Pump1_Run is on. That color is the one of the role `success`, which a button with `lamp=` has if you pass no `role=`. A Stop keeps its color in both states, so pass `on=` there. Use `lamp=` if your PLC decides whether a press has an effect. The operator then sees that the pump runs, and not only that the button was pressed.
+- `picture_button("gear.png", tag="Setup")` is a button with a picture from a PNG or BMP file. With `on=` and `off=`, it has a picture for each state of its bit. With `lamp=`, its pictures show the state of another bit, and its color stays the same. `role="stop"` gives it the color of a Stop.
 - An `alarm_list` shows the active alarms. An alarm that ends leaves the list, also if nobody has confirmed it. To keep such an alarm in sight, add a list with `alarm_list(history=True)`.
 - `visible=` takes a Discrete tag, or a comparison with `when`. The object shows only while it is on or true.
 - The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
@@ -358,7 +358,7 @@ STEPS = {0: "Ready", 1: "Filling", 2: "Heating", 9: "Too hot"}
 
 with panel(PANEL_7IN, tags=tags) as hmi:
     with screen(1, "Mixer"), row():
-        text_display("Step", tag="Step", states=STEPS, roles={9: "fault"})
+        text_display("Step", tag="Step", states=STEPS, roles={9: "danger"})
         text_display("Guard", tag="Guard_Open", on="Guard open", off="Guard closed")
 ```
 
@@ -372,7 +372,7 @@ Some inputs are on while everything is good, such as the contact of an emergency
 from pycmore import Device
 from pycmore.screens import PANEL_7IN, PLANT_LIGHT, lamp, panel, row, screen
 
-bad = PLANT_LIGHT.fault
+bad = PLANT_LIGHT.danger
 red_when_off = {"off.text_color": bad.text, "off.back_color": bad.back}
 
 with panel(PANEL_7IN, tags=[Device("click").tag("EStop_OK", "X1")]) as hmi:
@@ -391,6 +391,59 @@ These objects need no tag:
 - `language_button("Deutsch", language=2)` changes the language of the panel. It changes only texts that have a translation, so [translate the project](files.md#translate-a-project) after the import.
 
 The [API reference](../reference/api/screens.md) lists every object, such as `bar`, `slider` and `picture`, with its arguments.
+
+### The roles
+
+A role says what a color means. The words are those of Bootstrap, and only `start` and `stop` are from pycmore:
+
+| Role | On a machine, for example | Color in the default theme |
+|---|---|---|
+| `success` | running, OK, guard closed | green |
+| `info` | the operator has to do something, held | blue |
+| `warning` | suspended, close to a limit | yellow |
+| `danger` | fault, aborted | red |
+| `light` | on, and nothing to do: done, control power | white |
+| `primary` | the main button of a screen, such as Reset | dark blue |
+| `secondary` | any other button | gray |
+| `start`, `stop` | the buttons that start and stop something, such as a pump | green, red |
+
+Pass `role="stop"` to every button that stops something, also to the Stop of a single pump. Only for such a button does pycmore give a warning if something can cover it. `danger` is red too, but it is for a fault.
+
+```python
+from pycmore import Tag, TagDataType
+from pycmore.screens import PANEL_4IN, lamp, panel, row, screen
+
+bits = [Tag("On", TagDataType.DISCRETE), Tag("Off", TagDataType.DISCRETE)]
+
+with panel(PANEL_4IN, tags=bits) as hmi:
+    with screen(1, "Roles"), row():
+        for role in ("success", "info", "warning", "danger", "light"):
+            lamp(role, tag="On", role=role, width=68)
+        lamp("off", tag="Off", width=68)
+
+hmi.save_preview("preview", values={"On": 1})
+```
+
+![Five lamps that are on, in green, blue, yellow, red and white, and a gray lamp that is off](images/roles.svg)
+
+- The first five are for a state. `lamp`, `box`, `circle` and `line` accept them as `role=`. A `text_display` with `states=` accepts them in `roles=`, and a `gauge` in `zones=`.
+- `button`, `switch`, `picture_button` and `recipe_button` accept all nine. A `screen_button` accepts all except `start` and `stop`. These objects always have the color of their role, so a `switch` with `role="success"` is green while it is off too. A `button` with `lamp=` is different: it has the color only while its bit is on, unless its role is `stop`.
+
+You decide which state gets which role. This display shows some of the states of PackML:
+
+```python
+from pycmore.screens import PANEL_7IN, text_display
+
+STATES = {2: "Stopped", 4: "Idle", 5: "Suspended", 6: "Execute", 9: "Aborted", 11: "Held", 17: "Complete"}
+ROLES = {2: "light", 5: "warning", 6: "success", 9: "danger", 11: "info", 17: "light"}
+
+with panel(PANEL_7IN, tags=[Tag("State", TagDataType.SIGNED_INT_16)]) as hmi:
+    with screen(1, "Filler"):
+        text_display("State", tag="State", states=STATES, roles=ROLES)
+```
+
+- Idle has no role here, so it has the colors of any other value to read. In the default theme that is a light gray, close to the white of `light`.
+- The screen should match the lights on the machine. If the machine shows blue while it is held, give Held the role `info`. If its lights have other colors, change the colors of the roles in [your theme](#your-own-look).
 
 ### Recipes
 
@@ -578,7 +631,7 @@ If a screen has several rows, also pass their number, as in `grid(4, 3)` for 12 
 
 `to=`, `back=` and `next=` accept the title of a screen or its number. `to="Pumps"` finds the first of the screens that `pages` makes. `back="Pumps"` finds the last one if the `next=` of those `pages` leads to the screen with that `back=`. A screen still has a number, because C-more and your PLC know it by that number, and it should not change when you add a screen. A title finds only the screens of the same `panel` block, and becomes a number when the block closes. So if you leave out the screen that it names, do not give its number to another screen. If you write the screens of two `panel` blocks for the same panel into one file, use the number between them. `write_ea9` refuses a button to a screen that is not in the file.
 
-`role=` says what an object is for, such as `"start"`, `"stop"` or `"fault"`. The theme of the panel gives each role its colors. To change them on every screen, pass another theme, such as `panel(PANEL_7IN, PLANT_DARK, tags=tags)`. [Your own look](#your-own-look) shows how to make one.
+`role=` says what an object is for, such as `"start"`, `"stop"` or `"danger"`. [The roles](#the-roles) lists them. The theme of the panel gives each role its colors. To change them on every screen, pass another theme, such as `panel(PANEL_7IN, PLANT_DARK, tags=tags)`. [Your own look](#your-own-look) shows how to make one.
 
 If the screens differ in their titles or in the number of objects, write the loop yourself. `back=` and `next=` of `screen` add the same buttons:
 
@@ -617,7 +670,7 @@ with panel(PANEL_7IN, tags=tags) as hmi:
     with screen(1, "Pump 1"):
         with row():
             with stack():
-                lamp("Pump 1", tag="Pump1_Fault", role="fault", on="FAULT", visible="Pump1_Fault")
+                lamp("Pump 1", tag="Pump1_Fault", role="danger", on="FAULT", visible="Pump1_Fault")
                 lamp("Pump 1", tag="Pump1_Manual", role="warning", on="MANUAL", visible="Pump1_Manual")
                 lamp("Pump 1", tag="Pump1_Run", on="RUN", off="STOP")
             with stack():
@@ -831,7 +884,7 @@ plc = Device("click")
 tags = [plc.tag("Start", "C1"), plc.tag("Stop", "C2")]
 tags += [plc.tag("Run", "Y1"), plc.tag("Speed", "DS1")]
 large = Font("Arial", 30, bold=True)
-theme = replace(PLANT_LIGHT, value_font=large, run=Colors(text=15, back=52))
+theme = replace(PLANT_LIGHT, value_font=large, success=Colors(text=15, back=52))
 flat = Style(frame="none")
 flat_button = partial(button, style=flat)
 
@@ -849,7 +902,7 @@ hmi.save_preview("preview", state="on")
 
 ![Two buttons without an edge, a blue lamp, and a number and a gauge with large digits](images/look.svg)
 
-- **A theme** is for every object of the panel. To give one screen another theme, pass `theme=` to `screen`. A theme has the frame, the fonts, and the colors of each role, such as `run` for a lamp. The [table of colors](../reference/api/screen-settings.md#colors) shows the numbers for `Colors`.
+- **A theme** is for every object of the panel. To give one screen another theme, pass `theme=` to `screen`. A theme has the frame, the fonts, and the colors of each role, such as `success` for a lamp. The [table of colors](../reference/api/screen-settings.md#colors) shows the numbers for `Colors`.
 - **`value_font`** is for number and text displays and entries. A gauge, a bar, a slider and a clock use `button_font`. So the gauge gets its larger digits from `font=` here. The numbers of a scale use `note_font`. [`Theme`](../reference/api/screens.md#pycmore.screens.Theme) says what each font is for.
 - **A `Style`** is for the objects that you pass it to. It has `frame`, `font` and `label_font`. Every function that adds an object accepts `style=`. For only a font, pass `font=large`, which is short for `style=Style(font=large)`. `row`, `column`, `grid`, `group`, `screen` and `panel` do not. `partial` makes a function that passes the style each time.
 - **`settings=`** replaces a value of the `Style`, and a `Style` replaces a value of the theme. An argument such as `font=` replaces a value of the `Style` too.
@@ -917,7 +970,7 @@ Write the theme into a file named `pycmore.toml`. Put it beside the Python file 
 theme = "plant_light"  # or plant_light_plain_buttons, plant_dark, classic
 frame = "raised"
 value_font = { name = "Arial", size = 30, bold = true }
-run = { text = 15, back = 52 }
+success = { text = 15, back = 52 }
 smallest_label = 10  # points
 smallest_text = 14
 

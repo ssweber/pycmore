@@ -711,7 +711,7 @@ def test_the_style_of_a_theme_has_the_fonts_of_a_large_panel() -> None:
     (go,) = added(CALLS["button"], PANEL_7IN)
     assert PLANT_LIGHT.button_font is None
     assert PLANT_LIGHT.with_fonts().button_font == Font("Arial", 16, bold=True)
-    assert PLANT_LIGHT.style(replace(go, off=replace(go.off, font=None)), "neutral").off.font == (
+    assert PLANT_LIGHT.style(replace(go, off=replace(go.off, font=None)), "secondary").off.font == (
         Font("Arial", 16, bold=True)
     )
 

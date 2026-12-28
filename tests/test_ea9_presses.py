@@ -44,7 +44,7 @@ from pycmore.ea9.build import (
 )
 from pycmore.ea9.kinds import LineTrendGraph, PushButton, Recipe
 from pycmore.ea9.objects import NumericEntry
-from pycmore.ea9.themes import Colors, Style, replace
+from pycmore.ea9.themes import STATES, Colors, Style, replace
 from pycmore.tags import Device, Tag
 
 from .ea9_reports import report
@@ -97,7 +97,7 @@ def test_a_toggle_that_always_looks_the_same_gets_a_warning(size: PanelSize) -> 
 @pytest.mark.parametrize(
     "fill",
     [
-        partial(button, "Pump", role="run", **RUN),
+        partial(button, "Pump", role="success", **RUN),
         partial(button, "Pump", on="Pump", **RUN),
         partial(picture_button, FILE, **RUN),
         partial(picture_button, FILE, lamp="Other", **RUN),
@@ -168,7 +168,7 @@ NOT_LIT = "looks the same while 'Fed' is on and off"
             partial(button, "Pump", role="stop"),
             "Pass on= with what the button shows while 'Fed' is on",
         ),
-        (partial(button, "Pump", role="neutral"), "Pass on= with what the button shows"),
+        (partial(button, "Pump", role="secondary"), "Pass on= with what the button shows"),
         (partial(button, "Pump", on="Pump", role="stop"), "Pass on= with what the button shows"),
         # A style is for both states.
         (
@@ -254,6 +254,61 @@ def test_a_window_shows_the_state_of_its_own_bit() -> None:
     fill()
 
 
+# ---------------------------------------------------------------- a Stop with the role of a state
+
+
+UNCHECKED = (
+    "So pycmore does not check whether something covers this button. If it stops something, pass"
+)
+
+
+@pytest.mark.parametrize("role", STATES)
+@pytest.mark.parametrize(
+    "stop",
+    [
+        partial(button, "Stop", tag="Stop"),
+        partial(button, "HALT", tag="Q", action="set_off"),
+        partial(button, "Stop pump", tag="Pump_Stop"),
+    ],
+)
+def test_a_stop_with_the_role_of_a_state_gets_a_warning(stop: Any, role: str) -> None:
+    (warning,) = said(partial(stop, role=role))
+    assert f"has the role '{role}'. {UNCHECKED} role=\"stop\"." in warning
+
+
+@pytest.mark.parametrize("role", [None, "secondary", "primary", "start", "stop"])
+def test_a_stop_without_the_role_of_a_state_gets_no_warning(role: str | None) -> None:
+    assert said(partial(button, "Stop", tag="Stop", role=role)) == []
+
+
+@pytest.mark.parametrize(
+    "add",
+    [
+        partial(button, "Reset", tag="Fault_Reset"),
+        partial(button, "Stop reset", tag="Stop"),
+        partial(button, "Stop", tag="Pump", action="toggle", on="Runs"),
+        # Its color shows the lamp, so `start_or_stop` guesses nothing.
+        partial(button, "Stop", tag="Stop", lamp="Stopped"),
+    ],
+)
+def test_another_button_with_the_role_of_a_state_gets_no_warning(add: Any) -> None:
+    assert said(partial(add, role="danger")) == []
+
+
+@pytest.mark.parametrize("role", ["fault", "error", "Fault"])
+def test_the_error_about_the_role_of_a_stop_names_stop(role: Any) -> None:
+    def problem(text: str) -> str:
+        def fill() -> None:
+            with panel(PANEL_7IN), screen(1, "Pumps"):
+                button(text, tag="Bit", role=role)
+
+        (found,), _ = report(fill)
+        return found
+
+    assert f"role is '{role}'. Did you mean 'stop'? Pass one of secondary" in problem("Stop")
+    assert f"role is '{role}'. Did you mean 'danger'? Pass one of secondary" in problem("Clear")
+
+
 # ---------------------------------------------------------------- a Stop below another object
 
 
@@ -270,7 +325,7 @@ ALWAYS, RUNNING = (
     partial(button, "S", visible="Run", **STOP_BIT),
 )
 START = partial(button, "Start", tag="Go", role="start")
-RESET = partial(button, "Reset", tag="Reset", role="reset", visible="Fault")
+RESET = partial(button, "Reset", tag="Reset", role="primary", visible="Fault")
 NOT_RUNNING = when("Run", "==", 0)
 
 
@@ -537,9 +592,9 @@ def test_a_stop_with_a_lamp_has_the_color_of_a_stop_all_the_time() -> None:
         obj: Any = hmi.screens[0].objects[-1]
         return [(state.back_color, state.text_color) for state in (obj.off, obj.on)]
 
-    stop, neutral = PLANT_LIGHT.stop, PLANT_LIGHT.neutral
+    stop, secondary = PLANT_LIGHT.stop, PLANT_LIGHT.secondary
     assert colors(role="stop") == [(stop.back, stop.text)] * 2
-    assert colors()[0] == (neutral.back, neutral.text)
+    assert colors()[0] == (secondary.back, secondary.text)
 
 
 def test_true_is_not_the_number_of_a_word() -> None:

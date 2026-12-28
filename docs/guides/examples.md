@@ -92,7 +92,7 @@ def pump(name, title):
             button("Start", tag=f"{name}_Start", lamp=f"{name}_Run", on="Running", grow=1)
             button("Stop", tag=f"{name}_Stop", role="stop", grow=1)
         with row():
-            lamp("Fault", tag=f"{name}_Fault", role="fault", on="FAULT", off="OK", grow=1)
+            lamp("Fault", tag=f"{name}_Fault", role="danger", on="FAULT", off="OK", grow=1)
             numeric_display("Speed, rpm", tag=f"{name}_Speed", grow=1)
 
 
@@ -143,7 +143,7 @@ def tank(name, title):
         with row(grow=1):
             bar("Level, %", tag=f"{name}_Level", limits=(0, 100), look="up", grow=1)
             with column():
-                lamp("High level", tag=f"{name}_High", role="fault", on="HIGH", off="OK")
+                lamp("High level", tag=f"{name}_High", role="danger", on="HIGH", off="OK")
                 spacer()
                 lamp("Low level", tag=f"{name}_Low", role="warning", on="LOW", off="OK")
 
@@ -324,7 +324,7 @@ def motor(name):
 
 with panel(PANEL_7IN, tags=tags) as hmi:
     with screen(1, "Batch"):
-        text_display("Step", tag="Step", states=steps, roles={9: "fault"}, horizontal="stretch")
+        text_display("Step", tag="Step", states=steps, roles={9: "danger"}, horizontal="stretch")
         for name in motors:
             motor(name)
 

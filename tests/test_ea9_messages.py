@@ -302,7 +302,7 @@ def _alarms(**changes: Any) -> AlarmMessage2:
         "frame": theme.frame,
         "header": AlarmHeader(True, True, theme.title.text, theme.title.back, font),
         "rows": AlarmRows(theme.reading.back, font, None, True, grid_color=theme.label.text),
-        "active": colors("fault"),
+        "active": colors("danger"),
         "active_confirmed": colors("warning"),
         "inactive": colors("reading"),
         "count": colors("reading"),

@@ -490,7 +490,7 @@ def test_a_button_of_the_editor_needs_edit(setting: str) -> None:
 def test_the_button_has_the_look_of_the_theme() -> None:
     obj = button()
     assert obj.frame == PLANT_LIGHT.frame
-    assert (obj.content.text, obj.content.text_color) == ("Recipes", PLANT_LIGHT.neutral.text)
+    assert (obj.content.text, obj.content.text_color) == ("Recipes", PLANT_LIGHT.secondary.text)
 
 
 def test_cmore_micro_has_no_recipe_table_button() -> None:

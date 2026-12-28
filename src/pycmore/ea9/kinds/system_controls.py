@@ -90,7 +90,7 @@ _CLEAR, _VISIBLE = 4.5, 3
 class _SystemButton(StyledObject):
     """What the buttons with a text have in common. It is not a type of the editor."""
 
-    ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
+    ROLES: ClassVar[tuple[str, ...]] = ("secondary",)
     PRESSABLE: ClassVar[bool] = True
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
 
@@ -442,7 +442,7 @@ def system_button(
     elif action != "screen_off":
         call.wrong("action", action, "Pass one of 'screen_off', 'hour_up', 'hour_down'.")
     call.text("text", text, "content.text")
-    call.place("neutral")
+    call.place("secondary")
 
 
 @adds(AdjustContrast, size=(160, 136), small=(149, 128), prefix="BR")

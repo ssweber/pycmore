@@ -524,7 +524,7 @@ def built() -> tuple[Screen, ...]:
                     build.box(width=60, height=40)
                     # EA1-PGM shows only ON or OFF for a Discrete tag, so pycmore writes "equal to 0".
                     build.box(visible=build.when("C BIT", "!=", 1), width=60, height=40)
-                    build.circle(role="fault", visible="X BIT", width=60, height=40)
+                    build.circle(role="danger", visible="X BIT", width=60, height=40)
                     build.line(width=60)
     return hmi.screens
 

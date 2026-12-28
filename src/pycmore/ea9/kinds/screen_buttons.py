@@ -38,6 +38,7 @@ from .._schema import (
 )
 from .._sizes import BUTTON, SMALL_BUTTON, TOUCH
 from .._values import shown
+from ..themes import BUTTONS
 
 if TYPE_CHECKING:
     from .._settings import ScreenButtonSettings, ScreenListSettings
@@ -54,6 +55,8 @@ __all__ = [
     "screen_list",
 ]
 
+# A press writes no tag. So the button cannot stop anything, and no check could compare it with a Stop.
+_ROLES = tuple(role for role in BUTTONS if role not in ("start", "stop"))
 _GOTOSCREEN, _SCREENNAME = 0x26A4, 0x66A6
 _OTHER_TARGET = "With it, the button can show another screen than `screen`."
 _WINDOW = (
@@ -87,7 +90,7 @@ class ChangeScreen(StyledObject):
         *VISIBILITY,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("neutral", "current")
+    ROLES: ClassVar[tuple[str, ...]] = (*_ROLES, "current")
     PRESSABLE: ClassVar[bool] = True
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = {
         **NO_INTERLOCK,
@@ -141,16 +144,16 @@ def screen_button(
 
     If *to* is a `popup`, the button opens its window: it turns the bit of the popup on.
 
-    *role* is ``neutral`` or ``current``. Without *role*, a button whose *to* is its own screen
-    gets ``current``. Any other button gets ``neutral``. ``current`` has the colors of the title
-    bar, unless the theme sets its own. `PLANT_DARK` does.
+    *role* is ``current`` or a role of a `button`, except ``start`` and ``stop``. Without *role*, a button
+    whose *to* is its own screen gets ``current``. Any other button gets ``secondary``. ``current`` has the
+    colors of the title bar, unless the theme sets its own. `PLANT_DARK` does.
     If each screen has the same row of buttons, the row therefore shows which screen is open.
     """
     call = Call("screen_button", text, common)
     call.text("text", text, "content.text")
     call.screen("to", to, "screen")
     if role is None:
-        role = "current" if finds(to, _blocks.open_screen()) else "neutral"
+        role = "current" if finds(to, _blocks.open_screen()) else "secondary"
     call.place(role)
 
 
@@ -266,7 +269,7 @@ class ScreenSelector(StyledObject):
         *VISIBILITY,
         *END,
     )
-    ROLES: ClassVar[tuple[str, ...]] = ("neutral",)
+    ROLES: ClassVar[tuple[str, ...]] = ("secondary",)
     PRESSABLE: ClassVar[bool] = True
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
     DRAWN: ClassVar[frozenset[str]] = frozenset(
@@ -572,4 +575,4 @@ def screen_list(
         call.set("to", to, fields)
     if call.shows_label:
         height += _SMALL_LABEL if is_small else _LABEL
-    call.place("neutral", size=(width, height), parts=parts)
+    call.place("secondary", size=(width, height), parts=parts)

@@ -219,7 +219,7 @@ class AnalogClock(StyledObject):
             # The red of a fault is hard to see on a dark face, and the yellow of a warning on a light one.
             back = colors.back if self.back_color is None else self.back_color
             clearest = partial(max, key=lambda color: contrast(color, back))
-            color = clearest((theme.fault.back, theme.warning.back))
+            color = clearest((theme.danger.back, theme.warning.back))
             if contrast(color, back) < _VISIBLE:
                 color = clearest((_BLACK, WHITE))
             found["second_hand_color"] = color

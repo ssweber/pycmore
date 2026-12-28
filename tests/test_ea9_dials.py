@@ -67,6 +67,7 @@ from pycmore.ea9.kinds.up_downs import (
 from pycmore.ea9.objects import Caption, Label, Screen, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
+from pycmore.ea9.themes import STATES
 from pycmore.tags import Tag, TagDataType
 
 from .ea9_reports import report
@@ -406,7 +407,7 @@ def test_bar_sets_every_field_from_its_arguments() -> None:
 
 
 def test_gauge_sets_every_field_from_its_arguments() -> None:
-    zones = {"warning": (150, 180), "fault": (180, 200)}
+    zones = {"warning": (150, 180), "danger": (180, 200)}
     obj = built(lambda: gauge("Speed", tag="Speed_PV", limits=(-10, 200), zones=zones, **COMMONS))
 
     assert _at(obj) == AnalogMeter(
@@ -432,14 +433,14 @@ def test_gauge_sets_every_field_from_its_arguments() -> None:
         low_low=Band(enabled=False),
         low=Band(enabled=False),
         high=Band(True, PLANT_LIGHT.warning.back, BandSource.STATIC, 150),
-        high_high=Band(True, PLANT_LIGHT.fault.back, BandSource.STATIC, 180),
+        high_high=Band(True, PLANT_LIGHT.danger.back, BandSource.STATIC, 180),
     )
 
 
 def test_up_down_sets_every_field_from_its_arguments() -> None:
     obj = built(lambda: up_down("Speed", tag="Speed_SP", step=5, limits=(-10, 90), **COMMONS))
 
-    neutral = PLANT_LIGHT.neutral
+    secondary = PLANT_LIGHT.secondary
     assert _at(obj) == IncDecValue(
         "N1",
         RECT,
@@ -450,8 +451,8 @@ def test_up_down_sets_every_field_from_its_arguments() -> None:
         subtract_amount=5,
         rollover=False,
         content=Caption(
-            text_color=neutral.text,
-            back_color=neutral.back,
+            text_color=secondary.text,
+            back_color=secondary.back,
             font=PLANT_LIGHT.with_fonts().button_font,
         ),
         range=Range(True, -10, 90),
@@ -468,8 +469,8 @@ def test_an_up_down_without_limits_has_no_range() -> None:
 def test_thumbwheel_sets_every_field_from_its_arguments() -> None:
     obj = built(lambda: thumbwheel("Speed", tag="Speed_SP", digits=3, **COMMONS))
 
-    setpoint, neutral = PLANT_LIGHT.setpoint, PLANT_LIGHT.neutral
-    area = WheelArea(neutral.text, neutral.back, frame=WheelFrame.FRAME)
+    setpoint, secondary = PLANT_LIGHT.setpoint, PLANT_LIGHT.secondary
+    area = WheelArea(secondary.text, secondary.back, frame=WheelFrame.FRAME)
     assert _at(obj) == Thumbwheel(
         "N1",
         RECT,
@@ -504,7 +505,8 @@ def test_settings_change_what_no_argument_sets() -> None:
 
 @pytest.mark.parametrize("theme", THEMES)
 def test_the_digits_of_a_gauge_stand_out_from_every_zone(theme: Any) -> None:
-    zones = {"run": (20, 60), "warning": (60, 80), "fault": (80, 100)}
+    # Each state has a zone, so the digits stand out from each of them.
+    zones = {role: (n * 20, n * 20 + 20) for n, role in enumerate(STATES)}
     obj = built(lambda: gauge("G", tag="G", limits=(0, 100), zones=zones), theme)
 
     backs = [obj.normal_color, *(band.color for band in obj.bands().values())]
@@ -514,7 +516,7 @@ def test_the_digits_of_a_gauge_stand_out_from_every_zone(theme: Any) -> None:
 # ---------------------------------------------------------------------------
 # Zones
 
-RUN, WARNING, FAULT = (getattr(PLANT_LIGHT, r).back for r in ("run", "warning", "fault"))
+SUCCESS, WARNING, DANGER = (getattr(PLANT_LIGHT, r).back for r in ("success", "warning", "danger"))
 GRAY = 8
 
 
@@ -522,49 +524,49 @@ GRAY = 8
     ("zones", "normal", "bands"),
     [
         (None, GRAY, {}),
-        ({"run": (0, 100)}, RUN, {}),
-        ({"fault": (0, 20)}, GRAY, {"low": (20, FAULT)}),
-        ({"fault": (80, 100)}, GRAY, {"high": (80, FAULT)}),
+        ({"success": (0, 100)}, SUCCESS, {}),
+        ({"danger": (0, 20)}, GRAY, {"low": (20, DANGER)}),
+        ({"danger": (80, 100)}, GRAY, {"high": (80, DANGER)}),
         # The order of the mapping does not count.
         (
-            {"fault": (90, 100), "warning": (70, 90)},
+            {"danger": (90, 100), "warning": (70, 90)},
             GRAY,
-            {"high": (70, WARNING), "high_high": (90, FAULT)},
+            {"high": (70, WARNING), "high_high": (90, DANGER)},
         ),
         (
-            {"fault": (0, 10), "warning": (10, 30)},
+            {"danger": (0, 10), "warning": (10, 30)},
             GRAY,
-            {"low_low": (10, FAULT), "low": (30, WARNING)},
+            {"low_low": (10, DANGER), "low": (30, WARNING)},
         ),
-        # The part without a role is the normal one, also if there is a zone for `run`.
+        # The part without a role is the normal one, also if there is a zone for `success`.
         (
-            {"fault": (0, 10), "run": (30, 80)},
+            {"danger": (0, 10), "success": (30, 80)},
             GRAY,
-            {"low": (10, FAULT), "high": (30, RUN), "high_high": (80, GRAY)},
+            {"low": (10, DANGER), "high": (30, SUCCESS), "high_high": (80, GRAY)},
         ),
-        ({"warning": (0, 40), "run": (40, 100)}, RUN, {"low": (40, WARNING)}),
-        # With no gray part and no `run`, the lowest zone is the normal one.
-        ({"warning": (0, 40), "fault": (40, 100)}, WARNING, {"high": (40, FAULT)}),
+        ({"warning": (0, 40), "success": (40, 100)}, SUCCESS, {"low": (40, WARNING)}),
+        # With no gray part and no `success`, the lowest zone is the normal one.
+        ({"warning": (0, 40), "danger": (40, 100)}, WARNING, {"high": (40, DANGER)}),
         # A role can have several zones.
         (
-            {"warning": ((20, 40), (60, 80)), "fault": ((0, 20), (80, 100))},
+            {"warning": ((20, 40), (60, 80)), "danger": ((0, 20), (80, 100))},
             GRAY,
             {
-                "low_low": (20, FAULT),
+                "low_low": (20, DANGER),
                 "low": (40, WARNING),
                 "high": (60, WARNING),
-                "high_high": (80, FAULT),
+                "high_high": (80, DANGER),
             },
         ),
-        ({"fault": ((90, 100),)}, GRAY, {"high": (90, FAULT)}),
+        ({"danger": ((90, 100),)}, GRAY, {"high": (90, DANGER)}),
         # A gray part can be a band. The normal part has two bands on each side.
         (
-            {"warning": (10, 20), "fault": (50, 60)},
+            {"warning": (10, 20), "danger": (50, 60)},
             GRAY,
             {
                 "low_low": (10, GRAY),
                 "low": (20, WARNING),
-                "high": (50, FAULT),
+                "high": (50, DANGER),
                 "high_high": (60, GRAY),
             },
         ),
@@ -585,25 +587,28 @@ def test_the_zones_become_the_bands_of_the_gauge(
     ("zones", "message"),
     [
         ({}, "Pass a mapping from a role to its limits"),
-        ({"stop": (0, 10)}, "'stop' is not a role of a zone. Use run, warning, fault."),
-        ({"fault": 5}, r"zones\['fault'\] is 5. Pass \(lowest, highest\)"),
-        ({"fault": (90, 80)}, r"zones\['fault'\] is \(90, 80\). Pass \(lowest, highest\)"),
         (
-            {"fault": ((0, 5), (9, 8))},
-            r"zones\['fault'\] is \(\(0, 5\), \(9, 8\)\). Pass .*several",
+            {"stop": (0, 10)},
+            "'stop' is not a role of a zone. Pass one of success .*, info .*, warning .*, danger .*, light",
         ),
-        ({"fault": ((0, 5), 9)}, r"zones\['fault'\] is \(\(0, 5\), 9\). Pass"),
-        ({"fault": ()}, r"zones\['fault'\] is \(\). Pass"),
-        ({"fault": "ab"}, r"zones\['fault'\] is 'ab'. Pass"),
-        ({"fault": ((0, 5), (90, 101))}, "It must be inside limits"),
-        ({"fault": ((0, 50), (40, 100))}, r"zones\['fault'\] starts at 40"),
-        ({"fault": (90, 101)}, r"zones\['fault'\] is \(90, 101\). It must be inside limits"),
+        ({"danger": 5}, r"zones\['danger'\] is 5. Pass \(lowest, highest\)"),
+        ({"danger": (90, 80)}, r"zones\['danger'\] is \(90, 80\). Pass \(lowest, highest\)"),
         (
-            {"warning": (50, 80), "fault": (70, 100)},
-            r"zones\['fault'\] starts at 70, and the zone before it ends at 80.*Start this one at 80",
+            {"danger": ((0, 5), (9, 8))},
+            r"zones\['danger'\] is \(\(0, 5\), \(9, 8\)\). Pass .*several",
+        ),
+        ({"danger": ((0, 5), 9)}, r"zones\['danger'\] is \(\(0, 5\), 9\). Pass"),
+        ({"danger": ()}, r"zones\['danger'\] is \(\). Pass"),
+        ({"danger": "ab"}, r"zones\['danger'\] is 'ab'. Pass"),
+        ({"danger": ((0, 5), (90, 101))}, "It must be inside limits"),
+        ({"danger": ((0, 50), (40, 100))}, r"zones\['danger'\] starts at 40"),
+        ({"danger": (90, 101)}, r"zones\['danger'\] is \(90, 101\). It must be inside limits"),
+        (
+            {"warning": (50, 80), "danger": (70, 100)},
+            r"zones\['danger'\] starts at 70, and the zone before it ends at 80.*Start this one at 80",
         ),
         (
-            {"run": (10, 20), "warning": (30, 40), "fault": (50, 60)},
+            {"success": (10, 20), "warning": (30, 40), "danger": (50, 60)},
             "the scale has 7 parts, and a gauge has at most 5. Let two zones touch",
         ),
     ],
@@ -1523,7 +1528,7 @@ def test_an_error_about_the_size_gives_the_right_reason() -> None:
 
 
 def test_write_ea9_checks_the_size_with_the_type_of_the_tag() -> None:
-    zones = {"warning": (60, 80), "fault": (80, 100)}
+    zones = {"warning": (60, 80), "danger": (80, 100)}
     small = partial(gauge, "G", tag="S", limits=(0, 100), zones=zones)
     with pytest.raises(LayoutError, match="so that 4 digits fit inside it. Make it at least"):
         built(partial(small, width=240, height=100))
@@ -1934,7 +1939,7 @@ def test_the_preview_draws_each_shape_of_a_bar(style: BarStyle) -> None:
 
 
 def test_the_preview_draws_the_zones_of_a_gauge() -> None:
-    zones = {"warning": (150, 180), "fault": (180, 200)}
+    zones = {"warning": (150, 180), "danger": (180, 200)}
     plain = _svg(built(lambda: gauge("G", tag="G", limits=(0, 200))))
     colored = _svg(built(lambda: gauge("G", tag="G", limits=(0, 200), zones=zones)))
 

@@ -69,7 +69,7 @@ from tests.ea9_types import (
 from .ea9_reports import cut_texts, report
 
 LIGHT = PLANT_LIGHT.with_fonts()
-RUN, IDLE, FAULT = LIGHT.run.back, LIGHT.idle.back, LIGHT.fault.back
+SUCCESS, IDLE, DANGER = LIGHT.success.back, LIGHT.idle.back, LIGHT.danger.back
 FILL, ADVANCED = 0x36BA, 0x11FA
 
 SHAPE: list[Row] = [row for row in COMMON if row[0] != "frame"] + [
@@ -224,16 +224,16 @@ def test_box_puts_each_argument_in_its_field() -> None:
 
 
 def test_circle_puts_each_argument_in_its_field() -> None:
-    (found,) = shapes(lambda: circle(tag="Bit", role="fault", **COMMON_OPTIONS))
+    (found,) = shapes(lambda: circle(tag="Bit", role="danger", **COMMON_OPTIONS))
 
-    assert found == Circle(**MINE, ellipse=True, fill=True, on_color=FAULT, off_color=IDLE)
+    assert found == Circle(**MINE, ellipse=True, fill=True, on_color=DANGER, off_color=IDLE)
 
 
 def test_line_puts_each_argument_in_its_field() -> None:
-    (found,) = shapes(lambda: line(tag="Bit", role="fault", **COMMON_OPTIONS))
+    (found,) = shapes(lambda: line(tag="Bit", role="danger", **COMMON_OPTIONS))
 
-    mine = MINE | {"line_color": FAULT}
-    assert found == Line(**mine, fill=True, on_color=FAULT, off_color=LIGHT.border)
+    mine = MINE | {"line_color": DANGER}
+    assert found == Line(**mine, fill=True, on_color=DANGER, off_color=LIGHT.border)
 
 
 @pytest.mark.parametrize("theme", THEMES)
@@ -256,14 +256,28 @@ def test_a_shape_without_arguments_is_a_part_of_the_page(theme: Any) -> None:
 def test_a_shape_with_a_tag_runs() -> None:
     (obj,) = shapes(lambda: box(tag="Bit"))
 
-    assert (obj.on_color, obj.off_color) == (RUN, IDLE)
+    assert (obj.on_color, obj.off_color) == (SUCCESS, IDLE)
 
 
 @pytest.mark.parametrize("function", [box, circle, line])
 def test_a_panel_has_no_color_for_a_bit(function: Any) -> None:
     (problem,) = problems_of(lambda: function(tag="Bit", role="panel"))
 
-    assert "role is 'panel'. With tag=, pass one of run, warning, fault." in problem
+    assert (
+        "role is 'panel'. It is for a shape without tag=. Pass one of success (running" in problem
+    )
+
+
+@pytest.mark.parametrize("function", [box, circle, line])
+def test_an_error_about_the_role_offers_a_panel_only_to_a_shape_without_a_tag(
+    function: Any,
+) -> None:
+    (with_tag,) = problems_of(lambda: function(tag="Bit", role="stopped"))
+    (without,) = problems_of(lambda: function(role="stopped", at=(0, 0, 100, 100)))
+
+    assert "role is 'stopped'. Pass one of success (running" in with_tag
+    assert "panel" not in with_tag
+    assert "Pass one of panel, success (running" in without
 
 
 # The settings that C-more needs for a tag.
@@ -751,7 +765,7 @@ def test_an_object_that_is_partly_on_an_area_has_the_color_of_the_page() -> None
 
 def test_a_text_on_an_area_can_be_read() -> None:
     def fill() -> None:
-        box(at=(0, 0, 300, 100), role="fault")
+        box(at=(0, 0, 300, 100), role="danger")
         text("T", at=(10, 10, 60, 32))
         box(at=(0, 100, 300, 100), tag="Bit")
         text("T", at=(10, 110, 60, 32))
@@ -764,7 +778,7 @@ def test_a_text_on_an_area_can_be_read() -> None:
         text("T", at=(10, 350, 60, 32), role="title")
 
     texts = [obj for obj in shapes(fill) if isinstance(obj, StaticText)]
-    pairs = [LIGHT.fault, LIGHT.idle, Colors(15, 52), LIGHT.warning, LIGHT.title]
+    pairs = [LIGHT.danger, LIGHT.idle, Colors(15, 52), LIGHT.warning, LIGHT.title]
     assert _backs(texts) == [(pair.text, pair.back) for pair in pairs]
 
 
@@ -774,25 +788,25 @@ def test_a_text_skips_an_area_that_shows_at_another_time() -> None:
     def modes(quiet: Any, note: Any, loud: Any = "Mode2") -> list[int]:
         def fill() -> None:
             box(**area, visible=quiet)
-            box(**area, visible=loud, role="fault")
+            box(**area, visible=loud, role="danger")
             text("T", at=(10, 10, 60, 32), visible=note)
 
         return [back for _, back in _backs(shapes(fill)[2:])]
 
     assert modes("Mode1", "Mode1") == [LIGHT.panel.back]
-    assert modes("Mode1", "Mode2") == [FAULT]
+    assert modes("Mode1", "Mode2") == [DANGER]
     assert modes(None, None) == [LIGHT.panel.back]
     # No area shows whenever the text does, so the highest one counts.
-    assert modes("Mode1", None) == [FAULT]
-    assert modes(None, "Mode1", loud=None) == [FAULT]
+    assert modes("Mode1", None) == [DANGER]
+    assert modes(None, "Mode1", loud=None) == [DANGER]
 
 
 def test_a_text_on_one_area_with_a_condition_has_its_color() -> None:
     def fill() -> None:
-        box(at=(0, 0, 300, 200), visible="Mode1", role="fault")
+        box(at=(0, 0, 300, 200), visible="Mode1", role="danger")
         text("T", at=(10, 10, 60, 32))
 
-    assert _backs(shapes(fill)[1:]) == [(LIGHT.fault.text, FAULT)]
+    assert _backs(shapes(fill)[1:]) == [(LIGHT.danger.text, DANGER)]
 
 
 def test_a_color_that_the_call_sets_stays() -> None:

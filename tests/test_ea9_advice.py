@@ -596,7 +596,7 @@ def test_a_warning_about_many_objects_always_names_the_stop() -> None:
     def fill() -> None:
         with grid(5):
             for n in range(20):
-                role = "stop" if n == 15 else "neutral"
+                role = "stop" if n == 15 else "secondary"
                 button(f"B{n}", tag="Bit", role=role, width=70, height=20)
 
     (warning,) = warned(fill)
@@ -643,7 +643,7 @@ def test_a_shape_over_a_start_and_a_stop_gives_a_warning_for_each() -> None:
 def test_a_stop_with_other_numbers_has_its_own_warning(places: Any) -> None:
     def fill() -> None:
         for name, at in zip(("Jog", "Stop"), places, strict=True):
-            button(name, tag=f"{name}_Bit", role="stop" if name == "Stop" else "neutral", at=at)
+            button(name, tag=f"{name}_Bit", role="stop" if name == "Stop" else "secondary", at=at)
 
     jog, stop = warned(fill, tags=None)
     assert '"Jog"' in jog and '"Stop"' not in jog
@@ -688,7 +688,7 @@ def test_a_warning_about_presses_names_each_stop(other: Any) -> None:
     with pytest.warns(LayoutWarning), panel(PANEL_7IN, tags=TAGS) as hmi:
         for number in range(1, 13):
             with screen(number, f"Page {number}"):
-                add("stop" if number in (10, 12) else "neutral")
+                add("stop" if number in (10, 12) else "secondary")
     (found,) = (each for each in hmi.warnings if "looks the same" in each)
     assert "does this 12 times: " in found
     assert re.findall(r'"stop" \(\w+\) on screen (\d+)', found) == ["10", "12"]
@@ -917,7 +917,7 @@ def test_no_advice_to_grow_if_a_window_would_cover_a_stop() -> None:
         assert errors == ()
         return list(found)
 
-    assert "grow=1" in build("neutral")[0] and build("neutral", grow=1) == []
+    assert "grow=1" in build("secondary")[0] and build("secondary", grow=1) == []
     (found,) = build("stop")
     assert "grow" not in found
     assert "the window covers button" in build("stop", grow=1)[0]

@@ -70,7 +70,7 @@ an operator presses the object. If it does, pycmore refuses a read-only address.
 
 `press_effect` says what a press writes into each of these tags. The checks of a Stop and of a window ask it.
 Without your own method, the answer is that the operator chooses the value, as with a number. If a press does
-one certain thing, override it, add ``stop`` to `ROLES` and give the function *role*. If the operator can
+one certain thing, override it, set `ROLES` to `BUTTONS` of `themes` and give the function *role*. If the operator can
 see the state of such a tag on the object, override `seen_tags` too.
 
 An object can show the number of a tag, or compare a number with it. If the tag holds whole numbers, another

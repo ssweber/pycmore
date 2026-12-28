@@ -62,7 +62,7 @@ from pycmore.ea9.kinds import (
 from pycmore.ea9.objects import Rect, Screen, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
-from pycmore.ea9.themes import CLASSIC, PLANT_LIGHT, Colors, Theme
+from pycmore.ea9.themes import BUTTONS, CLASSIC, PLANT_LIGHT, Colors, Theme
 from pycmore.tags import Tag, TagDataType
 
 from .ea9_reports import report
@@ -588,7 +588,7 @@ def test_a_partly_clear_pixel_gets_the_color_of_the_area_below(draw: Draw, theme
             picture(file)
 
     def on_a_box() -> None:
-        box(at=(0, 0, 90, 90), role="run")
+        box(at=(0, 0, 90, 90), role="success")
         picture(file, at=(10, 10, 2, 1))
 
     page = added(lambda: picture(file), theme)
@@ -598,7 +598,7 @@ def test_a_partly_clear_pixel_gets_the_color_of_the_area_below(draw: Draw, theme
 
     assert tuple(page.picture.pixels[:3]) == mixed(theme.label.back)
     assert tuple(grouped.picture.pixels[:3]) == mixed(theme.colors("panel").back)
-    assert tuple(boxed.picture.pixels[:3]) == mixed(theme.colors("run").back)
+    assert tuple(boxed.picture.pixels[:3]) == mixed(theme.colors("success").back)
     assert tuple(own.picture.pixels[:3]) == mixed(24)
     for obj in (page, grouped, boxed, own):
         assert obj.transparent is True
@@ -1023,7 +1023,7 @@ def test_a_button_gets_every_argument(draw: Draw) -> None:
         lamp="Run",
         action=ButtonAction.MOMENTARY_OFF,
         on=Image(solid(70, 60, RED), 7),
-        off=Image(solid(60, 80, BLUE), PLANT_LIGHT.neutral.back),
+        off=Image(solid(60, 80, BLUE), PLANT_LIGHT.secondary.back),
         label=Label(
             True,
             "Pump",
@@ -1060,14 +1060,14 @@ def test_a_button_changes_its_color_as_a_plain_button_does(draw: Draw) -> None:
     other = added(lambda: picture_button(file, tag="Go", lamp="Run"), theme)
 
     # The color says that the bit is on. With another bit, only its pictures say that.
-    assert (own.on.back_color, own.off.back_color) == (pressed.back, theme.neutral.back)
-    assert other.on.back_color == other.off.back_color == theme.neutral.back
+    assert (own.on.back_color, own.off.back_color) == (pressed.back, theme.secondary.back)
+    assert other.on.back_color == other.off.back_color == theme.secondary.back
     # A partly clear pixel is mixed with the color of its state.
     assert own.on.picture != own.off.picture
     assert other.on.picture == other.off.picture
 
 
-@pytest.mark.parametrize("role", ["neutral", "start", "stop", "reset", "run"])
+@pytest.mark.parametrize("role", BUTTONS)
 def test_a_button_has_the_color_of_its_role(draw: Draw, role: str) -> None:
     on, off = draw("on.png", 70, 60, RED), draw("off.png", 70, 60, HALF)
     obj = buttons(lambda: picture_button(tag="Go", lamp="Run", role=role, on=on, off=off))
@@ -1087,7 +1087,7 @@ def test_a_button_without_a_frame_is_the_bare_picture(draw: Draw) -> None:
 
     # A theme without frames still gives the button the color of a button.
     plain = buttons(lambda: picture_button(file, tag="Go"), replace(PLANT_LIGHT, frame="none"))
-    assert plain.on.back_color == PLANT_LIGHT.neutral.back
+    assert plain.on.back_color == PLANT_LIGHT.secondary.back
 
 
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_4IN], ids=["7", "4"])

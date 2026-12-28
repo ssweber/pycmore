@@ -121,8 +121,8 @@ def pump(n: int) -> Screen:
         range=Range(enabled=True, minimum=0, maximum=1800),
     )
     objects = (
-        PLANT_LIGHT.style(button, "run"),
-        PLANT_LIGHT.style(lamp, "run"),
+        PLANT_LIGHT.style(button, "success"),
+        PLANT_LIGHT.style(lamp, "success"),
         PLANT_LIGHT.style(speed, "setpoint"),
     )
     return Screen(n, f"Pump {n}", objects)
@@ -172,7 +172,7 @@ write_ea9("pumps.eap9", hmi)
 
 - Nested `with` blocks show the layout, as rungs do in pyrung.
 - `row`, `column` and `grid` calculate each rectangle from `gap`, `padding` and the panel size.
-- `role="fault"` names a meaning. A theme maps it to colors, fonts and a frame.
+- `role="danger"` names a meaning. A theme maps it to colors, fonts and a frame.
 - `hmi.screens` has the same `Screen` objects that `screen_from_record` returns. The builder
   never touches the file.
 - The builder has no signals or events. A panel's tags do that job.
