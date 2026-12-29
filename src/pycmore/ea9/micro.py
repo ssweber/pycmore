@@ -884,7 +884,9 @@ def write_micro(
     that the project lacks, the import adds it, and you get a warning.
 
     If *workspace* is an `.mgp` file, you get a warning if a screen of it has, or may have, a password that yours does
-    not have. `write_ea9` says which of your screens takes the place of an old one.
+    not have. `write_ea9` says which of your screens takes the place of an old one. If none has the title or the
+    number of the old one, a screen whose number is 100 higher counts, because `write_script` adds 100. It does not
+    count if another old screen has its title or its number.
 
     The tags of ``read_micro("plant.mgp").tags`` work for every kind of PLC, because pycmore copies them from that
     project. If your tags have some of them, you can leave out *workspace*.

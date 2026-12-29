@@ -44,6 +44,7 @@ from pycmore.screens import (
     text,
 )
 
+from . import old_micro_project
 from .ea9_reports import whole_texts
 from .live_fakes import FakeDatabase, project_tables
 
@@ -110,6 +111,40 @@ def test_a_screen_that_takes_the_place_of_an_old_one(
     new: list[Screen], expected: list[str]
 ) -> None:
     assert said([Screen(1, "Main"), SETTINGS], new) == expected
+
+
+RENAMED = '"Settings" (now "Setup") has a password in old.eap9. The new screen has none.'
+
+
+@pytest.mark.parametrize(
+    ("new", "expected"),
+    [
+        ([Screen(105, "Setup")], [RENAMED]),
+        ([Screen(105, "")], [RENAMED.replace('"Setup"', "Screen 105")]),
+        ([Screen(105, "Setup", settings=locked())], []),
+        ([Screen(104, "Setup")], []),
+        # The title or the number of the old screen counts more.
+        ([Screen(105, "Setup"), Screen(7, "Settings", settings=locked())], []),
+        ([Screen(105, "Setup"), Screen(5, "Service", settings=locked())], []),
+        # The new screen takes the place of another old one.
+        ([Screen(105, "main")], []),
+        ([Screen(105, "Setup"), Screen(101, "Main")], [RENAMED]),
+    ],
+)
+def test_a_micro_screen_with_the_number_that_write_script_gives_it(
+    new: list[Screen], expected: list[str]
+) -> None:
+    assert said([Screen(1, "Main"), SETTINGS], new, micro=True) == expected
+
+
+def test_an_old_screen_with_the_higher_number_goes_first() -> None:
+    old = [SETTINGS, Screen(105, "Trends")]
+    assert said(old, [Screen(105, "Setup")], micro=True) == []
+    # Two screens without a title are not the same one.
+    old = [Screen(5, "", settings=locked()), Screen(6, "")]
+    assert said(old, [Screen(105, "")], micro=True) == [
+        "Screen 5 has a password in old.eap9. The new screen has none."
+    ]
 
 
 def test_one_line_names_every_screen() -> None:
@@ -417,6 +452,31 @@ def test_a_run_of_the_script_names_the_screens_of_its_note(tmp_path: Path) -> No
 
 
 @windows
+@pytest.mark.filterwarnings("ignore::pycmore.screens.LayoutWarning")
+def test_a_run_of_the_script_names_the_screens_that_got_another_title(tmp_path: Path) -> None:
+    made, old = old_micro_project.project(), tmp_path / "old.mgp"
+    # Byte 9 is one that pycmore does not know, so the note says "maybe" for the last two screens.
+    pages = [
+        replace(each, settings=locked(each.settings, at=0 if each.number < 4 else 9))
+        for each in made.screens
+    ]
+    write_micro(old, pages, made.tags.values())
+    script = _script(read_micro(old), tmp_path / "new.py")
+    assert _noted(script) == [
+        'screen 101 "MIXER 3": a password of the screen',
+        'screen 102 "HEATER": a password of the screen',
+        'screen 103 "SERVICE": a password of the screen',
+        'screen 104 "RECIPE": maybe a password of the screen',
+        'screen 105 "NOTES": maybe a password of the screen',
+    ]
+    sure, unsure = _caught(lambda: runpy.run_path(str(tmp_path / "new.py")))
+    assert sure.startswith(
+        '"SCR1" (now "MIXER 3"), "HEATER" and "SERVICE" have a password in old.mgp. '
+    )
+    assert unsure.startswith('"RECIPE" and "NOTES" may have a password in old.mgp. ')
+
+
+@windows
 def test_a_run_of_the_script_names_the_objects_of_its_note(tmp_path: Path) -> None:
     """The fixture has a password on objects of each type that can have one."""
     old = tmp_path / "old.eap9"
@@ -427,10 +487,16 @@ def test_a_run_of_the_script_names_the_objects_of_its_note(tmp_path: Path) -> No
 
 def _run(project: ScreenProject, path: Path) -> tuple[list[str], int]:
     """Write the script of *project* to *path* and run it. Return its note, and how many warnings the run gives."""
+    text = _script(project, path)
+    return _noted(text), len(_caught(lambda: runpy.run_path(str(path))))
+
+
+def _script(project: ScreenProject, path: Path) -> str:
+    """Write the script of *project* to *path* with its pictures, and return its text."""
     script = made_script(project, target=path)
     path.write_text(script.text, encoding="utf-8")
     script.save_pictures()
-    return _noted(script.text), len(_caught(lambda: runpy.run_path(str(path))))
+    return script.text
 
 
 def test_the_note_leaves_out_an_interlock_that_is_off() -> None:

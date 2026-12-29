@@ -36,6 +36,8 @@ MAX_TAG_NAME = MICRO_LIMITS.tag_name
 MAX_STRING = MICRO_LIMITS.string
 MAX_USED_TAGS = 2046
 MAX_TITLE = 32
+SCRIPT_ADDS = 100
+"""What `write_script` adds to the number of each screen of an `.mgp` file, if all those numbers are free."""
 # EA1-HELP.chm calls texts, pictures and shapes static objects, and all others dynamic objects. A 3
 # inch panel holds only 32 dynamic objects.
 MAX_STATIC, MAX_DYNAMIC = 255, 64

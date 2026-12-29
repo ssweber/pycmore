@@ -10,11 +10,11 @@ pycmore never reads the password itself, and no text here has a value of the old
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 
 from ._calls import KINDS
 from ._devices import ProjectDevices
-from ._micro import page_settings
+from ._micro import SCRIPT_ADDS, page_settings
 from ._object import StyledObject, get_field, with_fields
 from ._program import PROGRAMS
 from ._values import cut, one_line, word_list
@@ -99,7 +99,7 @@ def protection_warnings(
     if target is None or target.file is None:
         return
     old, file = target.screens, target.file
-    places = {n: _successors(each, screens) for n, each in enumerate(old)}
+    places = {n: _successors(each, old, screens, micro=micro) for n, each in enumerate(old)}
     sure: dict[str, None] = {}
     unsure: dict[str, None] = {}
     for n, new in places.items():
@@ -171,15 +171,30 @@ def _title(screen: Screen) -> str:
     return "".join(screen.title.split()).casefold()
 
 
-def _successors(old: Screen, screens: Iterable[Screen]) -> list[Screen]:
+def _successors(
+    old: Screen, project: Sequence[Screen], screens: Sequence[Screen], *, micro: bool
+) -> list[Screen]:
     """Return the ones of *screens* that take the place of *old*, because they have its title or its number.
 
     A screen with the title counts more than one with only the number, because a script can number its screens again.
     An empty title says nothing.
+
+    For a C-more Micro, `write_script` can change the title and the number of a screen. So if no screen has either of
+    them, the one with the number that `write_script` gives to *old* counts. It does not count if another screen of the
+    old *project* has its title or its number.
     """
     found = [each for each in screens if _title(old) and _title(each) == _title(old)]
     same = [each for each in screens if each.number == old.number]
-    return [each for each in found if each in same] or found or same
+    if found or same or not micro:
+        return [each for each in found if each in same] or found or same
+    titles, numbers = {_title(each) for each in project} - {""}, {each.number for each in project}
+    return [
+        each
+        for each in screens
+        if each.number == old.number + SCRIPT_ADDS
+        and each.number not in numbers
+        and _title(each) not in titles
+    ]
 
 
 def _named(old: Screen, new: Screen) -> str:

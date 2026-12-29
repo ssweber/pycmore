@@ -62,6 +62,7 @@ from ._guesses import heading_of, links, start_or_stop
 from ._images import PictureFile, decode_file, held_files, png_of
 from ._micro import (
     FUNCTION_KEYS,
+    SCRIPT_ADDS,
     TYPES,
     _other_target,
     background,
@@ -2239,8 +2240,9 @@ def new_numbers(old: Sequence[int]) -> tuple[list[int], str]:
     Both screens can be in one project.
     """
     free = [n for n in range(1, LAST_SCREEN + 1) if n not in old]
-    if {n + 100 for n in old} <= {*free}:
-        return [n + 100 for n in old], "Each screen number is 100 higher than in the old project."
+    higher = [n + SCRIPT_ADDS for n in old]
+    if {*higher} <= {*free}:
+        return higher, f"Each screen number is {SCRIPT_ADDS} higher than in the old project."
     if len(free) < len(old):
         raise ValueError(
             f"The project has {len(old)} screens, and only {len(free)} numbers are free. So the old and the new "
