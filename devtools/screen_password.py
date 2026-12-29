@@ -1,21 +1,28 @@
-"""Set the password option of a screen in the hidden EA1-PGM 4.51, and show which bytes of the file it changes.
+"""Set the password option of a screen in a hidden editor, and show which bytes of the file it changes.
 
-uv run python devtools/micro_screen_password.py --out DIR
+uv run python devtools/screen_password.py {ea9,micro} --out DIR
 
-The run makes a project with two screens in DIR. Screen > Screen Option has a password option, and a check box for each
-password group. For each case of `CASES`, the run sets them for screen 1 and saves the project with Save Project As as
-DIR/<case>.mgp. DIR/result.json has the settings of both screens in each file, and the sections that differ from those
-of the first case. The run types no password, so every group has the one of a new project.
+`ea9` starts the EA9 editor 6.80, and `micro` starts EA1-PGM 4.51. The run makes a project with two screens in DIR.
+Screen > Screen Option has a password option, and a check box for each password group. For each case of `CASES`, the run
+sets them for screen 1 and saves the project with Save Project As as DIR/<case>.eap9 or .mgp.
 
-`tests/fixtures/cmore-micro/v4.51/password.mgp` is the file of the case `one_group`.
+DIR/result.json has the settings of both screens in each file, and the sections that differ from those of the first case.
+It also names each file and each setting of the user that changed during the run. The run types no password, so every
+group has the one of a new project.
+
+`tests/fixtures/ea9/v6.80/password.eap9` and `tests/fixtures/cmore-micro/v4.51/password.mgp` are the files of the case
+`one_group`.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,13 +32,16 @@ import cmore_desktop as cd
 import cmore_runner as cr
 import micro_state
 
-from pycmore.ea9._container import MICRO
+from pycmore.ea9._container import EA9, MICRO
 from pycmore.ea9._records import parse_project
 from pycmore.ea9.micro import write_micro
-from tests.micro_candidates import micro_screen
+from pycmore.ea9.objects import Screen
+from pycmore.ea9.project import write_ea9
+from pycmore.screens import PANEL_7IN, PANEL_EA3_4IN
 
 TITLE, PAGE = "Screen Option", 2  # The third tab of the dialog is Password.
-OPTION, ALL = "Password Option", "Enable All Passwords"
+OPTION = "Password Option"
+ALL = "Enable All Passwords"  # Only EA1-PGM has this check box.
 GROUPS = ("Managers", "Engineers", "Supervisors", "Maintenance")
 GROUPS += ("Shift 1 Operators", "Shift 2 Operators", "Shift 3 Operators", "General")
 # The groups of each case, or None if the password option is off. The cases follow each other in one project.
@@ -44,6 +54,7 @@ CASES: dict[str, tuple[str, ...] | None] = {
     "no_group": (),
 }
 PSM_SETCURSEL = 0x0400 + 101
+EDITORS = {"ea9": cd.EA9, "micro": cd.MICRO}
 
 
 class PageDesktop(cd.Win32Desktop):
@@ -66,14 +77,15 @@ class PageDesktop(cd.Win32Desktop):
 def set_groups(s: cr.Session, case: str, groups: tuple[str, ...] | None) -> None:
     """Set the password option of the open screen, and check only *groups*."""
     assert isinstance(s.desktop, PageDesktop)
-    s.command(cd.MICRO_SCREEN_OPTION)
+    s.command(cd.SCREEN_OPTION)
     window = s.settle(case, (), target=lambda w: w.title == TITLE and w.enabled)
     s.desktop.show_page(window.hwnd, PAGE)
     time.sleep(0.5)
     s.set_check(case, window, OPTION, groups is not None)
     if groups is not None:
-        # The boxes of the groups are off while this one is checked.
-        s.set_check(case, window, ALL, False)
+        if s.editor == cd.MICRO:
+            # The boxes of the groups are off while this one is checked.
+            s.set_check(case, window, ALL, False)
         for group in GROUPS:
             s.set_check(case, window, group, group in groups)
     s.dump(case)
@@ -81,51 +93,70 @@ def set_groups(s: cr.Session, case: str, groups: tuple[str, ...] | None) -> None
     s.settle(case, (), finished=lambda m: m.enabled)
 
 
+@contextmanager
+def ea9_guard(result: dict[str, object]) -> Generator[None]:
+    """Put what changed in the user's files and settings of the EA9 editor into *result*."""
+    program = cd.EA9.exe.parent
+    local = Path(os.environ["LOCALAPPDATA"]) / "VirtualStore" / program.relative_to(program.anchor)
+    folders = [program, local, Path.home() / "Documents" / "AutomationDirect" / "C-more"]
+    key = r"Software\WinSystem\EA-PGM 6.80.0.0"
+    before = micro_state.take(folders, key)
+    try:
+        yield
+    finally:
+        result["changed_outside"] = micro_state.changes(before, micro_state.take(folders, key))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
+    parser.add_argument("program", choices=EDITORS)
     parser.add_argument("--out", type=Path, required=True)
-    out = parser.parse_args().out.resolve()
+    args = parser.parse_args()
+    editor, out = EDITORS[args.program], args.out.resolve()
+    micro = editor == cd.MICRO
     out.mkdir(parents=True)
-    project = out / "project.mgp"
-    write_micro(project, [micro_screen(1, "Settings"), micro_screen(2, "Main")])
+    project = out / f"project{editor.suffix}"
+    panel = PANEL_EA3_4IN if micro else PANEL_7IN
+    screens = [Screen(n, title, panel=panel) for n, title in enumerate(("Settings", "Main"), 1)]
+    (write_micro if micro else write_ea9)(project, screens)
     result: dict[str, object] = {"git": cr.git_state(), "error": None}
-    owner, session = "password option of a Micro screen", None
+    owner, session = "password option of a screen", None
     try:
         with (
-            cd.CmoreLock(cd.default_lock_path(), owner, micro=True) as lock,
-            micro_state.guard(result),
-            cd.cmore_session(owner, editor=cd.MICRO, held=lock, desktop_factory=PageDesktop) as (
+            cd.CmoreLock(cd.default_lock_path(), owner, micro=micro) as lock,
+            micro_state.guard(result) if micro else ea9_guard(result),
+            cd.cmore_session(owner, editor=editor, held=lock, desktop_factory=PageDesktop) as (
                 desktop,
                 pid,
             ),
         ):
-            result["ea1_pgm"] = desktop.file_version(cd.MICRO.exe)
-            session = cr.Session(desktop, pid, out, cr.Settings(), False, cd.MICRO)
+            result["program"] = [editor.name, desktop.file_version(editor.exe)]
+            session = cr.Session(desktop, pid, out, cr.Settings(), False, editor)
             session.start()
             session.open(project)
             for case, groups in CASES.items():
                 if case != "untouched":
                     set_groups(session, case, groups)
-                session.save_as(out / f"{case}.mgp")
+                session.save_as(out / f"{case}{editor.suffix}")
             session.close()
     except Exception as exc:
         result["error"] = cr.error_text(exc)
         raise
     finally:
         result["answered"] = session.answered if session else []
-        result["files"] = compared(out)
+        result["files"] = compared(out, editor)
         text = json.dumps(cr.scrub_all(result, out), indent=1)
         (out / "result.json").write_text(text + "\n", encoding="utf-8")
 
 
-def compared(out: Path) -> dict[str, object]:
+def compared(out: Path, editor: cd.Editor) -> dict[str, object]:
     """Return the settings of the screens in each file of a case, and the numbers of the sections that differ."""
     found: dict[str, object] = {}
     first = None
     for case in CASES:
-        if not (path := out / f"{case}.mgp").is_file():
+        if not (path := out / f"{case}{editor.suffix}").is_file():
             continue
-        project = parse_project(path.read_bytes(), MICRO)
+        project = parse_project(path.read_bytes(), MICRO if editor == cd.MICRO else EA9)
         first = first or project
         # The bytes from 10 to 60 of a section have the version and the date.
         pairs = zip(project.sections, first.sections, strict=True)

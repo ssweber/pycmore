@@ -56,20 +56,19 @@ def protections(obj: StyledObject) -> set[str]:
     return {kind for path, value in found if value is True and (kind := protection_of(path))}
 
 
-def has_password(settings: bytes | None, *, micro: bool) -> bool:
-    """Return whether a screen with these *settings* asks for a password, as far as pycmore can tell.
+def has_password(settings: bytes | None) -> bool:
+    """Return whether a screen with these *settings* has a password.
 
-    For a C-more Micro, byte 0 has a bit for each password group that can open the screen. Without a group, the screen
-    has no password. `devtools/micro_screen_password.py` showed this in EA1-PGM 4.51. Nobody has looked at the byte in a
-    file of the EA9 editor, so `unknown_settings` returns it there.
+    Byte 0 has a bit for each password group that can open the screen. Without a group, the screen has no password.
+    `devtools/screen_password.py` showed this in the EA9 editor 6.80 and in EA1-PGM 4.51.
     """
-    return micro and settings is not None and settings[0] != 0
+    return settings is not None and settings[0] != 0
 
 
 # The bytes of `Screen.settings` that pycmore reads or that the editor calculates. Byte 0 is for `has_password`. Byte 1
 # is the page color, bytes 2 and 3 are the background screen, and byte 5 counts the numeric entries and the text entries.
 # In an `.eap9` file, byte 7 counts the buttons for popup windows and byte 9 the trends.
-_KNOWN = {True: (0, 1, 2, 3, 5), False: (1, 2, 3, 5, 7, 9)}
+_KNOWN = {True: (0, 1, 2, 3, 5), False: (0, 1, 2, 3, 5, 7, 9)}
 
 
 def unknown_settings(settings: bytes | None, *, micro: bool) -> dict[int, int]:
@@ -103,10 +102,10 @@ def protection_warnings(
     sure: dict[str, None] = {}
     unsure: dict[str, None] = {}
     for n, new in places.items():
-        locked = has_password(old[n].settings, micro=micro)
+        locked = has_password(old[n].settings)
         unknown = unknown_settings(old[n].settings, micro=micro).items()
         for each in new:
-            if locked and not has_password(each.settings, micro=micro):
+            if locked and not has_password(each.settings):
                 sure[_named(old[n], each)] = None
             elif unknown and not unknown <= unknown_settings(each.settings, micro=micro).items():
                 unsure[_named(old[n], each)] = None

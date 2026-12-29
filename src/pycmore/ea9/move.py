@@ -280,7 +280,7 @@ class _Mover:
         settings = screen.settings or blank
         if number := int.from_bytes(settings[2:4], "little"):
             lose(f"Screen {number} is its background screen. The objects of that one do not show.")
-        if has_password(settings, micro=True):
+        if has_password(settings):
             lose("It has a password, and the new screen has none. Set it again after the import.")
         # Byte 1 is the page color, and byte 5 counts the numeric entries.
         if any(settings[n] != blank[n] for n in (4, *range(6, len(blank)))):

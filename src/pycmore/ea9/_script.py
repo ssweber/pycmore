@@ -1509,7 +1509,7 @@ class _Writer:
                 "The old screen had a setting that pycmore cannot read. It may be a password. The new one has none."
             )
             what = "maybe a password of the screen"
-        if has_password(screen.settings, micro=micro):
+        if has_password(screen.settings):
             said.append("The old screen had a password. The new one has none.")
             what = "a password of the screen"
         if what:

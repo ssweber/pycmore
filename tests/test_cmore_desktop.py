@@ -258,7 +258,7 @@ def test_what_only_9_03_and_only_the_other_programs_may_do() -> None:
         with pytest.raises(cd.ForbiddenCommandError):
             cd.check_command(cd.SIMULATION, editor)
     assert set(cd.ALLOWED_COMMANDS) - set(cd.EA9_COMMANDS) == {cd.SIMULATION}
-    assert set(cd.EA9_COMMANDS) - set(cd.ALLOWED_COMMANDS) == {cd.DELETE_SCREEN}
+    assert set(cd.EA9_COMMANDS) - set(cd.ALLOWED_COMMANDS) == {cd.DELETE_SCREEN, cd.SCREEN_OPTION}
 
 
 def test_no_forbidden_command_is_allowed() -> None:

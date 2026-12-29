@@ -304,8 +304,8 @@ def write_ea9(
     If *workspace* is a project file, you get a warning if one of your screens takes the place of an old one that has a
     password, an interlock or a press delay, and yours does not. It takes the place of the old screen with the same
     title. If no new screen has that title, the one with the same number counts. An object takes the place of one of the
-    same kind with the same tag on such a screen. pycmore cannot read each setting of a screen, so the warning can say
-    that a screen may have a password.
+    same kind with the same tag on such a screen. If the old screen has a setting that pycmore does
+    not know, the warning says that it may have a password.
 
     Without *workspace*, the PLCs have the numbers of the old project if the screens or the tags are from one for a
     CM5 or an EA9 panel. If they are not, `DEV001` has the number 2, as in a new project of C-more. Each other PLC

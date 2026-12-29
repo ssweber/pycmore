@@ -171,6 +171,10 @@ DUPLICATE_SCREEN = 40340
 # last two programs. They change a project only in the memory of the program until Save Project As.
 RENAME_SCREEN = 40218
 DELETE_SCREEN = 40219
+# From the Screen menu in the resources of EA-PGM.exe 6.80 and of EA1-PGM.exe 4.51. ``screen_password.py`` sets the
+# password option of a screen in a copy of a project in --out. OK changes the project only in the memory of the program
+# until Save Project As.
+SCREEN_OPTION = 40223
 # Language Edit's Import and Export are only in the File menu. UIA and MSAA do not see that
 # menu, and the string table does not name these ids. They come from a live run in December
 # 2026 that opened both dialogs with them.
@@ -203,7 +207,8 @@ ALLOWED_COMMANDS = {
 # filter in the user's registry. An export stores its folder there. The user allowed both for hidden
 # runs on December 24, 2026.
 EA9_COMMANDS = {id_: name for id_, name in ALLOWED_COMMANDS.items() if id_ != SIMULATION} | {
-    DELETE_SCREEN: "Delete Screen"
+    DELETE_SCREEN: "Delete Screen",
+    SCREEN_OPTION: "Screen Option",
 }
 
 # From File > Export of EA1-PGM 4.51. In the runs of December 2026, these exports changed no file
@@ -227,9 +232,6 @@ MICRO_TAG_NAME_DATABASE = MICRO.tag_name_database
 MICRO_PANEL_MANAGER = 40404
 # From the File menu of EA1-PGM 4.51. `push` and `undo` press its OK, so that EA1-PGM asks to save.
 MICRO_PROJECT_OPTION = 40438
-# From the Screen menu of EA1-PGM 4.51. ``micro_screen_password.py`` sets the password option of a screen in a copy of
-# a project in --out. OK changes the project only in the memory of EA1-PGM until Save Project As.
-MICRO_SCREEN_OPTION = 40223
 
 # The commands for EA1-PGM. The ids are in the menus of EA1-PGM.exe 4.51. Other ids of
 # ALLOWED_COMMANDS mean something else there: 40397 is its Tag Name Database, and 40396 is its Tag
@@ -249,7 +251,7 @@ MICRO_COMMANDS = {
     MICRO_ALARM_SETUP: "Alarm Control Setup",
     MICRO_PANEL_MANAGER: "Panel Manager",
     MICRO_PROJECT_OPTION: "Project Option",
-    MICRO_SCREEN_OPTION: "Screen Option",
+    SCREEN_OPTION: "Screen Option",
 }
 
 # From File > Import of EA1-PGM 4.51. `tests/test_cli_micro_live.py` compares the rows of

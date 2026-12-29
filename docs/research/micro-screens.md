@@ -958,8 +958,9 @@ second half of the number in our reading, but no run has a background screen abo
 The help of EA1-PGM 4.51 describes a password only for a screen, in Screen Option (topic CMM131). The settings of
 the types that pycmore writes have no password and no interlock.
 
-On December 29, 2026, `devtools/micro_screen_password.py` set the password option of a screen in EA1-PGM 4.51. Byte 0
-was the only byte of the settings that changed. These are its values:
+On December 29, 2026, `devtools/screen_password.py` set the password option of a screen in EA1-PGM 4.51, and in the EA9
+editor 6.80, which has the same option and the same groups (topic CM384 of its help). In both, byte 0 was the only byte
+of the settings that changed, and it had these values:
 
 | Password option | Byte 0 |
 | --- | --- |
@@ -974,8 +975,8 @@ We assume that the bits of the other groups follow that order. pycmore needs onl
 of the groups are not in the screens. The help says that they are a setting of the whole project, under Setup >
 Configure Password (topic CMM029). pycmore does not read or write them.
 
-`write_script`, `write_micro` and `move_screens` say that a screen has a password if byte 0 is not 0. For any other
-byte that they do not know, they say that it may be one.
+`write_script`, `write_ea9`, `write_micro` and `move_screens` say that a screen has a password if byte 0 is not 0. For
+any other byte that they do not know, they say that it may be one.
 
 `read_micro` keeps the bytes in `Screen.settings` and reports none of them. `write_micro` writes them again. `move_screens` reports a background
 screen, and every byte other than 1 and 5 that differs from a blank screen, as a loss.
