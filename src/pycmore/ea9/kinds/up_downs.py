@@ -563,11 +563,12 @@ class Thumbwheel(StyledObject):
         if self.data_type == NumberFormat.BCD:
             high = 9999
         name = " in octal" if octal else " in hexadecimal" if hexadecimal else ""
+        holds = f"0 to {high:{base}}{name}"
         yield too_long(
             few_digits("its tag", wheels, most, top, then, more),
-            "its tag",
             f"0 to {top}",
-            f"0 to {high:{base}}{name}",
+            (f"its tag can hold {holds}", holds),
+            more,
             "On a thumbwheel, the operator sees a wrong number then, and a change writes it without its first digits.",
         )
 

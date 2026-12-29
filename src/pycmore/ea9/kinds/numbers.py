@@ -403,8 +403,9 @@ class Pointed(StyledObject):
                 "has limits, and another tag sets the point. C-more then ignores decimals. If its tag holds "
                 "whole numbers, limits are the numbers in it, without a point."
             )
+            short = f"{OBJECT} has limits, and another tag sets the point"
             advice = "If its tag holds whole numbers, pass limits= as the numbers in it, without a point."
-            yield Flaw(text, kind="numbers", advice=advice)
+            yield Flaw(text, kind="numbers", short=short, advice=advice)
         if two and len(own | other) == 2 and limits and (places or by_tag):
             text = (
                 "has limits, display_tag and a point. If only one of its two tags holds whole numbers, the keypad "
@@ -422,8 +423,9 @@ class Pointed(StyledObject):
                 f"{round(max(limits) * 10**places)} for {max(limits):.{places}f}, as without display_tag. "
                 "Enter a number above limits on your panel to test it."
             )
+            short = f"{OBJECT} has limits, decimals and display_tag, and no one has tested what it compares"
             advice = "Enter a number above limits on your panel to test which numbers it compares."
-            yield Flaw(text, kind="numbers", advice=advice)
+            yield Flaw(text, kind="numbers", short=short, advice=advice)
 
     def tag_points(self) -> Iterator[tuple[str, int | str | Shows | None]]:
         if get_field(self, "scaling.enabled") or not self.shows_number():
@@ -578,7 +580,8 @@ class _Number(Pointed):
                 yield Flaw(said, kind="text", short=short, advice=("Use a space.",))
             elif "\t" in text:
                 said = f"has a tab in its {name}. C-more 9.03 shows it as a space. Use a space."
-                yield Flaw(said, kind="text", advice=("Use a space.",))
+                short = f"{OBJECT} has a tab in its {name}, and C-more shows it as a space"
+                yield Flaw(said, kind="text", short=short, advice=("Use a space.",))
         tag, total = self._number_tag(project), self.total_digits
         # `limits=` says what the tag holds, and `_limits_problem` compares it with the digits.
         if tag is None or total is None or self._has_limits() or not self.shows_number():
@@ -627,7 +630,7 @@ class _Number(Pointed):
             lowest = f"-{highest}" if signed else f"{0:.{places}f}"
             shows = f"{lowest} to {highest}"
             if self.scaling.enabled:
-                holds = f"{' to '.join(shown(end) for end in sorted(ends))} from its scaling"
+                holds = " to ".join(shown(end) for end in sorted(ends))
             elif whole:
                 ends = WHOLE_NUMBERS[tag.data_type]
                 holds = " to ".join(f"{end / 10**places:.{places}f}" for end in ends)
@@ -636,7 +639,12 @@ class _Number(Pointed):
         long = "The operator does not see the whole of a longer number."
         if not project.micro:
             long = "A longer number shows as #### or with an exponent."
-        yield too_long(said, what, shows, holds, long, promise=promise)
+        # The scaling can turn a number of the PLC outside its ends into a longer one.
+        longer = f"{what} can hold {holds}", holds if what == "its tag" else f"{holds} ({what})"
+        if self.scaling.enabled:
+            goes = f"goes from {holds}" if known else f"needs {holds}"
+            longer = f"its scaling {goes}", f"{holds} (scaling)"
+        yield too_long(said, shows, longer, more, long, promise=promise)
 
     def _has_limits(self) -> bool:
         """Return whether the caller said which numbers the tag can have."""
@@ -1098,30 +1106,40 @@ _MOST_DIGITS = f"The most is {MAX_DIGITS}."
 
 
 def too_long(
-    text: str, what: str, shows: str, holds: str, then: str, *, promise: bool = False
+    text: str,
+    shows: str,
+    longer: tuple[str, str],
+    more: str,
+    then: str,
+    *,
+    promise: bool = False,
 ) -> Flaw:
     """Return the `Flaw` with the *text* of `few_digits`.
 
-    *shows* and *holds* are the numbers that the object shows and that *what* can have. *then* says what the operator
-    sees of a longer number.
+    *shows* is the numbers that the object shows. *longer* says which numbers can come, for the short line and for the
+    table. *more* is the argument or the setting with which the object shows all of them, and *then* says what the
+    operator sees of a longer number.
     """
-    advice = [then, 'Fine if the PLC never goes past "shows". Otherwise pass more digits=.']
-    if promise:
-        advice.append("To end this on a numeric_display, pass limits= with the real range.")
+    end = ["To end this on a numeric_display, pass limits= with the real range."] * promise
+    setting, _, in_settings = more.partition(": ")
+    helps = "Otherwise pass more digits=."
+    if in_settings:
+        helps = f"If {setting} is in settings=, pass a higher number there."
+    line, cell = longer
     return Flaw(
         text,
         kind="digits",
-        short=f"{OBJECT} shows {shows}, {what} can hold {holds}",
-        advice=(
-            then,
-            "Fine if the PLC never sends a longer number. Otherwise pass more digits=.",
-            *advice[2:],
-        ),
+        short=f"{OBJECT} shows {shows}, {line}",
+        advice=(then, "Fine if the PLC never sends a longer number.", helps, *end),
         row=Row(
             "{} numbers can be longer than their display shows.",
-            ("shows", "tag can hold"),
-            (shows, holds),
-            tuple(advice),
+            ("shows", "tag can hold", "shows all with"),
+            (shows, cell, more),
+            (
+                then,
+                'Fine if the PLC never goes past "shows". Otherwise pass what "shows all with" has.',
+                *end,
+            ),
         ),
     )
 

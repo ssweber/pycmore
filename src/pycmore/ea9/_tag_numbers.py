@@ -14,12 +14,11 @@ if the operator reads that tag with a point.
 
 from __future__ import annotations
 
-import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Iterator, Mapping
+from dataclasses import replace
 from decimal import Decimal
 from itertools import chain
-from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from ..tags import Tag, TagDataType
@@ -29,7 +28,7 @@ from ._decimals import Meant, code_of, places_of
 from ._object import ProjectContents, Shows, StyledObject, get_field
 from ._schema import WHOLE_NUMBERS, Condition
 from ._values import shown, word_list
-from ._warned import NOWHERE, Flaw, Source, beside, called_from, source_of
+from ._warned import NAME, NOWHERE, OTHERS, Flaw, Site, beside, site_of
 
 if TYPE_CHECKING:
     from .objects import Screen
@@ -115,22 +114,14 @@ class _Use(NamedTuple):
     """Whether a reader took the object or the alarm from an old project."""
     meant: tuple[Meant, ...] = ()
     """Each `Decimal` for the tag in the call."""
-    name: str = ""
-    """The short name of the object."""
-    place: Source = NOWHERE
-    """The line that added the object."""
+    site: Site = Site()
+    """The object as a short line names it."""
 
     @property
     def in_tag(self) -> list[_Place]:
         """The numbers that are those in the tag. An object that shows the tag has converted its own numbers."""
         own = [*self.numbers, *self.steps] if self.point is None else []
         return [*own, *self.comparisons]
-
-    def beside(self, other: _Use) -> str:
-        """Return the short name and the line of the object, for a short line about *other*."""
-        if self.place == NOWHERE:
-            return self.name
-        return f"{self.name} ({beside(self.place, other.place.file)})"
 
     @property
     def function(self) -> str:
@@ -212,7 +203,18 @@ def number_warnings(
             code = repr(When(name, _WORDS[condition], value))
             place = _Place(code, (value,), (meant is not None,), condition)
             use = _Use(
-                call, number, number, 0, None, [], [], [place], False, False, old=old, name=call
+                call,
+                number,
+                number,
+                0,
+                None,
+                [],
+                [],
+                [place],
+                False,
+                False,
+                old=old,
+                site=Site(call),
             )
             uses.setdefault(name, []).append(use._replace(meant=(meant,) if meant else ()))
     lines: dict[object, list[_Fault]] = {}
@@ -470,11 +472,10 @@ def _to_check(
                 line = f"  {where}: {place.code} {what}"
                 if line not in added:
                     added[line] = key
-                    who = f"{use.name}: " if use.place == NOWHERE else ""
+                    who = f"{NAME}: " if use.site.source == NOWHERE else ""
                     of = "" if repr(name)[1:-1] in place.code else f" in the tag {name!r}"
                     short = f"{who}{place.code}{of} {what}"
-                    own = None if use.place == NOWHERE else use.place
-                    parts.append(Flaw(line, kind="check", short=short, place=own))
+                    parts.append(Flaw(line, kind="check", short=short, place=use.site))
                     on_screens = on_screens or use.screen > 0
         if added:
             copied = f" (its number {reading.copied})" if reading.copied else ""
@@ -500,10 +501,7 @@ def _to_check(
 
 def _where(use: _Use, file: str | None) -> str:
     """Return the line of *use*, with the name of its file if that is not *file*. Without a line, name the object."""
-    if not isinstance(use.line, tuple):
-        return use.call
-    path, _, line = use.line[1].rpartition(":")
-    return f"line {line}" if path == file else f"{Path(path).name}:{line}"
+    return use.call if use.site.source == NOWHERE else beside(use.site.source, file)
 
 
 def _said_again(first: list[_Fault], faults: list[_Fault]) -> str:
@@ -525,11 +523,11 @@ def _uses(
     obj: StyledObject, number: int, screen: int, tags: Mapping[str, Tag]
 ) -> Iterator[tuple[str, _Use]]:
     """Yield the name of each tag of *obj* that holds numbers, and what *obj* does with it."""
-    call = call_of(obj)
-    # `added_by` ends with the file and the line, and can have a note about the caller or about a loop.
-    place = re.sub(r" \((called from .*|call \d+)\)$", "", call).rpartition(" at ")[2]
+    call, site = call_of(obj), site_of(obj, screen)
     function = call.partition(" ")[0] if obj.added_by else type(obj).__name__
-    line = (function, place) if obj.added_by else number
+    # The calls of a loop have the same line.
+    source = replace(site.source, caller=None, call=1)
+    line = number if source == NOWHERE else (function, source)
     # A C-more Micro has a text for each number of `states=`, and its condition is not one that the author wrote.
     display = obj.whole.placed if obj.whole else None
     meant = (display or obj).meant
@@ -582,8 +580,7 @@ def _uses(
                     whole,
                     is_old(obj),
                     tuple(each for each in meant if each.tag == name),
-                    called_from(obj, screen),
-                    source_of(obj),
+                    site,
                 ),
             )
 
@@ -621,16 +618,17 @@ def _pointed(uses: list[_Use]) -> _Use | None:
     return next((use for use in uses if isinstance(use.point, str)), None)
 
 
-def _fault(tag: str, use: _Use, wrong: object, text: str, short: str) -> _Fault:
-    """Return the fault with the parts of its `Flaw`."""
+def _fault(
+    tag: str, use: _Use, wrong: object, text: str, short: str, other: _Use | None = None
+) -> _Fault:
+    """Return the fault with the parts of its `Flaw`. *short* names *use*, and also *other* if there is one."""
     advice = (
         "Every object of a tag must read it in the same way.",
         "Pass the same decimals= to each, and write a number as it is in the tag, or as a Decimal.",
     )
-    place = None if use.place == NOWHERE else use.place
-    return _Fault(
-        tag, use, wrong, Flaw(text, kind="numbers", short=short, advice=advice, place=place)
-    )
+    others = (other.site,) if other else ()
+    flaw = Flaw(text, kind="numbers", short=short, others=others, advice=advice, place=use.site)
+    return _Fault(tag, use, wrong, flaw)
 
 
 def _copy_faults(name: str, uses: Mapping[str, list[_Use]]) -> Iterator[_Fault]:
@@ -659,7 +657,7 @@ def _copy_faults(name: str, uses: Mapping[str, list[_Use]]) -> Iterator[_Fault]:
             f"{use.call} writes the number of the tag {use.source!r} to {name!r}.{more} The operator reads "
             f"{use.source!r} and {other!r} with different decimals. {_EXAMPLE} {verb} {word} {one} in "
             f"{there.call} and {word} {two} in {here.call}. {advice}",
-            f"{use.name} writes the number of the tag {use.source!r} to {name!r}, and the operator reads them with "
+            f"{NAME} writes the number of the tag {use.source!r} to {name!r}, and the operator reads them with "
             "different decimals",
         )
     if _usual(uses[name]) is None:
@@ -677,8 +675,8 @@ def _copy_range_faults(name: str, uses: Mapping[str, list[_Use]]) -> Iterator[_F
         for use in uses[name]:
             if own := _unlike_others(use, _ranges(source)):
                 text = f"{copy.call} writes the number of the tag {copy.source!r} to {name!r}. "
-                warning, short = _range_warning(name, use, own.numbers, there)
-                yield _fault(name, use, own.code, text + warning, short)
+                warning, short, other = _range_warning(name, use, own.numbers, there)
+                yield _fault(name, use, own.code, text + warning, short, other)
         return
 
 
@@ -841,21 +839,25 @@ def _says(*uses: _Use) -> tuple[str, str]:
     return ("shows", "as") if all(use.digits for use in uses) else ("stands", "for")
 
 
-def _point_warning(name: str, here: _Use, there: _Use) -> tuple[str, str]:
-    """Return the text and the short line that *here* and *there* put the point of the tag *name* at two places."""
+def _point_warning(name: str, here: _Use, there: _Use) -> tuple[str, str, _Use]:
+    """Return that *here* and *there* put the point of the tag *name* at two places.
+
+    That is the text, the short line and the other object that the line names.
+    """
     text = f"{here.call} uses the tag {name!r} with other decimals than {there.call}. "
     verb, word = _says(here, there)
     if isinstance(there.point, str):
         both = f"Let {there.point!r} set the point in both, or pass the same decimals= to both."
         short = (
-            f"{_EXAMPLE} in the tag {name!r} {verb} {word} {_EXAMPLE} in {here.name}, and the tag {there.point!r} "
-            f"sets the point in {there.beside(here)}"
+            f"{_EXAMPLE} in the tag {name!r} {verb} {word} {_EXAMPLE} in {NAME}, and the tag {there.point!r} "
+            f"sets the point in {OTHERS}"
         )
         return (
             f"{text}{_EXAMPLE} in the tag {verb} {word} {_EXAMPLE} here. The tag {there.point!r} sets the "
             f"point there, so {_EXAMPLE} can show as {_seen(_EXAMPLE, 1)}. "
             f"{_scale_advice(here, 'the same decimals= to both, and') if _is_bare_scale(here) else both}",
             short,
+            there,
         )
     one, two = (_seen(_EXAMPLE, use.point) for use in (here, there))
     advice = "Pass the same decimals= to both."
@@ -863,13 +865,10 @@ def _point_warning(name: str, here: _Use, there: _Use) -> tuple[str, str]:
         advice = f"A {here.function} has no decimals=. Use a numeric_entry in its place."
     if _is_bare_scale(here):
         advice = _scale_advice(here, f"decimals={there.point} and")
-    short = (
-        f"{_EXAMPLE} in the tag {name!r} {verb} {word} {one} in {here.name}, and {word} {two} in "
-        f"{there.beside(here)}"
-    )
     return (
         f"{text}{_EXAMPLE} in the tag {verb} {word} {one} here and {word} {two} there. {advice}",
-        short,
+        f"{_EXAMPLE} in the tag {name!r} {verb} {word} {one} in {NAME}, and {word} {two} in {OTHERS}",
+        there,
     )
 
 
@@ -899,10 +898,11 @@ def _scale_advice(use: _Use, way: str, to: str = "this one") -> str:
 
 def _range_warning(
     name: str, here: _Use, numbers: tuple[float, ...], there: _Use
-) -> tuple[str, str]:
-    """Return the text and the short line that only the author can tell whether the limits *numbers* of *here* are right.
+) -> tuple[str, str, _Use]:
+    """Return that only the author can tell whether the limits *numbers* of *here* are right.
 
-    *there* shows the number with a point, and *here* has no decimals.
+    That is the text, the short line and the other object that the line names. *there* shows the number with a point,
+    and *here* has no decimals.
     """
     # Nothing tells the number of a tag that sets the point, so the warning has an example.
     places = there.point if isinstance(there.point, int) else 1
@@ -919,8 +919,8 @@ def _range_warning(
         return f"limits=({', '.join(map(_whole, each))})"
 
     short = (
-        f"the limits of {here.name} are {' to '.join(map(_whole, numbers))} in the tag {name!r}, which the operator "
-        f"reads as {seen(read)} in {there.beside(here)}"
+        f"the limits of {NAME} are {' to '.join(map(_whole, numbers))} in the tag {name!r}, which the operator "
+        f"reads as {seen(read)} in {OTHERS}"
     )
     return (
         f"{here.call} has no decimals, so its limits are the numbers in the tag {name!r}, "
@@ -928,6 +928,7 @@ def _range_warning(
         f"{limits(read)}, decimals={places} for that range{change}. If you mean {seen(numbers)}, pass "
         f"{limits(numbers)}, decimals={places}.",
         short,
+        there,
     )
 
 
@@ -957,7 +958,7 @@ def _number_warning(name: str, here: _Use, place: _Place, there: _Limits) -> tup
         f"{here.call} uses {in_tag(numbers)} as {kind} in the tag {name!r}. To the operator, that is "
         f"{seen(numbers)}, because {shows} decimals={there.places}. {limits} are "
         f"{seen((there.low, there.high))}. If you mean {seen(meant)}, pass {in_tag(meant)}.{more}",
-        f"{here.name} uses {in_tag(numbers)} in the tag {name!r}, which the operator reads as {seen(numbers)}. Pass "
+        f"{NAME} uses {in_tag(numbers)} in the tag {name!r}, which the operator reads as {seen(numbers)}. Pass "
         f"{in_tag(meant)} for {seen(meant)}",
     )
 

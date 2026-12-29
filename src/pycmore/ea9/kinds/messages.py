@@ -19,6 +19,7 @@ from .._draw import (
     Canvas,
     Face,
     Lines,
+    TextFlaw,
     add_text,
     hex_color,
     rect_element,
@@ -53,7 +54,7 @@ from .._schema import (
 from .._sizes import FONTS, TOUCH
 from .._values import shown
 from .._warned import NAME as OBJECT
-from .._warned import Flaw, first_sentence
+from .._warned import Flaw
 
 if TYPE_CHECKING:
     from .._rect import Rect
@@ -676,34 +677,33 @@ class AlarmMessage2(StyledObject):
 
     def size_warning(self, rect: Rect, *, touch: int) -> str | None:
         edge = 2 * self._edge()
-        found, least = [], rect.width < touch or rect.height < touch
+        # What is wrong, and what helps.
+        found, least = list[tuple[str, str]](), rect.width < touch or rect.height < touch
         if count := len(self._button_texts()):
             width = max(0, rect.width - edge) // count
             if width < touch:
                 each = f"Each of its {count} buttons" if count > 1 else "Its button"
                 least = True
-                found.append(
-                    f"{each} is {width} pixels wide, and {touch} is recommended for a finger. Make the list at "
-                    f"least {count * touch + edge} pixels wide, or turn buttons off with "
+                helps = (
+                    f" Make the list at least {count * touch + edge} pixels wide, or turn buttons off with "
                     "buttons.each in settings."
                 )
+                wrong = f"{each} is {width} pixels wide, and {touch} is recommended for a finger"
+                found.append((wrong, helps))
         elif rect.width < touch:
-            found.append(f"A width of {touch} pixels is recommended for a finger.")
+            found.append((f"A width of {touch} pixels is recommended for a finger", ""))
         needed = self._height_for(_ROWS)
         if self._height_for(1) <= rect.height < needed:
-            found.append(
-                f"It has no room for {_ROWS} alarms. Make the list at least {max(needed, touch)} pixels "
-                "high."
-            )
+            helps = f" Make the list at least {max(needed, touch)} pixels high."
+            found.append((f"It has no room for {_ROWS} alarms", helps))
         elif self._height_for(1) <= rect.height < touch:
-            found.append(f"A height of {touch} pixels is recommended for a finger.")
+            found.append((f"A height of {touch} pixels is recommended for a finger", ""))
         if not found:
             return None
-        short = f"{OBJECT} is {rect.width} x {rect.height}. " + ". ".join(
-            map(first_sentence, found)
-        )
+        text = " ".join(f"{wrong}.{helps}" for wrong, helps in found)
+        short = ". ".join([f"{OBJECT} is {rect.width} x {rect.height}", *(w for w, _ in found)])
         kind = "small" if least else "text"
-        return Flaw(" ".join(found), kind=kind, short=short, advice=("Make it larger.",))
+        return Flaw(text, kind=kind, short=short, advice=("Make it larger.",))
 
     def face(self, state: str) -> Face:
         # The frame and the background. `draw` adds the columns and the rows.
@@ -882,7 +882,7 @@ class AlarmMessage2(StyledObject):
             if with_texts:
                 what = "cuts off the texts on its buttons that have two lines"
             canvas.flag(
-                f"C-more {what}. {advice}.",
+                TextFlaw.of(f"C-more {what}", f"{advice}."),
                 *(strip.x, strip.y, strip.width, strip.height),
             )
         for n, text in enumerate(texts):

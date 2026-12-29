@@ -71,12 +71,12 @@ def _advice(
     layouts: Sequence[Layout],
     more: Callable[[Mapping[object, Any]], Collection[str]],
 ) -> str:
-    """Return a sentence with the first change of *full* that helps, or "" if none does."""
+    """Return the `Flaw.with_tip` with the first change of *full* that helps, or "" if none does."""
     leaves, result = _objects_in(full), partial(_result, full, layouts, more)
     changes = chain(_headings(full), _lower_heights(leaves, result), _fonts(leaves))
     for text, calls, change in changes:
         if result(calls, change) == "":
-            return f" Or {text}, and they fit."
+            return f"{text}, and they fit"
     return ""
 
 

@@ -21,7 +21,7 @@ from ._overlaps import is_outline
 from ._rect import Rect, shared_size
 from ._schema import ButtonAction, Press
 from ._values import one_line, shown
-from ._warned import Flaw, Warned, called_from, source_of
+from ._warned import NAME, OTHERS, Flaw, Site, Warned, site_of
 from .kinds.buttons import PushButton
 from .kinds.popup_windows import ShowPopupWindow, WindowType
 from .kinds.screen_buttons import ChangeScreen, ScreenSelector
@@ -76,13 +76,27 @@ class _Windows:
         self.problems.append(f"{block.said}: popup() at {block._source}: {problem}")
 
     def warn(
-        self, window: Window, text: str, *, kind: str = "window", short: str, advice: str = ""
+        self,
+        window: Window,
+        text: str,
+        *,
+        kind: str = "window",
+        short: str,
+        others: Iterable[StyledObject] = (),
+        advice: str = "",
     ) -> None:
-        """Add a warning about *window*. *short*, *kind* and *advice* are those of a `Flaw`."""
+        """Add a warning about *window*. *short*, *kind* and *advice* are those of a `Flaw`.
+
+        *others* are the objects that the short line names.
+        """
         block = window.block
         title = f'popup "{one_line(block.title)}"' if block.title else f"popup {window.number}"
         flaw = Flaw(
-            f"{block.said}: {text}", kind=kind, short=f"{title}: {short}", advice=advice or ()
+            f"{block.said}: {text}",
+            kind=kind,
+            short=f"{title}: {short}",
+            others=_sites(others),
+            advice=advice or (),
         )
         self.warnings.append(Warned(block._source, flaw))
 
@@ -214,7 +228,8 @@ class _Windows:
                         window,
                         f"the window closes when the operator lets go of {obj.added_by}, because the action "
                         'of that button is "momentary_on". Pass action="set_on" to it.',
-                        short=f"the window closes when the operator lets go of {_named([obj])}",
+                        short=f"the window closes when the operator lets go of {OTHERS}",
+                        others=[obj],
                         advice='Pass action="set_on" to a button that opens a window.',
                     )
                 if missing := set(self._below([number])) - self.windows.keys() - set(over):
@@ -222,7 +237,8 @@ class _Windows:
                         window,
                         f"{obj.added_by} is on screen {number}, and the window does not open there. Add "
                         f"{', '.join(map(str, sorted(missing)))} to over=.",
-                        short=f"{_named([obj])} is on screen {number}, and the window does not open there",
+                        short=f"{OTHERS} is on screen {number}, and the window does not open there",
+                        others=[obj],
                         advice="Add the number of that screen to over= of the popup.",
                     )
             # If only momentary buttons open the window, it closes when the operator lets go.
@@ -265,15 +281,15 @@ class _Windows:
                         " If the operator needs no Stop while the upper one shows, give the Stop a visible= "
                         "that is false then."
                     )
-                name = called_from(stop, number)
                 yield Flaw(
                     f"{_calls(covers)} can lie above {call_of(stop)} on {what} {number}. The "
                     f"operator may then not see or press the Stop. {advice}",
                     kind="stop",
-                    short=f"{_named(covers)} can lie above the Stop {name}, and the operator may not see or press it",
+                    short=f"{OTHERS} can lie above the Stop {NAME}, and the operator may not see or press it",
+                    others=_sites(covers),
                     advice="Place a Stop where nothing can lie above it, or give the upper object a visible= that "
                     "is false while the Stop shows.",
-                    place=source_of(stop),
+                    place=site_of(stop, number),
                 )
 
     def _free_copy(self, number: int, stop: StyledObject) -> bool:
@@ -390,17 +406,15 @@ class _Windows:
                 f"while the window is open over screen {number}, the operator cannot press {names}. "
                 f"{' '.join(steps)} Or pass modal=False."
             )
-            short = (
-                f"while the window is open over screen {number}, nobody can press {_named(stops)}"
-            )
+            short = f"while the window is open over screen {number}, nobody can press {OTHERS}"
         else:
             text = (
                 f"the window covers {names} on screen {number}, so the operator cannot press it. Move the "
                 f"window with at=, or change what is in it. {' '.join(steps)}"
             )
-            short = f"the window covers {_named(stops)} on screen {number}, so nobody can press it"
+            short = f"the window covers {OTHERS} on screen {number}, so nobody can press it"
         advice = "Put the same Stop into the window, where nothing can lie above it."
-        self.warn(window, text, kind="stop", short=short, advice=advice)
+        self.warn(window, text, kind="stop", short=short, others=stops, advice=advice)
 
     def _copies(self, window: Window, stop: StyledObject) -> Iterator[StyledObject]:
         """Yield each Stop in *window* that does what *stop* does, as fast, and shows whenever *stop* shows."""
@@ -457,12 +471,9 @@ def _calls(objects: Iterable[StyledObject]) -> str:
     return " and ".join(dict.fromkeys(map(call_of, objects)))
 
 
-def _named(objects: Iterable[StyledObject]) -> str:
-    """Return the short name of each of *objects* and its line, for a short line."""
-    names = (
-        f"{called_from(obj, 0)} (line {source_of(obj).line})" for obj in objects if obj.added_by
-    )
-    return " and ".join(dict.fromkeys(names))
+def _sites(objects: Iterable[StyledObject]) -> tuple[Site, ...]:
+    """Return each of *objects* as a short line names it. The title bar and the page have no call, so they are not there."""
+    return tuple(site_of(obj, None) for obj in objects if obj.added_by)
 
 
 def _found(covered: Iterable[_Covered]) -> str:

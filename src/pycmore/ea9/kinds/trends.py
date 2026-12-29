@@ -24,6 +24,7 @@ from .._draw import (
     Canvas,
     Face,
     Lines,
+    TextFlaw,
     add_text,
     decimal,
     draw_control,
@@ -738,18 +739,22 @@ class LineTrendGraph(StyledObject):
         return replace(self, number_font=self.number_font or Font(FontName.ARIAL, size))
 
     def moved_flaw(self) -> str | None:
-        return " ".join(self._left_out(self._room(self.rect.width, self.rect.height))) or None
+        found = self._left_out(self._room(self.rect.width, self.rect.height))
+        return " ".join(f"{each}." for each in found) or None
 
     def parts(self) -> tuple[StyledObject, ...]:
         if not self.micro:
             return (self,)
         graph, *texts = self._graph_and_names()
         cut = [text for text in texts if _is_cut(text)]
-        flaws = [f"C-more has no room for {len(cut)} of the names of its lines."] if cut else []
+        flaws: tuple[TextFlaw, ...] = ()
         if len(cut) == 1:
             name = text_lines(cut[0].content.text, None).lines
-            flaws = [f"C-more has no room for the name {' '.join(name)!r} of a line."]
-        whole = Whole(self.rect, self.way_to_fit(micro=True), tuple(flaws))
+            flaws = (TextFlaw.of(f"C-more has no room for the name {' '.join(name)!r} of a line"),)
+        elif cut:
+            many = f"C-more has no room for {len(cut)} of the names of its lines"
+            flaws = (TextFlaw.of(many),)
+        whole = Whole(self.rect, self.way_to_fit(micro=True), flaws)
         return tuple(replace(part, whole=whole) for part in (graph, *texts))
 
     def _graph_and_names(self) -> Iterator[Any]:
@@ -862,16 +867,17 @@ class LineTrendGraph(StyledObject):
         elif rounded := self._rounded(types):
             yield rounded
 
-    def _rounded(self, types: Sequence[str]) -> str | None:
+    def _rounded(self, types: Sequence[str]) -> TextFlaw | None:
         """Return that C-more would round the numbers of the scale, or None. The range must be complete."""
         obj = self.completed(types)
         low, high, major = self.range.minimum or 0, self.range.maximum or 0, obj.y_axis.major or 1
         needed = _tick_places(low, high, major)
         if not self._shows_scale() or (needed is not None and needed <= (obj.decimals or 0)):
             return None
-        return (
+        return TextFlaw.of(
             f"the scale has {major} parts of {(high - low) / major:.7g}, and C-more would round the numbers "
-            "next to them. Choose other limits, or set y_axis.major or decimals in settings."
+            "next to them",
+            "Choose other limits, or set y_axis.major or decimals in settings.",
         )
 
     def in_file(self, project: ProjectContents) -> tuple[Self, list[str], list[str]]:
@@ -881,8 +887,9 @@ class LineTrendGraph(StyledObject):
             # `problems` refuses this on a CM5.
             if not [*range_problems(self.range, None)] and (rounded := self._rounded(types)):
                 text = f"shows rounded numbers, because {rounded}"
+                short = f"{OBJECT} shows rounded numbers, because {rounded.short}"
                 advice = "Choose limits whose scale has no rounded numbers."
-                warnings = [Flaw(text, kind="numbers", advice=advice)]
+                warnings = [Flaw(text, kind="numbers", short=short, advice=advice)]
         return obj, problems, warnings
 
     def _micro_room(self, width: int, height: int) -> _Room:
@@ -968,14 +975,17 @@ class LineTrendGraph(StyledObject):
         buttons = (*middle,), (*sides[:fitting],)
         return _Room(tuple(missing), cut, shows, rows, columns, row, above, below, buttons)
 
-    def _flaw(self) -> str | None:
+    def _flaw(self) -> TextFlaw | None:
         """Return what C-more leaves out because the graph is too small, and what helps."""
         room = self._room(self.rect.width, self.rect.height)
-        return None if room.fits else " ".join((*self._left_out(room), self._advice(room)))
+        return (
+            None if room.fits else TextFlaw.of(". ".join(self._left_out(room)), self._advice(room))
+        )
 
     def _left_out(self, room: _Room) -> list[str]:
-        found = [f"C-more has no room for its {word_list(room.missing)}."] if room.missing else []
-        return found + (["C-more cuts names in the legend."] if room.cut else [])
+        """Return what C-more leaves out in *room*, as sentences without their periods."""
+        found = [f"C-more has no room for its {word_list(room.missing)}"] if room.missing else []
+        return found + (["C-more cuts names in the legend"] if room.cut else [])
 
     def _advice(self, room: _Room) -> str:
         """Return the first height or width that shows everything, or what the caller can leave out."""
@@ -1079,9 +1089,9 @@ class LineTrendGraph(StyledObject):
             add_text(canvas, line, place, obj.axis_color or 0, Alignment.RIGHT, checked=True)
         for flaw, helps in self._chart_flaws():
             advice = f" {canvas.way}." if helps and canvas.way else ""
-            canvas.flag(flaw + advice, rect.x, rect.y, rect.width, rect.height)
+            canvas.flag(flaw.but(flaw + advice), rect.x, rect.y, rect.width, rect.height)
 
-    def _chart_flaws(self) -> Iterator[tuple[str, str]]:
+    def _chart_flaws(self) -> Iterator[tuple[TextFlaw, str]]:
         """Yield what a C-more Micro does not show of the graph without its label, and what helps.
 
         That is a change besides another size. It is empty if no size helps.
@@ -1098,25 +1108,23 @@ class LineTrendGraph(StyledObject):
                 titles.append((title, letter * len(title), room))
         for title, _, _ in titles:
             if lost := [char for char in _NOT_THERE if char in title]:
-                yield (
-                    f"C-more leaves {' and '.join(map(repr, lost))} out of the title {title!r} of an axis. "
-                    "Use other characters.",
-                    "",
-                )
+                short = f"C-more leaves {' and '.join(map(repr, lost))} out of the title {title!r} of an axis"
+                yield TextFlaw.of(short, "Use other characters."), ""
         if not shows:
             missing = ["scale"] * obj._shows_scale() + ["titles"] * bool(titles)
             if missing:
-                yield f"C-more has no room for its {word_list(missing)}.", _NO_SCALE
+                yield TextFlaw.of(f"C-more has no room for its {word_list(missing)}"), _NO_SCALE
             return
         for title, needed, room in titles:
             if needed > room:
-                yield (
+                short = (
                     f"C-more cuts off the title {title!r} of an axis, which needs {needed} pixels and has "
-                    f"{max(room, 0)}.",
-                    "use a shorter title",
+                    f"{max(room, 0)}"
                 )
+                yield TextFlaw.of(short), "use a shorter title"
         if scale and 8 * max(1, obj.y_axis.major or 1) > plot.height:
-            yield "The numbers of its scale overlap.", "set y_axis.major to a smaller number"
+            flaw = TextFlaw.of("The numbers of its scale overlap")
+            yield flaw, "set y_axis.major to a smaller number"
 
     def draw(self, canvas: Canvas, state: str) -> None:
         if canvas.micro:
@@ -1168,7 +1176,7 @@ class LineTrendGraph(StyledObject):
         for flaw in filter(None, (obj._flaw(), *obj._title_flaws(plot, room))):
             canvas.flag(flaw, box.x, box.y, box.width, box.height)
 
-    def _title_flaws(self, plot: Box, room: _Room) -> Iterator[str | None]:
+    def _title_flaws(self, plot: Box, room: _Room) -> Iterator[TextFlaw | None]:
         """Yield what is wrong with the title of each axis, if the chart is in *plot*."""
         # In C-more, the chart was up to 10 pixels narrower than *plot*. In C-more's simulator, it was up to 4 pixels
         # higher, and higher by the space for the text of the cursor while no cursor shows. So each axis has the
@@ -1189,10 +1197,10 @@ class LineTrendGraph(StyledObject):
             # C-more breaks a title that is longer than its axis into two lines, and cuts both.
             wide, least = max(title.text_width(line, micro=False) for line in title.lines)
             if least > most:
-                yield (
+                yield TextFlaw.of(
                     f"C-more cuts off the title {title.lines[0]!r} of an axis, which needs {math.ceil(wide)} "
-                    f"pixels and has at most {max(most, 0)}. Make it at least {size + math.ceil(wide) - sure} "
-                    f"pixels {side}, or use a shorter title."
+                    f"pixels and has at most {max(most, 0)}",
+                    f"Make it at least {size + math.ceil(wide) - sure} pixels {side}, or use a shorter title.",
                 )
 
     def _has_buttons(self) -> bool:
@@ -1408,12 +1416,10 @@ def _set_time(call: Call, minutes: object) -> None:
     call.default("stored_points", max(10, seen * 10 if scroll else seen))
     stored = call.setting("stored_points")
     if type(stored) is int and 10 <= stored < seen:
-        text = (
-            f"keeps {stored} points and has room for {seen}, so its lines never fill it. Set stored_points "
-            f"to {seen} or more."
-        )
+        says = f"keeps {stored} points and has room for {seen}, so its lines never fill it"
+        text = f"{says}. Set stored_points to {seen} or more."
         advice = ("Set stored_points to the number of points that the trend has room for.",)
-        call.warnings.append(Flaw(text, kind="drawing", advice=advice))
+        call.warnings.append(Flaw(text, kind="drawing", short=f"{OBJECT} {says}", advice=advice))
     if not scroll:
         text = (
             "has no scroll buttons. An operator can still drag the lines to the past, and then nothing "

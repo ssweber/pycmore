@@ -974,8 +974,9 @@ class Call:
                 said = (
                     f'has font="grow", which changes nothing. {why} Pass a Font to change the size.'
                 )
+                short = f'{NAME} has font="grow", which changes nothing'
                 advice = ("Remove what has no effect.",)
-                self.warnings.append(Flaw(said, kind="unused", advice=advice))
+                self.warnings.append(Flaw(said, kind="unused", short=short, advice=advice))
             self._growing = None
         make = Make(
             None if self.problems else obj,
@@ -1348,10 +1349,11 @@ class Call:
             lower.append(f"{limit} to {min(sizes)}")
         if not found:
             return
+        says = f"has {', and '.join(found)}"
         text = Flaw(
-            f"has {', and '.join(found)}. Use a larger font, or set {' and '.join(lower)} in the "
-            "theme.",
+            f"{says}. Use a larger font, or set {' and '.join(lower)} in the theme.",
             kind="text",
+            short=f"{NAME} {says}",
             advice=("Use a larger font, or a lower limit in the theme.",),
         )
         if len(small) == 1:
@@ -1452,11 +1454,14 @@ def _fault(
     first, *others = obj.for_each_label()
     flaw = first.size_warning(rect, touch=touch)
     for each in () if problem else others:
-        flaw = (
-            flaw
-            or each.size_problem(rect, touch=touch, project=project)
-            or each.size_warning(rect, touch=touch)
-        )
+        if flaw:
+            break
+        if text := each.size_problem(rect, touch=touch, project=project):
+            short = f"{NAME} is {width} x {height}, and that is too small for its label in a later language"
+            advice = ("Make it larger, or use a shorter text or a smaller font.",)
+            flaw = Flaw(text, kind="text", short=short, advice=advice)
+        else:
+            flaw = each.size_warning(rect, touch=touch)
     return problem and obj.about_room(problem), flaw and obj.about_room(flaw)
 
 

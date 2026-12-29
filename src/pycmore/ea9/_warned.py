@@ -11,7 +11,6 @@ A check returns a `Flaw`. It is the whole text of a warning, and it also has the
 
 from __future__ import annotations
 
-import re
 import sys
 import warnings
 from collections import Counter
@@ -21,13 +20,13 @@ from pathlib import Path
 from textwrap import fill
 from typing import TYPE_CHECKING, Any, NamedTuple, Self
 
-from ._values import cut, one_line, shown, word_list
+from ._values import cut, one_line, shown, some_of, word_list
 
 if TYPE_CHECKING:
     from ._layout import Node
 
 KINDS = (
-    "tags",  # Two things share a tag or an address, or a PLC does.
+    "tags",  # Two objects share a tag, two tags share an address, or two PLCs do.
     "numbers",  # A number is another one for the operator than for the PLC.
     "stop",  # The operator may not see or press a Stop.
     "window",  # The window of a popup does not open or close as the operator expects.
@@ -46,67 +45,75 @@ KINDS = (
 """The kinds of warnings, in the order of the short lines. What can make the machine do the wrong thing comes first."""
 
 NAME = "\0"
-"""What `Flaw.short` has in the place of the name of the object."""
+"""What `Flaw.short` has in the place of the name of the object that it is about."""
+OTHERS = "\1"
+"""What `Flaw.short` has in the place of the list of `Flaw.others`. `one_line` escapes both in a text of the user."""
 
 _MOST = 10
-"""The most short lines of one kind. The page has the others."""
+"""The most short lines of one kind, unless more of them name a Stop. The page has the others."""
 _WIDTH = 110
 
 
 @dataclass(frozen=True)
 class Source:
-    """The place of a call in the code of the caller.
-
-    `notes` says which call it is, if several calls have the same line.
-    """
+    """The place of a call in the code of the caller."""
 
     file: str
     line: int
-    notes: str = ""
+    caller: Source | None = None
+    """The line in the body of the screen that led to the call, if the call is in a function of the user."""
+    call: int = 1
+    """Which call it is, if the screen reaches the line several times, as in a loop."""
 
     def __str__(self) -> str:
         return f"{self.file}:{self.line}{self.notes}"
 
     @property
+    def notes(self) -> str:
+        """The caller and the number of the call in parentheses, or "" if there is nothing to say."""
+        said = self.said(caller=True)
+        return f" ({said})" if said else ""
+
+    def said(self, *, caller: bool) -> str:
+        """Return the number of the call for a text, and before it the *caller* if that is True."""
+        found = [f"called from {self.caller}"] if caller and self.caller else []
+        return ", ".join([*found, *([f"call {self.call}"] if self.call > 1 else [])])
+
+    @property
     def place(self) -> tuple[str, int, int]:
         """The file, the line and the number of the call, to sort by."""
-        call = re.search(r"call (\d+)", self.notes)
-        return self.file, self.line, int(call[1]) if call else 0
-
-    def caller_and_rest(self) -> tuple[str, str]:
-        """Return the two parts of `notes` without the parentheses: the place of the caller, and which call it is."""
-        notes = self.notes.strip(" ()")
-        found = re.match(r"called from .*:\d+(?:, |$)", notes)
-        end = found.end() if found else 0
-        return notes[:end].removesuffix(", "), notes[end:]
+        return self.file, self.line, self.call
 
 
 NOWHERE = Source("?", 0)
 
 
+class Site(NamedTuple):
+    """An object that a short line names, and the line that added it."""
+
+    #: Such as "Start" in quotes.
+    name: str = ""
+    source: Source = NOWHERE
+    #: Whether the object is a Stop. No list leaves it out.
+    stop: bool = False
+
+
 class AddedBy(str):
     """The call that added an object and its line, as a text. `StyledObject.added_by` is one."""
 
-    source: Source
-    #: The short name of the object, as `Warned.called`.
-    called: str
+    site: Site
 
-    def __new__(cls, text: str, source: Source = NOWHERE, called: str = "") -> Self:
+    def __new__(cls, text: str, site: Site | None = None) -> Self:
         made = super().__new__(cls, text)
-        made.source, made.called = source, called
+        made.site = site or Site(text)
         return made
 
 
-def source_of(obj: Any) -> Source:
-    """Return the line that added the object *obj*, or `NOWHERE` if no call added it."""
-    return obj.added_by.source if isinstance(obj.added_by, AddedBy) else NOWHERE
-
-
-def called_from(obj: Any, screen: object) -> str:
-    """Return the short name of the object *obj*. If no call added it, that is its name and its *screen*."""
+def site_of(obj: Any, screen: object) -> Site:
+    """Return the `Site` of the object *obj*. If no call added it, that has its name and its *screen*, and no line."""
     if isinstance(obj.added_by, AddedBy):
-        return obj.added_by.called
-    return f"{type(obj).__name__} {obj.name!r} on screen {shown(screen)}"
+        return obj.added_by.site
+    return Site(f"{type(obj).__name__} {obj.name!r} on screen {shown(screen)}")
 
 
 class Row(NamedTuple):
@@ -123,12 +130,14 @@ class Row(NamedTuple):
 class Flaw(str):
     """The whole text of a warning about one call, or the end of it after the name of the object.
 
-    *kind* is one of `KINDS`. *short* is the line for the terminal, with `NAME` where the object is named. Without it,
-    the line has the first sentence of the text. *advice* says what helps. It comes once after the short lines. A
-    tuple of sentences joins those of the other flaws of the kind, and a string gets a line of its own.
+    *kind* is one of `KINDS`. *short* is the line for the terminal, with `NAME` where the object is named. The check
+    writes it, and nothing takes it out of the text. A text that is one short line itself needs none. *advice* says what
+    helps. It comes once after the short lines. A tuple of sentences joins those of the other flaws of the kind, and a
+    string gets a line of its own.
 
-    *place* is the line that the short line names, if it is not that of the `Warned`. If the flaw is about several
-    places, *parts* has a flaw for each short line.
+    *others* are the objects that the short line names besides, with `OTHERS` where their list is. `_listed` writes
+    their lines, so a check never does. *place* is the object that the short line is about, if that is not the one of
+    the `Warned`. If the flaw is about several places, *parts* has a flaw for each short line.
 
     If several objects of a screen have the same *what*, one message names them. It says what is wrong with them, such
     as "objects are below 12 points". *detail* is what differs from object to object, such as "10 points". *note* is
@@ -137,8 +146,9 @@ class Flaw(str):
 
     kind: str
     short: str
+    others: tuple[Site, ...]
     advice: str | tuple[str, ...]
-    place: Source | None
+    place: Site | None
     parts: tuple[Flaw, ...]
     what: str
     detail: str
@@ -151,8 +161,9 @@ class Flaw(str):
         *,
         kind: str = "layout",
         short: str = "",
+        others: tuple[Site, ...] = (),
         advice: str | tuple[str, ...] = (),
-        place: Source | None = None,
+        place: Site | None = None,
         parts: tuple[Flaw, ...] = (),
         what: str = "",
         detail: str = "",
@@ -160,20 +171,27 @@ class Flaw(str):
         row: Row | None = None,
     ) -> Self:
         made = super().__new__(cls, text)
-        made.kind, made.short, made.advice, made.place = kind, short, advice, place
+        made.kind, made.short, made.others = kind, short, others
+        made.advice, made.place = advice, place
         made.parts, made.what, made.detail, made.note, made.row = parts, what, detail, note, row
         return made
 
     def but(self, text: str, **changes: Any) -> Flaw:
         """Return the flaw with another *text*, and with *changes* of its other parts."""
-        others: dict[str, Any] = {**vars(self), **changes}
-        return Flaw(text, **others)
+        parts: dict[str, Any] = {**vars(self), **changes}
+        return Flaw(text, **parts)
 
     def with_tip(self, tip: str) -> Flaw:
-        """Return the flaw with the sentence *tip* at its end. *tip* starts with " Or " and says what helps here."""
-        words = tip.removeprefix(" Or ").removesuffix(".")
-        short = self.short or f"{NAME} {first_sentence(self)}"
-        return self.but(f"{self}{tip}", short=f"{short}. {words[0].upper()}{words[1:]}")
+        """Return the flaw with *tip* at the end of the text and of the short line.
+
+        *tip* says what helps here, as a sentence without its capital letter and its period.
+        """
+        short = f"{self.line(named=True)}. {tip[0].upper()}{tip[1:]}"
+        return self.but(f"{self} Or {tip}.", short=short)
+
+    def line(self, *, named: bool) -> str:
+        """Return *short*, or the text without it. *named* says that the name of an object comes before the text."""
+        return self.short or f"{NAME} " * named + one_line(self).removesuffix(".")
 
     @property
     def helps(self) -> str:
@@ -184,11 +202,6 @@ class Flaw(str):
 def flaw_of(text: str, kind: str = "layout") -> Flaw:
     """Return *text* itself if it is a `Flaw`, or a `Flaw` of the *kind* with that text."""
     return text if isinstance(text, Flaw) else Flaw(text, kind=kind)
-
-
-def first_sentence(text: str) -> str:
-    """Return the first sentence of *text* without its period."""
-    return re.split(r"\.(?:\s|$)", text, maxsplit=1)[0]
 
 
 class Warned(NamedTuple):
@@ -213,6 +226,11 @@ class Warned(NamedTuple):
     called: str = ""
     #: The title of the screen.
     title: str = ""
+
+    @property
+    def site(self) -> Site:
+        """The object as a short line names it."""
+        return Site(self.called or self.name, self.source, self.stop)
 
 
 class Table(NamedTuple):
@@ -324,15 +342,15 @@ def _table_of(group: Sequence[Warned]) -> Table:
     ]
     count = Counter(keys)
     # One caller of all the objects does not tell them apart.
-    one_caller = len({each.source.caller_and_rest()[0] for each in group}) == 1
+    one_caller = len({each.source.caller for each in group}) == 1
     rows, advice = [], dict[str, None]()
     for each, label, key in zip(group, labels, keys, strict=True):
         flaw = flaw_of(each.text)
         assert flaw.row is not None
-        _, rest = each.source.caller_and_rest()
         caller = "" if one_caller else _caller(each.source)
         # The number of the call is only for two objects of a loop that have the same name.
-        notes = ", ".join(filter(None, (caller, rest if count[key] > 1 else "")))
+        call = each.source.said(caller=False) if count[key] > 1 else ""
+        notes = ", ".join(filter(None, (caller, call)))
         name = f"{label} ({notes})" if notes else label
         screen = [f"{shown(each.screen)} {cut(each.title)}".strip()] if several else []
         rows.append((each.source, (*screen, name, *flaw.row.cells)))
@@ -351,15 +369,12 @@ def _kind_of(warned: Warned) -> object:
 def _of_several(group: Sequence[Warned]) -> str:
     """Return the message for the objects of *group*, which have the same `Flaw`. It has the line of each one."""
     # One caller of all the objects does not tell them apart.
-    parts = [each.source.caller_and_rest() for each in group]
-    one_caller = len({caller for caller, _ in parts}) == 1
-    notes = [
-        rest if one_caller else ", ".join(filter(None, (caller, rest))) for caller, rest in parts
-    ]
+    one_caller = len({each.source.caller for each in group}) == 1
     names = []
-    for each, note in zip(group, notes, strict=True):
+    for each in group:
+        note = each.source.said(caller=not one_caller)
         detail = one_line(flaw_of(each.text).detail)
-        said = [detail, f"line {each.source.line}", *([note] if note else [])]
+        said = [detail, beside(each.source, group[0].source.file), *([note] if note else [])]
         # An object without a text has its tag in its name, and the detail can be that tag.
         name = each.short.removesuffix(f" ({detail})")
         names.append(f"{name} ({', '.join(said)})")
@@ -400,15 +415,28 @@ def near(file: str) -> str:
 
 
 def beside(source: Source, file: str | None) -> str:
-    """Return the line of *source* for a short line about the file *file*, such as "line 12"."""
+    """Return the line of *source* for a text about *file*, such as "line 12", or "tile.py:5" for another file."""
     name = "line " if source.file == file else f"{Path(source.file).name}:"
     return f"{name}{source.line}"
 
 
 def _caller(source: Source) -> str:
     """Return the line that called the function of the user with the line *source*, or "" if there is none."""
-    file, _, line = source.caller_and_rest()[0].removeprefix("called from ").rpartition(":")
-    return f"called from {beside(Source(file, int(line)), source.file)}" if file else ""
+    return f"called from {beside(source.caller, source.file)}" if source.caller else ""
+
+
+def _listed(sites: Iterable[Site], source: Source) -> str:
+    """Return the names of *sites* for a short line at *source*, each with its line if that is another one.
+
+    A list that is too long leaves out some of them, but never a Stop.
+    """
+    names: dict[str, bool] = {}
+    for each in sites:
+        name = each.name
+        if each.source != NOWHERE and each.source.place[:2] != source.place[:2]:
+            name += f" ({beside(each.source, source.file)})"
+        names[name] = each.stop or names.get(name, False)
+    return some_of([*names], [name for name, stop in names.items() if stop]) if names else ""
 
 
 class _Line(NamedTuple):
@@ -417,38 +445,63 @@ class _Line(NamedTuple):
     kind: str
     file: str
     line: int
+    #: The text, with `NAME` where the object is named.
     short: str
     #: The `_caller`.
     caller: str
 
 
-def _short_lines(warned: Iterable[Warned]) -> dict[_Line, list[tuple[Warned, Flaw]]]:
+class _About(NamedTuple):
+    """One of the warnings that share a short line, and the object that the line is about."""
+
+    warned: Warned
+    flaw: Flaw
+    site: Site
+
+    @property
+    def names_stop(self) -> bool:
+        return self.flaw.kind == "stop" or any(each.stop for each in (self.site, *self.flaw.others))
+
+    @property
+    def about(self) -> object:
+        """What tells the warning apart from another one with the same short line."""
+        warned = self.warned
+        if warned.name:
+            return warned.screen, warned.name, warned.source
+        # The text names the object itself.
+        return warned.screen, warned.source, str(self.flaw)
+
+
+def _short_lines(warned: Iterable[Warned]) -> dict[_Line, list[_About]]:
     """Return the warnings of each short line, in the order of the lines."""
-    found: dict[_Line, list[tuple[Warned, Flaw]]] = {}
+    found: dict[_Line, list[_About]] = {}
     files: dict[str, int] = {}
     for each in warned:
         whole = flaw_of(each.text)
         for flaw in whole.parts or (whole,):
-            source = flaw.place or each.source
-            short = flaw.short or f"{NAME * bool(each.name)} {first_sentence(flaw)}".strip()
+            site = flaw.place or each.site
+            source = each.source if site.source == NOWHERE else site.source
+            short = flaw.line(named=bool(each.name)).replace(OTHERS, _listed(flaw.others, source))
             files.setdefault(source.file, len(files))
             line = _Line(flaw.kind, source.file, source.line, short, _caller(source))
-            found.setdefault(line, []).append((each, flaw))
+            found.setdefault(line, []).append(_About(each, flaw, site))
     order = sorted(
         found, key=lambda line: (KINDS.index(line.kind), files[line.file], line.line, line.caller)
     )
     return {line: found[line] for line in order}
 
 
-def _shown_line(line: _Line, about: Sequence[tuple[Warned, Flaw]], wide: int) -> str:
-    """Return the text of *line*. *wide* is the length of the longest kind."""
+def _shown_line(line: _Line, about: Sequence[_About], wide: int, *, one_caller: bool) -> str:
+    """Return the text of *line*. *wide* is the length of the longest kind.
+
+    *one_caller* says that all lines have the same caller. Then it tells nothing apart, and the line leaves it out.
+    """
     # If the line names only one of several objects, that is a Stop.
-    first = next((each for each, _ in about if each.stop), about[0][0])
-    text = line.short.replace(NAME, first.called or first.name)
-    more = len({(each.screen, each.name, each.source) for each, _ in about}) - 1
-    if NAME in line.short and more:
+    first = next((each.site for each in about if each.site.stop), about[0].site)
+    text = line.short.replace(NAME, first.name)
+    if more := len({each.about for each in about}) - 1:
         text += f" ({more} more like it)"
-    if line.caller:
+    if line.caller and not one_caller:
         text += f" ({line.caller})"
     return f"{near(line.file)}:{line.line}: {line.kind:<{wide}}  {text}"
 
@@ -480,25 +533,29 @@ def _advice(kind: str, flaws: Iterable[Flaw], left: int, wide: int) -> list[str]
     return result
 
 
-def short_text(warned: Iterable[Warned], end: str) -> str:
-    """Return the text of the `LayoutWarning` for *warned*. *end* follows the number of the warnings."""
+def short_text(warned: Iterable[Warned], ends: tuple[str, str]) -> str:
+    """Return the text of the `LayoutWarning` for *warned*.
+
+    One of *ends* follows the number of the warnings: the first for one warning, and the second for several.
+    """
     lines = _short_lines(warned)
     kinds = list(dict.fromkeys(line.kind for line in lines))
     wide = max(map(len, kinds))
+    one_caller = len(lines) > 1 and len({line.caller for line in lines}) == 1
     text, advice = ["Please check these lines:"], []
     for kind in kinds:
         own = [line for line in lines if line.kind == kind]
         # A list that is too long must not leave out a Stop.
-        stops = [line for line in own if any(each.stop for each, _ in lines[line])]
+        stops = [line for line in own if any(each.names_stop for each in lines[line])]
         others = [line for line in own if line not in stops]
         shown_ones = {*stops, *others[: max(0, _MOST - len(stops))]}
         kept = [line for line in own if line in shown_ones]
-        text += [_shown_line(line, lines[line], wide) for line in kept]
-        flaws = (flaw for line in kept for _, flaw in lines[line])
+        text += [_shown_line(line, lines[line], wide, one_caller=one_caller) for line in kept]
+        flaws = (each.flaw for line in kept for each in lines[line])
         advice += _advice(kind, flaws, len(own) - len(kept), wide)
-    count = "1 warning" if len(lines) == 1 else f"{len(lines)} warnings"
-    blocks = ["\n".join(text), "\n".join(advice), f"Found {count}. {end}".strip()]
-    return "\n\n".join(filter(None, blocks))
+    one = len(lines) == 1
+    count = f"Found {'1 warning' if one else f'{len(lines)} warnings'}. {ends[not one]}"
+    return "\n\n".join(filter(None, ["\n".join(text), "\n".join(advice), count]))
 
 
 class LayoutWarning(UserWarning):
@@ -545,9 +602,9 @@ def issue(warned: Iterable[Warned], function: str, *, depth: int) -> None:
     source = Source(frame.f_code.co_filename, frame.f_lineno)
     # What is about no call has the line that called *function*.
     warned = [each if each.source != NOWHERE else each._replace(source=source) for each in warned]
-    end = f"None of them stops {function}."
+    ends = f"It does not stop {function}.", f"None of them stops {function}."
     issue_at(
-        LayoutWarning(short_text(warned, end), merged(warned)),
+        LayoutWarning(short_text(warned, ends), merged(warned)),
         source,
         function,
         frame.f_globals.get("__name__"),

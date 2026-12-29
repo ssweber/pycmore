@@ -11,7 +11,15 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from ...tags import TagDataType
 from .._calls import NAME_LENGTH
-from .._draw import Face, FontFlaw, in_languages, micro_text_edges, several_lines, text_lines
+from .._draw import (
+    Face,
+    FontFlaw,
+    TextFlaw,
+    in_languages,
+    micro_text_edges,
+    several_lines,
+    text_lines,
+)
 from .._fonts import Font
 from .._object import Caption, Label, ProjectContents, StyledObject, Visibility, Whole
 from .._rect import Rect
@@ -289,7 +297,9 @@ class MultiStateIndicator(StyledObject):
         found[0] = replace(found[0], name=self.name, **kept)
         way = self._way_to_fit(found)
         flaws = [
-            flaw if isinstance(flaw, FontFlaw) else f"{start}{flaw}".removesuffix(f" {way}.")
+            flaw
+            if isinstance(flaw, FontFlaw)
+            else TextFlaw(f"{start}{flaw}".removesuffix(f" {way}."), f"{start}{flaw.short}")
             for part in found[1:]
             for start, flaw in part.text_flaws(micro=True, way=way)
         ]

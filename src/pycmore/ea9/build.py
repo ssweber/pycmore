@@ -49,7 +49,7 @@ from ._checks import (
     tag_problems,
 )
 from ._decimals import number_in
-from ._draw import Canvas, FontFlaw, size_flaws, text_lines
+from ._draw import Canvas, FontFlaw, TextFlaw, size_flaws, text_lines
 from ._drawings import look_again
 from ._fonts import Font, FontName, font_problem, panel_fonts
 from ._grow import Said, with_grown_fonts
@@ -94,12 +94,13 @@ from ._values import character_problem, is_whole, one_line, plain, shown
 from ._warned import (
     NAME,
     NOWHERE,
+    OTHERS,
     AddedBy,
     Flaw,
+    Site,
     Source,
     Table,
     Warned,
-    first_sentence,
     warning_messages,
 )
 from ._windows import Window, add_windows, screen_below
@@ -601,9 +602,9 @@ def panel(
     correct these, the next run can report more. pycmore cannot check an object completely if one of its
     arguments was refused.
 
-    The block also issues a `LayoutWarning` for each thing that does not fit, is hard to use or has no
-    effect. It issues one for each font below the smallest size of the theme, and for each frame that a
-    C-more Micro does not have. If there is an error too, the warnings come first.
+    The block also issues one `LayoutWarning` for everything that does not fit, is hard to use or has no
+    effect. It has a line for each font below the smallest size of the theme too, and for a frame that a
+    C-more Micro does not have. If there is an error too, the warning comes first.
 
     Raises:
         LayoutError: a value is not allowed, the file of the theme has a mistake, or the panel does not have
@@ -665,13 +666,18 @@ def _theme_warnings(theme: Theme, size: PanelSize, file: ThemeFile) -> list[Flaw
 def _small_fonts(theme: Theme, file: ThemeFile) -> list[Flaw]:
     """Return a warning for each font of *theme* that is smaller than the theme allows."""
     advice = ("Use a larger font, or a lower limit in the theme.",)
-    texts = [
-        f"The {name} of the theme has {font.size} points{file.place(name)}, below the {limit} of "
-        f"{getattr(theme, limit)}{file.place(limit)}. Set {name} to a larger font, or {limit} to {font.size}."
-        for name, limit in LIMITS.items()
-        if (font := getattr(theme, name)) and font.size < least_size(theme, name)
-    ]
-    return [Flaw(text, kind="text", advice=advice) for text in texts]
+    found = []
+    for name, limit in LIMITS.items():
+        font = getattr(theme, name)
+        if font is None or font.size >= least_size(theme, name):
+            continue
+        short = (
+            f"The {name} of the theme has {font.size} points{file.place(name)}, below the {limit} of "
+            f"{getattr(theme, limit)}{file.place(limit)}"
+        )
+        text = f"{short}. Set {name} to a larger font, or {limit} to {font.size}."
+        found.append(Flaw(text, kind="text", short=short, advice=advice))
+    return found
 
 
 def _frame_warning(theme: Theme, file: ThemeFile) -> list[Flaw]:
@@ -687,7 +693,8 @@ def _frame_warning(theme: Theme, file: ThemeFile) -> list[Flaw]:
     else:
         return []
     text = f"The frame of the theme is {shown(frame)}{file.place('frame')}. {end}"
-    return [Flaw(text, kind="look", short=text.removesuffix("."))]
+    # Both sentences are the short line.
+    return [Flaw(text, kind="look")]
 
 
 def _area(name: str, rect: Rect, role: str, theme: Theme) -> StaticText:
@@ -733,7 +740,7 @@ def screen(
     - A title that no screen has is an error when the `panel` block closes. `write_ea9` checks a number.
 
     If the screen has a problem, the `panel` block raises `LayoutError` when it closes. If something on
-    it only does not fit, the block issues a `LayoutWarning`.
+    it only does not fit, the `LayoutWarning` of the block has a line about it.
     """
     return _screen(number, title, back, next, title_bar, gap, padding, theme=theme, font=font)
 
@@ -893,7 +900,7 @@ def _screen(
                 text = " ".join([what, *map("".join, flaws)])
                 # The text says the others too.
                 start, flaw = flaws[0]
-                short = f"{NAME}: {start}{first_sentence(flaw)}"
+                short = f"{NAME}: {start}{flaw.short}"
                 advice = ("Make it larger, or use a shorter text or a smaller font.",)
                 if all(isinstance(flaw, FontFlaw) for _, flaw in flaws):
                     advice = ("Use other characters, or a font that has them.",)
@@ -956,8 +963,9 @@ def _screen(
     block.flaws += flaws
     for argument, to in (("back", back), ("next", next)):
         if type(to) in (int, str) and finds(to, block.known_as):
-            text = f"{argument}= is the screen itself. Pass another screen."
-            block.flaws.append(Flaw(text, kind="unused", advice=("Pass another screen.",)))
+            short, advice = f"{argument}= is the screen itself", "Pass another screen."
+            flaw = Flaw(f"{short}. {advice}", kind="unused", short=short, advice=(advice,))
+            block.flaws.append(flaw)
     return block
 
 
@@ -1032,7 +1040,7 @@ def popup(
         NO_RECT,
         window_type=WindowType.MODAL if modal else WindowType.MODELESS,
         hidden=True,
-        added_by=AddedBy(f"popup() at {source}", source, "popup()"),
+        added_by=AddedBy(f"popup() at {source}", Site("popup()", source)),
         known_tags=context.tags.known,
     )
     if (name := tag_name(tag)) is None:
@@ -1351,11 +1359,11 @@ def _above(node: _layout.Leaf, lower: list[_layout.Leaf]) -> _layout.Leaf:
             f"has no visible=, so it always lies above {_layout.name_of(lower[-1])}. Give it a visible=, "
             "or write it last."
         )
-        short = (
-            f"{NAME} has no visible=, so it always hides {_layout.short_beside(lower[-1], node)}"
-        )
+        short = f"{NAME} has no visible=, so it always hides {OTHERS}"
         advice = "In a stack, give each object but the last one a visible=."
-        warnings.append(Flaw(text, kind="overlap", short=short, advice=advice))
+        # It hides them all, and each Stop of them is in the line.
+        others = tuple(map(_layout.site_of, reversed(lower)))
+        warnings.append(Flaw(text, kind="overlap", short=short, others=others, advice=advice))
     own = _area_to_press(node)
     make: Any = node.make
     kind = type(make.obj).__name__
@@ -1381,10 +1389,10 @@ def _above(node: _layout.Leaf, lower: list[_layout.Leaf]) -> _layout.Leaf:
             "the object that the operator does not see. Give the lower one a visible= that is false while this "
             "one shows."
         )
-        below_name = _layout.short_beside(each, node)
-        short = f"a touch {goes} through {NAME}, so it may press {below_name} below it"
+        short = f"a touch {goes} through {NAME}, so it may press {OTHERS} below it"
         advice = "Give the lower object a visible= that is false while the upper one shows."
-        warnings.append(Flaw(text, kind="overlap", short=short, advice=advice))
+        others = (_layout.site_of(each),)
+        warnings.append(Flaw(text, kind="overlap", short=short, others=others, advice=advice))
         break
     return replace(node, warnings=tuple(warnings))
 
@@ -1420,7 +1428,9 @@ def _check_screen(number: object, title: object, title_bar: bool, problems: list
     return held
 
 
-def _text_flaws(node: _layout.Leaf, obj: StyledObject, *, micro: bool) -> list[tuple[str, str]]:
+def _text_flaws(
+    node: _layout.Leaf, obj: StyledObject, *, micro: bool
+) -> list[tuple[str, TextFlaw]]:
     """Return the `StyledObject.text_flaws` of *obj*, an object of *node*, for one warning about its call."""
     assert isinstance(node.make, Make)
     # The preview calls this for the same objects, so it marks each text that gets a warning.
@@ -1436,9 +1446,9 @@ def _text_flaws(node: _layout.Leaf, obj: StyledObject, *, micro: bool) -> list[t
         ]
         more = []
     advice = f" {whole.way}."
-    flaws = [(start, flaw.removesuffix(advice)) for start, flaw in flaws] + more
+    flaws = [(start, flaw.but(flaw.removesuffix(advice))) for start, flaw in flaws] + more
     if any(not isinstance(flaw, FontFlaw) for _, flaw in flaws) and whole.way:
-        flaws.append(("", advice.strip()))
+        flaws.append(("", TextFlaw(advice.strip())))
     return flaws
 
 
@@ -1589,7 +1599,7 @@ def _objects(
 
 
 def _added_by(node: _layout.Leaf) -> AddedBy:
-    return AddedBy(_layout.name_of(node), node.source, _layout.called_of(node))
+    return AddedBy(_layout.name_of(node), _layout.site_of(node))
 
 
 def with_free_names(parts: Iterable[StyledObject], taken: set[str]) -> Iterator[StyledObject]:

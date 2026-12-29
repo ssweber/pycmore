@@ -12,7 +12,7 @@ import unicodedata
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from functools import cache, lru_cache, partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 from ._font_widths import UNITS, FontWidths, drawn, font_widths
 from ._fonts import SIZES, Font, cell, fonts_for, missing_characters
@@ -603,10 +603,28 @@ def text_lines(
     return Lines(tuple(_NEW_LINE.split(text or "")), font or DEFAULT_FONT, kerned)
 
 
-class FontFlaw(str):
-    """What is wrong with a text because of its characters. The other flaws are about its size."""
+class TextFlaw(str):
+    """What is wrong with a text. `short` says it without the advice, for a short line."""
 
-    __slots__ = ()
+    short: str
+
+    def __new__(cls, text: str, short: str = "") -> Self:
+        made = super().__new__(cls, text)
+        made.short = short
+        return made
+
+    @classmethod
+    def of(cls, short: str, *others: str) -> Self:
+        """Return the flaw with the sentence *short*, which has no period, and the sentences *others* after it."""
+        return cls(" ".join([f"{short}.", *others]), short)
+
+    def but(self, text: str) -> Self:
+        """Return the flaw with another *text* and the same `short`."""
+        return type(self)(text, self.short)
+
+
+class FontFlaw(TextFlaw):
+    """What is wrong with a text because of its characters. The other flaws are about its size."""
 
 
 def size_flaws(flaws: Iterable[str]) -> list[str]:
@@ -631,8 +649,9 @@ def font_flaw(lines: Lines, *, micro: bool) -> FontFlaw | None:
     way = "No font of pycmore has all of this text. Use other characters."
     if fonts := fonts_for(lines.font, text)[:_NAMED]:
         way = f"Use {' or '.join(fonts)}, or other characters."
-    return FontFlaw(
-        f"C-more shows an empty box in place of {word_list(shown)}, because {font} does not have {these}. {way}"
+    return FontFlaw.of(
+        f"C-more shows an empty box in place of {word_list(shown)}, because {font} does not have {these}",
+        way,
     )
 
 
@@ -642,7 +661,7 @@ def add_text(
     box: Box,
     color: int,
     alignment: int = Alignment.CENTER,
-    flaw: str | None = None,
+    flaw: TextFlaw | None = None,
     *,
     checked: bool = False,
     other: str = "use a smaller font",
@@ -706,13 +725,13 @@ class Canvas:
     out: list[str] = field(default_factory=list)
     marks: list[str] = field(default_factory=list)
     micro: bool = False
-    flaws: list[str] = field(default_factory=list)
+    flaws: list[TextFlaw] = field(default_factory=list)
     way: str | None = None
     circle_way: str | None = None
     strict: bool = False
     margin: int = 0
 
-    def flag(self, flaw: str, x: float, y: float, width: float, height: float) -> None:
+    def flag(self, flaw: TextFlaw, x: float, y: float, width: float, height: float) -> None:
         """Add the sentence *flaw* and a red mark at the text that it is about."""
         self.flaws.append(flaw)
         self.marks.append(
@@ -1092,7 +1111,7 @@ def fit_text(
     label: bool = False,
     other: str = "",
     grow: Callable[[int, int], tuple[int, int]] | None = None,
-) -> tuple[Lines, str | None]:
+) -> tuple[Lines, TextFlaw | None]:
     """Return *lines* as C-more breaks them, and what is wrong with them.
 
     Only this function decides whether C-more shows a text whole. *room* is the width and the height that
@@ -1142,7 +1161,7 @@ def fit_text(
             f"at least {width} pixels wide" if width > size[0] else f"at least {height} pixels high"
         )
 
-    def flaw(side: int, what: str, needed: int, shorter: str) -> str:
+    def flaw(side: int, what: str, needed: int, shorter: str) -> TextFlaw:
         way = canvas.way or (canvas.circle_way if grow else None)
         way = way or f"Make it {larger_size()}, or {other or shorter}"
         if "{more}" in way:
@@ -1152,7 +1171,8 @@ def fit_text(
         of = f"height for {count} line{'s' * (count > 1)}" if side else "width"
         what = "leaves out a part of its label" if label else what
         has = f"{max(room[side], 0)}{' inside the round shape' if grow else ''}"
-        return f"C-more {what}, which needs {needed} pixels of {of} and has {has}. {way}."
+        short = f"C-more {what}, which needs {needed} pixels of {of} and has {has}"
+        return TextFlaw.of(short, f"{way}.")
 
     text = " ".join(filter(None, map(str.strip, lines.lines)))
     if not text:
@@ -1181,7 +1201,8 @@ def fit_text(
         high = (lines.micro_height if micro else lines.line_height) * len(lines.lines)
         free = min(room[0] - wide, room[1] - high)
         if canvas.margin and free < 2 * canvas.margin:
-            return lines, f"{text!r} in {lines.font} leaves fewer than {canvas.margin} pixels."
+            short = f"{text!r} in {lines.font} leaves fewer than {canvas.margin} pixels"
+            return lines, TextFlaw.of(short)
         return lines, None
     what = f"{'cuts off' if breaks else 'has no room for'} the text {text!r}"
     shorter = "use a shorter text or a smaller font"
@@ -1273,7 +1294,7 @@ def draw_control(
     frame: int | None,
     label: Label | None,
     face: Face,
-    fitted: tuple[Lines, str | None] | None = None,
+    fitted: tuple[Lines, TextFlaw | None] | None = None,
 ) -> Box:
     """Draw *face* in the frame type *frame*, with *label* above or below it.
 
@@ -1288,9 +1309,10 @@ def draw_control(
     rest = face.label_rest if micro and several_lines(label) else None
     if face.example:
         needed = Lines(("",), face.example).text_height(micro=micro)
-        flaw = (
-            f"C-more has no room for one line of its text. That needs {needed} pixels of height, and the "
-            f"object leaves {max(room[0], 0)} x {max(room[1], 0)} pixels. Make it larger."
+        flaw = TextFlaw.of(
+            "C-more has no room for one line of its text",
+            f"That needs {needed} pixels of height, and the object leaves {max(room[0], 0)} x {max(room[1], 0)} "
+            "pixels. Make it larger.",
         )
         low = room[1] < needed + 2 * canvas.margin
         fitted = face.lines, flaw if room[0] < 1 or low else None

@@ -27,6 +27,7 @@ from ._draw import (
     Canvas,
     Face,
     Lines,
+    TextFlaw,
     box_inside,
     circle_edges,
     circle_room,
@@ -181,7 +182,7 @@ class Whole:
     rect: Rect
     way: str | None
     """The change of the whole object after which every part fits, as `Canvas.way`. It is None if every part fits."""
-    flaws: tuple[str, ...] = ()
+    flaws: tuple[TextFlaw, ...] = ()
     """What does not fit in the parts after the first one. The warning about the object says it."""
     placed: StyledObject | None = field(default=None, compare=False, repr=False)
     """The object itself, if C-more Micro does not have its type. `write_micro` then checks its tag and its numbers."""
@@ -1243,7 +1244,7 @@ class StyledObject:
 
     def flaws_in(
         self, state: str, *, micro: bool, way: str | None = None, circle_way: str | None = None
-    ) -> list[str]:
+    ) -> list[TextFlaw]:
         """Return a sentence for each text that C-more does not show whole in *state* and in the first language.
 
         A sentence about characters that the font does not have is a `FontFlaw`.
@@ -1259,7 +1260,7 @@ class StyledObject:
         micro: bool,
         way: str | None = None,
         circle_way: str | None = None,
-    ) -> list[tuple[str, str]]:
+    ) -> list[tuple[str, TextFlaw]]:
         """Return what is wrong with each text in any state and any language.
 
         The warnings and the red marks of the preview both come from here. Each item has two parts. The second
@@ -1269,7 +1270,7 @@ class StyledObject:
         """
         way = way or (self.whole.way if self.whole else self.way_to_fit(micro=micro))
         states = self.states()
-        found: dict[str, str] = {}
+        found: dict[TextFlaw, str] = {}
         for number, obj in self.languages():
             for each in sorted(states, key=lambda name: name != state):
                 flaws = obj.flaws_in(each, micro=micro, way=way, circle_way=circle_way)
@@ -1279,7 +1280,7 @@ class StyledObject:
                 for flaw in flaws:
                     # A label or a text that several looks have is there only once.
                     found.setdefault(flaw, start[:1].upper() + start[1:])
-        return [(start, self.without_height(flaw)) for flaw, start in found.items()]
+        return [(start, flaw.but(self.without_height(flaw))) for flaw, start in found.items()]
 
     def way_to_fit(self, *, micro: bool) -> str | None:
         """Return the advice for every text that does not fit, as `Canvas.way`, or None.

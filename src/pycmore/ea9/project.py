@@ -85,15 +85,12 @@ from ._sheets import SHEETS, format_sheets
 from ._tag_numbers import number_warnings
 from ._values import character_problem, cut, shown
 from ._warned import (
-    NAME,
     NOWHERE,
     Flaw,
     Warned,
-    called_from,
-    first_sentence,
     flaw_of,
     issue,
-    source_of,
+    site_of,
 )
 from .kinds.popup_windows import shown_in_windows
 from .kinds.recipe_table_buttons import CallRecipe, RecipeSheet
@@ -364,23 +361,24 @@ def write_ea9(
     if problem := _too_many_fonts(built):
         if any(_only_cm5(screen.panel) for screen in fitted):
             raise ValueError(problem)
-        text = f"{problem} The EA9 editor 6.80 opened a file with 176 fonts."
-        advice = "Use fewer sizes and styles of text, or fewer screens."
-        issue([Warned(NOWHERE, Flaw(text, kind="file", advice=advice))], "write_ea9", depth=1)
+        flaw = problem.but(f"{problem} The EA9 editor 6.80 opened a file with 176 fonts.")
+        issue([Warned(NOWHERE, flaw)], "write_ea9", depth=1)
     _replace_file(path, format_container(built))
 
 
-def _too_many_fonts(project: Container) -> str | None:
+def _too_many_fonts(project: Container) -> Flaw | None:
     """Return why C-more 9.03 cannot open *project*, or None if it can."""
     section = project.sections[0]
     assert section is not None  # The base has it.
     if len(section) <= _MOST_BYTES:
         return None
-    return (
+    short = (
         f"The project has {len(_read_list(section)[0])} fonts and {len(project.screens)} screens, and C-more 9.03 "
-        "cannot open a file with so many. Each size and each style of a text counts as a font. Use fewer sizes "
-        "and styles of text, or fewer screens."
+        "cannot open a file with so many"
     )
+    advice = "Use fewer sizes and styles of text, or fewer screens."
+    text = f"{short}. Each size and each style of a text counts as a font. {advice}"
+    return Flaw(text, kind="file", short=short, advice=advice)
 
 
 def _only_cm5(panel: PanelSize | None) -> bool:
@@ -520,11 +518,11 @@ def _object_warnings(screen: Screen, contents: ProjectContents) -> Iterator[Warn
             continue
         for text in obj.in_file(contents)[2]:
             flaw = flaw_of(text)
-            short = flaw.short or f"{NAME} {first_sentence(text)}"
             said = f"Screen {screen.number} {screen.title!r}, {obj.described()} {text}"
             # The text names the object, so these have no table.
-            flaw = flaw.but(said, short=short, row=None, what="")
-            yield Warned(source_of(obj), flaw, called=called_from(obj, screen.number))
+            flaw = flaw.but(said, short=flaw.line(named=True), row=None, what="")
+            site = site_of(obj, screen.number)
+            yield Warned(site.source, flaw, stop=site.stop, called=site.name)
 
 
 def _field_problem(prop: Prop, value: object) -> str:

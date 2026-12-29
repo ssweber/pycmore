@@ -109,8 +109,8 @@ class _Open:
     frame: FrameType | None = None
     #: The place of the call in the code of the caller.
     source: Source = NOWHERE
-    #: How many calls of each kind in the screen had each place in the source.
-    calls: Counter[str] = field(default_factory=Counter)
+    #: How many calls of each function in the screen had each place in the source.
+    calls: Counter[tuple[str, Source]] = field(default_factory=Counter)
 
 
 _STACK: ContextVar[tuple[_Open, ...]] = ContextVar("pycmore_layout", default=())
@@ -145,27 +145,22 @@ def _body(frame: FrameType) -> FrameType:
 def call_source(up: int, call_name: str) -> Source:
     """Return the line of the frame *up* levels above the caller of this function.
 
-    In an open screen, the result can have notes in parentheses. ``called from`` names the
-    line in the body of the screen that led to the call. ``call 2`` says that the screen
-    reaches the same lines for a second call to *call_name*, as in a loop.
+    In an open screen, the result has the line in the body of the screen that led to the call, if that is another
+    one. It also has the number of the call, because a loop reaches the same lines for a second call to *call_name*.
     """
     call = sys._getframe(up + 1)
     source = Source(call.f_code.co_filename, call.f_lineno)
     screen = next((block for block in _STACK.get() if block.frame is not None), None)
     if screen is None:
         return source
-    notes = []
     frame = call
     while frame is not None and frame is not screen.frame:
         frame = frame.f_back
     if frame is not None and frame is not call:
-        notes.append(f"called from {line_of(frame)}")
-    place_in_source = " ".join([str(source), *notes])
-    counted = f"{call_name} {place_in_source}"
+        source = replace(source, caller=Source(frame.f_code.co_filename, frame.f_lineno))
+    counted = call_name, source
     screen.calls[counted] += 1
-    if (number := screen.calls[counted]) > 1:
-        notes.append(f"call {number}")
-    return replace(source, notes=f" ({', '.join(notes)})") if notes else source
+    return replace(source, call=screen.calls[counted])
 
 
 def context() -> object:
@@ -459,10 +454,11 @@ class PanelBlock(_Block):
                     _STACK.reset(token)
             try:
                 if self._warnings:
-                    end = "The LayoutError says what stops pycmore."
-                    if not problems:
-                        end = "None of them stops pycmore. save_preview() explains each one in index.html."
-                    text = short_text(self._warnings, end)
+                    one = "It does not stop pycmore. save_preview() explains it in index.html."
+                    several = "None of them stops pycmore. save_preview() explains each one in index.html."
+                    if problems:
+                        one = several = "The LayoutError says what stops pycmore."
+                    text = short_text(self._warnings, (one, several))
                     warning = LayoutWarning(text, merged(self._warnings))
                     issue_at(warning, self._source, "panel")
             finally:

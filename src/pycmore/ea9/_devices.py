@@ -303,11 +303,14 @@ def workspace_devices(folder: str | Path) -> ProjectDevices:
             there = read_tags_csv(folder / TAGS_FILE)
         except (OSError, ValueError) as err:
             why = err.strerror if isinstance(err, OSError) else err
-            notes.append(
-                f"pycmore could not read {folder / TAGS_FILE}: {str(why).rstrip('.')}. So it uses the tags of the last "
-                f"pull, and does not see what you changed in the file. Correct the file, or run pycmore pull {folder} "
-                "--force. That replaces all your edits, and keeps a copy of them."
+            short = f"pycmore could not read {folder / TAGS_FILE}: {str(why).rstrip('.')}"
+            text = (
+                f"{short}. So it uses the tags of the last pull, and does not see what you changed in the file. "
+                f"Correct the file, or run pycmore pull {folder} --force. That replaces all your edits, and keeps a "
+                "copy of them."
             )
+            advice = "Correct the file. Until then, pycmore uses the tags of the last pull."
+            notes.append(Flaw(text, kind="file", short=short, advice=advice))
     edited = frozenset(
         name
         for name, (tag, _) in tags.items()
@@ -325,10 +328,11 @@ def workspace_devices(folder: str | Path) -> ProjectDevices:
                 if each.text_size in range(len(MESSAGE_FONTS))
             }
         except (OSError, TypeError, ValueError) as err:
-            notes.append(
-                f"pycmore does not check whether a text_lookup shows its messages whole, because it could not read "
-                f"{folder / MESSAGES_FILE}. {err}"
+            short = (
+                "pycmore does not check whether a text_lookup shows its messages whole, because it could not read "
+                f"{folder / MESSAGES_FILE}"
             )
+            notes.append(Flaw(f"{short}. {err}", kind="file", short=short))
     return ProjectDevices(
         f"The project of {folder}",
         base.editor == MICRO,
@@ -581,8 +585,9 @@ class _Planner:
         for row in rows if len(rows) > 1 else ():
             if row.name in self.added and row.is_ethernet and not row.address[0]:
                 advice = "Pass ip= to Device, or set the address in C-more after the import."
-                text = f"{row.name} has no address in the file. Pass ip= to Device, or set it in C-more after the import."
-                self.notes.append(Flaw(text, kind="tags", advice=advice))
+                short = f"{row.name} has no address in the file"
+                text = f"{short}. Pass ip= to Device, or set it in C-more after the import."
+                self.notes.append(Flaw(text, kind="tags", short=short, advice=advice))
         for one, two in combinations(rows, 2):
             if in_file.isdisjoint((one.name, two.name)) or one.is_ethernet != two.is_ethernet:
                 continue

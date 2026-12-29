@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from enum import Enum, IntEnum
 from typing import Any
 
@@ -87,7 +87,11 @@ LISTED = 3
 """How many names `some_of` returns."""
 
 
-def some_of(names: Sequence[str]) -> str:
-    """Return the first `LISTED` of *names* as a list for a sentence, and how many more there are."""
-    more = len(names) - LISTED
-    return word_list([*names[:LISTED], *([f"{more} more"] if more > 0 else [])])
+def some_of(names: Sequence[str], always: Collection[str] = ()) -> str:
+    """Return the first `LISTED` of *names* as a list for a sentence, and how many more there are.
+
+    The list has each name that is in *always* too.
+    """
+    kept = [name for n, name in enumerate(names) if n < LISTED or name in always]
+    more = len(names) - len(kept)
+    return word_list([*kept, *([f"{more} more"] if more else [])])

@@ -163,7 +163,7 @@ from ._panels import PanelSize
 from ._rect import NO_PLACE, Rect, shared_size
 from ._sizes import GAP, TOUCH, Size
 from ._values import cut, is_whole, one_line, shown, word_list
-from ._warned import NAME, NOWHERE, Flaw, Row, Source, Warned, beside, first_sentence, flaw_of
+from ._warned import NAME, NOWHERE, OTHERS, Flaw, Row, Site, Source, Warned, flaw_of
 
 # The largest coordinate that a screen holds.
 MAX_SIDE = 0x7FFF
@@ -475,7 +475,7 @@ def advise_grow(
                 what = f"each {kinds}{free} in it, and they fit"
                 if isinstance(each.full, Leaf):
                     what = f"the {kinds}, and it fits"
-                tip = f" Or pass grow=1 to {what}."
+                tip = f"pass grow=1 to {what}"
                 each = each._replace(text=flaw_of(each.text).with_tip(tip))
         result.append(each)
     return result
@@ -575,11 +575,9 @@ def called_of(node: Node) -> str:
     return f'"{cut(one_line(text))}"' if text else _words(node, tag=False)
 
 
-def short_beside(node: Node, other: Node) -> str:
-    """Return `called_of` *node* and its line, for a short line about *other*."""
-    if node.source.file == other.source.file and node.source.line == other.source.line:
-        return called_of(node)
-    return f"{called_of(node)} ({beside(node.source, other.source.file)})"
+def site_of(node: Node) -> Site:
+    """Return *node* as a short line names it."""
+    return Site(called_of(node), node.source, _is_stop(node))
 
 
 def name_of(node: Node) -> str:
@@ -592,13 +590,9 @@ def name_beside(node: Node, other: Node) -> str:
     A warning gives *other* the place of its caller. So the caller must be in that file too.
     """
     source, own = node.source, other.source
-    own_caller, _ = own.caller_and_rest()
-    if source.file != own.file or (own_caller and f" {source.file}:" not in own_caller):
+    if source.file != own.file or (own.caller and own.caller.file != source.file):
         return name_of(node)
-    caller, rest = source.caller_and_rest()
-    if caller == own_caller:
-        caller = ""
-    notes = ", ".join(filter(None, (caller, rest)))
+    notes = source.said(caller=source.caller != own.caller)
     return f"{_words(node)} at line {source.line}" + f" ({notes})" * bool(notes)
 
 
@@ -985,22 +979,37 @@ def _narrower(nodes: Sequence[Node]) -> str:
     return "".join(f" To make {word_list(names)} narrower, {way}." for way, names in found.items())
 
 
+def _too_full(axis: int, need: int, has: int) -> str:
+    """Return that a container needs *need* pixels and has *has*, for a sentence that starts with its name."""
+    return f"needs {shown(need)} pixels of {_SIDES[axis]} and has {shown(has)}"
+
+
 def _needs(
-    axis: int, has: int, items: str, total: int, gaps: int, padding: int, largest: str = ""
-) -> str:
+    axis: int,
+    has: int,
+    items: str,
+    total: int,
+    gaps: int,
+    padding: int,
+    *,
+    largest: str = "",
+    advice: str = "",
+) -> Flaw:
     """Return the warning that a container needs more pixels than the *has* that it has.
 
     *items* says what needs *total* pixels, such as "the rows need". *largest* is a sentence about the largest item,
-    with a space before it.
+    and *advice* has the last sentences. Each has a space before it.
     """
     needs = [f"{items} {shown(total)}", f"the gaps need {shown(gaps)}"]
     if padding:
         needs.append(f"the padding needs {shown(padding)}")
     listed = word_list(needs)
     need = total + gaps + padding
-    return (
-        f"needs {shown(need)} pixels of {_SIDES[axis]} and has {shown(has)}. "
-        f"{listed[0].upper()}{listed[1:]}.{largest} Remove {shown(need - has)} pixels."
+    says = _too_full(axis, need, has)
+    return Flaw(
+        f"{says}. {listed[0].upper()}{listed[1:]}.{largest} Remove {shown(need - has)} pixels.{advice}",
+        short=f"{NAME} {says}",
+        advice=_ROOM,
     )
 
 
@@ -1170,9 +1179,7 @@ class _Solver:
             self.refused.add(id(node))
             self.report(f"{name_of(node)} {what} {problem}")
         if flaw:
-            flaw = flaw_of(flaw, "drawing")
-            short = flaw.short or f"{NAME}: {first_sentence(flaw)}"
-            self.warnings.append(warning(node, flaw.but(f"{what} {flaw}", short=short)))
+            self.warnings.append(warning(node, flaw_of(flaw, "drawing").but(f"{what} {flaw}")))
         if not node.pressable:
             return
         columns, rows = node.parts
@@ -1262,19 +1269,16 @@ class _Solver:
             elif sized[1 - main]:
                 unused = [_SIDES[1 - main]]
             for key in unused:
-                self.warn(
-                    node,
-                    f"has {key}={shown(getattr(options, key))}, which has no effect in a "
-                    f"{parent.kind}. Remove {key}=.",
-                    **_NO_EFFECT,
-                )
+                says = f"has {key}={shown(getattr(options, key))}, which has no effect in a {parent.kind}"
+                self.warn(node, f"{says}. Remove {key}=.", short=f"{NAME} {says}", **_NO_EFFECT)
             if main is None:
                 return
             if grow == 0 and not sized[main]:
+                says = f"has grow=0 and no {_SIDES[main]}, so it takes no space"
                 self.warn(
                     node,
-                    f"has grow=0 and no {_SIDES[main]}, so it takes no space. Remove the spacer, or "
-                    f"give it a {_SIDES[main]}.",
+                    f"{says}. Remove the spacer, or give it a {_SIDES[main]}.",
+                    short=f"{NAME} {says}",
                     **_NO_EFFECT,
                 )
         elif grow and grow > 1 and main is None and not all(sized):
@@ -1294,11 +1298,8 @@ class _Solver:
                 **_NO_EFFECT,
             )
         elif grow and all(sized):
-            self.warn(
-                node,
-                f"has grow={shown(grow)}, width= and height=, so grow has no effect. Remove it.",
-                **_NO_EFFECT,
-            )
+            says = f"has grow={shown(grow)}, width= and height=, so grow has no effect"
+            self.warn(node, f"{says}. Remove it.", short=f"{NAME} {says}", **_NO_EFFECT)
         for axis in (0, 1):
             value = getattr(options, _ALIGN[axis])
             if value is None:
@@ -1325,12 +1326,9 @@ class _Solver:
                         **_NO_EFFECT,
                     )
             elif parent.kind == "stack" or _fixed(node, axis) is None:
-                self.warn(
-                    node,
-                    f"fills the {_SIDES[axis]}, so {_ALIGN[axis]}= cannot move it. Remove "
-                    f"{_ALIGN[axis]}=.",
-                    **_NO_EFFECT,
-                )
+                says = f"fills the {_SIDES[axis]}, so {_ALIGN[axis]}= cannot move it"
+                text = f"{says}. Remove {_ALIGN[axis]}=."
+                self.warn(node, text, short=f"{NAME} {says}", **_NO_EFFECT)
 
     def pair(self, box: Box, name: str, value: object) -> _Pair:
         """Return *value*, a number or two numbers, as (horizontal, vertical)."""
@@ -1389,8 +1387,9 @@ class _Solver:
                     )
                 else:
                     advice = narrower()
-                needs = _needs(axis, has, f"the {what} need", total, gaps, padding)
-                self.warn(box, needs + advice, full=True, advice=_ROOM)
+                items_need = f"the {what} need"
+                needs = _needs(axis, has, items_need, total, gaps, padding, advice=advice)
+                self.warn(box, needs, full=True)
             return list(natural), True
         left = has - gaps - padding - sum(size for size, _ in specs if size is not None)
         total = sum(weight for size, weight in specs if size is None)
@@ -1400,12 +1399,9 @@ class _Solver:
         for index in growing[:rest]:
             lengths[index] += 1
         if any(length < size for length, size in zip(lengths, least, strict=True)):
-            self.warn(
-                box,
-                f"has grow values that leave 0 pixels of {_SIDES[axis]} for one of its objects. Use "
-                "grow values that are closer together.",
-                advice="Use grow values that are closer together.",
-            )
+            says = f"has grow values that leave 0 pixels of {_SIDES[axis]} for one of its objects"
+            advice = "Use grow values that are closer together."
+            self.warn(box, f"{says}. {advice}", short=f"{NAME} {says}", advice=advice)
             return list(natural), True
         return lengths, False
 
@@ -1467,12 +1463,9 @@ class _Solver:
         narrow = tight[cross]
         needed = 2 * padding[cross] + (1 if None in across else 0)
         if needed > size[cross]:
-            self.warn(
-                box,
-                f"needs {shown(needed)} pixels of {_SIDES[cross]} and has {shown(size[cross])}. "
-                f"Remove {shown(needed - size[cross])} pixels.",
-                advice=_ROOM,
-            )
+            says = _too_full(cross, needed, size[cross])
+            text = f"{says}. Remove {shown(needed - size[cross])} pixels."
+            self.warn(box, text, short=f"{NAME} {says}", advice=_ROOM)
             room, narrow = max([1, *(_natural(child, cross, main) for child in kept)]), True
         places = []
         position = origin[main] + padding[main]
@@ -1552,9 +1545,11 @@ class _Solver:
         rows = self.tracks(box, "rows", box.rows, needed_rows)
         cells = len(columns) * len(rows)
         if len(flow) > cells:
+            says = f"has {len(flow)} objects and {cells} cells"
             self.warn(
                 box,
-                f"has {len(flow)} objects and {cells} cells. Add rows or columns, or remove objects.",
+                f"{says}. Add rows or columns, or remove objects.",
+                short=f"{NAME} {says}",
                 advice="Add rows or columns to the grid, or remove objects.",
             )
         starts: list[list[int]] = []
@@ -1647,14 +1642,16 @@ class _Solver:
         example = (
             f" The {('widest', 'highest')[axis]} object is {_words(largest)} with {shown(most)}."
         )
-        text = _needs(axis, has, items, total, gap * (len(specs) - 1), padding, example)
+        advice = "" if axis else _narrower([largest])
         if axis and box.rows is None:
             # Each row has the same height, so the number of rows that fit does not depend on which ones stay.
             fits = (has - padding + gap) // (share + gap)
             if 0 < fits < len(specs):
                 rows = f"{fits} of its {len(specs)} rows fit{'s' * (fits == 1)}"
-                text += f" Only {rows}. You can put the others on another screen."
-        self.warn(box, text + ("" if axis else _narrower([largest])), full=True, advice=_ROOM)
+                advice = f" Only {rows}. You can put the others on another screen."
+        gaps = gap * (len(specs) - 1)
+        needs = _needs(axis, has, items, total, gaps, padding, largest=example, advice=advice)
+        self.warn(box, needs, full=True)
         return True
 
     def stack(self, box: Box, flow: list[Node], area: _Area) -> list[_Slot]:
@@ -1668,12 +1665,12 @@ class _Solver:
             self.stacks[id(node)] = len(self.found) - 1
             for side, pixels in zip(_SIDES, (wide, high), strict=True):
                 if (own := getattr(node.options, side)) not in (None, pixels):
-                    self.warn(
-                        node,
+                    says = (
                         f"has {side}={shown(own)}, and its stack gives every object {pixels} pixels of "
-                        f"{side}. Remove {side}=, or set it on the stack.",
-                        **_NO_EFFECT,
+                        f"{side}"
                     )
+                    text = f"{says}. Remove {side}=, or set it on the stack."
+                    self.warn(node, text, short=f"{NAME} {says}", **_NO_EFFECT)
         end = origin[0] + wide, origin[1] + high
         return [_Slot((origin, (wide, high)), end, (False, False))] * len(flow)
 
@@ -1952,7 +1949,8 @@ class _Solver:
                     upper.node,
                     f"overlaps {name_beside(lower.node, upper.node)} by {size}. {pressed}{advice}",
                     kind="overlap",
-                    short=f"{NAME} covers {short_beside(lower.node, upper.node)}, which shows a state",
+                    short=f"{NAME} covers {OTHERS}, which shows a state",
+                    others=(site_of(lower.node),),
                     advice=advice_for(pressed),
                 )
                 continue
@@ -1967,7 +1965,8 @@ class _Solver:
                     other.node,
                     f"covers {size} of the label of {name}. {advice}",
                     kind="overlap",
-                    short=f"{NAME} covers {size} of the label of {short_beside(label.node, other.node)}",
+                    short=f"{NAME} covers {size} of the label of {OTHERS}",
+                    others=(site_of(label.node),),
                     advice=advice_for("", "Move an object that covers a label below the label."),
                 )
                 continue
@@ -1977,15 +1976,16 @@ class _Solver:
                 first.node,
                 f"overlaps {name_beside(second.node, first.node)} by {size}. {pressed}{advice}",
                 kind="overlap",
-                short=f"{NAME} overlaps {short_beside(second.node, first.node)} by {size}",
+                short=f"{NAME} overlaps {OTHERS} by {size}",
+                others=(site_of(second.node),),
                 advice=advice_for(pressed),
             )
 
         def name_in(number: int, about: int) -> str:
             return name_beside(*(leaves[order[n]][0].node for n in (number, about)))
 
-        def short_in(number: int, about: int) -> str:
-            return short_beside(*(leaves[order[n]][0].node for n in (number, about)))
+        def site_in(number: int) -> Site:
+            return site_of(leaves[order[number]][0].node)
 
         kinds = {
             n: node.kind for n, i in enumerate(order) if isinstance(node := leaves[i][0].node, Leaf)
@@ -1994,7 +1994,7 @@ class _Solver:
         for (most, *_), text in place_warnings(
             shared.values(),
             objects,
-            (name_in, short_in),
+            (name_in, site_in),
             behind,
             stacked=stacked,
             groups=groups.values(),

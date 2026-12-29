@@ -191,7 +191,7 @@ def _shown_problems(texts: list[_Found], language: int) -> Iterator[LanguageProb
         way = "Use a shorter translation"
     elif _is_group_label(screen, obj):
         size, way = "", GROUP_WAY
-    known = {flaw for _, flaw in obj.text_flaws(micro=False, way=way)}
+    known: set[str] = {flaw for _, flaw in obj.text_flaws(micro=False, way=way)}
     for turn in range(max(len(each.rows) for each in texts)):
         new = {}
         for each in texts:

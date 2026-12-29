@@ -10,13 +10,13 @@ import math
 from collections import Counter
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping
 from itertools import combinations
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from ._micro import TYPES
 from ._object import StyledObject, get_field
 from ._rect import shared_size
 from ._values import LISTED, some_of, word_list
-from ._warned import NAME, Flaw, Warned, called_from, source_of
+from ._warned import NAME, OTHERS, Flaw, Site, Warned, site_of
 
 if TYPE_CHECKING:
     from .objects import Screen
@@ -28,6 +28,8 @@ MAY_NOT_WORK = (
     "covered only a part of the others."
 )
 """What pycmore knows about objects that lie on each other. In the simulator of EA1-PGM they work."""
+_WITH_S = ("button", "lamp", "screen_button", "recipe_button", "picture", "line", "circle", "text")
+"""The functions whose name with an s at its end is a word for several of their objects."""
 
 
 PASSES_PRESS = frozenset(
@@ -192,13 +194,13 @@ def screen_warnings(screens: Iterable[Screen], *, micro: bool) -> Iterator[Warne
             # On a C-more Micro, a shape that can cover later objects gets a warning there too.
             if objects[pair.upper].SHAPE and not (micro and may_cover_later(objects[pair.upper]))
         }
-        called = {n: called_from(obj, screen.number) for n, obj in objects.items()}
-        both = _named(names), _named(called)
+        sites = {n: site_of(obj, screen.number) for n, obj in objects.items()}
+        both = _named(names), sites.__getitem__
         for place, flaw in place_warnings(pairs, objects, both, behind, micro=micro):
             if any(objects[n].added_by is None for n in place):
                 text = f"Screen {screen.number} {screen.title!r}, {names[place[0]]} {flaw}"
-                first = place[0]
-                yield Warned(source_of(objects[first]), flaw.but(text), called=called[first])
+                site = sites[place[0]]
+                yield Warned(site.source, flaw.but(text), stop=site.stop, called=site.name)
 
 
 def _named(names: Mapping[int, str]) -> Callable[[int, int], str]:
@@ -209,7 +211,7 @@ def _named(names: Mapping[int, str]) -> Callable[[int, int], str]:
 def place_warnings(
     pairs: Iterable[Pair],
     objects: Mapping[int, StyledObject],
-    names: tuple[Callable[[int, int], str], Callable[[int, int], str]],
+    names: tuple[Callable[[int, int], str], Callable[[int], Site]],
     behind: Mapping[int, str],
     *,
     micro: bool = True,
@@ -220,13 +222,13 @@ def place_warnings(
     """Yield a warning for each place where objects lie on each other: their numbers, and the text.
 
     The text is about the first number, the object that overlaps the most others. So a box behind twenty objects has one
-    warning, which names each Stop of `Pair.stops`. *names* has two functions, for the text and for the short line. Each
-    gets the number of an object and that first number, and returns the name of the object.
+    warning, which names each Stop of `Pair.stops`. *names* has two functions. The first gets the number of an object and
+    that first number, and returns the name of the object for the text. The second returns the `Site` of an object.
     *behind* has the advice for each shape that lies above others and could lie behind them. *stacked* has the
     numbers of the objects in a `stack`, or is None for objects that no `panel` block made. *groups* has the numbers of
     the panels that stand for a whole `group`. *kinds* has the function that added each object.
     """
-    name_in, short_in = names
+    name_in, site_in = names
     kinds = kinds or {}
     left = list(pairs)
     while left:
@@ -284,18 +286,31 @@ def place_warnings(
         # The short line.
         same = {objects[n].rect for n in place}
         if len(place) > 2 and len(same) == 1:
-            one = {kinds.get(n, "object") for n in place}
-            short = f"{len(place)} {one.pop() if len(one) == 1 else 'object'}s share one place"
-            if all_stops:
-                listed = word_list([short_in(n, most) for n in sorted(all_stops)])
-                short += f", and {listed} can be below another one"
+            one = {kinds.get(n, "") for n in place}
+            # The name of the function has no plural of its own, such as that of a switch.
+            kind = one.pop() if len(one) == 1 else ""
+            short = f"{len(place)} {kind + 's' if kind in _WITH_S else 'objects'} share one place"
+            in_line = sorted(all_stops)
+            if in_line:
+                short += f", and {OTHERS} can be below another one"
         else:
             how = {"lies above": "lies on", "lies behind": "lies under"}.get(how, how)
-            stops_first = sorted(upper_first, key=lambda n: n not in all_stops)
-            short = f"{NAME} {how} {some_of([short_in(n, most) for n in stops_first])}"
+            in_line = sorted(upper_first, key=lambda n: n not in all_stops)
+            short = f"{NAME} {how} {OTHERS}"
         if together:
             many = "both" if len(place) == 2 else "more than one"
             short += f", and {many} can show at once"
-        advice = (*[ONE_PRESS] * bool(both), *steps)
-        flaw = Flaw(" ".join(says), kind="overlap", short=short, advice=advice)
+        parts: dict[str, Any] = {
+            "kind": "overlap",
+            "short": short,
+            "others": tuple(map(site_in, in_line)),
+            "advice": (*[ONE_PRESS] * bool(both), *steps),
+        }
+        text = " ".join(says)
+        flaw = Flaw(text, **parts)
+        # A Stop in a group has a line of its own, because the line above names only the group.
+        if hidden := sorted(all_stops - {most, *in_line}):
+            short = f"{NAME} is a Stop, and lies below another object"
+            stops = [flaw.but(text, short=short, others=(), place=site_in(n)) for n in hidden]
+            flaw = flaw.but(text, parts=(flaw, *stops))
         yield [most, *sorted(others)], flaw

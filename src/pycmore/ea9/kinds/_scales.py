@@ -632,9 +632,9 @@ class Scale(Pointed):
         if [*self._shown_problems(tag, (), rounded=False)]:
             return
         for problem in self._shown_problems(tag, self._ways_out(tag)):
-            text = f"shows rounded numbers next to its divisions. {problem}"
+            says = "shows rounded numbers next to its divisions"
             advice = "Choose limits or divisions whose numbers need no rounding."
-            yield Flaw(text, kind="numbers", advice=advice)
+            yield Flaw(f"{says}. {problem}", kind="numbers", short=f"{NAME} {says}", advice=advice)
 
     def moved_to_cm5(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
         tag, major = self.known_tag(project, "tag"), "divisions.major"
