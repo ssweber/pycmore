@@ -114,12 +114,35 @@ def test_a_scaled_number_has_the_range_of_its_scaling() -> None:
         numeric_display("N", tag="Signed_int_16", digits=2, settings=SCALED)
 
     (line,) = found_lines(said(fill)[0])
-    assert (
-        line == 'digits  "N" shows -99 to 99, the scaled number can hold 0 to 100 from its scaling'
-    )
+    assert line == 'digits  "N" shows -99 to 99, its scaling goes from 0 to 100'
     # A C-more Micro can put the point into the scaled number, so only the digits are known.
     (line,) = found_lines(said(fill, size=PANEL_EA3_6IN)[0])
-    assert line == 'digits  "N" shows 2 digits, the scaled number can hold up to 3 digits'
+    assert line == 'digits  "N" shows 2 digits, its scaling needs up to 3 digits'
+
+
+def test_a_row_says_where_the_number_comes_from_and_what_helps() -> None:
+    """The object can show another tag than its own, or a scaled number, or have its digits in settings=."""
+
+    def fill() -> None:
+        numeric_entry("Own", tag="Level_1", digits=2)
+        numeric_entry("Set", tag="Level_2", settings={"total_digits": 2})
+        other = {"use_display_tag": True, "display_tag": "Unsigned_int_16"}
+        numeric_entry("Other", tag="Level_3", digits=2, settings=other)
+        numeric_display("Scaled", tag="Level_4", digits=2, settings=SCALED)
+
+    lines, texts = said(fill)
+    (table,) = (text for text in texts if text.startswith("4 numbers"))
+    rows = [re.split("  +", line.strip())[1:] for line in table.splitlines()[2:6]]
+    assert rows == [
+        ["Own", "-99 to 99", "-32768 to 32767", "digits=5"],
+        ["Set", "-99 to 99", "-32768 to 32767", '"total_digits": 5 in settings'],
+        ["Other", "0 to 99", "0 to 65535 (Unsigned_int_16)", "digits=5"],
+        ["Scaled", "-99 to 99", "0 to 100 (scaling)", "digits=3"],
+    ]
+    other = 'digits  "Other" shows 0 to 99, Unsigned_int_16 can hold 0 to 65535'
+    assert other in found_lines(lines)
+    printed = " ".join(" ".join(lines).split())
+    assert 'If "total_digits" is in settings=, pass a higher number there.' in printed
 
 
 @pytest.mark.parametrize(
@@ -157,11 +180,11 @@ def test_a_table_over_two_screens_names_the_screens() -> None:
     (table,) = hmi.warnings
     assert table.splitlines() == [
         "2 numbers can be longer than their display shows.",
-        "  line  screen  object  shows      tag can hold",
-        f"  {first + 5:>4}  1 Main  Speed   -99 to 99  -32768 to 32767",
-        f"  {first + 7:>4}  2 Set   Limit   0 to 999   0 to 65535",
+        "  line  screen  object  shows      tag can hold     shows all with",
+        f"  {first + 5:>4}  1 Main  Speed   -99 to 99  -32768 to 32767  digits=5",
+        f"  {first + 7:>4}  2 Set   Limit   0 to 999   0 to 65535       digits=5",
         "  A longer number shows as #### or with an exponent.",
-        '  Fine if the PLC never goes past "shows". Otherwise pass more digits=.',
+        '  Fine if the PLC never goes past "shows". Otherwise pass what "shows all with" has.',
         "  To end this on a numeric_display, pass limits= with the real range.",
     ]
 
@@ -280,6 +303,162 @@ def test_a_long_list_ends_and_never_leaves_out_a_stop() -> None:
     assert table.count("80 x 30") == 24
 
 
+STOPS = [Tag(f"{name}_{n}", "Discrete") for n in range(24) for name in ("Go", "Halt")]
+
+
+@pytest.mark.parametrize("above", [True, False])
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_6IN], ids=["cm5", "micro"])
+def test_each_stop_that_another_object_covers_is_in_a_list(size: Any, above: bool) -> None:
+    """With *above*, a button lies above each Stop. Otherwise one large lamp does."""
+
+    def fill() -> None:
+        for n in range(14):
+            place = (n % 7 * 45, n // 7 * 60, 40, 50)
+            code = f"button('Stop {n}', tag='Halt_{n}', role='stop', action='set_off', at={place})"
+            exec(compile("\n" * n + code, __file__, "exec"), globals())
+            if above:
+                code = f"button('Go {n}', tag='Go_{n}', at={place})"
+                exec(compile("\n" * (20 + n) + code, __file__, "exec"), globals())
+        if not above:
+            lamp("Big", tag="Go_0", at=(0, 0, 320, 120))
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with panel(size, tags=STOPS), screen(1, "Main", title_bar=False):
+            fill()
+    lines = found_lines(str(caught[0].message).splitlines())
+    # On a C-more Micro, 40 pixels are enough for a finger.
+    for kind in ("stop", "overlap", *["small"] * (size is PANEL_7IN)):
+        own = "\n".join(line for line in lines if line.startswith(kind))
+        assert [n for n in range(14) if f'"Stop {n}"' not in own] == []
+
+
+def test_a_line_for_several_warnings_says_how_many() -> None:
+    def fill() -> None:
+        for n in range(3):
+            button(f"Jog {n}", tag=f"Bit_{n}", at=(0, 100 * n, 100, 30))
+
+    assert found_lines(said(fill)[0]) == [
+        'small  "Jog 0" is 100 x 30, 60 x 60 is recommended (2 more like it)'
+    ]
+
+
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_6IN], ids=["cm5", "micro"])
+def test_a_function_for_three_screens_gives_each_line_once(size: Any) -> None:
+    def pair() -> None:
+        button("Stop", tag="Bit_1", role="stop", action="set_off", at=(0, 0, 100, 60))
+        button("Go", tag="Bit_2", at=(0, 0, 100, 60))
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with panel(size, tags=TAGS):
+            for number in range(1, 4):
+                with screen(number, f"S{number}", title_bar=False):
+                    pair()
+    lines = found_lines(str(caught[0].message).splitlines())
+    assert [line.split()[0] for line in lines] == ["stop", "overlap"]
+    assert all(line.endswith(" (2 more like it)") for line in lines), lines
+
+
+TILE = """\
+from pycmore.screens import button, row
+
+def stop_tile(at):
+    # The call is in line 5.
+    button("Halt", tag="Bit_1", role="stop", action="set_off", at=at)
+"""
+
+
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_6IN], ids=["cm5", "micro"])
+def test_a_line_names_the_file_of_an_object_in_another_file(size: Any, tmp_path: Path) -> None:
+    path = tmp_path / "tile.py"
+    path.write_text(TILE, encoding="utf-8")
+    stop_tile = runpy.run_path(str(path))["stop_tile"]
+
+    def fill() -> None:
+        stop_tile((0, 100, 100, 60))
+        button("Go", tag="Bit_1", role="start", action="set_off", at=(200, 100, 100, 60))
+        button("Off", tag="Bit_1", action="set_off", at=(20, 120, 100, 60))
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with panel(size, tags=TAGS) as hmi:
+            with screen(1, "Main"):
+                fill()
+            if size is PANEL_7IN:  # pycmore writes no popup for a C-more Micro.
+                with popup(2, "Ask", tag="Bit_2", over=1, at=(0, 80, 200, 200)):
+                    lamp("Sure", tag="Bit_3")
+                with screen(3, "Other"):
+                    button("Ask", tag="Bit_2", action="set_on")
+    lines = str(caught[0].message).splitlines()
+    kinds = set()
+    for line in lines:
+        if '"Halt"' in line and not line.startswith(str(path)):
+            # A line of this file or a line about the popup.
+            assert '"Halt" (tile.py:5)' in line, line
+            kinds.add(line.partition(": ")[2].split()[0])
+        # Each other number after "line" is one of this file.
+        for number in re.findall(r"\bline (\d+)", line):
+            assert int(number) > 100, line
+    assert kinds == {"press", "overlap", *["stop"] * (size is PANEL_7IN)}, lines
+    assert any("Halt" in text for text in hmi.warnings)
+
+
+@pytest.mark.parametrize(
+    "words", ["Motor No. 5 running at full speed", "Is it on? Vac. pump 2! Or off: see p. 3"]
+)
+def test_a_text_of_the_user_does_not_end_a_line(words: str) -> None:
+    def fill() -> None:
+        button(words, tag="Bit_1", at=(0, 0, 70, 60))
+        button(words, tag="Bit_1", action="set_on", at=(0, 100, 70, 60))
+        button("Two", tag="Bit_1", action="set_on", at=(100, 100, 70, 60))
+
+    lines = found_lines(said(fill, size=PANEL_EA3_6IN)[0])
+    cut = [line for line in lines if line.startswith("text")]
+    # The line has the name of the object, and then the text that does not fit and why.
+    assert len(cut) == 2 and all(line.count(words) == 2 for line in cut), lines
+    assert all("which needs" in line for line in cut), lines
+
+
+def test_all_lines_with_one_caller_leave_it_out() -> None:
+    def one() -> None:
+        button("One", tag="Bit_1", at=(0, 0, 100, 30))
+        button("Two", tag="Bit_2", at=(0, 100, 100, 30))
+
+    def two() -> None:
+        button("Three", tag="Bit_3", at=(0, 200, 100, 30))
+
+    def fill() -> None:
+        one()
+        two()
+
+    def called(*screens: Any) -> list[str]:
+        return re.findall(r"\(called from line \d+\)", "\n".join(said(*screens)[0]))
+
+    # `said` calls the functions in one line, so all objects have that caller.
+    assert called(one) == called(one, two) == called(fill) == []
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with panel(PANEL_7IN, tags=TAGS), screen(1, "Main"):
+            one()
+            two()
+    assert str(caught[0].message).count("(called from line ") == 3
+
+
+@pytest.mark.parametrize(
+    ("add", "tag", "words"),
+    [(lamp, "Bit", "lamps"), (numeric_display, "Level", "objects")],
+)
+def test_several_objects_in_one_place_have_a_plural(add: Any, tag: str, words: str) -> None:
+    def fill() -> None:
+        for n in range(3):
+            add(f"S{n}", tag=f"{tag}_{n}", at=(0, 0, 200, 100))
+
+    lines = found_lines(said(fill, size=PANEL_EA3_6IN)[0])
+    (line,) = (line for line in lines if line.startswith("overlap"))
+    assert line.split("  ")[1].startswith(f"3 {words} share one place")
+
+
 def test_a_panel_without_a_flaw_says_nothing() -> None:
     assert said(lambda: lamp("Run", tag="Bit_1")) == ([], ())
 
@@ -313,7 +492,7 @@ def test_python_prints_no_line_of_code(tmp_path: Path) -> None:
         "",
         "small  Make them larger if there is room.",
         "",
-        f"Found 1 warning. {END}",
+        "Found 1 warning. It does not stop pycmore. save_preview() explains it in index.html.",
     ]
     assert done.stdout == ""
 
@@ -338,7 +517,7 @@ def test_the_page_has_the_table_of_each_screen(tmp_path: Path) -> None:
     tables = re.findall(r"<table>.*?</table>", page, re.DOTALL)
     assert len(tables) == 2
     assert tables[0].startswith(
-        "<table><tr><th>line</th><th>object</th><th>shows</th><th>tag can hold</th></tr><tr><td>"
+        "<table><tr><th>line</th><th>object</th><th>shows</th><th>tag can hold</th><th>shows all with</th></tr>"
     )
     assert "<td>Speed &lt;1&gt;" in tables[0] and "Level" not in tables[0]
     assert tables[0].count("<td>-99 to 99</td><td>-32768 to 32767</td>") == 2
@@ -425,7 +604,7 @@ def test_a_writer_says_only_what_the_panel_did_not(micro: bool, tmp_path: Path) 
     assert found_lines(lines) == [
         'digits  "Speed" shows -99 to 99, its tag can hold -32768 to 32767'
     ]
-    assert lines[-1] == f"Found 1 warning. None of them stops {name}."
+    assert lines[-1] == f"Found 1 warning. It does not stop {name}."
 
 
 def test_the_numbers_to_check_come_after_what_is_wrong() -> None:

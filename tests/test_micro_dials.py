@@ -498,7 +498,7 @@ def test_an_old_scale_with_rounded_numbers_stays(
     assert old.losses == ()
     with warns("shows rounded numbers next to its divisions") as found:
         write_micro(tmp_path / "again.mgp", old.screens, old.tags)
-    assert len(found) == 1
+    assert len(whole_texts(found)) == 1
     again: Any = read_micro(tmp_path / "again.mgp").screens[0].objects[0]
     assert again.divisions.major == major
 

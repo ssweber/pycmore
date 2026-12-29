@@ -17,7 +17,7 @@ from pycmore.ea9 import _blocks
 from pycmore.ea9._blocks import LayoutError, LayoutWarning
 from pycmore.ea9._object import StyledObject
 from pycmore.ea9._panels import PanelSize
-from pycmore.ea9._warned import merged
+from pycmore.ea9._warned import NAME, OTHERS, merged
 from pycmore.ea9.objects import Screen, StaticText
 from pycmore.ea9.svg import to_svg
 
@@ -126,6 +126,8 @@ def report(fill: Callable[[], Any]) -> Report:
         except LayoutError as error:
             errors = error.problems
     assert all(found.category is LayoutWarning for found in caught), caught
+    # The short lines have a name in each place for one.
+    assert not any(place in str(found.message) for found in caught for place in (NAME, OTHERS))
     said = [each for w in caught for each in cast(LayoutWarning, w.message)._found]
     said = [each for each in said if not each[1].endswith(SAME_TAG)]
     return Report(errors, tuple(f"{source.file}:{source.line}: {text}" for source, text in said))

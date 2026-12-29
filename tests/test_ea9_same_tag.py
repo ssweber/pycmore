@@ -50,6 +50,8 @@ entry = partial(numeric_entry, tag="Batch", limits=(0, 100))
 run = partial(button, tag="Run")
 turn_on = partial(run, action="set_on")
 write_5 = partial(recipe_button, values={"Batch": 5})
+FIRST, SECOND = when("Mode", "==", 0), when("Mode", "==", 1)
+"""The conditions of two objects that never show together."""
 
 
 def lines(*screens: Callable[[], Any]) -> tuple[list[str], list[str]]:
@@ -179,13 +181,88 @@ def test_objects_that_write_a_tag_in_the_same_way_give_a_warning(
         (partial(run, "Go", action="toggle", on="Going"), partial(lamp, "Runs", tag="Run")),
         # They take turns.
         (
-            partial(run, "Start", action="toggle", on="Start", visible=when("Hand", "==", 0)),
-            partial(run, "Stop", action="toggle", on="Stop", visible=when("Hand", "==", 1)),
+            partial(run, "Start", action="toggle", on="Start", visible=FIRST),
+            partial(run, "Stop", action="toggle", on="Stop", visible=SECOND),
         ),
+        (partial(turn_on, "Start", visible=FIRST), partial(turn_on, "Resume", visible=SECOND)),
+        (partial(run, "Start", visible=FIRST), partial(run, "Resume", visible=SECOND)),
+        (partial(write_5, "Oat", visible=FIRST), partial(write_5, "Rye", visible=SECOND)),
     ],
 )
 def test_other_pairs_give_no_warning(one: Callable[[], Any], two: Callable[[], Any]) -> None:
     assert lines(both(one, two)) == ([], [])
+
+
+def test_two_entries_that_take_turns_are_two_labels_for_one_value() -> None:
+    fill = both(partial(entry, "Size", visible=FIRST), partial(entry, "Speed", visible=SECOND))
+    assert len(lines(fill)[0]) == 1
+
+
+@pytest.mark.parametrize("add", [run, turn_on, write_5])
+def test_buttons_that_take_turns_do_not_hide_another_button(add: Callable[..., Any]) -> None:
+    def fill() -> None:
+        add("Jog A", visible=FIRST)
+        add("Jog B", visible=SECOND)
+        add("Other")
+
+    (line,), _ = lines(fill)
+    assert all(f'"{name}"' in line for name in ("Jog A", "Jog B", "Other"))
+
+    def with_a_condition() -> None:
+        add("Jog A", visible=FIRST)
+        add("Jog B", visible=SECOND)
+        add("Other", visible=FIRST)
+
+    # Jog B never shows together with one of the others.
+    (line,), _ = lines(with_a_condition)
+    assert '"Jog A"' in line and '"Other"' in line and "Jog B" not in line
+
+
+def test_a_button_that_is_there_twice_does_not_count_as_another_one() -> None:
+    def fill() -> None:
+        turn_on("Go", visible=FIRST)
+        turn_on("Go")
+        turn_on("Clear", visible=SECOND)
+
+    (line,), _ = lines(fill)
+    assert line.startswith('"Go" and "Clear"')
+
+    def turns() -> None:
+        turn_on("Go", visible=FIRST)
+        turn_on("Go", visible=FIRST)
+        turn_on("Clear", visible=SECOND)
+
+    assert lines(turns) == ([], [])
+
+
+def test_the_label_of_a_button_counts_like_its_text() -> None:
+    def fill() -> None:
+        turn_on("Start", label="Pump 1")
+        turn_on("Start", label="Pump 2")
+
+    first = fill.__code__.co_firstlineno + 1
+    (line,), (text,) = lines(fill)
+    assert line == (
+        f'"Start" with the label "Pump 1" and "Start" with the label "Pump 2" (line {first + 1}) '
+        "both turn on 'Run'"
+    )
+    assert 'with the label "Pump 1" on screen 1 and button "Start" (Run) at ' in text
+
+    def same() -> None:
+        turn_on("Start", label="Pump 1")
+        turn_on("Start", label="Pump 1")
+
+    assert lines(same) == ([], [])
+
+
+def test_no_stop_is_cut_from_the_list() -> None:
+    def fill() -> None:
+        for n in range(8):
+            run(f"Off {n}", action="set_off", role="stop" if n == 7 else "secondary")
+
+    (line,), (text,) = lines(fill)
+    assert line == '"Off 0", "Off 1", "Off 2", "Off 7" and 4 more turn off \'Run\''
+    assert 'button "Off 7" (Run)' in text
 
 
 @pytest.mark.parametrize(
@@ -200,6 +277,17 @@ def test_other_pairs_give_no_warning(one: Callable[[], Any], two: Callable[[], A
         ("Temperature °C", "Temperature", True),
         ("Zone C", "Zone F", False),
         ("Zone", "Zone C", False),
+        ("Speed", "Speed (m/min)", True),
+        ("Speed", "Speed m/min", True),
+        ("Speed", "Speed m/s", True),
+        ("Dose", "Dose (kg/h)", True),
+        ("Torque", "Torque (Nm)", True),
+        ("Delay", "Delay (0.1 s)", True),
+        ("Time", "Time, s", True),
+        ("Delay (s)", "Delay (0.1 s)", False),
+        ("Fan", "Fan a/c", False),
+        ("Fan", "Fan (2)", False),
+        ("Fill", "Fill, Slow", False),
         ("Temperature (°C)", "Temperature (°F)", False),
         ("Fill", "Fill (Slow)", False),
         ("Pump 1", "Pump 2", False),

@@ -987,9 +987,14 @@ def test_a_number_that_a_button_copies_is_read_as_the_other_tag(
                 return str(error)
         return "\n".join(whole_texts(found))
 
-    # The step of the up_down is 1, and that is a number to check.
-    (_, *lines) = result(Decimal("50.0")).split("\n") if way == "step" else [""]
-    assert lines == []
+    right = result(Decimal("50.0"))
+    if place == "up_down":  # Its step is 1, and that is a number to check.
+        assert right.startswith("1 place uses the number in a tag")
+        assert re.findall(r"^  line \d+: (.*)$", right, re.MULTILINE) == [
+            "up_down step=1 means 0.1"
+        ]
+    else:
+        assert right == ""
     for wrong in ("50", "50.00"):
         error = result(Decimal(wrong))
         assert (
@@ -1185,7 +1190,7 @@ def test_the_warning_about_many_alarms_names_no_page(tmp_path: Path) -> None:
     alarms = [MicroAlarm(f"Hot {n}", when("Word", ">", 500 + n)) for n in range(5)]
     with warns("Please check what") as found:
         write_micro(tmp_path / "one.mgp", hmi, TAGS, alarms=alarms)
-    told = str(found[0].message)
+    (told,) = [str(each.message) for each in found]
     assert told.count("check  Alarm 'Hot") == 5 and "index.html" not in told
 
 
@@ -1843,7 +1848,8 @@ def test_the_writer_does_not_repeat_the_warning_of_a_panel() -> None:
                 numeric_entry("Two places", tag="Level", limits=(0, 100), decimals=2)
             with screen(4, "Four"):
                 numeric_display("Raw", tag="Level")
-        assert len(found) == 1 and whole_texts(found)[0].startswith('numeric_display "Raw"')
+        (raw,) = whole_texts(found)
+        assert raw.startswith('numeric_display "Raw"')
         tags = {tag.tag_name: tag for tag in TAGS}
         project.checked((*one.screens, *two.screens), tags, lambda *_: None)
 

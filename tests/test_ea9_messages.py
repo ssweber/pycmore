@@ -623,7 +623,7 @@ def _list(
     found: list[Font | None] = []
     errors, said = report(fill)
     assert errors == ()
-    return found[0], " ".join(text for text in said if "is recommended" not in text)
+    return found[0], " ".join(text for text in said if "pixels wide, and 60 is" not in text)
 
 
 SIZES = [

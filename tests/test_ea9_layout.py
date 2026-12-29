@@ -1470,7 +1470,7 @@ def test_a_warning_comes_once_with_the_line_of_the_call():
         "",
         "layout  Make something in it smaller, or put something on another screen.",
         "",
-        "Found 1 warning. None of them stops pycmore. save_preview() explains each one in index.html.",
+        "Found 1 warning. It does not stop pycmore. save_preview() explains it in index.html.",
     ]
     (text,) = hmi.warnings
     assert text.startswith("Screen 1: lamp needs 900 pixels of width and the screen at")

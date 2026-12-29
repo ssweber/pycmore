@@ -63,7 +63,7 @@ Follow the docstring of `src/pycmore/ea9/kinds/__init__.py`. Choose the message 
 | The object is too small to press, or extends past its row or the panel | A warning (`size_warning`, or the layout itself), and the object is written |
 | The preview cannot draw a setting | An outline in the preview, and the name of the setting in the `<title>` of the object |
 
-A warning is a `Flaw` of `src/pycmore/ea9/_warned.py`. It has the whole text, one of `KINDS`, a short line for the terminal, and the advice that comes once below the lines. Without a short line, the first sentence of the text is the line. Without a kind, the warning counts as `layout`, so pass the right one.
+A warning is a `Flaw` of `src/pycmore/ea9/_warned.py`. It has the whole text, one of `KINDS`, a short line for the terminal, and the advice that comes once below the lines. Write the short line yourself. Put `NAME` where it names the object. If it names other objects too, put `OTHERS` there and pass their `site_of` in `others=`. Then the line has their places, and it never leaves out a Stop. Never write the number of a line yourself. Without a kind, the warning counts as `layout`, so pass the right one.
 
 Never let one of these pass without a sign. A message names the object, what it has, what it needs and what to change. Do not warn about something that C-more shows correctly. Only a warning about a tight legend or button, or about a text on a C-more Micro, may come a little early.
 
