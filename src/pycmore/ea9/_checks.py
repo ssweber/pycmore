@@ -568,6 +568,8 @@ class _Labeled(NamedTuple):
     """An object that writes a tag, and what the operator reads on it."""
 
     label: Label
+    #: The text of a button that has a `label=` too, or None.
+    text: Label | None
     obj: StyledObject
     site: Site
     #: The call in the whole text, with the number of its screen.
@@ -587,21 +589,35 @@ def _labeled(obj: StyledObject, node: object, screen: object) -> _Labeled | None
     if not (text or label):
         return None
     call, site = call_of(obj), site_of(obj, screen)
+    own = None
     # The text of an entry is its label. A button can have both.
     if label and label != text:
+        own = _label(text) if text else None
         said = f' with the label "{cut(one_line(label))}"'
         call, site = call + said, site._replace(name=site.name + said)
         text = f"{label} {text}"
-    return _Labeled(_label(text), obj, site, f"{call} on screen {shown(screen)}")
+    return _Labeled(_label(text), own, obj, site, f"{call} on screen {shown(screen)}")
+
+
+def _reads_alike(one: _Labeled, two: _Labeled) -> bool:
+    """Return whether the two have the same label. A button without `label=` can be one that has it elsewhere."""
+    return (
+        _same_label(one.label, two.label)
+        or (one.text is not None and two.text is None and _same_label(one.text, two.label))
+        or (two.text is not None and one.text is None and _same_label(two.text, one.label))
+    )
 
 
 def _by_label(objects: Iterable[_Labeled]) -> list[_Labeled]:
     """Return the first of *objects* in the script for each label."""
     found: list[_Labeled] = []
-    for each in sorted(objects, key=lambda each: each.site.source.place):
-        if not any(_same_label(each.label, other.label) for other in found):
+    # One without a `label=` or a unit can be like two others that differ, so it comes after them.
+    for each in sorted(
+        objects, key=lambda each: (each.text is None, not each.label[1], each.site.source.place)
+    ):
+        if not any(_reads_alike(each, other) for other in found):
             found.append(each)
-    return found
+    return sorted(found, key=lambda each: each.site.source.place)
 
 
 def _show_together(objects: Sequence[_Labeled]) -> list[_Labeled]:
@@ -610,8 +626,7 @@ def _show_together(objects: Sequence[_Labeled]) -> list[_Labeled]:
         one
         for one in objects
         if any(
-            not _same_label(one.label, two.label)
-            and not one.obj.visibility.never_with(two.obj.visibility)
+            not _reads_alike(one, two) and not one.obj.visibility.never_with(two.obj.visibility)
             for two in objects
         )
     ]

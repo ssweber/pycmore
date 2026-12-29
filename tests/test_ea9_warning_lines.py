@@ -11,6 +11,7 @@ import subprocess
 import sys
 import warnings
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,7 @@ from pycmore.ea9.build import (
 )
 from pycmore.ea9.micro import write_micro
 from pycmore.ea9.project import write_ea9
+from pycmore.ea9.read import read_ea9
 from pycmore.tags import Tag
 
 NUMBERS = ("Signed_int_16", "Signed_int_32", "Unsigned_int_16", "Unsigned_int_32")
@@ -182,11 +184,11 @@ def test_a_table_over_two_screens_names_the_screens() -> None:
     (table,) = hmi.warnings
     assert table.splitlines() == [
         "2 numbers can be longer than their display shows.",
-        "  line  screen  object  shows      tag can hold     shows all with",
+        "  line  screen  object  shows      tag can hold     to show more",
         f"  {first + 5:>4}  1 Main  Speed   -99 to 99  -32768 to 32767  digits=5",
         f"  {first + 7:>4}  2 Set   Limit   0 to 999   0 to 65535       digits=5",
         "  A longer number shows as #### or with an exponent.",
-        '  Fine if the PLC never goes past "shows". Otherwise pass what "shows all with" has.',
+        '  Fine if the PLC never goes past "shows". Otherwise pass what "to show more" has.',
         "  To end this on a numeric_display, pass limits= with the real range.",
     ]
 
@@ -345,6 +347,58 @@ def test_a_stop_in_a_group_has_a_line_below_a_box_that_hides_nothing() -> None:
     lines = found_lines(said(fill, size=PANEL_EA3_6IN)[0])
     assert not any(line.startswith("stop") for line in lines)
     assert [line for line in lines if '"Halt" is a Stop, and lies below another object' in line]
+
+
+def test_the_stops_of_a_loop_in_a_group_are_counted() -> None:
+    def fill() -> None:
+        with group("Pumps", at=(0, 30, 300, 145)):
+            for n in range(3):
+                button(f"Halt {n}", tag=f"Bit_{n}", role="stop", action="set_off", grow=1)
+        box(at=(0, 30, 310, 148), settings={"fill": False})
+
+    lines = found_lines(said(fill, size=PANEL_EA3_6IN)[0])
+    (line,) = [line for line in lines if "is a Stop, and lies below" in line]
+    assert line.endswith('"Halt 0" is a Stop, and lies below another object (2 more like it)')
+
+
+@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_6IN], ids=["cm5", "micro"])
+def test_objects_with_one_name_and_one_line_are_counted(size: Any) -> None:
+    def fill() -> None:
+        for n in range(3):
+            button("Halt", tag=f"Bit_{n}", role="stop", action="set_off", at=(70 * n, 0, 60, 60))
+        lamp("Big", tag="Bit_4", at=(0, 0, 220, 120))
+
+    lines = found_lines(said(fill, size=size)[0])
+    (line,) = [line for line in lines if line.startswith("overlap")]
+    assert '"Halt" (line ' in line
+    assert "3 of them" in line or line.endswith("(2 more like it)"), line
+
+
+def test_a_writer_names_each_object_that_has_no_line_of_code(tmp_path: Path) -> None:
+    word = Tag("Word", "Unsigned_int_16")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with panel(PANEL_7IN, tags=[word]) as hmi:
+            for number in range(1, 6):
+                with screen(number, f"S{number}"):
+                    numeric_display("Level", tag="Word", digits=5, decimals=int(number == 1))
+        write_ea9(tmp_path / "one.eap9", hmi)
+        old = read_ea9(tmp_path / "one.eap9")
+        caught.clear()
+        write_ea9(tmp_path / "two.eap9", old.screens, old.tags)
+    lines = found_lines(str(caught[0].message).splitlines())
+    numbers = [line for line in lines if line.startswith("numbers")]
+    assert [n for n in range(2, 6) if not any(f"on screen {n}" in line for line in numbers)] == []
+    assert not any("more like it" in line for line in lines)
+
+
+def test_numbers_of_one_line_that_differ_on_several_screens_are_counted() -> None:
+    def level(places: int) -> None:
+        numeric_display("Level", tag="Level_1", digits=5, decimals=places)
+
+    lines = found_lines(said(partial(level, 1), partial(level, 0), partial(level, 0))[0])
+    (line,) = [line for line in lines if line.startswith("numbers")]
+    assert line.endswith("(1 more like it)"), line
 
 
 def test_a_line_for_several_warnings_says_how_many() -> None:
@@ -531,7 +585,7 @@ def test_the_page_has_the_table_of_each_screen(tmp_path: Path) -> None:
     tables = re.findall(r"<table>.*?</table>", page, re.DOTALL)
     assert len(tables) == 2
     assert tables[0].startswith(
-        "<table><tr><th>line</th><th>object</th><th>shows</th><th>tag can hold</th><th>shows all with</th></tr>"
+        "<table><tr><th>line</th><th>object</th><th>shows</th><th>tag can hold</th><th>to show more</th></tr>"
     )
     assert "<td>Speed &lt;1&gt;" in tables[0] and "Level" not in tables[0]
     assert tables[0].count("<td>-99 to 99</td><td>-32768 to 32767</td>") == 2

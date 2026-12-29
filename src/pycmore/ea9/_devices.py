@@ -395,7 +395,10 @@ class _Planner:
     ) -> None:
         self.tags, self.uses, self.micro = tags, uses, micro
         self.project = project or _project_of(tags.values(), micro)
-        self.problems, self.notes = compare_plcs(tags.values(), self.project)
+        self.problems, others = compare_plcs(tags.values(), self.project)
+        self.notes: list[str] = [
+            Flaw(note, kind="tags", short=note.short, advice=note.advice) for note in others
+        ]
         self.notes += self.project.notes if self.project else ()
         self.addresses = _own_addresses(tags.values())
         self.plcs: dict[str, DeviceRow] = {}

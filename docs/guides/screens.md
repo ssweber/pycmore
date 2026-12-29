@@ -317,7 +317,7 @@ pumps.py:12: tags  "Batch size" and "Batch time" (line 13) set the same tag, 'Ba
 
 pycmore compares all objects of the panel with which an operator sets a value, such as a `numeric_entry` and a `slider`. Two of these get a warning even if they take turns with `visible=`, because one value then has two labels and the operator sees only one of them.
 
-pycmore also compares the buttons that do the same, such as two that turn on one bit. The text of a button and its `label=` count as its label.
+pycmore also compares the buttons that do the same, such as two that turn on one bit. The text of a button and its `label=` count as its label. If only one of two buttons has a `label=`, pycmore compares only their texts.
 
 If you want both objects, ignore the warning. These get none:
 

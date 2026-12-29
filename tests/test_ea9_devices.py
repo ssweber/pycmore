@@ -27,6 +27,7 @@ from pycmore.ea9._devices import (
 )
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._source import read_source
+from pycmore.ea9._warned import Flaw
 from pycmore.ea9.micro import of_project, read_micro, write_micro
 from pycmore.ea9.objects import PushButton, Screen
 from pycmore.ea9.project import panel_contents, protocol_list, read_devices, write_ea9
@@ -205,6 +206,9 @@ def test_an_address_that_the_project_does_not_take_is_said_once() -> None:
     found = plan(PRESS.tag("A", "C1"), PRESS.tag("B", "C2"), project=there)
     (note,) = found.notes
     assert "has PRESS at 192.0.2.77. The file has the address of" in note
+    assert isinstance(note, Flaw)
+    assert note.short.endswith("has PRESS at 192.0.2.77, and the script has it at 192.0.2.10")
+    assert "pycmore add-screens refuses the file" in note.advice
     same = known((2, "PRESS", 113), PRESS={"PLCIPAddress": "192.0.2.10"})
     assert plan(PRESS.tag("A", "C1"), project=same).notes == ()
 

@@ -255,6 +255,28 @@ def test_the_label_of_a_button_counts_like_its_text() -> None:
     assert lines(same) == ([], [])
 
 
+def test_a_button_without_the_label_of_the_other_one_is_no_second_label() -> None:
+    def fill() -> None:
+        turn_on("Start")
+        turn_on("Start", label="Pump 1")
+
+    assert lines(fill) == ([], [])
+
+    def two_pumps() -> None:
+        turn_on("Start")
+        turn_on("Start", label="Pump 1")
+        turn_on("Start", label="Pump 2")
+
+    (line,), _ = lines(two_pumps)
+    assert '"Pump 1"' in line and '"Pump 2"' in line
+
+    def another_text() -> None:
+        turn_on("Go")
+        turn_on("Start", label="Pump 1")
+
+    assert len(lines(another_text)[0]) == 1
+
+
 def test_no_stop_is_cut_from_the_list() -> None:
     def fill() -> None:
         for n in range(8):

@@ -1140,11 +1140,11 @@ def too_long(
         advice=(then, "Fine if the PLC never sends a longer number.", helps, *end),
         row=Row(
             "{} numbers can be longer than their display shows.",
-            ("shows", "tag can hold", "shows all with"),
+            ("shows", "tag can hold", "to show more"),
             (shows, cell, str(more)),
             (
                 then,
-                'Fine if the PLC never goes past "shows". Otherwise pass what "shows all with" has.',
+                'Fine if the PLC never goes past "shows". Otherwise pass what "to show more" has.',
                 *end,
             ),
         ),

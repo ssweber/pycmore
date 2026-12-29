@@ -228,8 +228,11 @@ def number_warnings(
     for faults in lines.values():
         first = [each for each in faults if each.use.number == faults[0].use.number]
         more = _said_again(first, faults)
+        # The text names the other objects of the line of code at its end. The short lines count them.
+        again = [each.text for each in faults if each.use.number != faults[0].use.number]
         for each in first:
-            text = each.text.but(each.text + more)
+            parts = (each.text, *again) if each is first[-1] else ()
+            text = each.text.but(each.text + more, parts=parts)
             result.append(NumberWarning(text, tuple(fault.about for fault in faults)))
     # A tag is in `uses` or in `others`, never in both, because its type decides.
     every = uses | others

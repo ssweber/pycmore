@@ -428,14 +428,22 @@ def _caller(source: Source) -> str:
 def _listed(sites: Iterable[Site], source: Source) -> str:
     """Return the names of *sites* for a short line at *source*, each with its line if that is another one.
 
-    A list that is too long leaves out some of them, but never a Stop.
+    Several objects with one name and one line, such as those of a loop, come once with their number. A list that is
+    too long leaves out some of the names, but never a Stop.
     """
+    same: dict[tuple[str, str, int], list[Site]] = {}
+    for each in dict.fromkeys(sites):
+        same.setdefault((each.name, *each.source.place[:2]), []).append(each)
     names: dict[str, bool] = {}
-    for each in sites:
-        name = each.name
-        if each.source != NOWHERE and each.source.place[:2] != source.place[:2]:
-            name += f" ({beside(each.source, source.file)})"
-        names[name] = each.stop or names.get(name, False)
+    for found in same.values():
+        first = found[0]
+        notes = []
+        if first.source != NOWHERE and first.source.place[:2] != source.place[:2]:
+            notes.append(beside(first.source, source.file))
+        if len(found) > 1:
+            notes.append(f"{len(found)} of them")
+        name = first.name + f" ({', '.join(notes)})" * bool(notes)
+        names[name] = names.get(name, False) or any(each.stop for each in found)
     return some_of([*names], [name for name, stop in names.items() if stop]) if names else ""
 
 
@@ -466,22 +474,27 @@ class _About(NamedTuple):
     def about(self) -> object:
         """What tells the warning apart from another one with the same short line."""
         warned = self.warned
-        if warned.name:
-            return warned.screen, warned.name, warned.source
-        # The text names the object itself.
-        return warned.screen, warned.source, str(self.flaw)
+        # Without a name, the text names the object itself.
+        sites = self.site, *self.flaw.others
+        return warned.screen, sites, warned.source, warned.name or str(self.flaw)
 
 
-def _short_lines(warned: Iterable[Warned]) -> dict[_Line, list[_About]]:
-    """Return the warnings of each short line, in the order of the lines."""
+def _short_lines(warned: Iterable[Warned], call: Source) -> dict[_Line, list[_About]]:
+    """Return the warnings of each short line, in the order of the lines.
+
+    What no call added gets the place *call*. Its line of code does not lead to the object, so each object has a short
+    line of its own.
+    """
     found: dict[_Line, list[_About]] = {}
     files: dict[str, int] = {}
     for each in warned:
         whole = flaw_of(each.text)
         for flaw in whole.parts or (whole,):
             site = flaw.place or each.site
-            source = each.source if site.source == NOWHERE else site.source
+            source = next((s for s in (site.source, each.source) if s != NOWHERE), call)
             short = flaw.line(named=bool(each.name)).replace(OTHERS, _listed(flaw.others, source))
+            if site.source == NOWHERE and site.name:
+                short = short.replace(NAME, site.name)
             files.setdefault(source.file, len(files))
             line = _Line(flaw.kind, source.file, source.line, short, _caller(source))
             found.setdefault(line, []).append(_About(each, flaw, site))
@@ -533,12 +546,13 @@ def _advice(kind: str, flaws: Iterable[Flaw], left: int, wide: int) -> list[str]
     return result
 
 
-def short_text(warned: Iterable[Warned], ends: tuple[str, str]) -> str:
+def short_text(warned: Iterable[Warned], ends: tuple[str, str], call: Source = NOWHERE) -> str:
     """Return the text of the `LayoutWarning` for *warned*.
 
-    One of *ends* follows the number of the warnings: the first for one warning, and the second for several.
+    One of *ends* follows the number of the warnings: the first for one warning, and the second for several. *call* is
+    the place of a warning that is about no call.
     """
-    lines = _short_lines(warned)
+    lines = _short_lines(warned, call)
     kinds = list(dict.fromkeys(line.kind for line in lines))
     wide = max(map(len, kinds))
     one_caller = len(lines) > 1 and len({line.caller for line in lines}) == 1
@@ -601,10 +615,10 @@ def issue(warned: Iterable[Warned], function: str, *, depth: int) -> None:
     frame = sys._getframe(depth + 1)
     source = Source(frame.f_code.co_filename, frame.f_lineno)
     # What is about no call has the line that called *function*.
-    warned = [each if each.source != NOWHERE else each._replace(source=source) for each in warned]
+    placed = [each if each.source != NOWHERE else each._replace(source=source) for each in warned]
     ends = f"It does not stop {function}.", f"None of them stops {function}."
     issue_at(
-        LayoutWarning(short_text(warned, ends), merged(warned)),
+        LayoutWarning(short_text(warned, ends, source), merged(placed)),
         source,
         function,
         frame.f_globals.get("__name__"),
