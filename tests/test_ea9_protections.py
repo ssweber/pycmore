@@ -23,11 +23,13 @@ from pycmore import Device
 from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._devices import ProjectDevices
 from pycmore.ea9._micro import page_settings
-from pycmore.ea9._protections import protection_of, protection_warnings, protections
-from pycmore.ea9._records import Property
+from pycmore.ea9._object import get_field
+from pycmore.ea9._protections import protecting, protection_of, protection_warnings, protections
+from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import ButtonAction
 from pycmore.ea9._script import made_script
+from pycmore.ea9._values import first_text
 from pycmore.ea9._warned import flaw_of, short_text
 from pycmore.ea9.micro import ScreenProject, read_micro, write_micro
 from pycmore.ea9.objects import (
@@ -36,6 +38,7 @@ from pycmore.ea9.objects import (
     ChangeScreen,
     IncDecHour,
     PushButton,
+    RawObject,
     Screen,
     SetLanguage,
 )
@@ -538,6 +541,9 @@ def test_a_folder_of_pull_gives_no_warning(tmp_path: Path) -> None:
 # The note at the top of a script
 
 
+NOT_MADE = ", which this script does not make"
+
+
 def _noted(script: str) -> list[str]:
     """Return the items of the note about the protections, without the type and the name of the screen."""
     note = script.partition("The old project had these.")[2].partition("\n\nSet the passwords")[0]
@@ -597,7 +603,65 @@ def test_a_run_of_the_script_names_the_objects_of_its_note(tmp_path: Path) -> No
     old = tmp_path / "old.eap9"
     copyfile(FIELDS, old)
     noted, count = _run(read_ea9(old), tmp_path / "new.py")
-    assert len(noted) > 20 and count == len(noted)
+    assert len(noted) > 20 and count == len([each for each in noted if NOT_MADE not in each])
+
+
+@windows
+def test_the_note_names_each_object_that_loses_a_protection(tmp_path: Path) -> None:
+    """The script cannot make some of them, such as the three buttons on the screen Recipe."""
+    old = read_ea9(FIELDS)
+    noted = _noted(_script(old, tmp_path / "new.py"))
+    found = [re.match(r'screen (\d+) "\w+", (\w+) "([^"]+)"(.*?): (.+)', each) for each in noted]
+    named = {(int(m[1]), m[3]): (m[4], m[5]) for m in found if m}
+    assert len(named) == len(noted)
+    left = dict(named)
+    for page in old.screens:
+        for obj in page.objects:
+            # The note has the text of an object, or its name if it has none.
+            fields = (prop.path for prop in getattr(obj, "SETTINGS", ()))
+            texts = {first_text(get_field(obj, path)) for path in fields if path.endswith("text")}
+            keys = [(page.number, each) for each in {obj.name, *texts}]
+            note = next((left.pop(key) for key in keys if key in left), None)
+            # The script writes a press delay, so only an object that it does not make loses one.
+            if "a password" in protections(obj) or (note and NOT_MADE in note[0]):
+                assert note, obj.name
+                assert set(note[1].split(", ")) >= {
+                    f"{each} was True" for each in protecting(obj)
+                } - (set() if note[0] else {"press_delay was True"})
+            else:
+                assert note is None, obj.name
+    assert left == {}
+    recipes = {name: why for (number, name), (why, _) in named.items() if number == 21}
+    assert len(recipes) == 3 and set(recipes.values()) == {NOT_MADE}
+    delays = {key for key, (_, had) in named.items() if "press_delay was True" in had}
+    assert delays == {(3, "Switch 2"), (25, "label.text 20"), (26, "label.text 20")}
+
+
+@pytest.mark.parametrize("micro", [True, False])
+def test_the_note_names_an_object_whose_type_pycmore_does_not_know(micro: bool) -> None:
+    def raw(x: int, setting: Property) -> RawObject:
+        name, kind = Property(0x61F6, f"K{x}"), "TxKeyButton" if micro else "KeyButton"
+        return RawObject(ObjectRecord(kind, (x, 10, x + 80, 60), (name, setting)))
+
+    settings = PASSWORD, Property(0x13B9, True), Property(0x141B, False)
+    keys = tuple(raw(100 * n, setting) for n, setting in enumerate(settings))
+    size = PANEL_EA3_4IN if micro else PANEL_7IN
+    pages = (Screen(1, "Main", keys, panel=size),)
+    old = ScreenProject(size, pages, {}, (), path=Path("old.mgp" if micro else "old.eap9"))
+    where = f'screen {101 if micro else 1} "Main"'
+    assert _noted(made_script(old).text) == [
+        f'{where}, KeyButton "K0"{NOT_MADE}: PASSWORD was True',
+        f'{where}, KeyButton "K100"{NOT_MADE}: ONDELAY was True',
+    ]
+
+
+@windows
+def test_a_run_names_an_object_that_the_user_made_by_hand() -> None:
+    (page,) = [each for each in read_ea9(FIELDS).screens if each.title == "Recipe"]
+    by_hand = [replace(obj, name="New", password=False) for obj in page.objects[:1]]
+    assert said([page], [replace(page, objects=())]) == []
+    (found,) = said([page], [replace(page, objects=tuple(by_hand))])
+    assert found.endswith(" has a password in old.eap9. The new one does not.")
 
 
 @windows
@@ -605,6 +669,7 @@ def test_the_printed_text_names_each_object_of_the_note(tmp_path: Path) -> None:
     old = tmp_path / "old.eap9"
     copyfile(FIELDS, old)
     noted = _noted(_script(read_ea9(old), tmp_path / "new.py"))
+    noted = [each for each in noted if NOT_MADE not in each]
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         runpy.run_path(str(tmp_path / "new.py"))

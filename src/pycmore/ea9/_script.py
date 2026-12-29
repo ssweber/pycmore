@@ -93,7 +93,7 @@ from ._panels import (
     PanelSize,
 )
 from ._program import PROGRAMS, Program
-from ._protections import has_password, protection_of, protections, unknown_settings
+from ._protections import has_password, protecting, protection_of, protections, unknown_settings
 from ._records import Property
 from ._rect import Rect
 from ._rows import (
@@ -1926,6 +1926,14 @@ class _Writer:
                     if item:
                         what = f"{item.function} {self.said_of(item)}"
                     self.protected.append(f"{where}, {what}: {', '.join(gone)}")
+            for item in page.items:
+                if not item.made and (on := protecting(item.obj)):
+                    where = f"screen {page.number} {code(page.title)}"
+                    what = f"{item.function or _kind(item.obj)} {self.said_of(item)}"
+                    had = ", ".join(f"{name} was True" for name in on)
+                    self.protected.append(
+                        f"{where}, {what}, which this script does not make: {had}"
+                    )
             page.said += [_told(what, names) for what, names in told.items()]
 
     def tag_code(self, rest: str) -> TagCode:
@@ -2159,7 +2167,7 @@ class _Writer:
                     for each, times in Counter(self.protected).items()
                 ],
             )
-        if any("password" in each for each in self.protected):
+        if any("password" in each.casefold() for each in self.protected):
             say(self.target.passwords)
         texts = self.project.messages
         if self.messages is not None and (refused := len(texts) - len(self.messages)):

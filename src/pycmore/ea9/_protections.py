@@ -17,9 +17,11 @@ from ._devices import ProjectDevices
 from ._micro import SCRIPT_ADDS, page_settings
 from ._object import StyledObject, get_field, with_fields
 from ._program import PROGRAMS
+from ._records import ObjectRecord
+from ._schema import SETTING_NAMES
 from ._values import cut, one_line, word_list
 from ._warned import NAME, NOWHERE, Flaw, Warned, site_of
-from .objects import Screen
+from .objects import RawObject, Screen, ScreenObject
 
 PASSWORD, INTERLOCK, PRESS_DELAY = "a password", "an interlock", "a press delay"
 
@@ -42,23 +44,36 @@ def protection_of(path: str) -> str | None:
     return None
 
 
-def protections(obj: StyledObject) -> set[str]:
-    """Return the protections that *obj* has: `PASSWORD`, `INTERLOCK` or `PRESS_DELAY`.
+def protections(obj: ScreenObject) -> set[str]:
+    """Return the protections that *obj* has: `PASSWORD`, `INTERLOCK` or `PRESS_DELAY`."""
+    return {kind for name in protecting(obj) if (kind := protection_of(name))}
+
+
+def protecting(obj: ScreenObject) -> list[str]:
+    """Return the settings that protect *obj*, each by the path of its field or by the editor's name.
 
     A switch that is off counts as none, also if its other settings are there, such as the seconds of a delay or the
     master password.
     """
-    paths = {prop.id: prop.path for prop in obj.SETTINGS}
-    found = [(path, get_field(obj, path)) for path in paths.values()]
-    found += [
-        (paths.get(item.id) or obj.setting_name(item.id) or "", item.value) for item in obj.extra
-    ]
-    found += [(each.setting, each.value) for each in obj.unread if not each.no_effect]
-    return {
-        kind
-        for path, value in found
-        if value is True and path != "PASSWORDMASTER" and (kind := protection_of(path))
-    }
+    if isinstance(obj, RawObject):
+        found = [*_raw_settings(obj.record)]
+    else:
+        paths = {prop.id: prop.path for prop in obj.SETTINGS}
+        found = [(path, get_field(obj, path)) for path in paths.values()]
+        found += [
+            (paths.get(item.id) or obj.setting_name(item.id) or "", item.value)
+            for item in obj.extra
+        ]
+        found += [(each.setting, each.value) for each in obj.unread if not each.no_effect]
+    names = [name for name, on in found if on is True and name != "PASSWORDMASTER"]
+    return [*dict.fromkeys(name for name in names if protection_of(name))]
+
+
+def _raw_settings(record: ObjectRecord) -> Iterator[tuple[str, object]]:
+    """Yield the editor's name and the value of each setting of *record*, and of the objects in a group."""
+    yield from ((SETTING_NAMES.get(item.id, ""), item.value) for item in record.properties)
+    for child in record.children or ():
+        yield from _raw_settings(child)
 
 
 def has_password(settings: bytes | None) -> bool:
