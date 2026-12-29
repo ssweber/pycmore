@@ -48,6 +48,7 @@ from pycmore.screens import (
     PANEL_EA3_4IN,
     LayoutWarning,
     button,
+    grid,
     panel,
     screen,
     screen_button,
@@ -359,6 +360,34 @@ def test_the_text_says_what_helps(micro: bool) -> None:
     assert ("pass press_delay=" in advice) == (not micro)
 
 
+@pytest.mark.parametrize("same_label", [False, True])
+def test_no_object_is_left_out_of_the_text(same_label: bool) -> None:
+    """The buttons are from one line of a loop, and there are more than the 10 lines of another kind."""
+    with panel(PANEL_7IN, tags=[PLC.tag(f"T{n}", f"C{n}") for n in range(1, 13)]) as hmi:
+        for page in (1, 2):
+            with screen(page, f"Page {page}"), grid(columns=3):
+                for n in range(6 * page - 5, 6 * page + 1):
+                    button("Go" if same_label else f"Go {n}", tag=f"T{n}", action="set_on")
+    old = [
+        replace(each, objects=tuple(replace(obj, password=True) for obj in _buttons(each)))
+        for each in hmi.screens
+    ]
+    target = ProjectDevices("old", False, {}, file=Path("old.eap9"), screens=tuple(old))
+    text = short_text(protection_warnings(hmi.screens, target, micro=False), ("", ""))
+    assert "more like these" not in text
+    if same_label:
+        assert text.count(
+            'access  "Go" has a password in old.eap9. The new one does not. (11 more like it)'
+        )
+    else:
+        assert text.count(": access  ") == 12
+        assert all(f'access  "Go {n}" has a password' in text for n in range(1, 13))
+
+
+def _buttons(page: Screen) -> list[Any]:
+    return [obj for obj in page.objects if isinstance(obj, PushButton)]
+
+
 # The files
 
 
@@ -572,7 +601,6 @@ def test_a_run_of_the_script_names_the_objects_of_its_note(tmp_path: Path) -> No
 
 
 @windows
-@pytest.mark.xfail(reason="A kind shows only its first 10 lines.", strict=True)
 def test_the_printed_text_names_each_object_of_the_note(tmp_path: Path) -> None:
     old = tmp_path / "old.eap9"
     copyfile(FIELDS, old)

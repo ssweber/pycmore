@@ -280,7 +280,7 @@ Python prints one `LayoutWarning` for the whole `panel` block. It has a short li
 | `look`, `unused` | An object gets another look than you asked for, or an argument has no effect. |
 | `file` | A writer leaves something out of the file. |
 
-If a kind has more than 10 lines, Python prints the first 10 and the number of the others. It prints every line about a Stop, also if there are more than 10. If several warnings share a line, the line says how many more there are. `index.html` and `hmi.warnings` have the whole text of every warning. Numbers that are too long and objects that are small are in a table there.
+If a kind has more than 10 lines, Python prints the first 10 and the number of the others. It prints every line about a Stop and every `access` line, also if there are more than 10. If several warnings share a line, the line says how many more there are. `index.html` and `hmi.warnings` have the whole text of every warning of the `panel` block. `write_ea9` and `write_micro` run after the block, so their warnings are only in the `LayoutWarning` that they give. Its attribute `texts` has the whole texts. Numbers that are too long and objects that are small are in a table there.
 
 `warnings.simplefilter("ignore", LayoutWarning)` turns the warnings off. With `"error"`, the first `panel` block with a warning ends your program.
 

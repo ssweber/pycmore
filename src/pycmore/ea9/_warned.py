@@ -55,6 +55,8 @@ OTHERS = "\1"
 
 _MOST = 10
 """The most short lines of one kind, unless more of them name a Stop. The page has the others."""
+_NEVER_CUT = ("access",)
+"""The kinds that show each object in a line of its own. Only the writers give them, so no page has what is left out."""
 _WIDTH = 110
 
 
@@ -497,7 +499,8 @@ def _short_lines(warned: Iterable[Warned], call: Source) -> dict[_Line, list[_Ab
             site = flaw.place or each.site
             source = next((s for s in (site.source, each.source) if s != NOWHERE), call)
             short = flaw.line(named=bool(each.name)).replace(OTHERS, _listed(flaw.others, source))
-            if site.source == NOWHERE and site.name:
+            # Two objects of a loop would share a line that names only one of them.
+            if site.name and (site.source == NOWHERE or flaw.kind in _NEVER_CUT):
                 short = short.replace(NAME, site.name)
             files.setdefault(source.file, len(files))
             line = _Line(flaw.kind, source.file, source.line, short, _caller(source))
@@ -566,7 +569,8 @@ def short_text(warned: Iterable[Warned], ends: tuple[str, str], call: Source = N
         # A list that is too long must not leave out a Stop.
         stops = [line for line in own if any(each.names_stop for each in lines[line])]
         others = [line for line in own if line not in stops]
-        shown_ones = {*stops, *others[: max(0, _MOST - len(stops))]}
+        most = len(own) if kind in _NEVER_CUT else _MOST
+        shown_ones = {*stops, *others[: max(0, most - len(stops))]}
         kept = [line for line in own if line in shown_ones]
         text += [_shown_line(line, lines[line], wide, one_caller=one_caller) for line in kept]
         flaws = (each.flaw for line in kept for each in lines[line])
