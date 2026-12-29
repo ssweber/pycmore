@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from ._layout import Node
 
 KINDS = (
+    "access",  # An old screen or object had a password, an interlock or a press delay, and the new one has none.
     "tags",  # Two objects share a tag, two tags share an address, or two PLCs do.
     "numbers",  # A number is another one for the operator than for the PLC.
     "stop",  # The operator may not see or press a Stop.
@@ -42,7 +43,10 @@ KINDS = (
     "unused",  # An argument has no effect.
     "file",  # What a writer leaves out of the file, or could not read.
 )
-"""The kinds of warnings, in the order of the short lines. What can make the machine do the wrong thing comes first."""
+"""The kinds of warnings, in the order of the short lines.
+
+First comes what lets anyone at the panel use the machine, and then what can make it do the wrong thing.
+"""
 
 NAME = "\0"
 """What `Flaw.short` has in the place of the name of the object that it is about."""

@@ -286,7 +286,8 @@ the tags or messages of the project that they have open, run `pycmore pull plant
 {_PYTHON}
 
 1. Read the comment at the top of the script. It says what differs from the old project, and lists each
-   password, interlock and press delay that the new screens do not have. Tell the user about these.
+   password, interlock and press delay that the new screens do not have. Tell the user about these. The `access`
+   lines of the `LayoutWarning` name them again at each run.
 2. Run the script with Python, from any folder. It saves one SVG file for each screen in `preview tidy`, and
    writes `<old name> tidy.eap9` or `<old name> tidy.mgp`. Both are next to the script. The old project stays
    as it is.

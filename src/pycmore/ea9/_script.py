@@ -68,7 +68,6 @@ from ._micro import (
     function_keys,
     groups_off,
     missing,
-    page_settings,
 )
 from ._micro_alarms import MicroAlarm, alarm_tags, problems_of
 from ._micro_messages import MicroMessage, message_problems
@@ -93,6 +92,7 @@ from ._panels import (
     PanelSize,
 )
 from ._program import PROGRAMS, Program
+from ._protections import protection_of, protections, unknown_settings
 from ._records import Property
 from ._rect import Rect
 from ._rows import (
@@ -158,10 +158,6 @@ class _Target:
     program: Program
     #: The code for each panel that has a name.
     panels: Mapping[str, PanelSize]
-    #: The settings of a blank screen.
-    blank: bytes
-    #: The bytes of the settings that `_Writer.describe` reads, or that the editor calculates.
-    known: tuple[int, ...]
     #: Whether each screen gets another number, because an import into the old project needs a free one.
     renumbered: bool
     #: What to do with the passwords of the old project.
@@ -174,8 +170,6 @@ _TARGETS = {
     True: _Target(
         PROGRAMS[True],
         _named(("PANEL_EA3_4IN", "PANEL_EA3_6IN"), (PANEL_EA3_4IN, PANEL_EA3_6IN)),
-        page_settings(0),
-        (1, 2, 3, 5),
         True,
         "Set the passwords again in C-more Micro after the import. It has them only for a whole screen.",
         tuple(koyo_font(Font("Arial", size)) for size in (48, 24, 12, 6)),
@@ -187,8 +181,6 @@ _TARGETS = {
             CM5_PANELS,
         )
         | _named(EA9_PANELS, EA9_PANELS.values()),
-        page_settings(15),
-        (1, 2, 3, 5, 7, 9),
         False,
         "Set the passwords again in C-more after the import.",
         tuple(Font("Arial", size) for size in range(48, 5, -1)),
@@ -208,8 +200,6 @@ _TURNED_OFF = {
 }
 # `bar` sets these itself, if the call has another setting of the target line.
 _FOLLOWS = {"target.enabled", "target.source"}
-_PROTECTIONS = ("password", "interlock", "delay")
-"""What keeps an operator from a press, as a part of the name of a setting."""
 _FILE = "<script>"
 # The setting whose color says what the object means, and the role for each color.
 _LIT = dict.fromkeys(("IndicatorButton", "IndicatorLight"), "on.back_color")
@@ -277,7 +267,7 @@ def meaning(obj: StyledObject, *, micro: bool = True) -> _Values:
         if micro and value is None and missing(type(obj), prop.path):
             continue
         # A password without an effect still says what somebody wanted.
-        if reason_for(prop.path, unused) and not (value and _protects(prop.path)):
+        if reason_for(prop.path, unused) and not (value and protection_of(prop.path)):
             continue
         if isinstance(prop.rule, LanguageText):
             value = _text(obj, value)
@@ -305,11 +295,6 @@ def _text(obj: StyledObject, value: Any) -> Any:
     if isinstance(value, tuple) and {*value[1:]} <= {value[0], *obj.placeholders()}:
         return value[0]
     return value
-
-
-def _protects(path: str) -> bool:
-    """Return whether the setting at *path* keeps an operator from a press. A release delay does not."""
-    return any(word in path.lower() for word in _PROTECTIONS) and "release" not in path
 
 
 # The call for each type
@@ -1513,18 +1498,11 @@ class _Writer:
         screen, said = page.old, page.said
         if screen.note:
             said.append(f"The description of the old screen was {code(screen.note)}.")
-        # Byte 1 is the page color, bytes 2 and 3 are the background screen, and byte 5 counts the numeric entries
-        # and the text entries. In an `.eap9` file, byte 7 counts the buttons for popup windows and byte 9 the trends.
-        blank = self.target.blank
-        settings = screen.settings or blank
-        if number := int.from_bytes(settings[2:4], "little"):
+        if number := int.from_bytes((screen.settings or b"")[2:4], "little"):
             said.append(
                 f"Screen {number} was the background of the old screen. Its objects are not on this one."
             )
-            # The EA9 editor also sets bit 1 of byte 4 for a background screen.
-            settings = settings[:4] + bytes([settings[4] & ~2]) + settings[5:]
-        pairs = enumerate(zip(settings, blank, strict=True))
-        if any(a != b for n, (a, b) in pairs if n not in self.target.known):
+        if unknown_settings(screen.settings, micro=self.project.panel.micro):
             said.append(
                 "The old screen had a setting that pycmore cannot read. It may be a password. The new one has none."
             )
@@ -1907,7 +1885,7 @@ class _Writer:
                 if there:
                     said = [_difference(there)]
                     # Without this, a password of Back looks like one of the screen.
-                    unclear = page.heading or any(map(_protects, there))
+                    unclear = page.heading or any(map(protection_of, there))
                     if item is None and unclear and obj.name in _BAR_PARTS:
                         said.insert(0, f"This is about {_BAR_PARTS[obj.name]}.")
                     reasons = _without_consequences(
@@ -1933,7 +1911,10 @@ class _Writer:
                             f"The old object had room for about {before} characters. This one has "
                             f"room for about {after}."
                         )
-                gone = [f"{p} was {flat(code(v))}" for p, v in there.items() if _protects(p)]
+                has = protections(old)
+                gone = [
+                    f"{p} was {flat(code(v))}" for p, v in there.items() if protection_of(p) in has
+                ]
                 if gone:
                     where = f"screen {page.number} {code(page.title)}"
                     what = _BAR_PARTS.get(obj.name, "the page")

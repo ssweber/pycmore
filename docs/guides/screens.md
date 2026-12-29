@@ -268,6 +268,7 @@ Python prints one `LayoutWarning` for the whole `panel` block. It has a short li
 
 | Kind | What it says |
 |---|---|
+| `access` | An old screen or object has a password, an interlock or a press delay, and the new one does not. Only `write_ea9` and `write_micro` say so, if `workspace=` is a project file. |
 | `tags` | Two objects write the same tag, or two tags have the same address. |
 | `numbers` | The operator and the PLC can read a number as different values. |
 | `stop`, `window`, `press` | An operator may not reach a Stop, a window may not open or close, or a press does something that the operator does not see. |

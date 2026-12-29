@@ -1,0 +1,407 @@
+"""Tests of the warnings about the passwords, interlocks and press delays that the new screens do not have.
+
+`write_ea9` and `write_micro` give them if the file of ``workspace=`` has such a screen or object. The top of a script from
+`write_script` lists the same ones.
+"""
+
+from __future__ import annotations
+
+import runpy
+import sys
+import warnings
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from shutil import copyfile
+from typing import Any
+
+import pytest
+
+from pycmore import Device
+from pycmore.ea9._container import MICRO, format_container, parse_container
+from pycmore.ea9._devices import ProjectDevices
+from pycmore.ea9._micro import page_settings
+from pycmore.ea9._protections import protection_of, protection_warnings, protections
+from pycmore.ea9._records import Property
+from pycmore.ea9._rect import Rect
+from pycmore.ea9._schema import ButtonAction
+from pycmore.ea9._script import made_script
+from pycmore.ea9._warned import flaw_of, short_text
+from pycmore.ea9.micro import ScreenProject, read_micro, write_micro
+from pycmore.ea9.objects import ChangeScreen, PushButton, Screen
+from pycmore.ea9.project import write_ea9
+from pycmore.ea9.read import read_ea9
+from pycmore.live._project import project_from_tables, read_tables
+from pycmore.live._workspace import pull
+from pycmore.screens import (
+    PANEL_7IN,
+    PANEL_EA3_4IN,
+    LayoutWarning,
+    button,
+    panel,
+    screen,
+    screen_button,
+    text,
+)
+
+from .ea9_reports import whole_texts
+from .live_fakes import FakeDatabase, project_tables
+
+windows = pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
+
+FIELDS = Path(__file__).parent / "fixtures" / "ea9" / "v6.80" / "fields.eap9"
+PLC = Device("click")
+TAGS = [PLC.tag(name, f"C{n}") for n, name in enumerate(("A", "B", "SPARE"), 1)]
+INTERLOCK = Property(0x13ED, True)
+PASSWORD = Property(0x141B, True)  # The setting of a type that has no field for it.
+
+
+def locked(settings: bytes | None = None, *, at: int = 0) -> bytes:
+    """Return *settings*, or those of a blank screen, with a byte that pycmore cannot read."""
+    changed = bytearray(settings or page_settings(15))
+    changed[at] |= 1
+    return bytes(changed)
+
+
+def pressed(name: str, tag: str = "A", **fields: Any) -> PushButton:
+    return PushButton(name, Rect(10, 10, 90, 50), tag=tag, **fields)
+
+
+def said(
+    old: list[Screen],
+    new: list[Screen],
+    *,
+    micro: bool = False,
+    file: Path | None = Path("old.eap9"),
+) -> list[str]:
+    """Return the first two sentences of each warning about the screens *new*, whose project has *old*."""
+    target = ProjectDevices("old", micro, {}, file=file, screens=tuple(old))
+    found = protection_warnings(new, target, micro=micro)
+    return [flaw_of(each.text).short.replace("\0", each.called) for each in found]
+
+
+# A screen
+
+MAY = '"Settings" may have a password in old.eap9. The new screen has none.'
+SETTINGS = Screen(5, "Settings", settings=locked())
+
+
+@pytest.mark.parametrize(
+    ("new", "expected"),
+    [
+        ([Screen(105, "Settings")], [MAY]),
+        ([Screen(105, " settings ")], [MAY]),
+        ([Screen(105, "SET TINGS")], [MAY]),
+        ([Screen(5, "Settings")], [MAY]),
+        ([Screen(5, "Setup")], [MAY.replace(" may", ' (now "Setup") may', 1)]),
+        ([Screen(105, "Setup")], []),
+        ([Screen(5, "Setup"), Screen(6, "Settings")], [MAY]),
+        ([SETTINGS], []),
+        ([replace(SETTINGS, number=6), Screen(5, "Setup")], []),
+        ([replace(SETTINGS, settings=locked(page_settings(80)))], []),
+        ([replace(SETTINGS, settings=page_settings(15))], [MAY]),
+    ],
+)
+def test_a_screen_that_takes_the_place_of_an_old_one(
+    new: list[Screen], expected: list[str]
+) -> None:
+    assert said([Screen(1, "Main"), SETTINGS], new) == expected
+
+
+def test_one_line_names_every_screen() -> None:
+    names = ("Settings", "Machine Mode", "Recipes", "Service", "Drives")
+    old = [Screen(n, name, settings=locked()) for n, name in enumerate(names, 1)]
+    new = [Screen(n + 100, name) for n, name in enumerate(names, 1)]
+    assert said(old, new, micro=True, file=Path("old.mgp")) == [
+        '"Settings", "Machine Mode", "Recipes", "Service" and "Drives" may have a password in old.mgp. The new '
+        "screens have none."
+    ]
+
+
+def test_popup_windows_without_a_title_are_not_the_same_screen() -> None:
+    old = [Screen(7, "", settings=locked())]
+    assert said(old, [Screen(8, "")]) == []
+    assert said(old, [Screen(7, "")]) == [MAY.replace('"Settings"', "Screen 7")]
+
+
+@pytest.mark.parametrize("micro", [True, False])
+def test_a_setting_that_pycmore_reads_is_no_password(micro: bool) -> None:
+    known = bytes((0, 80, 3, 0, 5, 4, 0, 0, 0, 0, 0))
+    # A background screen in a file of the EA9 editor, with a button for a popup window and a trend.
+    known = known if micro else bytes((0, 15, 3, 0, 7, 4, 0, 2, 0, 1, 0))
+    assert said([Screen(1, "Main", settings=known)], [Screen(1, "Main")], micro=micro) == []
+
+
+def test_a_folder_of_pull_says_nothing() -> None:
+    assert said([SETTINGS], [Screen(5, "Settings")], file=None) == []
+
+
+# An object
+
+HAS = "{} has {} in old.eap9. The new one does not."
+NEW = "PushButton 'New' on screen 1"
+
+
+@pytest.mark.parametrize(
+    ("old", "expected"),
+    [
+        (pressed("Old", password=True), "a password"),
+        (pressed("Old", extra=(INTERLOCK,)), "an interlock"),
+        (pressed("Old", press_delay=True, press_delay_seconds=2.0), "a press delay"),
+        (
+            pressed("Old", password=True, extra=(INTERLOCK,), press_delay=True),
+            "a password, an interlock and a press delay",
+        ),
+        (pressed("Old", "a", password=True), "a password"),
+        # The switch is off, so the other settings do nothing.
+        (pressed("Old", press_delay_seconds=2.0), None),
+        (pressed("Old", extra=(Property(0x13ED, False),)), None),
+        (pressed("Old", release_delay=True, release_delay_seconds=2.0), None),
+        # Another tag, and another kind.
+        (pressed("Old", "B", password=True), None),
+        (replace(ChangeScreen("Old", Rect(0, 0, 9, 9), screen=2), extra=(PASSWORD,)), None),
+    ],
+)
+def test_an_object_with_the_same_tag_and_the_same_kind(old: Any, expected: str | None) -> None:
+    found = said([Screen(1, "Main", (old,))], [Screen(1, "Main", (pressed("New"),))])
+    assert found == ([HAS.format(NEW, expected)] if expected else [])
+
+
+@pytest.mark.parametrize("on_screen", [Screen(2, "Other"), Screen(101, "Main 2")])
+def test_an_object_on_another_screen_says_nothing(on_screen: Screen) -> None:
+    old = Screen(1, "Main", (pressed("Old", password=True),))
+    assert said([old], [replace(on_screen, objects=(pressed("New"),))]) == []
+
+
+def test_an_object_that_has_the_protection_too_says_nothing() -> None:
+    old = pressed("Old", press_delay=True, press_delay_seconds=2.0, extra=(INTERLOCK,))
+    new = [Screen(1, "Main", (pressed("New", press_delay=True, press_delay_seconds=1.0),))]
+    assert said([Screen(1, "Main", (old,))], new) == [HAS.format(NEW, "an interlock")]
+    assert said([Screen(1, "Main", (old,))], [Screen(1, "Main", (old,))]) == []
+
+
+def test_two_buttons_with_one_tag() -> None:
+    """The one that looks like the old one counts. If it is gone, the other one does not take its place."""
+    on = pressed("On", action=ButtonAction.SET_ON, press_delay=True, press_delay_seconds=2.0)
+    off = pressed("Off", action=ButtonAction.SET_OFF)
+    plain = replace(on, press_delay=False, press_delay_seconds=None)
+    old = [Screen(1, "Main", (on, off))]
+    assert said(old, [Screen(1, "Main", (off, on))]) == []
+    assert said(old, [Screen(1, "Main", (off,))]) == []
+    who = "PushButton 'On' on screen 1"
+    assert said(old, [Screen(1, "Main", (off, plain))]) == [HAS.format(who, "a press delay")]
+
+
+@pytest.mark.parametrize(("target", "warned"), [(105, True), (5, True), (6, False)])
+def test_a_button_for_another_screen(target: int, warned: bool) -> None:
+    """The screens of a C-more Micro get other numbers in a script, and the button still opens the same screen."""
+    rect = Rect(10, 10, 90, 50)
+    old = ChangeScreen("Old", rect, screen=5, extra=(PASSWORD,))
+    new = [Screen(1, "Main", (ChangeScreen("New", rect, screen=target),)), Screen(105, "Settings")]
+    found = said([Screen(1, "Main", (old,)), Screen(5, "Settings")], new)
+    assert found == [HAS.format("ChangeScreen 'New' on screen 1", "a password")] * warned
+
+
+def test_the_settings_that_protect() -> None:
+    names = {
+        path
+        for cls in _classes()
+        for path in (prop.path for prop in cls.SETTINGS)
+        if protection_of(path)
+    }
+    assert names == {"password", "press_delay", "press_delay_seconds"}
+
+
+def _classes() -> list[Any]:
+    from pycmore.ea9.kinds import CLASSES
+
+    return [*CLASSES.values()]
+
+
+# The text
+
+
+@pytest.mark.parametrize("micro", [True, False])
+def test_the_text_says_what_helps(micro: bool) -> None:
+    old = pressed("Old", password=True, press_delay=True, extra=(INTERLOCK,))
+    target = ProjectDevices(
+        "old",
+        micro,
+        {},
+        file=Path("old.x"),
+        screens=(Screen(1, "Main", (old,), settings=locked()),),
+    )
+    found = [*protection_warnings([Screen(1, "Main", (pressed("New"),))], target, micro=micro)]
+    lines = short_text(found, ("", "")).split("\n")
+    assert [line.split(": ", 1)[1] for line in lines if ": access  " in line] == [
+        'access  "Main" may have a password in old.x. The new screen has none.',
+        f"access  {NEW} has a password, an interlock and a press delay in old.x. The new one does not.",
+    ]
+    advice = " ".join(" ".join(lines).split())
+    program = "C-more Micro" if micro else "C-more"
+    assert advice.count(f"Set each password again in {program} after the import.") == 1
+    assert "pycmore writes no interlock." in advice
+    assert ("pass press_delay=" in advice) == (not micro)
+
+
+# The files
+
+
+def _old_micro(path: Path) -> Path:
+    """Write a project with a screen that has a setting that pycmore cannot read."""
+    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi:
+        with screen(1, "Main"):
+            screen_button("Settings", to=2)
+        with screen(2, "Settings"):
+            button("Go", tag="A", action="set_on")
+    main, settings = hmi.screens
+    write_micro(path, [main, replace(settings, settings=locked(settings.settings))], TAGS)
+    return path
+
+
+def _caught(call: Callable[[], Any]) -> list[str]:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        call()
+    return [each for each in whole_texts(caught) if " in old." in each]
+
+
+@windows
+def test_write_micro_warns_and_writes_the_same_file(tmp_path: Path) -> None:
+    old = _old_micro(tmp_path / "old.mgp")
+    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(102, "Settings"):
+        button("Go", tag="A", action="set_on")
+    found = _caught(lambda: write_micro(tmp_path / "new.mgp", hmi, workspace=old))
+    assert found == [
+        '"Settings" may have a password in old.mgp. The new screen has none. Set each password again in C-more '
+        "Micro after the import. Until then, anyone at the panel can use what it protected."
+    ]
+    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(103, "Service"):
+        button("Go", tag="A", action="set_on")
+    assert _caught(lambda: write_micro(tmp_path / "other.mgp", hmi, workspace=old)) == []
+
+
+@windows
+def test_a_screen_from_the_old_project_keeps_its_settings(tmp_path: Path) -> None:
+    old = _old_micro(tmp_path / "old.mgp")
+    project = read_micro(old)
+    new = tmp_path / "new.mgp"
+    assert _caught(lambda: write_micro(new, project.screens, project.tags, workspace=old)) == []
+    assert read_micro(new).screens[1].settings == project.screens[1].settings
+
+
+@windows
+def test_the_filters_of_the_user_work(tmp_path: Path) -> None:
+    old, new = _old_micro(tmp_path / "old.mgp"), tmp_path / "new.mgp"
+    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(102, "Settings"):
+        button("Go", tag="A", action="set_on")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", LayoutWarning)
+        with pytest.raises(LayoutWarning, match=r"access  \"Settings\" may have a password"):
+            write_micro(new, hmi, workspace=old)
+    assert not new.exists()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        warnings.simplefilter("ignore", LayoutWarning)
+        write_micro(new, hmi, workspace=old)
+    assert new.exists() and not caught
+
+
+@windows
+@pytest.mark.filterwarnings("ignore::pycmore.screens.LayoutWarning")
+def test_write_ea9_says_that_an_object_has_a_password(tmp_path: Path) -> None:
+    """In the project that the EA9 editor saved, two buttons of screen 2 have a password and two a press delay."""
+    old = tmp_path / "old.eap9"
+    copyfile(FIELDS, old)
+    project = read_ea9(old)
+    buttons = [obj for obj in project.screens[1].objects if isinstance(obj, PushButton)]
+    tags = [obj.tag for obj in buttons]
+    with panel(PANEL_7IN, tags=project.tags) as hmi, screen(2, "Buttons"):
+        for tag in tags:
+            button(str(tag), tag=tag, press_delay=2 if tag == tags[1] else None)
+    found = _caught(lambda: write_ea9(tmp_path / "new.eap9", hmi, workspace=old))
+    has = [protections(obj) for obj in buttons]
+    assert has[1] == {"a press delay"}
+    assert len(found) == sum(map(bool, has)) - 1
+    for tag, each in zip(tags, has, strict=True):
+        lines = [line for line in found if f"({tag})" in line]
+        assert len(lines) == (bool(each) and tag != tags[1])
+        assert all(f"has {kind} in old.eap9" in line for line in lines for kind in each)
+    assert _caught(lambda: write_ea9(tmp_path / "new.eap9", hmi)) == []
+
+
+@windows
+def test_a_project_whose_screens_pycmore_cannot_read(tmp_path: Path) -> None:
+    """The writer needs only the tags of the project, so it says so and writes the file."""
+    old = _old_micro(tmp_path / "old.mgp")
+    project = parse_container(old.read_bytes(), MICRO)
+    # The type of the first object is no name of C-more Micro.
+    names = "Tx".encode("utf-16-le"), "Qx".encode("utf-16-le")
+    first, *others = project.screens
+    broken = replace(project, screens=(first.replace(*names, 1), *others))
+    old.write_bytes(format_container(broken, MICRO))
+    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(102, "Settings"):
+        text("Hello")
+    new = tmp_path / "new.mgp"
+    with pytest.warns(LayoutWarning) as caught:
+        write_micro(new, hmi, workspace=old)
+    (found,) = [each for each in whole_texts(caught) if "cannot read the screens" in each]
+    assert found.startswith(
+        "pycmore cannot read the screens of old.mgp, so it does not know whether"
+    )
+    assert new.exists()
+
+
+@windows
+def test_a_folder_of_pull_gives_no_warning(tmp_path: Path) -> None:
+    folder = tmp_path / "plant"
+    pull(folder, "plant.cmpv", project_from_tables(read_tables(FakeDatabase(project_tables()))))
+    with panel(PANEL_7IN) as hmi, screen(1, "Main"):
+        text("Hello")
+    assert _caught(lambda: write_ea9(tmp_path / "new.eap9", hmi, workspace=folder)) == []
+
+
+# The note at the top of a script
+
+
+def _noted(script: str) -> list[str]:
+    """Return the items of the note about the protections, without the type and the name of the screen."""
+    note = script.partition("The old project had these.")[2].partition("\n\nSet the passwords")[0]
+    return [" ".join(each.split()) for each in note.split("\n- ")[1:]]
+
+
+@windows
+def test_a_run_of_the_script_names_the_screens_of_its_note(tmp_path: Path) -> None:
+    project = read_micro(_old_micro(tmp_path / "old.mgp"))
+    assert _run(project, tmp_path / "new.py") == (
+        ['screen 102 "Settings": maybe a password of the screen'],
+        1,
+    )
+
+
+@windows
+def test_a_run_of_the_script_names_the_objects_of_its_note(tmp_path: Path) -> None:
+    """The fixture has a password on objects of each type that can have one."""
+    old = tmp_path / "old.eap9"
+    copyfile(FIELDS, old)
+    noted, count = _run(read_ea9(old), tmp_path / "new.py")
+    assert len(noted) > 20 and count == len(noted)
+
+
+def _run(project: ScreenProject, path: Path) -> tuple[list[str], int]:
+    """Write the script of *project* to *path* and run it. Return its note, and how many warnings the run gives."""
+    script = made_script(project, target=path)
+    path.write_text(script.text, encoding="utf-8")
+    script.save_pictures()
+    return _noted(script.text), len(_caught(lambda: runpy.run_path(str(path))))
+
+
+def test_the_note_leaves_out_an_interlock_that_is_off() -> None:
+    rect = Rect(10, 100, 90, 50)
+    off = PushButton("Go", rect, tag="A", extra=(Property(0x13ED, False),))
+    on = replace(off, extra=(INTERLOCK,))
+    for obj, expected in ((off, 0), (on, 1)):
+        pages = (Screen(1, "Main", (obj,), panel=PANEL_7IN),)
+        project = ScreenProject(PANEL_7IN, pages, {"A": TAGS[0]}, (), path=Path("old.eap9"))
+        assert made_script(project).text.count("INTERLOCK was True") >= expected
+        assert ("The old project had these." in made_script(project).text) == bool(expected)

@@ -95,6 +95,7 @@ from ._object import ProjectContents, StyledObject, Unread, get_field, held, wit
 from ._overlaps import screen_warnings
 from ._panels import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from ._program import PROGRAMS, Program
+from ._protections import protection_warnings
 from ._records import ObjectRecord, ProjectRecord, ScreenRecord, parse_project
 from ._schema import FontRef, Names, PictureRef, TagRef, single
 from ._source import tag_database
@@ -882,6 +883,9 @@ def write_micro(
     another `ip` or `station`, that is in the file, and `pycmore add-screens` refuses it. If your tags have a PLC
     that the project lacks, the import adds it, and you get a warning.
 
+    If *workspace* is an `.mgp` file, you get a warning if a screen of it has, or may have, a password that yours does
+    not have. `write_ea9` says which of your screens takes the place of an old one.
+
     The tags of ``read_micro("plant.mgp").tags`` work for every kind of PLC, because pycmore copies them from that
     project. If your tags have some of them, you can leave out *workspace*.
 
@@ -993,7 +997,7 @@ def write_micro(
         ],
         micro=True,
         alarms=((call, *each) for call, each in comparisons(alarms, records)),
-        more=screen_warnings(whole, micro=True),
+        more=[*screen_warnings(whole, micro=True), *protection_warnings(whole, target, micro=True)],
     )
     size = whole[0].panel
     assert size is not None  # check_panels checked it.

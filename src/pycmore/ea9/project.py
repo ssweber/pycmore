@@ -70,6 +70,7 @@ from ._micro_alarms import MicroAlarm, alarm_uses, tags_with
 from ._object import ProjectContents, StyledObject
 from ._overlaps import screen_warnings
 from ._panels import CM5_PANELS, EA9_PANELS, PANEL_7IN, PanelSize
+from ._protections import protection_warnings
 from ._records import Kind, Property, ScreenRecord, format_screen, parse_screen
 from ._schema import (
     LAST_SCREEN,
@@ -300,6 +301,12 @@ def write_ea9(
     With *workspace*, a tag that pycmore cannot write is left out if no screen uses it, and you get a warning. If
     your tags have a PLC that the project lacks, the import adds it, and you get a warning too.
 
+    If *workspace* is a project file, you get a warning if one of your screens takes the place of an old one that has a
+    password, an interlock or a press delay, and yours does not. It takes the place of the old screen with the same
+    title. If no new screen has that title, the one with the same number counts. An object takes the place of one of the
+    same kind with the same tag on such a screen. pycmore cannot read each setting of a screen, so the warning can say
+    that a screen may have a password.
+
     Without *workspace*, the PLCs have the numbers of the old project if the screens or the tags are from one for a
     CM5 or an EA9 panel. If they are not, `DEV001` has the number 2, as in a new project of C-more. Each other PLC
     has a number that follows from its name. An import compares these numbers, not the names. If your project has
@@ -355,7 +362,10 @@ def write_ea9(
         records,
         lambda each, _: _check(each, plan, system),
         plan.notes,
-        more=screen_warnings(whole, micro=False),
+        more=[
+            *screen_warnings(whole, micro=False),
+            *protection_warnings(whole, target, micro=False),
+        ],
     )
     built = _build(_base(), fitted, plan)
     if problem := _too_many_fonts(built):

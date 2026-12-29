@@ -21,10 +21,11 @@ from ._devices import ProjectDevices
 from ._images import read_images
 from ._micro_messages import read_messages
 from ._palette import PALETTE
-from ._panels import CM5_PANELS, EA9_MODELS, EA9_PANELS, PanelSize
+from ._panels import CM5_PANELS, EA9_MODELS, EA9_PANELS, PANEL_7IN, PANEL_EA3_4IN, PanelSize
 from ._program import PROGRAMS
 from ._records import ProjectRecord, parse_project
 from ._sheets import SHEETS, parse_sheets
+from ._warned import Flaw
 from .build import _PAGE_NAME
 from .kinds.recipe_table_buttons import CallRecipe, RecipeSheet
 from .micro import (
@@ -187,9 +188,10 @@ def read_project(path: str | Path) -> ScreenProject:
 
 
 def read_target(path: Path) -> ProjectDevices:
-    """Return the devices, the tags and the messages of the project at *path*, for ``workspace=`` of a writer.
+    """Return the devices, the tags, the messages and the screens of the project at *path*, for ``workspace=``.
 
-    A project of the EA9 editor has no messages in the result.
+    A project of the EA9 editor has no messages in the result. If pycmore cannot read the screens, the result has a
+    note about it, because the writers need only the rest.
 
     Raises:
         ValueError: The file is not a project that pycmore can read.
@@ -197,17 +199,33 @@ def read_target(path: Path) -> ProjectDevices:
     """
     micro = _is_micro(path)
     with named_errors(path):
-        container = parse_container(path.read_bytes(), PROGRAMS[micro].form)
+        data = path.read_bytes()
+        container = parse_container(data, PROGRAMS[micro].form)
         devices, rows, texts, _ = read_tables(container.sections[_DATABASE], PROGRAMS[micro])
     project, _ = read_devices_of(path, devices, micro=micro)
-    tags, _, _ = read_tags(rows, project)
+    tags, names, _ = read_tags(rows, project)
     messages, losses = read_messages(texts.dicts()) if micro else ({}, [])
     # `read_messages` gives these another font, so nobody knows whether they show whole.
     unknown = {number for number, column, *_ in losses if column == "TextSize"}
+    screens, notes = (), ()
+    try:
+        record = parse_project(data, PROGRAMS[micro].form)
+        # Only the protections of the screens count, so any panel of the program does.
+        panel = PANEL_EA3_4IN if micro else PANEL_7IN
+        screens, _ = read_pages(record, tags, {"tags": names, "pictures": {}}, panel)
+    except (ValueError, struct.error) as error:
+        text = (
+            f"pycmore cannot read the screens of {path.name}, so it does not know whether they have a password. "
+            f"{error}"
+        )
+        advice = ("Open the project in its editor and check the screens that yours replace.",)
+        notes = (Flaw(f"{text} {advice[0]}", kind="access", short=text, advice=advice),)
     return replace(
         project,
         tags={name: (t, t._origin.cells) for name, t in tags.items() if t._origin},
         messages={n: each for n, each in messages.items() if str(n) not in unknown},
+        screens=screens,
+        notes=notes,
     )
 
 

@@ -12,7 +12,7 @@ from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from itertools import combinations
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zlib import crc32
 
 from .._addresses import place as place_in
@@ -66,6 +66,9 @@ from ..tags import (
 )
 from ._micro_messages import MESSAGE_FONTS, MicroMessage
 from ._warned import Flaw
+
+if TYPE_CHECKING:
+    from .objects import Screen
 
 FIRST_NUMBER = 2  # The `DeviceID` of the PLC in a new project. The internal device has 1.
 _MOST_PLCS = 64
@@ -141,6 +144,8 @@ class ProjectDevices:
     notes: tuple[str, ...] = ()
     #: The messages by number, if it is the project of ``workspace=`` and for C-more Micro.
     messages: Mapping[int, MicroMessage] = field(default_factory=dict)
+    #: The screens, if it is the project file of ``workspace=``. They have no pictures.
+    screens: tuple[Screen, ...] = field(default=(), compare=False, repr=False)
 
     @property
     def key(self) -> object:
