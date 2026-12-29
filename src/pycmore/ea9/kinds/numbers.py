@@ -10,7 +10,7 @@ from dataclasses import KW_ONLY, dataclass, field, replace
 from decimal import Decimal
 from enum import IntEnum
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeGuard, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self, TypeGuard, Unpack
 
 from ...tags import Tag, TagDataType
 from .. import _blocks
@@ -605,11 +605,7 @@ class _Number(Pointed):
             sees = (
                 f"sees {'#' * total}" if whole else "sees a number with an exponent, such as 1e+04"
             )
-        more = (
-            f'"total_digits": {most} in settings'
-            if "total_digits" in (self.given or ())
-            else f"digits={most}"
-        )
+        more = MoreDigits(most, "total_digits" if "total_digits" in (self.given or ()) else "")
         highest = f"{'9' * (total - places) or 0}{'.' * bool(places)}{'9' * places}"
         signed = tag.data_type in SIGNED or self.scaling.enabled
         # `limits=` counts the 0 before the point, so it refuses the highest number without a digit there.
@@ -639,9 +635,9 @@ class _Number(Pointed):
         long = "The operator does not see the whole of a longer number."
         if not project.micro:
             long = "A longer number shows as #### or with an exponent."
-        # The scaling can turn a number of the PLC outside its ends into a longer one.
         longer = f"{what} can hold {holds}", holds if what == "its tag" else f"{holds} ({what})"
         if self.scaling.enabled:
+            # A number of the PLC can be outside these ends, so they are not the numbers that the tag can hold.
             goes = f"goes from {holds}" if known else f"needs {holds}"
             longer = f"its scaling {goes}", f"{holds} (scaling)"
         yield too_long(said, shows, longer, more, long, promise=promise)
@@ -1105,11 +1101,24 @@ def range_problems(
 _MOST_DIGITS = f"The most is {MAX_DIGITS}."
 
 
+class MoreDigits(NamedTuple):
+    """How many digits an object needs to show each number, and where the caller sets them."""
+
+    most: int
+    #: The setting in ``settings=``, or "" for the argument ``digits=``.
+    setting: str
+
+    def __str__(self) -> str:
+        if self.setting:
+            return f'"{self.setting}": {self.most} in settings'
+        return f"digits={self.most}"
+
+
 def too_long(
     text: str,
     shows: str,
     longer: tuple[str, str],
-    more: str,
+    more: MoreDigits,
     then: str,
     *,
     promise: bool = False,
@@ -1117,14 +1126,12 @@ def too_long(
     """Return the `Flaw` with the *text* of `few_digits`.
 
     *shows* is the numbers that the object shows. *longer* says which numbers can come, for the short line and for the
-    table. *more* is the argument or the setting with which the object shows all of them, and *then* says what the
-    operator sees of a longer number.
+    table. *then* says what the operator sees of a longer number.
     """
     end = ["To end this on a numeric_display, pass limits= with the real range."] * promise
-    setting, _, in_settings = more.partition(": ")
     helps = "Otherwise pass more digits=."
-    if in_settings:
-        helps = f"If {setting} is in settings=, pass a higher number there."
+    if more.setting:
+        helps = f'If "{more.setting}" is in settings=, pass a higher number there.'
     line, cell = longer
     return Flaw(
         text,
@@ -1134,7 +1141,7 @@ def too_long(
         row=Row(
             "{} numbers can be longer than their display shows.",
             ("shows", "tag can hold", "shows all with"),
-            (shows, cell, more),
+            (shows, cell, str(more)),
             (
                 then,
                 'Fine if the PLC never goes past "shows". Otherwise pass what "shows all with" has.',
@@ -1150,7 +1157,7 @@ def few_digits(
     most: int,
     highest: str,
     then: str,
-    more: str,
+    more: MoreDigits,
     *,
     signed: bool = False,
     promise: bool = False,

@@ -308,7 +308,7 @@ def test_the_height_for_a_text_for_each_number_is_enough(frame: Any, label: Any)
         high = size[1] if size else obj.text_height(60, obj.rect.width, project)
         wide = size[0] if size else obj.rect.width
         parts = replace(obj, rect=Rect(0, 0, wide, high)).parts()
-        flaws = [flaw for part in parts for _, flaw in part.text_flaws(micro=True)]
+        flaws = [str(flaw) for part in parts for _, flaw in part.text_flaws(micro=True)]
         return parts, flaws
 
     one, _ = added(None, "One")

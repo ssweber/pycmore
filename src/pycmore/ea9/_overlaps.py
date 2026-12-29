@@ -10,7 +10,7 @@ import math
 from collections import Counter
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping
 from itertools import combinations
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from ._micro import TYPES
 from ._object import StyledObject, get_field
@@ -287,7 +287,6 @@ def place_warnings(
         same = {objects[n].rect for n in place}
         if len(place) > 2 and len(same) == 1:
             one = {kinds.get(n, "") for n in place}
-            # The name of the function has no plural of its own, such as that of a switch.
             kind = one.pop() if len(one) == 1 else ""
             short = f"{len(place)} {kind + 's' if kind in _WITH_S else 'objects'} share one place"
             in_line = sorted(all_stops)
@@ -300,17 +299,7 @@ def place_warnings(
         if together:
             many = "both" if len(place) == 2 else "more than one"
             short += f", and {many} can show at once"
-        parts: dict[str, Any] = {
-            "kind": "overlap",
-            "short": short,
-            "others": tuple(map(site_in, in_line)),
-            "advice": (*[ONE_PRESS] * bool(both), *steps),
-        }
-        text = " ".join(says)
-        flaw = Flaw(text, **parts)
-        # A Stop in a group has a line of its own, because the line above names only the group.
-        if hidden := sorted(all_stops - {most, *in_line}):
-            short = f"{NAME} is a Stop, and lies below another object"
-            stops = [flaw.but(text, short=short, others=(), place=site_in(n)) for n in hidden]
-            flaw = flaw.but(text, parts=(flaw, *stops))
+        text, advice = " ".join(says), (*[ONE_PRESS] * bool(both), *steps)
+        named = tuple(map(site_in, in_line))
+        flaw = Flaw(text, kind="overlap", short=short, others=named, advice=advice)
         yield [most, *sorted(others)], flaw
