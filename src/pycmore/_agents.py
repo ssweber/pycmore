@@ -190,7 +190,7 @@ You write screens as Python code. {python} This example runs in this folder on W
 - Never give `{writer}` the name of a file of the user.
 - Look at `preview/index.html` after each run, and correct each warning on it. Then show the user the preview. The
   `check` lines of the `LayoutWarning` only ask you to check numbers such as 505 for 50.5. A `tags` line says that two
-  objects write one tag. If the PLC program does not show what is right, ask the user.
+  objects write one tag, or that two tags have one address. If the PLC program does not show what is right, ask the user.
 """
 
 _PYTHON = """\

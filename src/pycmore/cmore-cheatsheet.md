@@ -35,7 +35,7 @@ write_ea9("pump.eap9", hmi, workspace="plant")
 - `Device`, `Tag` and `read_tags_csv` are in `pycmore`. All other names of pycmore on this page are in `pycmore.screens`.
 - Always pass `tags=`, so that pycmore finds a wrong name.
 - `workspace=` is the folder of `pycmore pull plant`. The file then has the PLCs of your project. Without a project, leave it out.
-- `preview/index.html` has all screens and warnings. A red dashed outline marks a text that does not fit. A `LayoutWarning` has a line for each place in your script and says what helps. pycmore still writes the file. A line with `tags` means that two things share a tag or an address. A `LayoutError` ends the script.
+- `preview/index.html` has all screens and warnings. A red dashed outline marks a text that does not fit. A `LayoutWarning` says what helps, and pycmore still writes the file. A `LayoutError` ends the script.
 - `write_ea9` and `write_micro` need Windows. They replace a file without asking.
 
 ## Panels

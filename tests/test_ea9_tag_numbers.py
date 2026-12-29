@@ -177,10 +177,11 @@ def test_each_number_to_check_has_a_short_line() -> None:
             fill(count)
         (warning,) = caught
         lines = [line.partition(": ")[2] for line in str(warning.message).splitlines()]
-        found = [line for line in lines if line.startswith("check  ")]
+        # The kinds have the width of the longest one, so more than two spaces can follow.
+        found = [line.removeprefix("check").strip() for line in lines if line.startswith("check")]
         assert len(found) == kept
-        assert found[0] == "check  when('Level', '>', 505) means 50.5"
-        assert found[1] == "check  trend limits=(0, 1001) in the tag 'Level' means 0.0 to 100.1"
+        assert found[0] == "when('Level', '>', 505) means 50.5"
+        assert found[1] == "trend limits=(0, 1001) in the tag 'Level' means 0.0 to 100.1"
         assert ("4 more like these." in str(warning.message)) == (count == 14)
 
 
