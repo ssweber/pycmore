@@ -624,7 +624,8 @@ class _Number(Pointed):
         )
         shows, holds = f"{total} digit{'s' * (total > 1)}", f"up to {most} digits"
         if known:
-            shows = f"-{highest} to {highest}" if signed else f"0 to {highest}"
+            lowest = f"-{highest}" if signed else f"{0:.{places}f}"
+            shows = f"{lowest} to {highest}"
             if self.scaling.enabled:
                 holds = f"{' to '.join(shown(end) for end in sorted(ends))} from its scaling"
             elif whole:
