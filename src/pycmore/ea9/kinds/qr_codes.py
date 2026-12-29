@@ -43,6 +43,8 @@ from .._schema import (
     rows,
 )
 from .._values import shown
+from .._warned import NAME as OBJECT
+from .._warned import Flaw
 
 if TYPE_CHECKING:
     from .._rect import Rect
@@ -227,7 +229,9 @@ class QR(StyledObject):
         if not self._squares() or not 0 < pixels < _PIXELS:
             return None
         wide = f"{pixels} pixel{'s' if pixels > 1 else ''}"
-        return f"Each square of its code is {wide} wide, and a phone may not read that. {self._larger(_PIXELS)}"
+        text = f"Each square of its code is {wide} wide, and a phone may not read that. {self._larger(_PIXELS)}"
+        short = f"each square of {OBJECT} is {wide} wide, and a phone may not read that"
+        return Flaw(text, kind="drawing", short=short, advice=("Make it larger.",))
 
     def draw(self, canvas: Canvas, state: str) -> None:
         """Draw three corners and the text. A reader must see that this is no real code."""
@@ -296,8 +300,11 @@ def qr(text: str, *, label: str | None = None, **common: Unpack[Common[QrSetting
         else:
             call.set("text", text, {"text": held})
     if back is not None and contrast(0, back) < _LIGHT:
-        call.warnings.append(
+        text = (
             f"has the back_color {back}, which is dark. A phone may not find the code on it. Pass a lighter "
             "color, such as 15."
         )
+        short = f"a phone may not find {OBJECT} on the dark back_color {back}"
+        advice = ("Pass a lighter back_color, such as 15.",)
+        call.warnings.append(Flaw(text, kind="drawing", short=short, advice=advice))
     call.place("reading")

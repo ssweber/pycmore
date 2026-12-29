@@ -55,6 +55,7 @@ from .._schema import (
     group,
 )
 from .._values import shown, word_list
+from .._warned import NAME, Flaw
 from .numbers import (
     LIMITS_ARGUMENT,
     LIMITS_IN_TAG,
@@ -631,7 +632,9 @@ class Scale(Pointed):
         if [*self._shown_problems(tag, (), rounded=False)]:
             return
         for problem in self._shown_problems(tag, self._ways_out(tag)):
-            yield f"shows rounded numbers next to its divisions. {problem}"
+            text = f"shows rounded numbers next to its divisions. {problem}"
+            advice = "Choose limits or divisions whose numbers need no rounding."
+            yield Flaw(text, kind="numbers", advice=advice)
 
     def moved_to_cm5(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
         tag, major = self.known_tag(project, "tag"), "divisions.major"
@@ -1054,7 +1057,9 @@ class Scale(Pointed):
             return None
         for room in self._rooms(rect.width, rect.height, None, self.MICRO_REST):
             if not room.fits(1):
-                return f"C-more gives its label more height than its lines need. {room.problem()}"
+                text = f"C-more gives its label more height than its lines need. {room.problem()}"
+                short = f"the label of {NAME} takes more height than its lines need, and too little is left"
+                return Flaw(text, kind="text", short=short, advice=("Give the label fewer lines.",))
         return None
 
     def room_problem(

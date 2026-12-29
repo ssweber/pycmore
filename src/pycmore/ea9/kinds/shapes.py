@@ -37,6 +37,8 @@ from .._schema import (
 )
 from .._sizes import BUTTON, SMALL_BUTTON
 from .._values import shown
+from .._warned import NAME as OBJECT
+from .._warned import Flaw
 from ..themes import STATES, role_advice
 
 if TYPE_CHECKING:
@@ -195,11 +197,16 @@ class _Shape(StyledObject):
             across = max(project.panel.width, self.rect.right) + _TOLERANCE
             down = max(project.panel.height, self.rect.bottom) + _TOLERANCE
             if min(left, top) < -_TOLERANCE or right > across or bottom > down:
-                found.append(
+                text = (
                     f"has the angle {self.angle}. C-more turns it around its middle, so it reaches from "
                     f"({round(left)}, {round(top)}) to ({round(right)}, {round(bottom)}). The panel does "
                     "not show the part past its edge. Move the shape, or change the angle."
                 )
+                short = (
+                    f"{OBJECT} has the angle {self.angle}, and reaches past the edge of the panel"
+                )
+                advice = ("Move the shape, or change its angle.",)
+                found.append(Flaw(text, kind="drawing", short=short, advice=advice))
         return found
 
     def _corners(self) -> tuple[tuple[float, float], ...]:
@@ -383,11 +390,14 @@ class Rectangle(_Area):
     def size_warning(self, rect: Rect, *, touch: int) -> str | None:
         if not (self.angle or 0) % 180 or rect.width == rect.height:
             return None
-        return (
+        text = (
             f"C-more turns it by {self.angle} degrees and then draws it {rect.height} x {rect.width} "
             "pixels, so it leaves its rectangle and can cover other objects. Pass the same number "
             "for width= and height=."
         )
+        short = f"{OBJECT} leaves its rectangle, because C-more turns it by {self.angle} degrees"
+        advice = ("Pass the same number for width= and height=.",)
+        return Flaw(text, kind="drawing", short=short, advice=advice)
 
     def _corners(self) -> tuple[tuple[float, float], ...]:
         return self._slanted() or _POLYGONS[4]

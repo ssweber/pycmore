@@ -65,6 +65,7 @@ from ..tags import (
     usual_values,
 )
 from ._micro_messages import MESSAGE_FONTS, MicroMessage
+from ._warned import Flaw
 
 FIRST_NUMBER = 2  # The `DeviceID` of the PLC in a new project. The internal device has 1.
 _MOST_PLCS = 64
@@ -579,9 +580,9 @@ class _Planner:
         """Note each address that is missing, or that a PLC of the file shares with another one of *rows*."""
         for row in rows if len(rows) > 1 else ():
             if row.name in self.added and row.is_ethernet and not row.address[0]:
-                self.notes.append(
-                    f"{row.name} has no address in the file. Pass ip= to Device, or set it in C-more after the import."
-                )
+                advice = "Pass ip= to Device, or set the address in C-more after the import."
+                text = f"{row.name} has no address in the file. Pass ip= to Device, or set it in C-more after the import."
+                self.notes.append(Flaw(text, kind="tags", advice=advice))
         for one, two in combinations(rows, 2):
             if in_file.isdisjoint((one.name, two.name)) or one.is_ethernet != two.is_ethernet:
                 continue
@@ -592,10 +593,16 @@ class _Planner:
             where = "in C-more"
             if not self.added.keys().isdisjoint((one.name, two.name)):
                 where = "with ip=" if one.is_ethernet else "with station="
-            self.notes.append(
+            text = (
                 f"{one.name} and {two.name} have the same address, {place(one.address)}. Every button for one works on "
                 f"the other machine too. Correct one address {where}, unless that is what you want."
             )
+            short = (
+                f"{one.name} and {two.name} have the same address, {place(one.address)}, so every button for one works "
+                "on the other machine too"
+            )
+            advice = f"Correct one address {where}, unless that is what you want."
+            self.notes.append(Flaw(text, kind="tags", short=short, advice=advice))
 
 
 def _same_tag(tag: Tag, stored: Tag) -> bool:

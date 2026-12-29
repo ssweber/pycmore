@@ -89,7 +89,18 @@ from ._sizes import (
 )
 from ._tag_numbers import Readings, number_warnings, point_problem
 from ._theme_file import ThemeFile, read_theme
-from ._values import character_problem, is_whole, plain, shown
+from ._values import character_problem, is_whole, one_line, plain, shown
+from ._warned import (
+    NAME,
+    NOWHERE,
+    AddedBy,
+    Flaw,
+    Source,
+    Table,
+    Warned,
+    first_sentence,
+    warning_messages,
+)
 from ._windows import Window, add_windows, screen_below
 from .kinds import *
 from .kinds import FUNCTIONS
@@ -334,8 +345,6 @@ class Panel(_blocks.PanelBlock):
         # The numbers can all be right, so they must not count when `pycmore.ea9._script` compares layouts.
         if to_check and _blocks.gives_advice.get():
             self._warn(to_check.text)
-            advice = " index.html of save_preview() lists all of them."
-            self._printed[to_check.text] = to_check.short(advice)
 
     def _all_screens(self, caller: str) -> tuple[Screen, ...]:
         """Return the screens for *caller*, or raise `LayoutError` if some of them can be missing."""
@@ -378,7 +387,7 @@ class Panel(_blocks.PanelBlock):
         else:
             page = [_PAGE_HEAD]
             for screen, picture in zip(screens, pictures.values(), strict=True):
-                title = f"{screen.number} {_layout.one_line(screen.title)}".strip()
+                title = f"{screen.number} {one_line(screen.title)}".strip()
                 page += [f"<h2>{escape(title)}</h2>", picture, *self._warned(screen.number)]
             if general := self._warned(None):
                 page += ["<h2>All screens</h2>", *general]
@@ -392,13 +401,16 @@ class Panel(_blocks.PanelBlock):
 
         The heading of the page names the screen, so a warning does not. A file has only its name, without the folder.
         """
-        found = _layout.messages([each for each in self._warnings if each.screen == number])
+        found = warning_messages([each for each in self._warnings if each.screen == number])
         if not found:
             return []
-        files = {each.source.file for each in self._warnings} - {_layout.NOWHERE.file}
+        files = {each.source.file for each in self._warnings} - {NOWHERE.file}
         items = []
-        for source, _, text, has_lines in found:
-            style = ' style="white-space: pre-wrap"' if text in self._printed else ""
+        for source, _, text, has_lines, table in found:
+            if table:
+                items.append(f"<li>{_html_table(table)}</li>")
+                continue
+            style = ' style="white-space: pre-wrap"' if "\n" in text else ""
             for file in sorted(files, key=len, reverse=True):
                 text = text.replace(file, Path(file).name)
             place = Path(source.file).name
@@ -464,7 +476,23 @@ _PAGE_HEAD = f"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width">
 <title>Screens</title>
 <style>body {{ font-family: sans-serif }} body > svg {{ max-width: 100%; height: auto }}
-li {{ overflow-wrap: anywhere; margin-bottom: 0.4em }} small {{ color: #555 }}</style>"""
+li {{ overflow-wrap: anywhere; margin-bottom: 0.4em }} small {{ color: #555 }}
+table {{ border-collapse: collapse; margin: 0.4em 0 }} td, th {{ border: 1px solid #bbb; padding: 0.2em 0.6em }}
+th {{ background: #eee; text-align: left }} p {{ margin: 0.4em 0 }}</style>"""
+
+
+def _html_table(table: Table) -> str:
+    """Return *table* with its title and its advice for the page. A file has only its name, without the folder."""
+    places = table.places(lambda file: Path(file).name)
+    lines = [("line", *table.columns)]
+    lines += [(place, *cells) for place, (_, cells) in zip(places, table.rows, strict=True)]
+    rows = []
+    for line in lines:
+        kind = "td" if rows else "th"
+        cells = "".join(f"<{kind}>{escape(cell)}</{kind}>" for cell in line)
+        rows.append(f"<tr>{cells}</tr>")
+    advice = f"<p>{escape(' '.join(table.advice))}</p>"
+    return f"<p>{escape(table.title)}</p><table>{''.join(rows)}</table>{advice}"
 
 
 def _number(to: Any, screens: list[tuple[Any, ...]], several: bool) -> Any:
@@ -577,7 +605,7 @@ def panel(
     """
     source = _blocks.call_source(1, "panel")
     problems: list[str] = []
-    warnings: list[str] = []
+    warnings: list[Flaw] = []
     known = None
     if tags is not None:
         try:
@@ -623,22 +651,24 @@ def _font_problems(theme: Theme, size: PanelSize, file: ThemeFile) -> list[str]:
     ]
 
 
-def _theme_warnings(theme: Theme, size: PanelSize, file: ThemeFile) -> list[str]:
+def _theme_warnings(theme: Theme, size: PanelSize, file: ThemeFile) -> list[Flaw]:
     """Return the warnings about the frame and the fonts of *theme*."""
     return [*(_frame_warning(theme, file) if size.micro else ()), *_small_fonts(theme, file)]
 
 
-def _small_fonts(theme: Theme, file: ThemeFile) -> list[str]:
+def _small_fonts(theme: Theme, file: ThemeFile) -> list[Flaw]:
     """Return a warning for each font of *theme* that is smaller than the theme allows."""
-    return [
+    advice = ("Use a larger font, or a lower limit in the theme.",)
+    texts = [
         f"The {name} of the theme has {font.size} points{file.place(name)}, below the {limit} of "
         f"{getattr(theme, limit)}{file.place(limit)}. Set {name} to a larger font, or {limit} to {font.size}."
         for name, limit in LIMITS.items()
         if (font := getattr(theme, name)) and font.size < least_size(theme, name)
     ]
+    return [Flaw(text, kind="text", advice=advice) for text in texts]
 
 
-def _frame_warning(theme: Theme, file: ThemeFile) -> list[str]:
+def _frame_warning(theme: Theme, file: ThemeFile) -> list[Flaw]:
     """Return a warning if some objects of a C-more Micro cannot have the frame of *theme*."""
     frame = FRAME.held(theme.frame)
     near = nearest_frame(frame)
@@ -650,7 +680,8 @@ def _frame_warning(theme: Theme, file: ThemeFile) -> list[str]:
         )
     else:
         return []
-    return [f"The frame of the theme is {shown(frame)}{file.place('frame')}. {end}"]
+    text = f"The frame of the theme is {shown(frame)}{file.place('frame')}. {end}"
+    return [Flaw(text, kind="look", short=text.removesuffix("."))]
 
 
 def _area(name: str, rect: Rect, role: str, theme: Theme) -> StaticText:
@@ -833,7 +864,7 @@ def _screen(
         placed: tuple[_layout.Placed, ...],
         size: PanelSize,
         problems: list[str],
-        warned: list[_layout.Warned],
+        warned: list[Warned],
     ) -> _Built:
         placed = with_grown_fonts(placed, partial(_said, size=size))
         taken: set[str] = {name.casefold() for name in reserved}
@@ -854,7 +885,14 @@ def _screen(
                 elif node.kind == "group":
                     what = "has too little room for its label."
                 text = " ".join([what, *map("".join, flaws)])
-                warned.append(_layout.warning(node, obj.about_room(text)))
+                # The text says the others too.
+                start, flaw = flaws[0]
+                short = f"{NAME}: {start}{first_sentence(flaw)}"
+                advice = ("Make it larger, or use a shorter text or a smaller font.",)
+                if all(isinstance(flaw, FontFlaw) for _, flaw in flaws):
+                    advice = ("Use other characters, or a font that has them.",)
+                said = Flaw(text, kind="text", short=short, advice=advice)
+                warned.append(_layout.warning(node, obj.about_room(said)))
         return _Built(placed, added, taken)
 
     def finish(
@@ -987,7 +1025,7 @@ def popup(
         NO_RECT,
         window_type=WindowType.MODAL if modal else WindowType.MODELESS,
         hidden=True,
-        added_by=f"popup() at {source}",
+        added_by=AddedBy(f"popup() at {source}", source, "popup()"),
         known_tags=context.tags.known,
     )
     if (name := tag_name(tag)) is None:
@@ -1060,7 +1098,7 @@ def _bar_make(button: StyledObject | None, name: str, theme: Theme, **more: Any)
     return Make(button, name, theme, "secondary", way=way, **more)
 
 
-def _bar_button(make: Make, argument: str, source: _layout.Source, width: int = 0) -> _layout.Leaf:
+def _bar_button(make: Make, argument: str, source: Source, width: int = 0) -> _layout.Leaf:
     """Return the button of *argument* in the title bar. It is at least *width* pixels wide."""
     size = SMALL_TITLE_BUTTON if _blocks.is_small() else TITLE_BUTTON
     size = max(size[0] or 0, width), size[1]
@@ -1071,7 +1109,7 @@ def _title_bar(
     title: str,
     back: object,
     next: object,
-    source: _layout.Source,
+    source: Source,
     problems: list[str],
     theme: Theme | None,
 ) -> tuple[Sequence[_layout.Node], Sequence[_layout.Node]]:
@@ -1302,10 +1340,15 @@ def _above(node: _layout.Leaf, lower: list[_layout.Leaf]) -> _layout.Leaf:
         return node  # The layout warns about all objects of the stack at once.
     warnings = list(node.warnings)
     if node.condition is None:
-        warnings.append(
+        text = (
             f"has no visible=, so it always lies above {_layout.name_of(lower[-1])}. Give it a visible=, "
             "or write it last."
         )
+        short = (
+            f"{NAME} has no visible=, so it always hides {_layout.short_beside(lower[-1], node)}"
+        )
+        advice = "In a stack, give each object but the last one a visible=."
+        warnings.append(Flaw(text, kind="overlap", short=short, advice=advice))
     own = _area_to_press(node)
     make: Any = node.make
     kind = type(make.obj).__name__
@@ -1326,11 +1369,15 @@ def _above(node: _layout.Leaf, lower: list[_layout.Leaf]) -> _layout.Leaf:
             and own[3] >= area[3]
         ):
             continue
-        warnings.append(
+        text = (
             f"can lie above {_layout.name_of(each)}. A touch {goes} through {'its label' if own else 'it'}, so it may press "
             "the object that the operator does not see. Give the lower one a visible= that is false while this "
             "one shows."
         )
+        below_name = _layout.short_beside(each, node)
+        short = f"a touch {goes} through {NAME}, so it may press {below_name} below it"
+        advice = "Give the lower object a visible= that is false while the upper one shows."
+        warnings.append(Flaw(text, kind="overlap", short=short, advice=advice))
         break
     return replace(node, warnings=tuple(warnings))
 
@@ -1526,12 +1573,16 @@ def _objects(
             below = make.theme.on(make.theme.title.back, "title")
         obj = make(item.rect, below)
         name = names.get(id(item), obj.name)
-        call = _layout.name_of(item.node)
+        call = _added_by(item.node)
         obj = replace(obj, name=name, added_by=call, known_tags=make.tags)
         for part in with_free_names(obj.parts(), taken):
             drawn.append((part, _role_of(part, make)))
             found.append((item.node, part))
     return found
+
+
+def _added_by(node: _layout.Leaf) -> AddedBy:
+    return AddedBy(_layout.name_of(node), node.source, _layout.called_of(node))
 
 
 def with_free_names(parts: Iterable[StyledObject], taken: set[str]) -> Iterator[StyledObject]:

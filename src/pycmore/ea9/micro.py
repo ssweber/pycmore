@@ -99,6 +99,7 @@ from ._records import ObjectRecord, ProjectRecord, ScreenRecord, parse_project
 from ._schema import FontRef, Names, PictureRef, TagRef, single
 from ._source import tag_database
 from ._values import character_problem, shown, some_of
+from ._warned import NOWHERE, Flaw, called_from, source_of
 from .kinds import CLASSES
 from .kinds.messages import LookupText
 from .kinds.recipe_table_buttons import CallRecipe, RecipeSheet
@@ -1030,7 +1031,15 @@ def _message_warnings(screens: Iterable[Screen], messages: Sequence[MicroMessage
         for obj in screen.objects:
             if isinstance(obj, LookupText) and screen.panel is not None:
                 if text := hidden_messages(replace(obj, micro=True), messages, screen.panel.height):
-                    yield f"Screen {screen.number} {screen.title!r}, {text}"
+                    short = f"{called_from(obj, screen.number)} does not show each of its messages whole"
+                    source = source_of(obj)
+                    yield Flaw(
+                        f"Screen {screen.number} {screen.title!r}, {text}",
+                        kind="text",
+                        short=short,
+                        advice=("Make it larger, or use a smaller font for the messages.",),
+                        place=None if source == NOWHERE else source,
+                    )
 
 
 @cache
@@ -1174,7 +1183,8 @@ def _without_misfits(
         many = (
             f"{count} tags, because C-more Micro cannot have them and nothing in the file uses them"
         )
-    return kept, [f"The file does not have {many}. {why}."]
+    text = f"The file does not have {many}. {why}."
+    return kept, [Flaw(text, kind="file", short=text.removesuffix("."))]
 
 
 def _limit_problems(tags: Mapping[str, Tag], uses: Mapping[str, int]) -> Iterator[str]:

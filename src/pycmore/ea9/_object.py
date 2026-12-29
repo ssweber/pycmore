@@ -73,6 +73,7 @@ from ._schema import (
 )
 from ._sizes import TOUCH, Size
 from ._values import cut, shown
+from ._warned import Flaw
 
 if TYPE_CHECKING:
     from .themes import Colors, Theme
@@ -171,25 +172,6 @@ class Visibility:
 
 TEXT_GROUPS = (Caption, ValueStyle, Label)
 """The groups that hold a text, its colors and its font."""
-
-
-class Flaw(str):
-    """The text of a warning about one object that other objects of the screen can have too.
-
-    If several have it, one warning names them. It says *what* is wrong with them, such as "objects are lower than 60
-    pixels", and gives the *advice* for all. *detail* is what differs from object to object, such as "62 x 54".
-    *note* is the `StyledObject.label_note` in the text. The shared warning has it if one of the objects has it.
-    """
-
-    what: str
-    detail: str
-    advice: str
-    note: str
-
-    def __new__(cls, text: str, *, what: str, detail: str, advice: str, note: str = "") -> Self:
-        made = super().__new__(cls, text)
-        made.what, made.detail, made.advice, made.note = what, detail, advice, note
-        return made
 
 
 @dataclass(frozen=True)
@@ -989,10 +971,7 @@ class StyledObject:
         """
         note = self.label_note() if _PIXELS.search(text) else ""
         said = self.without_height(text) + note
-        if not isinstance(text, Flaw):
-            return said
-        advice = self.without_height(text.advice)
-        return Flaw(said, what=text.what, detail=text.detail, advice=advice, note=note)
+        return text.but(said, note=note) if isinstance(text, Flaw) else said
 
     def _height_under_lines(self, label: Label, height: int) -> int:
         """Return *height*, or a larger one with room for each line of *label* and for the drawing below it.

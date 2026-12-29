@@ -140,8 +140,6 @@ bottom. The gaps and the padding of a screen are 16 pixels, or 8 on a 4 inch pan
 
 from __future__ import annotations
 
-import re
-from collections import Counter
 from collections.abc import Callable, Collection, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -149,8 +147,9 @@ from itertools import accumulate, product
 from operator import is_
 from typing import Any, NamedTuple
 
-from ._object import Flaw, StyledObject
+from ._object import StyledObject
 from ._overlaps import (
+    ONE_PRESS,
     Pair,
     has_fill,
     hides_state,
@@ -163,7 +162,8 @@ from ._overlaps import (
 from ._panels import PanelSize
 from ._rect import NO_PLACE, Rect, shared_size
 from ._sizes import GAP, TOUCH, Size
-from ._values import cut, is_whole, shown, word_list
+from ._values import cut, is_whole, one_line, shown, word_list
+from ._warned import NAME, NOWHERE, Flaw, Row, Source, Warned, beside, first_sentence, flaw_of
 
 # The largest coordinate that a screen holds.
 MAX_SIDE = 0x7FFF
@@ -176,155 +176,11 @@ _ALIGN = ("horizontal", "vertical")
 _ALIGN_DEFAULT = ("left", "center")
 # A size that everything fits in, for the checks of an item that has no usable position.
 _ROOMY_AREA = ((0, 0), (1_000_000, 1_000_000))
-# The ASCII control characters other than a tab and a line break.
-_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
-
-@dataclass(frozen=True)
-class Source:
-    """The place of a call in the code of the caller.
-
-    `notes` says which call it is, if several calls have the same line.
-    """
-
-    file: str
-    line: int
-    notes: str = ""
-
-    def __str__(self) -> str:
-        return f"{self.file}:{self.line}{self.notes}"
-
-    def caller_and_rest(self) -> tuple[str, str]:
-        """Return the two parts of `notes` without the parentheses: the place of the caller, and which call it is."""
-        notes = self.notes.strip(" ()")
-        found = re.match(r"called from .*:\d+(?:, |$)", notes)
-        end = found.end() if found else 0
-        return notes[:end].removesuffix(", "), notes[end:]
-
-
-NOWHERE = Source("?", 0)
-
-
-class Warned(NamedTuple):
-    """A warning: the call that it is about, and what is wrong."""
-
-    #: Python prints the file and the line before the message.
-    source: Source
-    text: str
-    #: The object that `text` is about, which comes before it. `merged` leaves a warning without one alone.
-    name: str = ""
-    #: Whether the object is a Stop.
-    stop: bool = False
-    #: The container that is too full, or the object that is too large for its place.
-    full: Node | None = None
-    #: The number of the screen, and the start of each message about it.
-    screen: object = None
-    start: str = ""
-    #: What `text` calls the screen, such as "the screen at main.py:7".
-    whole: str = ""
-    #: `name` without the tag.
-    short: str = ""
-
-
-class Message(NamedTuple):
-    """The message of one or more warnings. `start` names the screen and comes before `text`."""
-
-    source: Source
-    start: str
-    text: str
-    #: Whether `text` has the line of each object.
-    has_lines: bool = False
-
-
-_NAMED = 8
-"""The most objects of one line of code that a warning names, unless more of them are Stops."""
-_ALIKE = 3
-"""How many objects of a screen share one warning, if they have the same `Flaw` in different lines of code.
-
-Below that, each has its own, because that one says more about the object.
-"""
-
-
-def merged(warned: Iterable[Warned]) -> list[tuple[Source, str]]:
-    """Return the place and the whole message of each of `messages`."""
-    return [(each.source, f"{each.start}{each.text}") for each in messages(warned)]
-
-
-def messages(warned: Iterable[Warned]) -> list[Message]:
-    """Return the messages for the warnings *warned*.
-
-    Warnings about one line of code become one if they say the same. It names each object. So do those of a screen
-    that have the same `Flaw`. That one names the line of each object too.
-    """
-    found: dict[object, list[Warned]] = {}
-    for number, each in enumerate(warned):
-        text = each.text.replace(each.whole, "the screen") if each.whole else each.text
-        same = (each.source.file, each.source.line, text) if each.name else number
-        found.setdefault(same, []).append(each)
-    alike: dict[object, list[Warned]] = {}
-    for first, *others in found.values():
-        if isinstance(flaw := first.text, Flaw) and first.name and not others:
-            alike.setdefault(_kind_of(first, flaw), []).append(first)
-    result = []
-    for same in found.values():
-        first = same[0]
-        group = alike.get(_kind_of(first, first.text), []) if isinstance(first.text, Flaw) else []
-        if len(group) >= _ALIKE and any(each is first for each in group):
-            if first is group[0]:
-                result.append(Message(first.source, first.start, _of_several(group), True))
-            continue
-        text = f"{first.name}{first.source.notes} {first.text}" if first.name else first.text
-        result.append(Message(first.source, first.start, text + _all_named(same)))
-    return result
-
-
-def _kind_of(warned: Warned, flaw: Flaw) -> object:
-    return warned.start, warned.source.file, flaw.what, flaw.advice
-
-
-def _of_several(group: Sequence[Warned]) -> str:
-    """Return the message for the objects of *group*, which have the same `Flaw`. It has the line of each one."""
-    # One caller of all the objects does not tell them apart.
-    parts = [each.source.caller_and_rest() for each in group]
-    one_caller = len({caller for caller, _ in parts}) == 1
-    notes = [
-        rest if one_caller else ", ".join(filter(None, (caller, rest))) for caller, rest in parts
-    ]
-    names = []
-    for each, note in zip(group, notes, strict=True):
-        assert isinstance(each.text, Flaw)
-        detail = one_line(each.text.detail)
-        said = [detail, f"line {each.source.line}", *([note] if note else [])]
-        # An object without a text has its tag in its name, and the detail can be that tag.
-        name = each.short.removesuffix(f" ({detail})")
-        names.append(f"{name} ({', '.join(said)})")
-    flaw = group[0].text
-    assert isinstance(flaw, Flaw)
-    note = next(
-        (each.text.note for each in group if isinstance(each.text, Flaw) and each.text.note), ""
-    )
-    return f"{len(group)} {flaw.what}: {word_list(names)}. {flaw.advice}{note}"
-
-
-def _all_named(same: Sequence[Warned]) -> str:
-    """Return a sentence that names the objects of the warnings *same*, or "" if there is only one."""
-    several = len({each.screen for each in same}) > 1
-    count = Counter((each.screen, each.name) for each in same)
-    stops: dict[str, bool] = {}
-    for each in same:
-        # The notes tell two objects with the same name apart.
-        name = each.name + each.source.notes * (count[each.screen, each.name] > 1)
-        name = f"{name} on screen {shown(each.screen)}" if several else name
-        stops[name] = each.stop or stops.get(name, False)
-    if len(stops) == 1:
-        return ""
-    # A list that is too long must not leave out a Stop.
-    kept = sorted(stops, key=lambda name: not stops[name])[: max(_NAMED, sum(stops.values()))]
-    names = [name for name in stops if name in kept]
-    if more := len(stops) - len(names):
-        names.append(f"{more} more")
-    return f" The same line of code does this {len(stops)} times: {word_list(names)}."
-
+_NO_EFFECT: dict[str, Any] = {"kind": "unused", "advice": ("Remove what has no effect.",)}
+"""The parts of the `Flaw` about an argument without an effect."""
+_ROOM = ("Make something in it smaller, or put something on another screen.",)
+_APART = ("Move one of them, or let visible= show only one at a time.",)
 
 # The records of the tree. `arrange` checks their values.
 
@@ -619,7 +475,8 @@ def advise_grow(
                 what = f"each {kinds}{free} in it, and they fit"
                 if isinstance(each.full, Leaf):
                     what = f"the {kinds}, and it fits"
-                each = each._replace(text=f"{each.text} Or pass grow=1 to {what}.")
+                tip = f" Or pass grow=1 to {what}."
+                each = each._replace(text=flaw_of(each.text).with_tip(tip))
         result.append(each)
     return result
 
@@ -696,14 +553,6 @@ def _rect(area: _Area) -> Rect:
     return Rect(*area[0], *area[1])
 
 
-def one_line(text: object) -> str:
-    # Half of a surrogate pair and a control character cannot be printed, so each is shown as
-    # an escape.
-    printable = str(text).encode("utf-8", "backslashreplace").decode("utf-8")
-    printable = _CONTROLS.sub(lambda found: f"\\x{ord(found[0]):02x}", printable)
-    return "\\n".join(printable.splitlines())
-
-
 def _words(node: Node, *, tag: bool = True) -> str:
     """Return the kind of *node*, and its text and its tag if it has them. Without *tag*, only one of the two."""
     if isinstance(node, Leaf):
@@ -716,6 +565,21 @@ def _words(node: Node, *, tag: bool = True) -> str:
     if isinstance(node, Box) and node.backdrop is not None:
         return _words(node.backdrop)
     return f"the {node.kind if isinstance(node, Box) else 'spacer'}"
+
+
+def called_of(node: Node) -> str:
+    """Return the short name of *node*: its text in quotes. Without a text, that is its kind and its tag."""
+    if isinstance(node, Box) and node.backdrop is not None:
+        return called_of(node.backdrop)
+    text = " ".join((node.text or "").split()) if isinstance(node, Leaf) else ""
+    return f'"{cut(one_line(text))}"' if text else _words(node, tag=False)
+
+
+def short_beside(node: Node, other: Node) -> str:
+    """Return `called_of` *node* and its line, for a short line about *other*."""
+    if node.source.file == other.source.file and node.source.line == other.source.line:
+        return called_of(node)
+    return f"{called_of(node)} ({beside(node.source, other.source.file)})"
 
 
 def name_of(node: Node) -> str:
@@ -752,7 +616,13 @@ def warning(node: Node, text: str, *, full: bool = False) -> Warned:
     """Return the warning that *node* and then *text* say. *full* says that it goes into `Warned.full`."""
     short = _words(node, tag=False)
     return Warned(
-        node.source, text, _words(node), _is_stop(node), node if full else None, short=short
+        node.source,
+        text,
+        _words(node),
+        _is_stop(node),
+        node if full else None,
+        short=short,
+        called=called_of(node),
     )
 
 
@@ -1153,8 +1023,9 @@ class _Solver:
     def report(self, problem: str) -> None:
         self.problems.append(problem)
 
-    def warn(self, node: Node, text: str, *, full: bool = False) -> None:
-        """Add the `warning` with these arguments."""
+    def warn(self, node: Node, text: str, *, full: bool = False, **parts: Any) -> None:
+        """Add the `warning` with these arguments. *parts* are those of a `Flaw` with the *text*."""
+        text = Flaw(text, **parts) if parts else text
         self.warnings.append(warning(node, text, full=full))
 
     def lose(self, start: int) -> None:
@@ -1299,7 +1170,9 @@ class _Solver:
             self.refused.add(id(node))
             self.report(f"{name_of(node)} {what} {problem}")
         if flaw:
-            self.warn(node, f"{what} {flaw}")
+            flaw = flaw_of(flaw, "drawing")
+            short = flaw.short or f"{NAME}: {first_sentence(flaw)}"
+            self.warnings.append(warning(node, flaw.but(f"{what} {flaw}", short=short)))
         if not node.pressable:
             return
         columns, rows = node.parts
@@ -1307,34 +1180,26 @@ class _Solver:
         each = (pressed[0] // columns, pressed[1] // rows)
         if min(each) >= self.touch:
             return
+        what, size = f"is {width} x {height}", f"{width} x {height}"
         if pressed != (width, height):
-            what += (
-                f" Its label, its frame and what it shows leave {pressed[0]} x {pressed[1]} pixels "
-                "to press."
-            )
+            left = f"{pressed[0]} x {pressed[1]}"
+            what += f", with {left} to press"
+            size += f", {left} to press"
         if node.parts != (1, 1):
-            what += f" Each of its {columns * rows} buttons is {each[0]} x {each[1]} pixels."
-        low, narrow = each[1] < self.touch, each[0] < self.touch
-        sides = [("too low", "lower")] * low + [("too narrow", "narrower")] * narrow
-        few = " and ".join(more for _, more in sides)
-        advice = (
-            f"An object that an operator presses should be at least {self.touch} x {self.touch} on "
-            "this panel."
-        )
-        text = f"{what} That is {' and '.join(too for too, _ in sides)}. {advice}{node.note}"
-        others = "objects are"
-        if node.parts != (1, 1):
-            others = "objects have buttons that are"
-        elif pressed != (width, height):
-            others = "objects have an area to press that is"
+            what += f", and each of its {columns * rows} buttons is {each[0]} x {each[1]}"
+            size += f", each of its {columns * rows} buttons {each[0]} x {each[1]}"
+        best = f"{self.touch} x {self.touch}"
+        text = f"{what} pixels. {best} is recommended for a finger on this panel.{node.note}"
         self.warn(
             node,
-            Flaw(
-                text,
-                what=f"{others} {few} than {self.touch} pixels",
-                detail=f"{each[0]} x {each[1]}",
-                advice=advice,
-                note=node.note,
+            text,
+            kind="small",
+            short=f"{NAME} {what}, {best} is recommended",
+            advice=("Make them larger if there is room.", *filter(None, [node.note.strip()])),
+            row=Row(
+                f"{{}} objects are small for a finger. {best} is recommended on this panel.",
+                ("size",),
+                (size,),
             ),
         )
 
@@ -1374,10 +1239,17 @@ class _Solver:
                     self.warn(
                         node,
                         f"has at= and {key}=. at= sets the position and the size. Remove {key}=.",
+                        short=f"{NAME} has at=, so {key}= has no effect",
+                        **_NO_EFFECT,
                     )
             return
         if isinstance(node, Box) and grow == 0:
-            self.warn(node, "has grow=0. Leave grow out, or use 1 or more to make it fill.")
+            self.warn(
+                node,
+                "has grow=0. Leave grow out, or use 1 or more to make it fill.",
+                short=f"{NAME} has grow=0, which has no effect",
+                **_NO_EFFECT,
+            )
         main = _main_axis(parent)
         sized = [getattr(options, side) is not None for side in _SIDES]
         if isinstance(node, Spacer):
@@ -1391,6 +1263,7 @@ class _Solver:
                     node,
                     f"has {key}={shown(getattr(options, key))}, which has no effect in a "
                     f"{parent.kind}. Remove {key}=.",
+                    **_NO_EFFECT,
                 )
             if main is None:
                 return
@@ -1399,23 +1272,29 @@ class _Solver:
                     node,
                     f"has grow=0 and no {_SIDES[main]}, so it takes no space. Remove the spacer, or "
                     f"give it a {_SIDES[main]}.",
+                    **_NO_EFFECT,
                 )
         elif grow and grow > 1 and main is None and not all(sized):
             self.warn(
                 node,
                 f"has grow={shown(grow)}. In a {parent.kind}, {shown(grow)} has the same effect as 1. Use "
                 "grow=1.",
+                short=f"{NAME} has grow={shown(grow)}, which has the effect of grow=1 in a {parent.kind}",
+                **_NO_EFFECT,
             )
         if grow and main is not None and sized[main]:
             self.warn(
                 node,
                 f"has grow={shown(grow)} and {_SIDES[main]}=. In a {parent.kind}, both set the "
                 f"{_SIDES[main]}, so grow has no effect. Remove one.",
+                short=f"{NAME} has grow={shown(grow)} and {_SIDES[main]}=, so grow has no effect",
+                **_NO_EFFECT,
             )
         elif grow and all(sized):
             self.warn(
                 node,
                 f"has grow={shown(grow)}, width= and height=, so grow has no effect. Remove it.",
+                **_NO_EFFECT,
             )
         for axis in (0, 1):
             value = getattr(options, _ALIGN[axis])
@@ -1427,7 +1306,10 @@ class _Solver:
                 if value == "stretch":
                     advice = "Use grow=1 to make an object fill the space."
                 self.warn(
-                    node, f"has {_ALIGN[axis]}=. A {parent.kind} places its objects {way}. {advice}"
+                    node,
+                    f"has {_ALIGN[axis]}=. A {parent.kind} places its objects {way}. {advice}",
+                    short=f"{NAME} has {_ALIGN[axis]}=, which has no effect in a {parent.kind}",
+                    **_NO_EFFECT,
                 )
             elif value == "stretch":
                 if sized[axis]:
@@ -1436,12 +1318,15 @@ class _Solver:
                         node,
                         f'has {side}= and {_ALIGN[axis]}="stretch". Both set the {side}, and {side}= '
                         "counts. Remove one.",
+                        short=f'{NAME} has {side}= and {_ALIGN[axis]}="stretch", and only {side}= counts',
+                        **_NO_EFFECT,
                     )
             elif parent.kind == "stack" or _fixed(node, axis) is None:
                 self.warn(
                     node,
                     f"fills the {_SIDES[axis]}, so {_ALIGN[axis]}= cannot move it. Remove "
                     f"{_ALIGN[axis]}=.",
+                    **_NO_EFFECT,
                 )
 
     def pair(self, box: Box, name: str, value: object) -> _Pair:
@@ -1502,7 +1387,7 @@ class _Solver:
                 else:
                     advice = narrower()
                 needs = _needs(axis, has, f"the {what} need", total, gaps, padding)
-                self.warn(box, needs + advice, full=True)
+                self.warn(box, needs + advice, full=True, advice=_ROOM)
             return list(natural), True
         left = has - gaps - padding - sum(size for size, _ in specs if size is not None)
         total = sum(weight for size, weight in specs if size is None)
@@ -1516,6 +1401,7 @@ class _Solver:
                 box,
                 f"has grow values that leave 0 pixels of {_SIDES[axis]} for one of its objects. Use "
                 "grow values that are closer together.",
+                advice="Use grow values that are closer together.",
             )
             return list(natural), True
         return lengths, False
@@ -1582,6 +1468,7 @@ class _Solver:
                 box,
                 f"needs {shown(needed)} pixels of {_SIDES[cross]} and has {shown(size[cross])}. "
                 f"Remove {shown(needed - size[cross])} pixels.",
+                advice=_ROOM,
             )
             room, narrow = max([1, *(_natural(child, cross, main) for child in kept)]), True
         places = []
@@ -1621,12 +1508,15 @@ class _Solver:
                 return start, room
         if fixed > room:
             where = f"its cell in {name_of(box)}" if box.kind == "grid" else name_of(box)
+            place = "its cell" if box.kind == "grid" else called_of(box)
             if not told:
                 self.warn(
                     node,
                     f"needs {shown(fixed)} pixels of {_SIDES[axis]} and {where} has {shown(room)}. "
                     f"Remove {shown(fixed - room)} pixels.{'' if axis else _narrower([node])}",
                     full=True,
+                    short=f"{NAME} needs {shown(fixed)} pixels of {_SIDES[axis]} and {place} has {shown(room)}",
+                    advice=_ROOM,
                 )
             return start, fixed
         align = getattr(node.options, _ALIGN[axis]) or _ALIGN_DEFAULT[axis]
@@ -1662,6 +1552,7 @@ class _Solver:
             self.warn(
                 box,
                 f"has {len(flow)} objects and {cells} cells. Add rows or columns, or remove objects.",
+                advice="Add rows or columns to the grid, or remove objects.",
             )
         starts: list[list[int]] = []
         lengths: list[list[int]] = []
@@ -1760,7 +1651,7 @@ class _Solver:
             if 0 < fits < len(specs):
                 rows = f"{fits} of its {len(specs)} rows fit{'s' * (fits == 1)}"
                 text += f" Only {rows}. You can put the others on another screen."
-        self.warn(box, text + ("" if axis else _narrower([largest])), full=True)
+        self.warn(box, text + ("" if axis else _narrower([largest])), full=True, advice=_ROOM)
         return True
 
     def stack(self, box: Box, flow: list[Node], area: _Area) -> list[_Slot]:
@@ -1778,6 +1669,7 @@ class _Solver:
                         node,
                         f"has {side}={shown(own)}, and its stack gives every object {pixels} pixels of "
                         f"{side}. Remove {side}=, or set it on the stack.",
+                        **_NO_EFFECT,
                     )
         end = origin[0] + wide, origin[1] + high
         return [_Slot((origin, (wide, high)), end, (False, False))] * len(flow)
@@ -1812,11 +1704,19 @@ class _Solver:
                 extent = "wide" if axis == 0 else "high"
                 if box.kind == "screen" and axis == 1 and origin[1] > 0:
                     tail = f". The area below the title bar is {size[axis]} pixels {extent}."
+                    room = "the area below the title bar"
                 elif box.kind == "screen":
                     tail = f". The panel is {size[axis]} pixels {extent}."
+                    room = "the panel"
                 else:
                     tail = f" in {name_of(box)}. The {box.kind} is {size[axis]} pixels {extent}."
-                self.warn(node, f"ends at {_AXES[axis]} = {shown(end)}{tail}")
+                    room = f"the {box.kind}"
+                self.warn(
+                    node,
+                    f"ends at {_AXES[axis]} = {shown(end)}{tail}",
+                    short=f"{NAME} ends at {_AXES[axis]} = {shown(end)}, and {room} is {size[axis]} pixels {extent}",
+                    advice=("Move it, or make it smaller.",),
+                )
         return (origin[0] + at[0], origin[1] + at[1]), (at[2], at[3])
 
     def check_edges(self) -> None:
@@ -1906,6 +1806,10 @@ class _Solver:
             for earlier, later, chain, other, *_ in pairs:
                 low, high = sorted((earlier, later), key=lambda found: places[id(found)])
                 spots.setdefault((chain, other), []).append((low, high))
+
+        def advice_for(pressed: str, *steps: str) -> tuple[str, ...]:
+            """Return the advice for the end of the short lines. *pressed* is what `presses` returned."""
+            return (*[ONE_PRESS] * bool(pressed), *(steps or _APART))
 
         def presses(
             low: _Found, high: _Found, about: Node, others: Sequence[tuple[_Found, _Found]]
@@ -2044,6 +1948,9 @@ class _Solver:
                 self.warn(
                     upper.node,
                     f"overlaps {name_beside(lower.node, upper.node)} by {size}. {pressed}{advice}",
+                    kind="overlap",
+                    short=f"{NAME} covers {short_beside(lower.node, upper.node)}, which shows a state",
+                    advice=advice_for(pressed),
                 )
                 continue
             if "label" in (lower.part, upper.part):
@@ -2053,21 +1960,42 @@ class _Solver:
                     end = label.area[0][1] + label.area[1][1] - other.inside[0][1]
                     advice = f"Use a y of {end} or more in at=."
                 name = name_beside(label.node, other.node)
-                self.warn(other.node, f"covers {size} of the label of {name}. {advice}")
+                self.warn(
+                    other.node,
+                    f"covers {size} of the label of {name}. {advice}",
+                    kind="overlap",
+                    short=f"{NAME} covers {size} of the label of {short_beside(label.node, other.node)}",
+                    advice=advice_for("", "Move an object that covers a label below the label."),
+                )
                 continue
             first, second, advice = advised(earlier, later, chain, other_chain)
             pressed = presses(lower, upper, first.node, others)
             self.warn(
                 first.node,
                 f"overlaps {name_beside(second.node, first.node)} by {size}. {pressed}{advice}",
+                kind="overlap",
+                short=f"{NAME} overlaps {short_beside(second.node, first.node)} by {size}",
+                advice=advice_for(pressed),
             )
 
         def name_in(number: int, about: int) -> str:
             return name_beside(*(leaves[order[n]][0].node for n in (number, about)))
 
+        def short_in(number: int, about: int) -> str:
+            return short_beside(*(leaves[order[n]][0].node for n in (number, about)))
+
+        kinds = {
+            n: node.kind for n, i in enumerate(order) if isinstance(node := leaves[i][0].node, Leaf)
+        }
         stacked = [n for n, index in enumerate(order) if leaves[index][0].stack is not None]
         for (most, *_), text in place_warnings(
-            shared.values(), objects, name_in, behind, stacked=stacked, groups=groups.values()
+            shared.values(),
+            objects,
+            (name_in, short_in),
+            behind,
+            stacked=stacked,
+            groups=groups.values(),
+            kinds=kinds,
         ):
             self.warn(leaves[order[most]][0].node, text)
 

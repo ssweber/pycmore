@@ -30,7 +30,6 @@ from __future__ import annotations
 import contextlib
 import inspect
 import sys
-import warnings
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextvars import ContextVar
@@ -41,7 +40,6 @@ from typing import Any, Literal, Self
 from ._fonts import Font, font_problem
 from ._layout import (
     MAX_SIDE,
-    NOWHERE,
     REFUSED_OPTIONS,
     Box,
     Layout,
@@ -49,21 +47,19 @@ from ._layout import (
     Node,
     Options,
     Placed,
-    Source,
     Spacer,
-    Warned,
     advise_grow,
     arrange,
+    called_of,
     leaves,
-    merged,
     name_of,
-    one_line,
     window_size,
 )
 from ._panels import PANEL_7IN, PanelSize
 from ._rect import Rect
 from ._sizes import GAP, SMALL_GAP, TITLE_GAP
-from ._values import is_whole, shown
+from ._values import is_whole, one_line, shown
+from ._warned import NOWHERE, LayoutWarning, Source, Warned, issue_at, merged, short_text
 
 
 class LayoutError(ValueError):
@@ -76,14 +72,6 @@ class LayoutError(ValueError):
         self.unfinished: tuple[Box, ...] = ()
         #: The blocks that were open when the error was raised.
         self.inside = _STACK.get()
-
-
-class LayoutWarning(UserWarning):
-    """Issued for each thing that does not fit, is hard to use, has no effect or gets another frame.
-
-    pycmore builds the panel all the same. To get an error instead, call
-    ``warnings.simplefilter("error", LayoutWarning)``.
-    """
 
 
 @dataclass
@@ -397,8 +385,6 @@ class PanelBlock(_Block):
         self._font: Font | Literal["grow"] | None = font
         self._screens: list[Any] = []
         self._warnings: list[Warned] = []
-        #: What Python prints in place of a long text of `warnings`.
-        self._printed: dict[str, str] = {}
         #: What `advise_grow` calls for the messages about all screens together.
         self._more: Callable[[Mapping[object, Any]], Collection[str]] = lambda built: ()
 
@@ -409,9 +395,10 @@ class PanelBlock(_Block):
 
     @property
     def warnings(self) -> tuple[str, ...]:
-        """The text of each `LayoutWarning` so far: about the theme, and about each closed screen.
+        """The whole text of each warning so far: about the theme, and about each closed screen.
 
-        The list of the numbers to check is whole here, and the `LayoutWarning` has only the first ones.
+        The `LayoutWarning` of the panel has a short line for each place. Objects on several screens can share one text
+        here, with a table that has the line of each.
         """
         return tuple(text for _, text in merged(self._warnings))
 
@@ -471,9 +458,13 @@ class PanelBlock(_Block):
                 finally:
                     _STACK.reset(token)
             try:
-                for source, text in merged(self._warnings):
-                    text = self._printed.get(text, text)
-                    warnings.warn_explicit(text, LayoutWarning, source.file, source.line)
+                if self._warnings:
+                    end = "The LayoutError says what stops pycmore."
+                    if not problems:
+                        end = "None of them stops pycmore. save_preview() explains each one in index.html."
+                    text = short_text(self._warnings, end)
+                    warning = LayoutWarning(text, merged(self._warnings))
+                    issue_at(warning, self._source, "panel")
             finally:
                 # The error also comes if a filter turns the warnings into errors.
                 if problems:
@@ -652,7 +643,13 @@ class ScreenBlock(_Block):
         self._panel.problems += [f"{name}: {problem}" for problem in problems]
         warned += [Warned(self._source, text) for text in self.flaws]
         self._panel.warnings += [
-            each._replace(start=f"{name}: ", screen=self.number, whole=name_of(box))
+            each._replace(
+                start=f"{name}: ",
+                screen=self.number,
+                whole=name_of(box),
+                called=each.called or called_of(box),
+                title=one_line(self.title),
+            )
             for each in warned
         ]
 

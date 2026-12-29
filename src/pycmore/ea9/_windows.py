@@ -20,7 +20,8 @@ from ._object import StyledObject, Visibility
 from ._overlaps import is_outline
 from ._rect import Rect, shared_size
 from ._schema import ButtonAction, Press
-from ._values import shown
+from ._values import one_line, shown
+from ._warned import Flaw, Warned, called_from, source_of
 from .kinds.buttons import PushButton
 from .kinds.popup_windows import ShowPopupWindow, WindowType
 from .kinds.screen_buttons import ChangeScreen, ScreenSelector
@@ -62,7 +63,7 @@ class _Windows:
         self.screens = {screen.number: screen for screen in screens}
         self.find = find
         self.problems: list[str] = []
-        self.warnings: list[_layout.Warned] = []
+        self.warnings: list[Warned] = []
         #: The covered Stops that a warning about a window names, by screen and name.
         self.named: set[tuple[int, str]] = set()
         #: What each window opens from: screens and other popups, by number.
@@ -74,8 +75,16 @@ class _Windows:
         block = window.block
         self.problems.append(f"{block.said}: popup() at {block._source}: {problem}")
 
-    def warn(self, window: Window, text: str) -> None:
-        self.warnings.append(_layout.Warned(window.block._source, f"{window.block.said}: {text}"))
+    def warn(
+        self, window: Window, text: str, *, kind: str = "window", short: str, advice: str = ""
+    ) -> None:
+        """Add a warning about *window*. *short*, *kind* and *advice* are those of a `Flaw`."""
+        block = window.block
+        title = f'popup "{one_line(block.title)}"' if block.title else f"popup {window.number}"
+        flaw = Flaw(
+            f"{block.said}: {text}", kind=kind, short=f"{title}: {short}", advice=advice or ()
+        )
+        self.warnings.append(Warned(block._source, flaw))
 
     def link(self) -> None:
         """Turn each `screen_button` to a popup into a button that opens the window."""
@@ -205,12 +214,16 @@ class _Windows:
                         window,
                         f"the window closes when the operator lets go of {obj.added_by}, because the action "
                         'of that button is "momentary_on". Pass action="set_on" to it.',
+                        short=f"the window closes when the operator lets go of {_named([obj])}",
+                        advice='Pass action="set_on" to a button that opens a window.',
                     )
                 if missing := set(self._below([number])) - self.windows.keys() - set(over):
                     self.warn(
                         window,
                         f"{obj.added_by} is on screen {number}, and the window does not open there. Add "
                         f"{', '.join(map(str, sorted(missing)))} to over=.",
+                        short=f"{_named([obj])} is on screen {number}, and the window does not open there",
+                        advice="Add the number of that screen to over= of the popup.",
                     )
             # If only momentary buttons open the window, it closes when the operator lets go.
             stays = (
@@ -231,11 +244,14 @@ class _Windows:
                     f"while the window is open over screen {' or '.join(map(str, stays))}, there is no button "
                     f"that the operator can always press to turn {tag} off. Until the PLC turns it off, "
                     f"{until}. {advice} If the PLC always turns it off, you can ignore this.",
+                    short=f"no button can always turn {tag} off, and until the PLC does, {until}",
+                    advice="Fine if the PLC always closes the window. Otherwise give the window a button that always "
+                    "shows and turns its bit off.",
                 )
             for number in over:
                 self._check_place(window, number)
 
-    def covered_stops(self) -> Iterator[str]:
+    def covered_stops(self) -> Iterator[Flaw]:
         """Yield a warning for each Stop that another object can cover, if no other warning names it."""
         for number in self.screens:
             for stop in self._stops_on(number):
@@ -249,9 +265,15 @@ class _Windows:
                         " If the operator needs no Stop while the upper one shows, give the Stop a visible= "
                         "that is false then."
                     )
-                yield (
+                name = called_from(stop, number)
+                yield Flaw(
                     f"{_calls(covers)} can lie above {call_of(stop)} on {what} {number}. The "
-                    f"operator may then not see or press the Stop. {advice}"
+                    f"operator may then not see or press the Stop. {advice}",
+                    kind="stop",
+                    short=f"{_named(covers)} can lie above the Stop {name}, and the operator may not see or press it",
+                    advice="Place a Stop where nothing can lie above it, or give the upper object a visible= that "
+                    "is false while the Stop shows.",
+                    place=source_of(stop),
                 )
 
     def _free_copy(self, number: int, stop: StyledObject) -> bool:
@@ -333,8 +355,11 @@ class _Windows:
                 window,
                 f"the window ends at x = {rect.right} and y = {rect.bottom} on screen {number}, and the panel "
                 f"has {room.right} x {room.bottom} pixels. Make the window smaller, or move it with at=.",
+                short=f"the window ends at {rect.right}, {rect.bottom}, and the panel has {room.right} x "
+                f"{room.bottom} pixels",
+                advice="Make the window smaller, or move it with at=.",
             )
-        lost, covered, absent = [], list[_Covered](), False
+        lost, stops, covered, absent = [], [], list[_Covered](), False
         for obj, place in self.stops(window, number):
             if not (window.modal or _overlap(rect, place)):
                 continue
@@ -345,6 +370,7 @@ class _Windows:
             if any(not covers for _, covers in copies):
                 continue
             lost.append(call_of(obj))
+            stops.append(obj)
             covered += copies
             absent |= not copies
         if not lost:
@@ -364,12 +390,17 @@ class _Windows:
                 f"while the window is open over screen {number}, the operator cannot press {names}. "
                 f"{' '.join(steps)} Or pass modal=False."
             )
+            short = (
+                f"while the window is open over screen {number}, nobody can press {_named(stops)}"
+            )
         else:
             text = (
                 f"the window covers {names} on screen {number}, so the operator cannot press it. Move the "
                 f"window with at=, or change what is in it. {' '.join(steps)}"
             )
-        self.warn(window, text)
+            short = f"the window covers {_named(stops)} on screen {number}, so nobody can press it"
+        advice = "Put the same Stop into the window, where nothing can lie above it."
+        self.warn(window, text, kind="stop", short=short, advice=advice)
 
     def _copies(self, window: Window, stop: StyledObject) -> Iterator[StyledObject]:
         """Yield each Stop in *window* that does what *stop* does, as fast, and shows whenever *stop* shows."""
@@ -426,6 +457,14 @@ def _calls(objects: Iterable[StyledObject]) -> str:
     return " and ".join(dict.fromkeys(map(call_of, objects)))
 
 
+def _named(objects: Iterable[StyledObject]) -> str:
+    """Return the short name of each of *objects* and its line, for a short line."""
+    names = (
+        f"{called_from(obj, 0)} (line {source_of(obj).line})" for obj in objects if obj.added_by
+    )
+    return " and ".join(dict.fromkeys(names))
+
+
 def _found(covered: Iterable[_Covered]) -> str:
     """Return each object of *covered* and what can lie above it, for a sentence."""
     found = (f"{call_of(obj)}, but {_calls(covers)} can lie above it" for obj, covers in covered)
@@ -446,7 +485,7 @@ def _overlap(one: Rect, two: Rect) -> bool:
 
 def add_windows(
     context: PanelContext, screens: Iterable[Screen], find: Callable[..., Any]
-) -> tuple[list[Screen], list[str], list[_layout.Warned], list[str]]:
+) -> tuple[list[Screen], list[str], list[Warned], list[Flaw]]:
     """Return *screens* with the windows of *context*, the problems and the warnings about the windows.
 
     The last list has the warnings about each Stop that another object can cover. *find* returns the number

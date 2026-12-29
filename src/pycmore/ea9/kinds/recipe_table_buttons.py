@@ -37,6 +37,8 @@ from .._schema import (
 )
 from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
 from .._values import plain, shown
+from .._warned import NAME as OBJECT
+from .._warned import Flaw
 from .numbers import _FLOAT_LIMIT
 from .recipe_buttons import (
     TWICE,
@@ -362,7 +364,9 @@ def _check_shown(call: Call, held: RecipeSheet) -> None:
                     else "Use a recipe_button for each recipe, which can write 99 tags."
                 )
             drag = "The operator must drag the table to see the others."
-            call.warnings.append(f"shows {seen} of {count} {what}. {drag} {advice}")
+            text = f"shows {seen} of {count} {what}. {drag} {advice}"
+            short = f"{OBJECT} shows {seen} of {count} {what}. {advice.removesuffix('.')}"
+            call.warnings.append(Flaw(text, kind="text", short=short, advice=(drag,)))
 
 
 @adds(CallRecipe, size=BUTTON, small=SMALL_BUTTON, labeled=LABELED_BUTTON, prefix="RL")

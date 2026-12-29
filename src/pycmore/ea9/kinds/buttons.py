@@ -55,6 +55,8 @@ from .._schema import (
     tag_row,
 )
 from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
+from .._warned import NAME as OBJECT
+from .._warned import Flaw
 from ..themes import BUTTONS, STATES, meant_role, role_advice
 
 if TYPE_CHECKING:
@@ -366,10 +368,13 @@ def _checked_stop(call: Call, role: str) -> str:
     theme = current_theme()
     known = theme.known_roles(STATES)
     if role in known:
-        call.warnings.append(
+        text = (
             f'has the role {role!r}. If this button stops something, pass role="stop". Only then does pycmore check '
             "everything that can cover it, also a popup."
         )
+        short = f"{OBJECT} looks like a Stop, and has the role {role!r}"
+        advice = 'If the button stops something, pass role="stop". Then pycmore checks what can cover it.'
+        call.warnings.append(Flaw(text, kind="stop", short=short, advice=advice))
     elif meant_role(role, known) == "danger":
         call.wrong("role", role, role_advice("stop", theme.known_roles(BUTTONS)))
         return "stop"

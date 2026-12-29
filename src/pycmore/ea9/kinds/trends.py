@@ -81,6 +81,8 @@ from .._schema import (
 )
 from .._sizes import GAP, SMALL_GAP, TITLE_HEIGHT
 from .._values import shown, word_list
+from .._warned import NAME as OBJECT
+from .._warned import Flaw
 from ._scales import LIMITS, _choices, _major, _tick_places
 from .numbers import (
     LIMITS_IN_TAG,
@@ -878,7 +880,9 @@ class LineTrendGraph(StyledObject):
         if project.micro and self.from_call is None and types:
             # `problems` refuses this on a CM5.
             if not [*range_problems(self.range, None)] and (rounded := self._rounded(types)):
-                warnings = [f"shows rounded numbers, because {rounded}"]
+                text = f"shows rounded numbers, because {rounded}"
+                advice = "Choose limits whose scale has no rounded numbers."
+                warnings = [Flaw(text, kind="numbers", advice=advice)]
         return obj, problems, warnings
 
     def _micro_room(self, width: int, height: int) -> _Room:
@@ -1404,15 +1408,20 @@ def _set_time(call: Call, minutes: object) -> None:
     call.default("stored_points", max(10, seen * 10 if scroll else seen))
     stored = call.setting("stored_points")
     if type(stored) is int and 10 <= stored < seen:
-        call.warnings.append(
+        text = (
             f"keeps {stored} points and has room for {seen}, so its lines never fill it. Set stored_points "
             f"to {seen} or more."
         )
+        advice = ("Set stored_points to the number of points that the trend has room for.",)
+        call.warnings.append(Flaw(text, kind="drawing", advice=advice))
     if not scroll:
-        call.warnings.append(
+        text = (
             "has no scroll buttons. An operator can still drag the lines to the past, and then nothing "
             "brings back the present. Leave buttons.scroll out of settings."
         )
+        short = f"{OBJECT} has no scroll buttons, so nothing brings back the present after a drag"
+        advice = "Leave buttons.scroll out of settings."
+        call.warnings.append(Flaw(text, kind="press", short=short, advice=advice))
 
 
 @adds(

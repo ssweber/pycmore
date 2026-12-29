@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from enum import Enum, IntEnum
 from typing import Any
@@ -15,6 +16,7 @@ __all__ = [
     "cut",
     "first_text",
     "is_whole",
+    "one_line",
     "plain",
     "plain_keys",
     "shown",
@@ -37,6 +39,18 @@ def shown(value: object) -> str:
         return f"{{{', '.join(f'{shown(key)}: {shown(item)}' for key, item in value.items())}}}"
     # Its other fields would hide the mistake, because an error shows only the start of a long value.
     return _common.shown(value.tag_name if isinstance(value, Tag) else value)
+
+
+# The ASCII control characters other than a tab and a line break.
+_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def one_line(text: object) -> str:
+    # Half of a surrogate pair and a control character cannot be printed, so each is shown as
+    # an escape.
+    printable = str(text).encode("utf-8", "backslashreplace").decode("utf-8")
+    printable = _CONTROLS.sub(lambda found: f"\\x{ord(found[0]):02x}", printable)
+    return "\\n".join(printable.splitlines())
 
 
 def first_text(value: Any) -> str:

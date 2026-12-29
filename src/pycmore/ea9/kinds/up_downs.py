@@ -60,6 +60,7 @@ from .._schema import (
     ON_OFF,
     PASSWORD,
     VISIBILITY,
+    WHOLE_NUMBERS,
     Int,
     Prop,
     TagRef,
@@ -71,6 +72,8 @@ from .._schema import (
     tag_row,
 )
 from .._values import shown
+from .._warned import NAME as OBJECT
+from .._warned import Flaw
 from ._scales import BUTTON
 from .numbers import (
     LIMITS_IN_TAG,
@@ -82,6 +85,7 @@ from .numbers import (
     range_of_settings,
     range_problems,
     set_limits,
+    too_long,
 )
 
 if TYPE_CHECKING:
@@ -326,10 +330,12 @@ class IncDecValue(StyledObject):
         yield from super().number_warnings(project)
         if project.micro and self.object_style != UpDownStyle.UP_DOWN and not self.content.text:
             text = 'settings={"content.text": "Faster"}'
-            yield (
+            said = (
                 f"has one button without a text. C-more Micro then shows {_NO_TEXT!r} on it, whatever the button "
                 f"does. Pass a text, such as {text}."
             )
+            short = f"{OBJECT} has no text, and C-more Micro shows {_NO_TEXT!r} on it"
+            yield Flaw(said, kind="text", short=short, advice=(f"Pass a text, such as {text}.",))
 
     def fitted(self, project: ProjectContents) -> Self:
         values: dict[str, Any] = {}
@@ -550,7 +556,19 @@ class Thumbwheel(StyledObject):
         in_settings = "wheels" in (self.given or ())
         more = f'"wheels": {most} in settings' if in_settings else f"digits={most}"
         then = "the operator sees a wrong number, and a change writes the number without its first digits"
-        yield few_digits("its tag", wheels, most, top, then, more)
+        assert tag is not None
+        base = "o" if octal else "X" if hexadecimal else "d"
+        _, high = WHOLE_NUMBERS[tag.data_type]
+        if self.data_type == NumberFormat.BCD:
+            high = 9999
+        name = " in octal" if octal else " in hexadecimal" if hexadecimal else ""
+        yield too_long(
+            few_digits("its tag", wheels, most, top, then, more),
+            "its tag",
+            f"0 to {top}",
+            f"0 to {high:{base}}{name}",
+            "On a thumbwheel, the operator sees a wrong number then, and a change writes it without its first digits.",
+        )
 
     def tag_points(self) -> Iterator[tuple[str, int | str | Shows | None]]:
         other = self.data_type in (NumberFormat.OCTAL, NumberFormat.HEX)

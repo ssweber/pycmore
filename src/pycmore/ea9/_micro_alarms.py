@@ -22,6 +22,7 @@ from ._object import Visibility
 from ._panels import PanelSize
 from ._schema import NUMBER, Condition
 from ._values import shown
+from ._warned import Flaw
 
 Backlight = Literal["normal", "blue", "red", "purple", "green", "cyan", "yellow", "off"]
 """What the backlight does during an alarm, in the order of the numbers in the file."""
@@ -243,10 +244,12 @@ def cut_texts(alarms: Sequence[MicroAlarm], panel: PanelSize | None) -> Iterator
                 if len(alarm.text) > _SAVED
                 else ""
             )
-            yield (
+            text = (
                 f"{_called(number, alarm)}: its text has {len(alarm.text)} characters. The operator sees only the "
                 f"first {room}: {shown(alarm.text[:room])}. {saved}Shorten it."
             )
+            short = f"{_called(number, alarm)}: the operator sees {room} of the {len(alarm.text)} characters of its text"
+            yield Flaw(text, kind="text", short=short, advice=("Shorten the text.",))
 
 
 def problems_of(alarm: MicroAlarm, tags: Mapping[str, Tag]) -> Iterator[str]:

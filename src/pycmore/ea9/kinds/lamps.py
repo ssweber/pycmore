@@ -56,6 +56,8 @@ from .._schema import (
 )
 from .._sizes import BUTTON, LABELED_BUTTON, SMALL_BUTTON
 from .._values import shown
+from .._warned import NAME as OBJECT
+from .._warned import Flaw
 from ..themes import STATES, role_advice
 from .pictures import NO_COLOR, DynamicBitmap, Image, Source
 from .texts import KEPT, StaticText, label_height, label_text, without_label
@@ -253,10 +255,12 @@ class GraphicIndicatorLight(StyledObject):
         high = rect.height
         if height < _SEEN:
             high = label_height(self.shown_label()) + inside.height - height + _SEEN
-        return (
+        text = (
             f"{what}, so the operator can hardly see it. Make it at least "
             f"{rect.width + max(0, _SEEN - width)} x {high} pixels{self.or_thinner_frame()}."
         )
+        short = f"the drawing of {OBJECT} has {width} x {height} pixels, so the operator can hardly see it"
+        return Flaw(text, kind="drawing", short=short, advice=("Make it larger.",))
 
     def size_warning(self, rect: Rect, *, touch: int) -> str | None:
         if not self.micro:
@@ -268,10 +272,12 @@ class GraphicIndicatorLight(StyledObject):
             side + max(0, least - inside)
             for side, inside in ((rect.width, room.width), (rect.height, room.height))
         )
-        return (
+        text = (
             f"C-more has no drawing that is small enough for the {room.width} x {room.height} pixels inside it, so "
             f"it can cut a part off. Make it at least {width} x {height} pixels{self.or_thinner_frame()}."
         )
+        short = f"{OBJECT} has room for a drawing of {room.width} x {room.height} pixels, and C-more has none that small"
+        return Flaw(text, kind="drawing", short=short, advice=("Make it larger.",))
 
     def draw(self, canvas: Canvas, state: str) -> None:
         drawing, frame, label = (

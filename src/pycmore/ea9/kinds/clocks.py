@@ -47,6 +47,8 @@ from .._schema import (
 )
 from .._sizes import TOUCH
 from .._values import shown
+from .._warned import NAME as OBJECT
+from .._warned import Flaw
 
 if TYPE_CHECKING:
     from .._rect import Rect
@@ -243,10 +245,13 @@ class AnalogClock(StyledObject):
             side + max(0, _LEAST_FACE - inside)
             for side, inside in ((rect.width, room.width), (rect.height, room.height))
         )
-        return (
-            f"Its face is only {max(0, min(room.width, room.height))} pixels wide, so its numbers are hard "
+        face = max(0, min(room.width, room.height))
+        text = (
+            f"Its face is only {face} pixels wide, so its numbers are hard "
             f"to read. Make it at least {width} x {height} pixels{self.or_thinner_frame()}."
         )
+        short = f"the face of {OBJECT} is only {face} pixels wide, so its numbers are hard to read"
+        return Flaw(text, kind="drawing", short=short, advice=("Make it larger.",))
 
     def draw(self, canvas: Canvas, state: str) -> None:
         if (label := self.shown_label()) is not None:

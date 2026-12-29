@@ -31,6 +31,8 @@ from .._schema import (
 )
 from .._sizes import TOUCH
 from .._values import plain_keys, shown, word_list
+from .._warned import NAME as OBJECT
+from .._warned import Flaw
 from ..themes import STATES, role_advice
 from .lamps import IndicatorLight
 from .numbers import (
@@ -202,11 +204,14 @@ class _String(StyledObject):
             return
         # `problems` reports a `longest_text` that does not fit.
         if self.longest_text <= fitting < tag.data_count:
-            yield (
+            text = (
                 f"shows about {fitting} of the {tag.data_count} characters that {tag.tag_name} can "
                 "have. C-more cuts off the rest of a longer text without a sign. Make the object "
                 f"larger, or make sure that the PLC never has more than {fitting} characters."
             )
+            short = f"{OBJECT} shows about {fitting} of the {tag.data_count} characters that its tag can hold"
+            advice = ("Fine if the PLC never sends a longer text. Otherwise make it larger.",)
+            yield Flaw(text, kind="text", short=short, advice=advice)
 
     def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
         obj, notes = super().as_read(project)

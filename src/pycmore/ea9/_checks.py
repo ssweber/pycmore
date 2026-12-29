@@ -24,10 +24,11 @@ from ..tags import (
     two_projects,
 )
 from ._arguments import written
-from ._layout import Warned, one_line, warning
-from ._object import COMPARE, Caption, Flaw, StyledObject, get_field
+from ._layout import warning
+from ._object import COMPARE, Caption, StyledObject, get_field
 from ._schema import WHOLE_NUMBERS, Condition, Press
-from ._values import shown, word_list
+from ._values import one_line, shown, word_list
+from ._warned import NAME, NOWHERE, Flaw, Warned, called_from, source_of
 
 if TYPE_CHECKING:
     from ._calls import PanelContext
@@ -325,24 +326,30 @@ def _kind(tag: Tag) -> str:
     return f"{tag.data_type} with data_count {tag.data_count}"
 
 
-def address_warnings(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iterator[str]:
+def address_warnings(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iterator[Flaw]:
     """Yield a warning for each two names on *screens* that *tags* gives the same address in a PLC.
 
     Two texts that only share some of their characters get none, because a part of a text can be meant.
     """
     first: dict[tuple[str, str, int, bool], tuple[str, str]] = {}
     seen = set()
-    for _, call, name in _uses(screens):
+    for obj, call, name in _uses(screens):
         tag = tags.get(name)
         if name in seen or tag is None or (address := _address(tag)) is None:
             continue
         seen.add(name)
         other, owner = first.setdefault(address, (name, call))
         if other != name:
-            yield (
+            source = source_of(obj)
+            yield Flaw(
                 f"The tags {other!r} and {name!r} have the same address, {tag.address} of "
                 f"{device_name(tag)}. So they are one tag in the PLC. {owner} uses {other!r}, and "
-                f"{call} uses {name!r}. Correct one address, or use one name for both."
+                f"{call} uses {name!r}. Correct one address, or use one name for both.",
+                kind="tags",
+                short=f"{other!r} and {name!r} have the same address, {tag.address} of {device_name(tag)}, so they are "
+                "one tag in the PLC",
+                advice="Correct one address, or use one name for both.",
+                place=None if source == NOWHERE else source,
             )
 
 
@@ -424,15 +431,22 @@ def press_warnings(screens: Iterable[Screen], context: PanelContext) -> Iterator
         [obj for number, obj in found if context.roles.get((number, obj.name)) == role]
         for role in ("start", "stop")
     )
+    screens_by = {each.number: each.title for each in screens}
     titles = {each.number: f' "{one_line(each.title)}"' if each.title else "" for each in screens}
 
-    def warned(number: int, obj: StyledObject, text: str) -> Warned:
-        """Return the warning that the call of *obj* and *text* say."""
+    def warned(
+        number: int, obj: StyledObject, text: str, short: str, advice: str, **parts: Any
+    ) -> Warned:
+        """Return the warning that the call of *obj* and *text* say. The others are parts of its `Flaw`."""
         start = f"Screen {number}{titles[number]}: "
-        return warning(context.leaves[number, obj.name], text)._replace(screen=number, start=start)
+        flaw = Flaw(text, kind="press", short=short, advice=advice, **parts)
+        found = warning(context.leaves[number, obj.name], flaw)
+        return found._replace(screen=number, start=start, title=one_line(screens_by[number]))
 
-    for start, text in _same_press_warnings(starts, stops):
-        yield warned(next(number for number, obj in found if obj is start), start, text)
+    for start, text, short in _same_press_warnings(starts, stops):
+        number = next(number for number, obj in found if obj is start)
+        advice = "Give one of them another tag, action or value."
+        yield warned(number, start, text, short, advice)
     # A popup shows its own bit, because it is there only while the bit is on.
     windows = {window.number: {window.frame.tag} for window in context.windows}
     seen = dict(windows)
@@ -453,6 +467,8 @@ def press_warnings(screens: Iterable[Screen], context: PanelContext) -> Iterator
                 obj,
                 f"has lamp={lamp!r}, and it looks the same while {lamp!r} is on and off. So the "
                 f"operator cannot see the state of {lamp!r}. {advice}, or leave lamp= out.",
+                f"{NAME} looks the same while its lamp {lamp!r} is on and off",
+                "Pass on= with what the button shows while its lamp is on, or leave lamp= out.",
             )
         for tag, effect in obj.press_effect().items():
             if effect is Press.TOGGLE and obj.looks_same() and tag not in seen[number]:
@@ -460,21 +476,23 @@ def press_warnings(screens: Iterable[Screen], context: PanelContext) -> Iterator
                 if lamp not in (None, tag):
                     advice = "Add"  # There, on= shows the state of the other tag.
                 advice += f" a lamp with tag={tag!r} to the {'window' if number in windows else 'screen'}."
-                text = Flaw(
+                yield warned(
+                    number,
+                    obj,
                     f"toggles {tag!r}, and it looks the same while {tag!r} is on and off. So the operator cannot "
                     f"see what the next press does. {advice}",
+                    f"{NAME} toggles {tag!r}, and looks the same while it is on and off",
+                    "So the operator cannot see what the next press does. Pass on= with what the button "
+                    "shows while its bit is on, or add a lamp with its tag.",
                     what="buttons toggle a bit, and they look the same while it is on and off",
                     detail=tag,
-                    advice="So the operator cannot see what the next press does. Pass on= with what the button "
-                    "shows while its bit is on, or add a lamp with its tag.",
                 )
-                yield warned(number, obj, text)
 
 
 def _same_press_warnings(
     starts: Iterable[StyledObject], stops: Iterable[StyledObject]
-) -> Iterator[tuple[StyledObject, str]]:
-    """Yield the first Start that writes the same to the same tags as a Stop, and what is wrong with it."""
+) -> Iterator[tuple[StyledObject, str, str]]:
+    """Yield the first Start that writes the same to the same tags as a Stop, what is wrong, and the short line."""
     # A large panel has hundreds of each. So compare a Start only with the Stops that write one of its tags.
     by_tag: dict[str, list[tuple[StyledObject, dict[str, object]]]] = {}
     for stop in stops:
@@ -497,7 +515,12 @@ def _same_press_warnings(
                 f"and {call_of(stop)} do the same to {' and '.join(map(repr, same))}. So the Stop does not undo "
                 "what the Start does. Give one of them another tag, action or value."
             )
-            yield start, text
+            name = f"{called_from(stop, 0)} (line {source_of(stop).line})"
+            yield (
+                start,
+                text,
+                f"{NAME} and the Stop {name} do the same to {word_list([*map(repr, same)])}",
+            )
 
 
 _IN_TURNS = (Press.TOGGLE, Press.MOMENTARY_ON, Press.MOMENTARY_OFF)

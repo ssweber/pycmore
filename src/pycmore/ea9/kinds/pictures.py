@@ -65,6 +65,8 @@ from .._schema import (
 )
 from .._sizes import TOUCH
 from .._values import cut, plain_keys, shown
+from .._warned import NAME as OBJECT
+from .._warned import Flaw
 from .buttons import ACTION, PRESS, PushButton, _Button, _set_action, _set_lamp
 from .shapes import Angle
 
@@ -585,11 +587,14 @@ class _OnePicture(_Bitmap):
         stretched, _ = _fit(file, rect, self, self.source.enlarge)
         if not stretched:
             return None
-        return (
+        text = (
             "settings['alignment'] has no effect there, because the picture does not have its own "
             "size, and C-more then puts it in the middle. Remove the alignment. Or pass grow=1 and no "
             f"size, in a space of at least {file.width} x {file.height} pixels."
         )
+        short = f"{OBJECT} does not have its own size, so settings['alignment'] has no effect"
+        advice = ("Remove what has no effect.",)
+        return Flaw(text, kind="unused", short=short, advice=advice)
 
     def ignored(self) -> dict[str, str]:
         reasons = self._image().ignored()
