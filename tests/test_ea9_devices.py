@@ -214,6 +214,7 @@ def test_an_address_that_the_project_does_not_take_is_said_once() -> None:
     assert plan(PRESS.tag("A", "C1"), project=same).notes == ()
 
 
+@windows
 def test_another_station_on_the_serial_port_is_named(tmp_path: Path) -> None:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")

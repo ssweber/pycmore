@@ -56,7 +56,7 @@ OTHERS = "\1"
 _MOST = 10
 """The most short lines of one kind, unless more of them name a Stop. The page has the others."""
 _NEVER_CUT = ("access",)
-"""The kinds that show each object in a line of its own. Only the writers give them, so no page has what is left out."""
+"""The kinds whose lines are all shown. Only the writers give them, so no page has what is left out."""
 _WIDTH = 110
 
 

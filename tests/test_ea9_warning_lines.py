@@ -425,6 +425,7 @@ def test_the_page_has_what_concerns_all_screens_first(tmp_path: Path) -> None:
     assert page.index("<h2>All screens</h2>") < page.index("<h2>1 Main</h2>")
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
 def test_a_writer_names_each_object_that_has_no_line_of_code(tmp_path: Path) -> None:
     word = Tag("Word", "Unsigned_int_16")
     with warnings.catch_warnings(record=True) as caught:
@@ -521,6 +522,41 @@ def test_a_line_names_the_file_of_an_object_in_another_file(size: Any, tmp_path:
             assert int(number) > 100, line
     assert kinds == {"press", "overlap", *["stop"] * (size is PANEL_7IN)}, lines
     assert any("Halt" in text for text in hmi.warnings)
+
+
+def test_two_files_with_one_name_and_line_are_counted(tmp_path: Path) -> None:
+    tiles = []
+    for name in ("one", "two"):
+        path = tmp_path / name / "tile.py"
+        path.parent.mkdir()
+        path.write_text(TILE, encoding="utf-8")
+        tiles.append(runpy.run_path(str(path))["stop_tile"])
+
+    def fill() -> None:
+        for n, tile in enumerate(tiles):
+            tile((100 * n, 0, 90, 60))
+        lamp("Big", tag="Bit_4", at=(0, 0, 220, 100))
+
+    lines = found_lines(said(fill, size=PANEL_EA3_6IN)[0])
+    (line,) = [line for line in lines if line.startswith("overlap")]
+    assert '"Halt" (tile.py:5, 2 of them)' in line
+
+
+def test_a_button_on_each_screen_that_closes_a_window_too_soon_is_counted() -> None:
+    def opener() -> None:
+        button("Ask", tag="Bit_2", action="momentary_on")
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with panel(PANEL_7IN, tags=TAGS):
+            for number in range(1, 4):
+                with screen(number, f"S{number}"):
+                    opener()
+            with popup(20, "Sure", tag="Bit_2", at=(0, 80, 200, 200)):
+                lamp("Run", tag="Bit_3")
+    lines = found_lines(str(caught[0].message).splitlines())
+    (line,) = [line for line in lines if "lets go of" in line]
+    assert line.endswith("(2 more like it)"), line
 
 
 @pytest.mark.parametrize(
