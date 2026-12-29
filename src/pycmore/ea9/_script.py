@@ -1931,6 +1931,9 @@ class _Writer:
                     where = f"screen {page.number} {code(page.title)}"
                     what = f"{item.function or _kind(item.obj)} {self.said_of(item)}"
                     had = ", ".join(f"{name} was True" for name in on)
+                    if isinstance(item.obj, RawObject):
+                        # The reader knows the editor's name of no setting.
+                        had = f"it had {word_list(sorted(protections(item.obj)))}"
                     self.protected.append(
                         f"{where}, {what}, which this script does not make: {had}"
                     )

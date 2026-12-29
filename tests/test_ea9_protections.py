@@ -650,8 +650,8 @@ def test_the_note_names_an_object_whose_type_pycmore_does_not_know(micro: bool) 
     old = ScreenProject(size, pages, {}, (), path=Path("old.mgp" if micro else "old.eap9"))
     where = f'screen {101 if micro else 1} "Main"'
     assert _noted(made_script(old).text) == [
-        f'{where}, KeyButton "K0"{NOT_MADE}: PASSWORD was True',
-        f'{where}, KeyButton "K100"{NOT_MADE}: ONDELAY was True',
+        f'{where}, KeyButton "K0"{NOT_MADE}: it had a password',
+        f'{where}, KeyButton "K100"{NOT_MADE}: it had a press delay',
     ]
 
 
