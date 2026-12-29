@@ -20,7 +20,7 @@ from pathlib import Path
 from textwrap import fill
 from typing import TYPE_CHECKING, Any, NamedTuple, Self
 
-from ._values import cut, one_line, shown, some_of, word_list
+from ._values import LISTED, cut, one_line, shown, word_list
 
 if TYPE_CHECKING:
     from ._layout import Node
@@ -102,6 +102,9 @@ class Site(NamedTuple):
     source: Source = NOWHERE
     #: Whether the object is a Stop. No list leaves it out.
     stop: bool = False
+    #: A number of its own for an object on a screen. On another screen, another object can have the same name and
+    #: line, and the same number of the call.
+    number: int = 0
 
 
 class AddedBy(str):
@@ -435,22 +438,21 @@ def _listed(sites: Iterable[Site], source: Source) -> str:
     """Return the names of *sites* for a short line at *source*, each with its line if that is another one.
 
     Several objects with one name and one line, such as those of a loop, come once with their number. A list that is
-    too long leaves out some of the names, but never a Stop.
+    too long leaves out some of the objects and says how many, but it never leaves out a Stop.
     """
-    same: dict[tuple[str, str, int], list[Site]] = {}
+    named: dict[tuple[str, str], list[Site]] = {}
     for each in dict.fromkeys(sites):
-        same.setdefault((each.name, *each.source.place[:2]), []).append(each)
-    names: dict[str, bool] = {}
-    for found in same.values():
-        first = found[0]
-        notes = []
-        if first.source != NOWHERE and first.source.place[:2] != source.place[:2]:
-            notes.append(beside(first.source, source.file))
-        if len(found) > 1:
-            notes.append(f"{len(found)} of them")
-        name = first.name + f" ({', '.join(notes)})" * bool(notes)
-        names[name] = names.get(name, False) or any(each.stop for each in found)
-    return some_of([*names], [name for name, stop in names.items() if stop]) if names else ""
+        known = each.source != NOWHERE and each.source.place[:2] != source.place[:2]
+        place = beside(each.source, source.file) if known else ""
+        named.setdefault((each.name, place), []).append(each)
+    names, left = [], 0
+    for number, ((name, place), same) in enumerate(named.items()):
+        if number >= LISTED and not any(each.stop for each in same):
+            left += len(same)
+            continue
+        notes = [*filter(None, [place]), *([f"{len(same)} of them"] if len(same) > 1 else [])]
+        names.append(name + f" ({', '.join(notes)})" * bool(notes))
+    return word_list([*names, *([f"{left} more"] if left else [])]) if names else ""
 
 
 class _Line(NamedTuple):
@@ -488,8 +490,8 @@ class _About(NamedTuple):
 def _short_lines(warned: Iterable[Warned], call: Source) -> dict[_Line, list[_About]]:
     """Return the warnings of each short line, in the order of the lines.
 
-    What no call added gets the place *call*. Its line of code does not lead to the object, so each object has a short
-    line of its own.
+    A warning about an object that no call added gets the place *call*. That line does not lead to the object, so each
+    of these objects has a short line of its own.
     """
     found: dict[_Line, list[_About]] = {}
     files: dict[str, int] = {}

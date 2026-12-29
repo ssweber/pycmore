@@ -13,7 +13,7 @@ from dataclasses import fields, replace
 from decimal import Decimal
 from functools import partial
 from html import escape
-from itertools import combinations, pairwise
+from itertools import combinations, count, pairwise
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, TypeVar
 
@@ -391,11 +391,11 @@ class Panel(_blocks.PanelBlock):
             warnings.warn(text, stacklevel=2)
         else:
             page = [_PAGE_HEAD]
+            if general := self._warned(None):
+                page += ["<h2>All screens</h2>", *general]
             for screen, picture in zip(screens, pictures.values(), strict=True):
                 title = f"{screen.number} {one_line(screen.title)}".strip()
                 page += [f"<h2>{escape(title)}</h2>", picture, *self._warned(screen.number)]
-            if general := self._warned(None):
-                page += ["<h2>All screens</h2>", *general]
             index.write_text("\n".join(page), encoding="utf-8", newline="\n")
         for name, picture in pictures.items():
             (folder / name).write_text(picture, encoding="utf-8", newline="\n")
@@ -422,8 +422,8 @@ class Panel(_blocks.PanelBlock):
             if not has_lines:
                 place += f":{source.line}"
             items.append(f"<li{style}>{escape(text)} <small>{escape(place)}</small></li>")
-        count = "1 warning" if len(items) == 1 else f"{len(items)} warnings"
-        return [f"<p>{count}:</p>", "<ul>", *items, "</ul>"]
+        found = "1 warning" if len(items) == 1 else f"{len(items)} warnings"
+        return [f"<p>{found}:</p>", "<ul>", *items, "</ul>"]
 
     def _checked_values(
         self, screens: Iterable[Screen], values: Mapping[str | Tag, float | Decimal | str]
@@ -1598,8 +1598,12 @@ def _objects(
     return found
 
 
+_NUMBERS = count(1)
+
+
 def _added_by(node: _layout.Leaf) -> AddedBy:
-    return AddedBy(_layout.name_of(node), _layout.site_of(node))
+    site = _layout.site_of(node)._replace(number=next(_NUMBERS))
+    return AddedBy(_layout.name_of(node), site)
 
 
 def with_free_names(parts: Iterable[StyledObject], taken: set[str]) -> Iterator[StyledObject]:

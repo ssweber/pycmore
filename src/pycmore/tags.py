@@ -563,7 +563,9 @@ def place(address: tuple[str | int | None, int | None]) -> str:
     """Return the address of a `Plc` in words."""
     if isinstance(address[0], int):
         return f"station {address[1]} of the serial port {address[0]}"
-    return address[0] or "no address"
+    # The `Device` of a user has no number for the serial port.
+    station = f"station {address[1]}" if address[1] is not None else "no address"
+    return address[0] or station
 
 
 def origin_of(tag: Tag) -> Origin | None:

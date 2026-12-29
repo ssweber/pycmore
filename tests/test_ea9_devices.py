@@ -28,6 +28,7 @@ from pycmore.ea9._devices import (
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._source import read_source
 from pycmore.ea9._warned import Flaw
+from pycmore.ea9.build import PANEL_7IN, lamp, panel, screen
 from pycmore.ea9.micro import of_project, read_micro, write_micro
 from pycmore.ea9.objects import PushButton, Screen
 from pycmore.ea9.project import panel_contents, protocol_list, read_devices, write_ea9
@@ -211,6 +212,19 @@ def test_an_address_that_the_project_does_not_take_is_said_once() -> None:
     assert "pycmore add-screens refuses the file" in note.advice
     same = known((2, "PRESS", 113), PRESS={"PLCIPAddress": "192.0.2.10"})
     assert plan(PRESS.tag("A", "C1"), project=same).notes == ()
+
+
+def test_another_station_on_the_serial_port_is_named(tmp_path: Path) -> None:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for name, station, old in (("a.eap9", 3, None), ("b.eap9", 4, tmp_path / "a.eap9")):
+            tag = Device("click serial", "PRESS", station=station).tag("Run", "C1")
+            with panel(PANEL_7IN, tags=[tag]) as hmi, screen(1, "Main"):
+                lamp("Run", tag="Run")
+            write_ea9(tmp_path / name, hmi, workspace=old)
+    said = [line for each in caught for line in str(each.message).splitlines()]
+    (line,) = [line for line in said if " has PRESS at " in line]
+    assert "has PRESS at station 3 of the serial port 1, and the script has it at station 4" in line
 
 
 def test_two_plcs_with_one_address_and_a_plc_without_one_get_a_warning() -> None:

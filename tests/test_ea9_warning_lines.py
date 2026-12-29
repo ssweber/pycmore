@@ -361,8 +361,12 @@ def test_the_stops_of_a_loop_in_a_group_are_counted() -> None:
     assert line.endswith('"Halt 0" is a Stop, and lies below another object (2 more like it)')
 
 
-@pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_6IN], ids=["cm5", "micro"])
-def test_objects_with_one_name_and_one_line_are_counted(size: Any) -> None:
+@pytest.mark.parametrize(
+    ("size", "form"),
+    [(PANEL_7IN, "(2 more like it)"), (PANEL_EA3_6IN, "3 of them)")],
+    ids=["cm5", "micro"],
+)
+def test_objects_with_one_name_and_one_line_are_counted(size: Any, form: str) -> None:
     def fill() -> None:
         for n in range(3):
             button("Halt", tag=f"Bit_{n}", role="stop", action="set_off", at=(70 * n, 0, 60, 60))
@@ -371,7 +375,54 @@ def test_objects_with_one_name_and_one_line_are_counted(size: Any) -> None:
     lines = found_lines(said(fill, size=size)[0])
     (line,) = [line for line in lines if line.startswith("overlap")]
     assert '"Halt" (line ' in line
-    assert "3 of them" in line or line.endswith("(2 more like it)"), line
+    assert form in line
+
+
+def test_a_list_counts_the_objects_that_it_leaves_out() -> None:
+    def fill() -> None:
+        for name in "DABC":
+            for n in range(5 if name == "D" else 1):
+                lamp(name, tag="Bit_1", at=(n * 40, "DABC".index(name) * 40, 38, 38))
+        lamp("Big", tag="Bit_4", at=(0, 0, 200, 160))
+
+    lines = found_lines(said(fill, size=PANEL_EA3_6IN)[0])
+    (line,) = [line for line in lines if line.startswith("overlap")]
+    named = re.findall(r'"([ABCD])"', line)
+    left = re.search(r"and (\d) more", line)
+    counts = {name: 5 if name == "D" else 1 for name in "ABCD"}
+    assert left and int(left[1]) == 8 - sum(counts[name] for name in named)
+
+
+def test_a_window_counts_the_stops_of_the_other_windows() -> None:
+    """One function opens three windows, each with a Stop of its own."""
+
+    def pump(number: int) -> None:
+        place = (10 + 130 * number, 60, 120, 200)
+        with popup(30 + number, "Pump", tag=f"Bit_{number}", over=[1], modal=False, at=place):
+            tag = f"Bit_{10 + number}"
+            button("Stop", tag=tag, role="stop", action="set_off", at=(0, 0, 90, 60))
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with panel(PANEL_7IN, tags=TAGS):
+            with screen(1, "Main"):
+                lamp("Run", tag="Bit_20", at=(700, 400, 60, 40))
+            for number in range(3):
+                pump(number)
+            with popup(50, "Setup", tag="Bit_21", over=[1], modal=True, at=(420, 60, 200, 200)):
+                lamp("In", tag="Bit_22")
+    lines = found_lines(str(caught[0].message).splitlines())
+    (line,) = [line for line in lines if "nobody can press" in line]
+    assert re.search(r'"Stop" \(line \d+, 3 of them\)$', line), line
+
+
+def test_the_page_has_what_concerns_all_screens_first(tmp_path: Path) -> None:
+    with pytest.warns(LayoutWarning), panel(PANEL_7IN, tags=TAGS) as hmi, screen(1, "Main"):
+        numeric_entry("Size", tag="Level_1", limits=(0, 9))
+        numeric_entry("Time", tag="Level_1", limits=(0, 9))
+    hmi.save_preview(tmp_path)
+    page = (tmp_path / "index.html").read_text("utf-8")
+    assert page.index("<h2>All screens</h2>") < page.index("<h2>1 Main</h2>")
 
 
 def test_a_writer_names_each_object_that_has_no_line_of_code(tmp_path: Path) -> None:

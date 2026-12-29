@@ -600,7 +600,7 @@ def _labeled(obj: StyledObject, node: object, screen: object) -> _Labeled | None
 
 
 def _reads_alike(one: _Labeled, two: _Labeled) -> bool:
-    """Return whether the two have the same label. A button without `label=` can be one that has it elsewhere."""
+    """Return whether the two have the same label. If only one has a `label=`, compare only the texts."""
     return (
         _same_label(one.label, two.label)
         or (one.text is not None and two.text is None and _same_label(one.text, two.label))
@@ -611,7 +611,7 @@ def _reads_alike(one: _Labeled, two: _Labeled) -> bool:
 def _by_label(objects: Iterable[_Labeled]) -> list[_Labeled]:
     """Return the first of *objects* in the script for each label."""
     found: list[_Labeled] = []
-    # One without a `label=` or a unit can be like two others that differ, so it comes after them.
+    # A button without a `label=` or a unit can match two that differ from each other. So it comes last.
     for each in sorted(
         objects, key=lambda each: (each.text is None, not each.label[1], each.site.source.place)
     ):
