@@ -252,14 +252,52 @@ hmi.save_preview("preview/too wide")
 ```
 
 ```text
-LayoutWarning: Screen 1 "Pumps": the row needs 582 pixels of width and has 464. The objects need 550 and the gaps need 32. Remove 118 pixels. Or pass grow=1 to each lamp in it, and they fit.
+panel() at pumps.py:1: LayoutWarning: Please check these lines:
+pumps.py:3: layout  the row needs 582 pixels of width and has 464. Pass grow=1 to each lamp in it, and they fit
+
+layout  Make something in it smaller, or put something on another screen.
+
+Found 1 warning. None of them stops pycmore. save_preview() explains each one in index.html.
 ```
 
 ![The fifth lamp extends past the right edge of the panel, which is a dashed line](images/too-wide.svg)
 
-The warning suggests `grow=1` only if everything that the same line of your code adds then fits, on all screens of the panel, with enough room for a finger and for the texts. If the same warning is true of several objects of one line, you get one warning that names them. An object with other numbers has a warning of its own.
+The warning suggests `grow=1` only if everything that the same line of your code adds then fits, on all screens of the panel, with enough room for a finger and for the texts. 
+Python prints one `LayoutWarning` for the whole `panel` block. It has a short line for each place in your code. The word after the number of the line is the kind of the warning, and what helps is below, once for each kind. The kinds come in this order:
 
-The preview shows the edge of the panel as a dashed line. `hmi.warnings` has the texts of the warnings.
+| Kind | What it says |
+|---|---|
+| `tags` | Two objects write the same tag, or two tags have the same address. |
+| `numbers` | The operator and the PLC can read a number as different values. |
+| `stop`, `window`, `press` | An operator may not reach a Stop, a window may not open or close, or a press does something that the operator does not see. |
+| `overlap` | Objects lie on each other. |
+| `check` | Your script has a number for the tag, such as 505 for 50.5. Only you know if it is right. |
+| `digits` | A number can be longer than its object shows. |
+| `small` | An object is small for a finger. |
+| `layout`, `text`, `drawing` | Something does not fit, or is hard to see. |
+| `look`, `unused` | An object gets another look than you asked for, or an argument has no effect. |
+| `file` | A writer leaves something out of the file. |
+
+If a kind has more than 10 lines, Python prints the first 10 and the number of the others. It prints the lines about a Stop in any case. `index.html` and `hmi.warnings` have the whole text of every warning. Numbers that are too long and objects that are small are in a table there.
+
+`warnings.simplefilter("ignore", LayoutWarning)` turns the warnings off. With `"error"`, the first `panel` block with a warning ends your program.
+
+The preview shows the edge of the panel as a dashed line.
+
+### Two objects with one tag
+
+You get a `tags` warning if two objects with different labels write the same tag in the same way. Then one of them is often a copy whose tag nobody changed:
+
+```text
+pumps.py:12: tags  "Batch size" and "Batch time" (line 13) set the same tag, 'Batch_Size'
+```
+
+pycmore compares all objects of the panel with which an operator sets a value, such as a `numeric_entry` and a `slider`. It also compares the buttons that do the same, such as two that turn on one bit. If you want both, ignore the warning. These get none:
+
+- Two objects with the same label. Capitals, spaces and a unit do not count, so "Speed" and "SPEED (rpm)" are the same.
+- Buttons that do different things, such as one that turns a bit on and one that turns it off.
+- Buttons that open the same `popup`, and buttons that take turns with `visible=`.
+- An object without a label, and an object that only shows the tag.
 
 A text that C-more does not show in full gets a warning too, and the preview has a red dashed outline around it. C-more breaks a long text at a space, but not a label. The preview shows one state and the first language. If a text does not fit in another state or language, the warning names it, and the outline is around the whole object. It is also around the whole object if a text does not fit in an upper object of a `stack`. pycmore does not know your messages, the screen names in a `screen_list` or the text in a tag. It warns about these only if one line has no room.
 

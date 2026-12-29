@@ -759,7 +759,7 @@ limits. The number 0 gets none, because it is the same with a point and without.
 
 It cannot tell whether other numbers are wrong, such as a value of 50 in a recipe for 0.0 to 100.0, a step, or the
 number of a comparison if no object of the tag has limits. If the operator reads the tag with decimals, `ToCheck` lists
-these numbers. The panel gives one warning for all of them. Python prints the first ones, and `hmi.warnings`
+these numbers. The panel gives one warning for all of them. Python prints the first 10, and `hmi.warnings`
 and `index.html` have the list. 0, the objects and alarms of an old project, and the numbers with a warning of
 their own are not in it. A warning is about one place, so an equal number in another place of the same call is in
 the list. It lacks the numbers of `states=`, and it says nothing about an object with scaling.

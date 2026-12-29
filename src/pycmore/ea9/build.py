@@ -558,7 +558,7 @@ def panel(
     The panel also gets each `Tag` that you pass to an object. It is an error if the panel has another tag
     with that name, for example with another address. If two names on the screens have the same address, you
     get a `LayoutWarning`. You also get one if two objects show one tag as different numbers, such as 505
-    and 50.5.
+    and 50.5, or if two objects with different labels write one tag in the same way.
 
     Without *theme*, the theme is that of the file ``pycmore.toml``, or of ``[tool.pycmore]`` in
     ``pyproject.toml``. pycmore looks in the folder of the Python file that contains the `panel` call, and then
@@ -590,8 +590,10 @@ def panel(
       object has a dashed magenta outline too. Point at the object in a browser to read why. A text that is
       too long for its object has a dashed red outline. A `stack` has a dotted blue outline if the
       picture shows only its last object.
-    - `hmi.warnings` is a tuple with the text of each `LayoutWarning`. For the numbers that you have to check,
-      the text has all of them, and the `LayoutWarning` only the first ones.
+    - `hmi.warnings` is a tuple with the whole text of each warning. Python prints one `LayoutWarning` for the
+      panel, with a short line for each place in your code. The numbers that can be too long for their objects, the
+      objects that are small for a finger, and the numbers that you have to check each have one text with a row for
+      each of them.
     - `hmi.screens`, `hmi.tags` and `hmi.size` are what `write_ea9` and `write_micro` read.
     - `hmi.theme_file` is the path of the file that pycmore read the theme from, or None.
 
@@ -954,7 +956,8 @@ def _screen(
     block.flaws += flaws
     for argument, to in (("back", back), ("next", next)):
         if type(to) in (int, str) and finds(to, block.known_as):
-            block.flaws.append(f"{argument}= is the screen itself. Pass another screen.")
+            text = f"{argument}= is the screen itself. Pass another screen."
+            block.flaws.append(Flaw(text, kind="unused", advice=("Pass another screen.",)))
     return block
 
 

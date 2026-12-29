@@ -4,7 +4,7 @@ This page has the constant of each panel, and shows how to change the fonts, the
 
 ## Another panel size
 
-The standard sizes, the gaps and the fonts are smaller on a 4 inch panel. An object that an operator presses should have at least 60 x 60 pixels. That is about 12 x 12 mm on a CM5-T4W. If the object is smaller, you get a warning, and pycmore builds it all the same. On a CM5-T4W, one person also hit buttons of 44 x 44 pixels (8.7 mm) reliably. An operator in a hurry needs more.
+The standard sizes, the gaps and the fonts are smaller on a 4 inch panel. For an object that an operator presses, 60 x 60 pixels are recommended. That is about 12 x 12 mm on a CM5-T4W. If the object is smaller, you get a warning, and pycmore builds it all the same. On a CM5-T4W, one person also hit buttons of 44 x 44 pixels (8.7 mm) reliably. An operator in a hurry needs more.
 
 Each panel has a constant:
 

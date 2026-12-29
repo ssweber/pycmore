@@ -43,7 +43,7 @@ Write the example first, as a user would type it. Then compare it with its neigh
 - A name says what happens. Keep C-more's word where it is clear. Do not use a word that means something else in a PLC program, such as hold, latch, set or timer. A rare setting keeps C-more's name.
 - A limit or a scale is the number that the operator sees, also with `decimals=`. Extend `Pointed` in `src/pycmore/ea9/kinds/numbers.py`, which converts the numbers for the file. In a message about such a number, use `self.said`.
 - A tag is one number to the operator on the whole panel. Say in `tag_points` where the type puts the point, and in `IN_TAG` which numbers C-more compares with the tag or writes to it. `Pointed` does both for `tag`. The panel then warns if another object of the tag does not fit. If C-more scales a number, or shows it in another format, yield a member of `Shows` in `tag_points`. If a press writes the number of one tag to another, yield both tags in `tag_copies`. An argument with a number of `IN_TAG` also accepts a `Decimal`. Add the argument and the paths of its fields to `PLACES` in `src/pycmore/ea9/_decimals.py`.
-- With `digits=`, the object can show fewer digits than the type of the tag has. Yield the warning of `few_digits` in `number_warnings`, but not if `limits=` say what the tag holds.
+- With `digits=`, the object can show fewer digits than the type of the tag has. Yield `too_long` with the text of `few_digits` in `number_warnings`, but not if `limits=` say what the tag holds.
 - If the type has no visibility, frame or label, ask before you write the function. Every function accepts `visible=`.
 - If a press does one certain thing to a tag, the function accepts `role="stop"`. Say in `press_effect` what the press does. pycmore then warns if a window or another object covers such a Stop.
 - Choose a default that is safe on a machine. A `button` without `action=` is on only while the operator presses it.
@@ -62,6 +62,8 @@ Follow the docstring of `src/pycmore/ea9/kinds/__init__.py`. Choose the message 
 | A fixed text is too long for its box | A warning, and a red mark in the preview |
 | The object is too small to press, or extends past its row or the panel | A warning (`size_warning`, or the layout itself), and the object is written |
 | The preview cannot draw a setting | An outline in the preview, and the name of the setting in the `<title>` of the object |
+
+A warning is a `Flaw` of `src/pycmore/ea9/_warned.py`. It has the whole text, one of `KINDS`, a short line for the terminal, and the advice that comes once below the lines. Without a short line, the first sentence of the text is the line. Without a kind, the warning counts as `layout`, so pass the right one.
 
 Never let one of these pass without a sign. A message names the object, what it has, what it needs and what to change. Do not warn about something that C-more shows correctly. Only a warning about a tight legend or button, or about a text on a C-more Micro, may come a little early.
 
