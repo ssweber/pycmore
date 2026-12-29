@@ -21,6 +21,8 @@ from pycmore.ea9._warned import merged
 from pycmore.ea9.objects import Screen, StaticText
 from pycmore.ea9.svg import to_svg
 
+SAME_TAG = "Fine if you want that. Otherwise correct the tag of one."
+"""The end of each warning about objects that write the same tag. `tests/test_ea9_same_tag.py` tests them."""
 WAY = "Do something"
 """The advice in the flaws that `cut_texts` compares."""
 CUT = re.compile(
@@ -112,7 +114,10 @@ def warns(match: str) -> Generator[pytest.WarningsRecorder]:
 
 
 def report(fill: Callable[[], Any]) -> Report:
-    """Call *fill*, which has a `panel` block, and return what it says."""
+    """Call *fill*, which has a `panel` block, and return what it says.
+
+    Leave out the warnings about objects that write the same tag, because most tests have one tag for all.
+    """
     errors: tuple[str, ...] = ()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -122,6 +127,7 @@ def report(fill: Callable[[], Any]) -> Report:
             errors = error.problems
     assert all(found.category is LayoutWarning for found in caught), caught
     said = [each for w in caught for each in cast(LayoutWarning, w.message)._found]
+    said = [each for each in said if not each[1].endswith(SAME_TAG)]
     return Report(errors, tuple(f"{source.file}:{source.line}: {text}" for source, text in said))
 
 

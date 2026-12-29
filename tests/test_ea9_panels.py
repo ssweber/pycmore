@@ -122,7 +122,7 @@ def test_an_ea3_t6cl_in_portrait_has_two_columns_only_with_a_width(
             build.grid(columns),
         ):
             for number in range(3 * columns):
-                build.button(str(number), tag="Panel Bit", width=width)
+                build.button(str(number), tag=f"Panel Bit {number}", width=width)
     assert bool(warned) == (columns == 2 and width is None)
 
 

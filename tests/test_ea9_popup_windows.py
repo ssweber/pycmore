@@ -684,7 +684,7 @@ def test_a_modal_window_over_a_stop_gets_a_warning() -> None:
             stop=lambda: recipe_button("Stop", values={"Run": False, "Show": False}, role="stop"),
         ),
         plant(
-            lambda: recipe_button("All off", values={"Speed": 0, "Run": False}, role="stop"),
+            lambda: recipe_button("Stop", values={"Speed": 0, "Run": False}, role="stop"),
             stop=lambda: recipe_button("Stop", values={"Run": False, "Speed": 0}, role="stop"),
         ),
         plant(

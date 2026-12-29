@@ -874,6 +874,7 @@ class NumericEntry(_Number):
         *END,
     )
     ROLES: ClassVar[tuple[str, ...]] = ("setpoint", "reading")
+    SETS_VALUE: ClassVar[bool] = True
     PRESSABLE: ClassVar[bool] = True
     # In the 3D frame, the standard size has less than 60 pixels below a label with two lines.
     PRESSED_INSIDE: ClassVar[bool] = False

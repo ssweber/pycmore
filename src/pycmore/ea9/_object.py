@@ -318,6 +318,8 @@ class StyledObject:
     """True if an operator presses the object, so that the layout warns if it is too small for a finger."""
     SHAPE: ClassVar[bool] = False
     """True if an object that is placed with ``at=`` may lie behind the objects that follow it."""
+    SETS_VALUE: ClassVar[bool] = False
+    """True if the operator sets the value of the tag with the object, as with an entry."""
     PRESSED_INSIDE: ClassVar[bool] = True
     """False if the check for a finger counts the label and the frame around it too."""
     MICRO_LABEL_PRESSED: ClassVar[bool] = True

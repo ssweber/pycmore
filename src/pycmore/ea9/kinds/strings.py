@@ -388,6 +388,7 @@ class TextEntry(_String):
         *END,
     )
     ROLES: ClassVar[tuple[str, ...]] = ("setpoint",)
+    SETS_VALUE: ClassVar[bool] = True
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
     PRESSABLE: ClassVar[bool] = True
     # The same as for a NumericEntry, so that both have the same height next to each other.

@@ -10,6 +10,7 @@ import re
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import fields, replace
 from functools import partial
+from itertools import combinations
 from typing import TYPE_CHECKING, Any
 
 from .._addresses import is_read_only, place
@@ -27,8 +28,8 @@ from ._arguments import written
 from ._layout import warning
 from ._object import COMPARE, Caption, StyledObject, get_field
 from ._schema import WHOLE_NUMBERS, Condition, Press
-from ._values import one_line, shown, word_list
-from ._warned import NAME, NOWHERE, Flaw, Warned, called_from, source_of
+from ._values import one_line, shown, some_of, word_list
+from ._warned import NAME, NOWHERE, Flaw, Warned, beside, called_from, source_of
 
 if TYPE_CHECKING:
     from ._calls import PanelContext
@@ -521,6 +522,155 @@ def _same_press_warnings(
                 text,
                 f"{NAME} and the Stop {name} do the same to {word_list([*map(repr, same)])}",
             )
+
+
+_UNITS = frozenset(
+    "hz khz rpm rps % s sec secs seconds ms min mins minutes h hr hrs hour hours psi bar mbar kpa mpa pa in inch "
+    "inches ft mm cm m km um f c k °f °c degf degc deg ° v mv kv a ma amps w kw hp gal l ml gpm lpm lb lbs oz g kg t "
+    "pcs units".split()
+)
+_BARE_UNITS = frozenset(unit for unit in _UNITS if len(unit) > 1 or unit in "%°") - {"in", "units"}
+"""The units that count without parentheses. Zone C and Zone F are two zones."""
+
+
+def _label(text: str) -> tuple[str, str]:
+    """Return the label *text* without its case, its spaces and its unit, and that unit or ""."""
+    text = " ".join(text.casefold().split()).rstrip(" :.")
+    if found := re.fullmatch(r"(.*\S)\s*[(\[](.*)[)\]]", text):
+        if (unit := found[2].strip().rstrip(".")) in _UNITS:
+            return found[1].rstrip(" :,"), unit
+    start, _, last = text.rpartition(" ")
+    return (start.rstrip(" :,"), last) if start and last in _BARE_UNITS else (text, "")
+
+
+def _by_label(objects: Iterable[tuple[str, StyledObject]]) -> list[StyledObject]:
+    """Return the first of *objects* in the script for each label. Each comes with its label.
+
+    Two labels are the same if only one of them has a unit.
+    """
+    found: list[tuple[tuple[str, str], StyledObject]] = []
+    for text, obj in sorted(objects, key=lambda each: source_of(each[1]).place):
+        label, unit = _label(text)
+        if not any(label == one and (unit == two or not (unit and two)) for (one, two), _ in found):
+            found.append(((label, unit), obj))
+    return [obj for _, obj in found]
+
+
+def _limits(obj: StyledObject) -> tuple[object, ...]:
+    """Return the limits of what the operator can set with *obj*. Without a field for them, it is empty."""
+    limits = tuple(
+        get_field(obj, path) for path in ("range.minimum", "range.maximum") if path in obj.IN_TAG
+    )
+    return limits
+
+
+def same_tag_warnings(screens: Iterable[Screen], context: PanelContext) -> Iterator[Flaw]:
+    """Yield a warning for the objects of *screens* with different labels that write one tag in the same way.
+
+    Those are the objects with which the operator sets the value of the tag, and the buttons that do the same. The
+    warning is only a question, because the user can want that. These are usual, so they get none:
+
+    - Two buttons that open the same window. The operator sees what each one does.
+    - Two buttons that take turns, such as a Start and a Stop that toggle one bit.
+    - A Start and a Stop. `press_warnings` has a warning about them.
+    """
+    windows = {window.frame.tag for window in context.windows}
+    values: dict[str, list[tuple[str, StyledObject]]] = {}
+    presses: dict[frozenset[tuple[str, object]], list[tuple[str, StyledObject]]] = {}
+    numbers = {}
+    for screen in screens:
+        for obj in screen.objects:
+            node = context.leaves.get((screen.number, obj.name))
+            text = " ".join((getattr(node, "text", None) or "").split())
+            # The text of a picture is the name of its file. A placeholder is the text that the editor puts there.
+            if not isinstance(obj, StyledObject) or obj.FROM_FILES or text in obj.placeholders():
+                continue
+            numbers[id(obj)] = screen.number
+            effect = obj.press_effect()
+            if obj.SETS_VALUE:
+                own = {
+                    name
+                    for path, name, _ in obj.used_tags()
+                    if path.partition("[")[0] in ("tag", "tags")
+                }
+                for name in effect.keys() & own:
+                    values.setdefault(name, []).append((text, obj))
+            elif effect and Press.ANY not in effect.values() and windows.isdisjoint(effect):
+                # A press can write one bit as True and as 1. The two are equal.
+                presses.setdefault(frozenset(effect.items()), []).append((text, obj))
+
+    def flaw(objects: list[StyledObject], does: str, both: str = "", then: str = "") -> Flaw:
+        """Return the warning about *objects*. *both* is the word before *does* if there are two of them."""
+        first = objects[0]
+        source = source_of(first)
+        calls = [f"{call_of(obj)} on screen {numbers[id(obj)]}" for obj in objects]
+        names = [called_from(first, numbers[id(first)])]
+        for obj in objects[1:]:
+            where, name = source_of(obj), called_from(obj, numbers[id(obj)])
+            names.append(
+                name
+                if where == NOWHERE or where.place[:2] == source.place[:2]
+                else f"{name} ({beside(where, source.file)})"
+            )
+        both *= len(objects) == 2
+        advice = "Fine if you want that. Otherwise correct the tag of one."
+        return Flaw(
+            f"{some_of(calls)} {both}{does}. {then}{advice}",
+            kind="tags",
+            short=f"{some_of(names)} {both}{does}",
+            advice=(advice,),
+            place=None if source == NOWHERE else source,
+        )
+
+    for names, found in _together(values):
+        objects = _by_label(found)
+        if len(objects) < 2:
+            continue
+        tags = word_list([*map(repr, names)])
+        does = f"set the same tag{'s' * (len(names) > 1)}, {tags}"
+        limits = {limit for obj in objects if (limit := _limits(obj))}
+        does += ", with different limits" * (len(limits) > 1)
+        yield flaw(objects, does, then="A change of one changes the other. ")
+    for effect, found in presses.items():
+        roles = [context.roles.get((numbers[id(obj)], obj.name)) for _, obj in found]
+        if "stop" in roles:
+            found = [each for each, role in zip(found, roles, strict=True) if role != "start"]
+        objects = _by_label(found)
+        kinds = {value for _, value in effect if isinstance(value, Press)}
+        if kinds and any(
+            one.visibility.never_with(two.visibility) for one, two in combinations(objects, 2)
+        ):
+            continue
+        if len(objects) > 1:
+            yield flaw(objects, _does(dict(effect)), "both ")
+
+
+def _together(
+    values: Mapping[str, list[tuple[str, StyledObject]]],
+) -> list[tuple[list[str], list[tuple[str, StyledObject]]]]:
+    """Return the objects of each tag in *values*. The tags that have the same objects come together."""
+    found: dict[object, tuple[list[str], list[tuple[str, StyledObject]]]] = {}
+    for name in sorted(values):
+        key = tuple(id(obj) for _, obj in values[name])
+        found.setdefault(key, ([], values[name]))[0].append(name)
+    return [*found.values()]
+
+
+def _does(effect: Mapping[str, object]) -> str:
+    """Return what a press with *effect* does, for a sentence about several buttons."""
+    names = word_list([*map(repr, sorted(effect))])
+    if len(effect) > 1:
+        return f"write the same to {names}"
+    ((tag, value),) = effect.items()
+    if value is Press.MOMENTARY_ON:
+        return f"turn {tag!r} on while they are pressed"
+    if value is Press.MOMENTARY_OFF:
+        return f"turn {tag!r} off while they are pressed"
+    if value is Press.TOGGLE:
+        return f"toggle {tag!r}"
+    if isinstance(value, bool):
+        return f"turn {'on' if value else 'off'} {tag!r}"
+    return f"write {shown(value)} to {tag!r}"
 
 
 _IN_TURNS = (Press.TOGGLE, Press.MOMENTARY_ON, Press.MOMENTARY_OFF)

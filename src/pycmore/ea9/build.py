@@ -45,6 +45,7 @@ from ._checks import (
     hides_stop,
     nearest,
     press_warnings,
+    same_tag_warnings,
     tag_problems,
 )
 from ._decimals import number_in
@@ -342,9 +343,12 @@ class Panel(_blocks.PanelBlock):
         for text in (*(each.text for each in numbers), *addresses, *covered):
             self._warn(text)
         self._warnings += press_warnings(screens, self._context)
-        # The numbers can all be right, so they must not count when `pycmore.ea9._script` compares layouts.
+        # These can all be right, so they must not count when `pycmore.ea9._script` compares layouts.
         if to_check and _blocks.gives_advice.get():
             self._warn(to_check.text)
+        if _blocks.gives_advice.get():
+            for text in same_tag_warnings(screens, self._context):
+                self._warn(text)
 
     def _all_screens(self, caller: str) -> tuple[Screen, ...]:
         """Return the screens for *caller*, or raise `LayoutError` if some of them can be missing."""

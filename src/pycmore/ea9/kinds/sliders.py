@@ -119,6 +119,7 @@ class Slider(Scale):
         *END,
     )
     ROLES: ClassVar[tuple[str, ...]] = ("setpoint",)
+    SETS_VALUE: ClassVar[bool] = True
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
     # `PRESSABLE` stays False, because no size of the slider makes its handle large enough for a
     # finger. `size_problem` checks the track.

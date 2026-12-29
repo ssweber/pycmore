@@ -486,6 +486,7 @@ class Thumbwheel(StyledObject):
         *END,
     )
     ROLES: ClassVar[tuple[str, ...]] = ("setpoint",)
+    SETS_VALUE: ClassVar[bool] = True
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
     PRESSABLE: ClassVar[bool] = True
     DRAWN: ClassVar[frozenset[str]] = frozenset(
