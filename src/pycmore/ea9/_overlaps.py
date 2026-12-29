@@ -302,4 +302,10 @@ def place_warnings(
         text, advice = " ".join(says), (*[ONE_PRESS] * bool(both), *steps)
         named = tuple(map(site_in, in_line))
         flaw = Flaw(text, kind="overlap", short=short, others=named, advice=advice)
+        # The line names only the group of a Stop. The Stop needs its own line, because it can lie below an object that
+        # hides nothing, such as a box without a fill. Then it has no warning of the kind "stop".
+        if hidden := sorted(all_stops - {most, *in_line}):
+            short = f"{NAME} is a Stop, and lies below another object"
+            stops = [flaw.but(text, short=short, others=(), place=site_in(n)) for n in hidden]
+            flaw = flaw.but(text, parts=(flaw, *stops))
         yield [most, *sorted(others)], flaw

@@ -24,8 +24,10 @@ from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     PANEL_EA3_6IN,
     Panel,
+    box,
     button,
     grid,
+    group,
     lamp,
     numeric_display,
     numeric_entry,
@@ -331,6 +333,18 @@ def test_each_stop_that_another_object_covers_is_in_a_list(size: Any, above: boo
     for kind in ("stop", "overlap", *["small"] * (size is PANEL_7IN)):
         own = "\n".join(line for line in lines if line.startswith(kind))
         assert [n for n in range(14) if f'"Stop {n}"' not in own] == []
+
+
+def test_a_stop_in_a_group_has_a_line_below_a_box_that_hides_nothing() -> None:
+    def fill() -> None:
+        with group("Pump", at=(0, 40, 200, 190)):
+            button("Halt", tag="Bit_1", role="stop", action="set_off", grow=1)
+            button("Go", tag="Bit_2", action="set_on", grow=1)
+        box(at=(0, 40, 250, 195), settings={"fill": False})
+
+    lines = found_lines(said(fill, size=PANEL_EA3_6IN)[0])
+    assert not any(line.startswith("stop") for line in lines)
+    assert [line for line in lines if '"Halt" is a Stop, and lies below another object' in line]
 
 
 def test_a_line_for_several_warnings_says_how_many() -> None:
