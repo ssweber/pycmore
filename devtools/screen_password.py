@@ -7,8 +7,8 @@ Screen > Screen Option has a password option, and a check box for each password 
 sets them for screen 1 and saves the project with Save Project As as DIR/<case>.eap9 or .mgp.
 
 DIR/result.json has the settings of both screens in each file, and the sections that differ from those of the first case.
-It also names each file and each setting of the user that changed during the run. The run types no password, so every
-group has the one of a new project.
+It also names each file and each setting of the user that changed during the run, and a changed file makes the
+run fail. The run types no password, so every group has the one of a new project.
 
 `tests/fixtures/ea9/v6.80/password.eap9` and `tests/fixtures/cmore-micro/v4.51/password.mgp` are the files of the case
 `one_group`.
@@ -21,8 +21,6 @@ import json
 import os
 import sys
 import time
-from collections.abc import Generator
-from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,18 +91,14 @@ def set_groups(s: cr.Session, case: str, groups: tuple[str, ...] | None) -> None
     s.settle(case, (), finished=lambda m: m.enabled)
 
 
-@contextmanager
-def ea9_guard(result: dict[str, object]) -> Generator[None]:
-    """Put what changed in the user's files and settings of the EA9 editor into *result*."""
+def ea9_state() -> micro_state.State:
+    """Return the state of the user's files and settings that the EA9 editor can change."""
     program = cd.EA9.exe.parent
     local = Path(os.environ["LOCALAPPDATA"]) / "VirtualStore" / program.relative_to(program.anchor)
-    folders = [program, local, Path.home() / "Documents" / "AutomationDirect" / "C-more"]
-    key = r"Software\WinSystem\EA-PGM 6.80.0.0"
-    before = micro_state.take(folders, key)
-    try:
-        yield
-    finally:
-        result["changed_outside"] = micro_state.changes(before, micro_state.take(folders, key))
+    # A project of the EA9 editor names a backup folder below the one in Public.
+    homes = (Path.home(), Path(os.environ["PUBLIC"]))
+    own = [home / "Documents" / "AutomationDirect" / "C-more" for home in homes]
+    return micro_state.take([program, local, *own], r"Software\WinSystem\EA-PGM 6.80.0.0")
 
 
 def main() -> None:
@@ -119,17 +113,23 @@ def main() -> None:
     panel = PANEL_EA3_4IN if micro else PANEL_7IN
     screens = [Screen(n, title, panel=panel) for n, title in enumerate(("Settings", "Main"), 1)]
     (write_micro if micro else write_ea9)(project, screens)
-    result: dict[str, object] = {"git": cr.git_state(), "error": None}
+    result: dict[str, object] = {
+        "git": cr.git_state(),
+        "project": {"file": project.name, "sha256": cr.sha256(project)},
+        "error": None,
+    }
+    desktops: list[cd.Desktop] = []
     owner, session = "password option of a screen", None
     try:
         with (
             cd.CmoreLock(cd.default_lock_path(), owner, micro=micro) as lock,
-            micro_state.guard(result) if micro else ea9_guard(result),
+            micro_state.guard(result, None if micro else ea9_state),
             cd.cmore_session(owner, editor=editor, held=lock, desktop_factory=PageDesktop) as (
                 desktop,
                 pid,
             ),
         ):
+            desktops.append(desktop)
             result["program"] = [editor.name, desktop.file_version(editor.exe)]
             session = cr.Session(desktop, pid, out, cr.Settings(), False, editor)
             session.start()
@@ -143,6 +143,7 @@ def main() -> None:
         result["error"] = cr.error_text(exc)
         raise
     finally:
+        result["other_ea_pgm"] = cr.other_ea_pgm(desktops)
         result["answered"] = session.answered if session else []
         result["files"] = compared(out, editor)
         text = json.dumps(cr.scrub_all(result, out), indent=1)

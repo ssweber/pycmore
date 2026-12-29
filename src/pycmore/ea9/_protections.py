@@ -10,7 +10,7 @@ pycmore never reads the password itself, and no text here has a value of the old
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 
 from ._calls import KINDS
 from ._devices import ProjectDevices
@@ -45,7 +45,8 @@ def protection_of(path: str) -> str | None:
 def protections(obj: StyledObject) -> set[str]:
     """Return the protections that *obj* has: `PASSWORD`, `INTERLOCK` or `PRESS_DELAY`.
 
-    A switch that is off counts as none, also if its other settings are there, such as the seconds of a delay.
+    A switch that is off counts as none, also if its other settings are there, such as the seconds of a delay or the
+    master password.
     """
     paths = {prop.id: prop.path for prop in obj.SETTINGS}
     found = [(path, get_field(obj, path)) for path in paths.values()]
@@ -53,7 +54,11 @@ def protections(obj: StyledObject) -> set[str]:
         (paths.get(item.id) or obj.setting_name(item.id) or "", item.value) for item in obj.extra
     ]
     found += [(each.setting, each.value) for each in obj.unread if not each.no_effect]
-    return {kind for path, value in found if value is True and (kind := protection_of(path))}
+    return {
+        kind
+        for path, value in found
+        if value is True and path != "PASSWORDMASTER" and (kind := protection_of(path))
+    }
 
 
 def has_password(settings: bytes | None) -> bool:
@@ -72,7 +77,7 @@ _KNOWN = {True: (0, 1, 2, 3, 5), False: (0, 1, 2, 3, 5, 7, 9)}
 
 
 def unknown_settings(settings: bytes | None, *, micro: bool) -> dict[int, int]:
-    """Return each byte of *settings*, those of a screen, that pycmore cannot read and that a blank screen has not.
+    """Return each byte of *settings* that pycmore cannot read and that differs from a blank screen.
 
     The key is its position. One of these bytes can say that the screen has a password.
     """
@@ -91,14 +96,16 @@ def unknown_settings(settings: bytes | None, *, micro: bool) -> dict[int, int]:
 def protection_warnings(
     screens: Sequence[Screen], target: ProjectDevices | None, *, micro: bool
 ) -> Iterator[Warned]:
-    """Yield the warnings about the protections that the project *target*, that of ``workspace=``, has and *screens* lack.
+    """Yield a warning for each protection of the old project that *screens* lack.
 
-    Only the old screens count whose place one of *screens* takes. A folder of `pycmore pull` has no screens.
+    *target* is the project of ``workspace=``. An old screen counts only if one of *screens* takes its place. A folder
+    of `pycmore pull` has no screens.
     """
     if target is None or target.file is None:
         return
     old, file = target.screens, target.file
     places = {n: _successors(each, old, screens, micro=micro) for n, each in enumerate(old)}
+    titles = {_title(each) for each in old}
     sure: dict[str, None] = {}
     unsure: dict[str, None] = {}
     for n, new in places.items():
@@ -106,9 +113,9 @@ def protection_warnings(
         unknown = unknown_settings(old[n].settings, micro=micro).items()
         for each in new:
             if locked and not has_password(each.settings):
-                sure[_named(old[n], each)] = None
+                sure[_named(old[n], each, titles)] = None
             elif unknown and not unknown <= unknown_settings(each.settings, micro=micro).items():
-                unsure[_named(old[n], each)] = None
+                unsure[_named(old[n], each, titles)] = None
     advice = _advice(micro=micro)
     for names, verbs in (([*sure], ("has", "have")), ([*unsure], ("may have", "may have"))):
         if not names:
@@ -125,7 +132,8 @@ def protection_warnings(
     for n, new in places.items():
         for each in new:
             for before, after in _pairs(_styled(old[n]), _styled(each), numbers, micro=micro):
-                if not (lost := protections(before) - protections(after)):
+                had = {kind for obj in before for kind in protections(obj)}
+                if not (lost := had - protections(after)):
                     continue
                 kinds = [kind for kind in advice if kind in lost]
                 said = f"{word_list(kinds)} in {file.name}. The new one does not."
@@ -196,13 +204,18 @@ def _successors(
     ]
 
 
-def _named(old: Screen, new: Screen) -> str:
-    """Return the name of the screen *old*, and that of *new* if it has another title."""
+def _named(old: Screen, new: Screen, titles: Collection[str]) -> str:
+    """Return the name of the screen *old*, and that of *new* if it has another title.
+
+    *titles* has the `_title` of each old screen. If *new* has the title of another old screen, it is probably that
+    one with another number. So its name is left out.
+    """
     first, second = (
         f'"{cut(one_line(each.title))}"' if each.title.strip() else f"Screen {each.number}"
         for each in (old, new)
     )
-    return first if _title(old) == _title(new) else f"{first} (now {second})"
+    known = _title(new) and _title(new) in titles
+    return first if known or _title(old) == _title(new) else f"{first} (now {second})"
 
 
 def _styled(screen: Screen) -> list[StyledObject]:
@@ -215,26 +228,48 @@ def _pairs(
     numbers: Mapping[int, set[int]],
     *,
     micro: bool,
-) -> list[tuple[StyledObject, StyledObject]]:
-    """Return each object of *old* with the one of *new* that takes its place, if there is one.
+) -> list[tuple[list[StyledObject], StyledObject]]:
+    """Return each object of *new* that takes the place of objects of *old*, after those objects.
 
     Two buttons can have the same tag, such as ON and OFF. So the two objects that have the most settings in common
-    belong together, and each object is in one pair at most.
+    belong together. If an old object with a protection is left over, the new one that is most like it can replace both,
+    such as one toggle button for ON and OFF. It does not if a press does what the first old one did without that
+    protection.
     """
     if not any(map(protections, old)):
         return []
     has, now = ([_settings(obj, micro=micro) for obj in each] for each in (old, new))
     found = [
-        (-sum(now[m].get(path, NAME) == value for path, value in has[n].items()), n, m)
+        # Of two old ones that are equally like the new one, the one with a protection goes first.
+        (
+            -sum(now[m].get(path, NAME) == value for path, value in has[n].items()),
+            not protections(before),
+            n,
+            m,
+        )
         for n, before in enumerate(old)
         for m, after in enumerate(new)
-        if _takes_place(before, after, numbers)
+        if _takes_place(before, after, numbers, micro=micro)
     ]
+    found.sort()
     pairs: dict[int, int] = {}
-    for _, n, m in sorted(found):
+    for *_, n, m in found:
         if n not in pairs and m not in pairs.values():
             pairs[n] = m
-    return [(old[n], new[m]) for n, m in sorted(pairs.items())]
+    first = {m: n for n, m in pairs.items()}
+    for *_, n, m in found:
+        if n not in pairs and protections(old[n]):
+            pairs[n] = m
+    replaced: dict[int, list[StyledObject]] = {}
+    for n, m in sorted(pairs.items()):
+        if n == first[m] or _effect(new[m]) != _effect(old[first[m]]):
+            replaced.setdefault(m, []).append(old[n])
+    return [(before, new[m]) for m, before in replaced.items()]
+
+
+def _effect(obj: StyledObject) -> dict[str, object]:
+    """Return what a press of *obj* does to each tag, by the name of the tag without case."""
+    return {name.casefold(): value for name, value in obj.press_effect().items()}
 
 
 def _settings(obj: StyledObject, *, micro: bool) -> dict[str, object]:
@@ -246,12 +281,14 @@ def _settings(obj: StyledObject, *, micro: bool) -> dict[str, object]:
     }
 
 
-def _takes_place(old: StyledObject, new: StyledObject, numbers: Mapping[int, set[int]]) -> bool:
+def _takes_place(
+    old: StyledObject, new: StyledObject, numbers: Mapping[int, set[int]], *, micro: bool
+) -> bool:
     """Return whether *new* is of the same kind as *old* and has the same tag.
 
     Two objects are of the same kind if one function makes both, such as `button` with a lamp and without one. If
-    neither object writes a tag, they must open the same screen or the same recipe sheet. *numbers* has the new
-    numbers of each old screen.
+    neither object writes a tag, they must have the same type and do the same, such as open the same screen or show the
+    same language. *numbers* has the new numbers of each old screen.
     """
     kinds = [
         {type(obj).__name__} | {name for name, kind in KINDS.items() if type(obj) in kind.classes}
@@ -262,7 +299,14 @@ def _takes_place(old: StyledObject, new: StyledObject, numbers: Mapping[int, set
     tags = [_tags(obj) for obj in (old, new)]
     if any(tags):
         return not tags[0].isdisjoint(tags[1])
-    if getattr(old, "sheet", None) != getattr(new, "sheet", None):
+    # `system_button` makes buttons of several types.
+    if type(old) is not type(new):
+        return False
+    one, two = (with_fields(obj, PROGRAMS[micro].defaults(obj)) for obj in (old, new))
+    if any(
+        getattr(one, name, None) != getattr(two, name, None)
+        for name in ("sheet", "language_index", "operation")
+    ):
         return False
     target, screen = getattr(old, "screen", None), getattr(new, "screen", None)
     return target == screen or screen in numbers.get(target or 0, ())

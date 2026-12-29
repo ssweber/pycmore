@@ -2053,6 +2053,11 @@ class _Writer:
                 "or the folder that pycmore pull wrote. If you change this script for a CM5, use write_ea9 and pass "
                 "the folder of pycmore pull for the CM5 project."
             )
+        if self.protected:
+            said += (
+                " Only with the old project file does a run name the protections that the new screens lack. So keep the "
+                "list at the top of this script until you have replaced them."
+            )
         old = self.project.path
         assert old is not None  # `made_script` checked it.
         new = Beside(f"{old.stem} {self.word}{program.form.suffix}")

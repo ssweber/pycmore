@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Generator, Iterable
+from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -124,28 +124,30 @@ def changes(before: State, after: State) -> dict[str, list[str]]:
 
 
 @contextmanager
-def guard(result: dict[str, Any]) -> Generator[None]:
+def guard(result: dict[str, Any], look: Callable[[], State] | None = None) -> Generator[None]:
     """Compare the user's files and settings before and after the ``with`` block.
 
     Put the differences into *result* as ``changed_outside``. If a registry value differs, print its
     name to stderr. If a file differs, raise ChangedOutsideError. If the block raised already, add
     the text to that exception as a note.
-    Start and end EA1-PGM inside the block.
+    Start and end EA1-PGM inside the block. For another program, pass *look*. It returns the state of
+    the files and settings of that program.
     """
-    before = take()
+    look = look or take
+    before = look()
     try:
         yield
     except BaseException as exc:
-        if message := _changed(before, result):
+        if message := _changed(before, look(), result):
             exc.add_note(message)
         raise
-    if message := _changed(before, result):
+    if message := _changed(before, look(), result):
         raise ChangedOutsideError(message)
 
 
-def _changed(before: State, result: dict[str, Any]) -> str:
-    """Put the changes since *before* into *result*, and return a text that names the files."""
-    changed = changes(before, take())
+def _changed(before: State, after: State, result: dict[str, Any]) -> str:
+    """Put what differs between *before* and *after* into *result*, and return a text that names the files."""
+    changed = changes(before, after)
     result["changed_outside"] = changed
     if changed["registry"]:
         names = ", ".join(changed["registry"])
@@ -155,5 +157,5 @@ def _changed(before: State, result: dict[str, Any]) -> str:
         return ""
     return (
         f"These files of the user changed during the run: {names}. This run or "
-        "another EA1-PGM changed them. Find out which before the next run."
+        "another program changed them. Find out which before the next run."
     )

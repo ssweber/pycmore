@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
+import re
 import runpy
 import sys
 import warnings
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -28,7 +30,15 @@ from pycmore.ea9._schema import ButtonAction
 from pycmore.ea9._script import made_script
 from pycmore.ea9._warned import flaw_of, short_text
 from pycmore.ea9.micro import ScreenProject, read_micro, write_micro
-from pycmore.ea9.objects import ChangeScreen, PushButton, Screen
+from pycmore.ea9.objects import (
+    ActiveScreenSaver,
+    Caption,
+    ChangeScreen,
+    IncDecHour,
+    PushButton,
+    Screen,
+    SetLanguage,
+)
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.read import read_ea9
 from pycmore.live._project import project_from_tables, read_tables
@@ -148,6 +158,13 @@ def test_an_old_screen_with_the_higher_number_goes_first() -> None:
     ]
 
 
+def test_a_screen_that_moved_to_the_number_of_another_one_is_not_named() -> None:
+    """The user put Overview before the other screens. Main now has the number of Settings, which is Setup."""
+    old = [Screen(1, "Main"), Screen(2, "Settings", settings=locked()), Screen(3, "Trends")]
+    new = [Screen(n, title) for n, title in enumerate(("Overview", "Main", "Setup", "Trends"), 1)]
+    assert said(old, new) == [LOCKED]
+
+
 def test_one_line_names_every_screen() -> None:
     names = ("Settings", "Machine Mode", "Recipes", "Service", "Drives")
     old = [Screen(n, name, settings=locked()) for n, name in enumerate(names, 1)]
@@ -211,6 +228,8 @@ NEW = "PushButton 'New' on screen 1"
         (pressed("Old", press_delay_seconds=2.0), None),
         (pressed("Old", extra=(Property(0x13ED, False),)), None),
         (pressed("Old", release_delay=True, release_delay_seconds=2.0), None),
+        # The master password does nothing without a password.
+        (pressed("Old", extra=(Property(0x141C, True),)), None),
         # Another tag, and another kind.
         (pressed("Old", "B", password=True), None),
         (replace(ChangeScreen("Old", Rect(0, 0, 9, 9), screen=2), extra=(PASSWORD,)), None),
@@ -244,6 +263,48 @@ def test_two_buttons_with_one_tag() -> None:
     assert said(old, [Screen(1, "Main", (off,))]) == []
     who = "PushButton 'On' on screen 1"
     assert said(old, [Screen(1, "Main", (off, plain))]) == [HAS.format(who, "a press delay")]
+
+
+def test_one_button_that_replaces_two() -> None:
+    on = pressed("On", action=ButtonAction.SET_ON, press_delay=True, press_delay_seconds=2.0)
+    off = pressed("Off", action=ButtonAction.SET_OFF, password=True)
+    old = [Screen(1, "Main", (on, off))]
+    toggle = pressed("New", action=ButtonAction.TOGGLE)
+    assert said(old, [Screen(1, "Main", (toggle,))]) == [
+        HAS.format(NEW, "a password and a press delay")
+    ]
+    # One of the two is gone, and the other one does what it did.
+    assert said(old, [Screen(1, "Main", (off,))]) == []
+    small = replace(off, name="New", rect=Rect(0, 0, 60, 60), password=False)
+    assert said(old, [Screen(1, "Main", (small,))]) == [HAS.format(NEW, "a password")]
+
+
+def test_an_object_that_did_the_same_without_a_password() -> None:
+    """The old screen already had the plain button, so the new one gives nobody more than before."""
+    secret, plain = pressed("Secret", password=True), pressed("Plain", on=Caption("Go"))
+    looks_like_plain, looks_like_both = replace(plain, name="New"), pressed("New")
+    for old in ((secret, plain), (plain, secret)):
+        assert said([Screen(1, "Main", old)], [Screen(1, "Main", (looks_like_plain,))]) == []
+    twin = replace(secret, name="Twin", password=False)
+    for old in ((secret, twin), (twin, secret)):
+        # Nothing tells which of the two is gone.
+        assert said([Screen(1, "Main", old)], [Screen(1, "Main", (looks_like_both,))]) == [
+            HAS.format(NEW, "a password")
+        ]
+
+
+def test_objects_without_a_tag_must_do_the_same() -> None:
+    rect = Rect(10, 10, 90, 50)
+    saver = ActiveScreenSaver("Old", rect, password=True)
+    german = SetLanguage("Old", rect, language_index=1, password=True)
+    old = [Screen(1, "Main", (saver, german))]
+    others = (IncDecHour("Hour", rect), SetLanguage("English", rect, language_index=0))
+    assert said(old, [Screen(1, "Main", others)]) == []
+    same = (ActiveScreenSaver("Saver", rect), SetLanguage("German", rect, language_index=1))
+    assert said(old, [Screen(1, "Main", same)]) == [
+        HAS.format("ActiveScreenSaver 'Saver' on screen 1", "a password"),
+        HAS.format("SetLanguage 'German' on screen 1", "a password"),
+    ]
 
 
 @pytest.mark.parametrize(("target", "warned"), [(105, True), (5, True), (6, False)])
@@ -481,6 +542,9 @@ def test_a_run_of_the_script_names_the_screens_that_got_another_title(tmp_path: 
         'screen 104 "RECIPE": maybe a password of the screen',
         'screen 105 "NOTES": maybe a password of the screen',
     ]
+    # The run says what the comment about workspace= promises.
+    said_of_run = " ".join(script.partition("# workspace= names")[2].replace("#", " ").split())
+    assert "Only with the old project file does a run name the protections" in said_of_run
     sure, unsure = _caught(lambda: runpy.run_path(str(tmp_path / "new.py")))
     assert sure.startswith(
         '"SCR1" (now "MIXER 3"), "HEATER" and "SERVICE" have a password in old.mgp. '
@@ -505,6 +569,36 @@ def test_a_run_of_the_script_names_the_objects_of_its_note(tmp_path: Path) -> No
     copyfile(FIELDS, old)
     noted, count = _run(read_ea9(old), tmp_path / "new.py")
     assert len(noted) > 20 and count == len(noted)
+
+
+@windows
+@pytest.mark.xfail(reason="A kind shows only its first 10 lines.", strict=True)
+def test_the_printed_text_names_each_object_of_the_note(tmp_path: Path) -> None:
+    old = tmp_path / "old.eap9"
+    copyfile(FIELDS, old)
+    noted = _noted(_script(read_ea9(old), tmp_path / "new.py"))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        runpy.run_path(str(tmp_path / "new.py"))
+    whole = re.compile(
+        r"Screen (\d+) .*? from (\w+)(.*?) at .*new\.py:(\d+): The old one has a password"
+    )
+    calls = [found.groups() for each in whole_texts(caught) if (found := whole.match(each))]
+    in_note = [re.match(r'screen (\d+) "\w+", (\w+)', each) for each in noted]
+    assert Counter(call[:2] for call in calls) == Counter(
+        each and each.groups() for each in in_note
+    )
+    # A button is shown by its text, and an object without one by its function and its tag.
+    shown = re.findall(r"new\.py:(\d+): access +(.+?) has a password", printed(caught))
+    names = {line: name for line, name in shown}
+    assert len(calls) == len(noted) == 24
+    for _, function, name, line in calls:
+        assert names.get(line, "missing") in f"{function}{name}"
+
+
+def printed(caught: list[warnings.WarningMessage]) -> str:
+    """Return what Python prints for *caught*."""
+    return "\n".join(str(each.message) for each in caught)
 
 
 def _run(project: ScreenProject, path: Path) -> tuple[list[str], int]:
