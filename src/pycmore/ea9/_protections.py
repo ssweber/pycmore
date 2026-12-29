@@ -1,8 +1,8 @@
 """Find what keeps an operator from a screen or from a press in an old project.
 
 `made_script` lists these protections at the top of a script. `protection_warnings` names them each time that
-`write_ea9` or `write_micro` writes a file whose screens take the place of old ones. Both use `unknown_settings` for
-a screen and `protections` for an object.
+`write_ea9` or `write_micro` writes a file whose screens take the place of old ones. Both use `has_password` and
+`unknown_settings` for a screen, and `protections` for an object.
 
 pycmore never reads the password itself, and no text here has a value of the old project.
 """
@@ -56,10 +56,20 @@ def protections(obj: StyledObject) -> set[str]:
     return {kind for path, value in found if value is True and (kind := protection_of(path))}
 
 
-# The bytes of `Screen.settings` that pycmore reads or that the editor calculates. Byte 1 is the page color, bytes 2 and
-# 3 are the background screen, and byte 5 counts the numeric entries and the text entries. In an `.eap9` file, byte 7
-# counts the buttons for popup windows and byte 9 the trends.
-_KNOWN = {True: (1, 2, 3, 5), False: (1, 2, 3, 5, 7, 9)}
+def has_password(settings: bytes | None, *, micro: bool) -> bool:
+    """Return whether a screen with these *settings* asks for a password, as far as pycmore can tell.
+
+    For a C-more Micro, byte 0 has a bit for each password group that can open the screen. Without a group, the screen
+    has no password. `devtools/micro_screen_password.py` showed this in EA1-PGM 4.51. Nobody has looked at the byte in a
+    file of the EA9 editor, so `unknown_settings` returns it there.
+    """
+    return micro and settings is not None and settings[0] != 0
+
+
+# The bytes of `Screen.settings` that pycmore reads or that the editor calculates. Byte 0 is for `has_password`. Byte 1
+# is the page color, bytes 2 and 3 are the background screen, and byte 5 counts the numeric entries and the text entries.
+# In an `.eap9` file, byte 7 counts the buttons for popup windows and byte 9 the trends.
+_KNOWN = {True: (0, 1, 2, 3, 5), False: (1, 2, 3, 5, 7, 9)}
 
 
 def unknown_settings(settings: bytes | None, *, micro: bool) -> dict[int, int]:
@@ -90,17 +100,24 @@ def protection_warnings(
         return
     old, file = target.screens, target.file
     places = {n: _successors(each, screens) for n, each in enumerate(old)}
-    open_ones: dict[str, None] = {}
+    sure: dict[str, None] = {}
+    unsure: dict[str, None] = {}
     for n, new in places.items():
-        had = unknown_settings(old[n].settings, micro=micro).items()
+        locked = has_password(old[n].settings, micro=micro)
+        unknown = unknown_settings(old[n].settings, micro=micro).items()
         for each in new:
-            if had and not had <= unknown_settings(each.settings, micro=micro).items():
-                open_ones[_named(old[n], each)] = None
+            if locked and not has_password(each.settings, micro=micro):
+                sure[_named(old[n], each)] = None
+            elif unknown and not unknown <= unknown_settings(each.settings, micro=micro).items():
+                unsure[_named(old[n], each)] = None
     advice = _advice(micro=micro)
-    if names := [*open_ones]:
-        have = "The new screen has none." if len(names) == 1 else "The new screens have none."
+    for names, verbs in (([*sure], ("has", "have")), ([*unsure], ("may have", "may have"))):
+        if not names:
+            continue
+        several = len(names) > 1
+        have = "The new screens have none." if several else "The new screen has none."
         # The line names each screen, because nobody looks for the others elsewhere.
-        said = f"{word_list(names)} may have a password in {file.name}. {have}"
+        said = f"{word_list(names)} {verbs[several]} a password in {file.name}. {have}"
         yield Warned(NOWHERE, _flaw(said, said, advice[PASSWORD]))
     # A button for another screen can have the new number of that screen.
     numbers: dict[int, set[int]] = defaultdict(set)

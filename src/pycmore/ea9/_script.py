@@ -92,7 +92,7 @@ from ._panels import (
     PanelSize,
 )
 from ._program import PROGRAMS, Program
-from ._protections import protection_of, protections, unknown_settings
+from ._protections import has_password, protection_of, protections, unknown_settings
 from ._records import Property
 from ._rect import Rect
 from ._rows import (
@@ -1502,14 +1502,18 @@ class _Writer:
             said.append(
                 f"Screen {number} was the background of the old screen. Its objects are not on this one."
             )
-        if unknown_settings(screen.settings, micro=self.project.panel.micro):
+        micro, what = self.project.panel.micro, ""
+        if unknown_settings(screen.settings, micro=micro):
             said.append(
                 "The old screen had a setting that pycmore cannot read. It may be a password. The new one has none."
             )
-            self.protected.append(
-                f"screen {page.number} {code(page.title)}: maybe a password of the screen"
-            )
-        if not blank_head(screen.head, micro=self.project.panel.micro):
+            what = "maybe a password of the screen"
+        if has_password(screen.settings, micro=micro):
+            said.append("The old screen had a password. The new one has none.")
+            what = "a password of the screen"
+        if what:
+            self.protected.append(f"screen {page.number} {code(page.title)}: {what}")
+        if not blank_head(screen.head, micro=micro):
             said.append(
                 "The old screen had bytes that pycmore cannot read. They are not in the new one."
             )

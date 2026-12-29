@@ -25,6 +25,7 @@ from ._micro import (
 from ._micro_messages import MicroMessage
 from ._object import Caption, ProjectContents, StyledObject, get_field, held, with_fields
 from ._panels import CM5_PANELS, EA9_PANELS, RHMI_SIZES, PanelSize
+from ._protections import has_password
 from ._records import Property
 from ._rect import Rect
 from ._schema import LANGUAGES, FontRef, Frame
@@ -279,8 +280,10 @@ class _Mover:
         settings = screen.settings or blank
         if number := int.from_bytes(settings[2:4], "little"):
             lose(f"Screen {number} is its background screen. The objects of that one do not show.")
+        if has_password(settings, micro=True):
+            lose("It has a password, and the new screen has none. Set it again after the import.")
         # Byte 1 is the page color, and byte 5 counts the numeric entries.
-        if any(settings[n] != blank[n] for n in (0, 4, *range(6, len(blank)))):
+        if any(settings[n] != blank[n] for n in (4, *range(6, len(blank)))):
             lose("It has a setting that pycmore cannot read. It may be a password.")
         if (color := background(settings)) is None:
             color = 15

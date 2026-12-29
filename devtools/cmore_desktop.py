@@ -227,6 +227,9 @@ MICRO_TAG_NAME_DATABASE = MICRO.tag_name_database
 MICRO_PANEL_MANAGER = 40404
 # From the File menu of EA1-PGM 4.51. `push` and `undo` press its OK, so that EA1-PGM asks to save.
 MICRO_PROJECT_OPTION = 40438
+# From the Screen menu of EA1-PGM 4.51. ``micro_screen_password.py`` sets the password option of a screen in a copy of
+# a project in --out. OK changes the project only in the memory of EA1-PGM until Save Project As.
+MICRO_SCREEN_OPTION = 40223
 
 # The commands for EA1-PGM. The ids are in the menus of EA1-PGM.exe 4.51. Other ids of
 # ALLOWED_COMMANDS mean something else there: 40397 is its Tag Name Database, and 40396 is its Tag
@@ -246,6 +249,7 @@ MICRO_COMMANDS = {
     MICRO_ALARM_SETUP: "Alarm Control Setup",
     MICRO_PANEL_MANAGER: "Panel Manager",
     MICRO_PROJECT_OPTION: "Project Option",
+    MICRO_SCREEN_OPTION: "Screen Option",
 }
 
 # From File > Import of EA1-PGM 4.51. `tests/test_cli_micro_live.py` compares the rows of

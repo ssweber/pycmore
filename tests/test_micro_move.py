@@ -821,7 +821,12 @@ def test_a_screen_for_another_panel_than_the_project_is_refused(
 
 @pytest.mark.parametrize(
     ("position", "text"),
-    [(0, "password"), (2, "Screen 2 is its background screen"), (4, "password"), (9, "password")],
+    [
+        (0, "It has a password"),
+        (2, "Screen 2 is its background screen"),
+        (4, "It may be a password"),
+        (9, "It may be a password"),
+    ],
 )
 def test_a_setting_of_the_screen_that_cannot_move_is_a_loss(position: int, text: str) -> None:
     settings = bytearray(page_settings(15))

@@ -945,19 +945,37 @@ setting when it saved them. `tests/test_micro_move_live.py` checks that it leave
 
 ### The settings of a screen
 
-A screen has 11 bytes of settings. We changed bytes 0 and 2 and looked at the pictures of EA1-PGM. Byte 3 is the
+A screen has 11 bytes of settings. We changed byte 2 and looked at the picture of EA1-PGM. Byte 3 is the
 second half of the number in our reading, but no run has a background screen above 255.
 
 | Byte | Meaning |
 | --- | --- |
-| 0 | With 1, the picture of the screen in the list has a small blue icon. It may be a password. |
+| 0 | A bit for each password group that can open the screen. 0 is no password. |
 | 1 | The page color |
 | 2 and 3 | The number of the background screen |
 | 5 | The number of numeric entries |
 
 The help of EA1-PGM 4.51 describes a password only for a screen, in Screen Option (topic CMM131). The settings of
-the types that pycmore writes have no password and no interlock. So the password of an old project is in these
-bytes. No run has shown which ones, so `write_script` says "maybe a password" for each byte that it does not know.
+the types that pycmore writes have no password and no interlock.
+
+On December 29, 2026, `devtools/micro_screen_password.py` set the password option of a screen in EA1-PGM 4.51. Byte 0
+was the only byte of the settings that changed. These are its values:
+
+| Password option | Byte 0 |
+| --- | --- |
+| Managers, the first group | 0x01 |
+| General, the last group | 0x80 |
+| All eight groups | 0xFF |
+| Off, also after it was on | 0x00 |
+| On, without a group | 0x00 |
+
+The dialog lists the groups in the order Managers, Engineers, Supervisors, Maintenance, Shift 1 to 3 Operators, General.
+We assume that the bits of the other groups follow that order. pycmore needs only whether the byte is 0. The passwords
+of the groups are not in the screens. The help says that they are a setting of the whole project, under Setup >
+Configure Password (topic CMM029). pycmore does not read or write them.
+
+`write_script`, `write_micro` and `move_screens` say that a screen has a password if byte 0 is not 0. For any other
+byte that they do not know, they say that it may be one.
 
 `read_micro` keeps the bytes in `Screen.settings` and reports none of them. `write_micro` writes them again. `move_screens` reports a background
 screen, and every byte other than 1 and 5 that differs from a blank screen, as a loss.

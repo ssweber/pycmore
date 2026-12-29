@@ -987,14 +987,23 @@ def test_a_protection_is_said_at_the_top_and_at_the_object(exact: bool) -> None:
     assert ADVICE not in " ".join(code.split())
 
 
-def test_a_screen_with_a_setting_that_nobody_knows_is_listed() -> None:
+@pytest.mark.parametrize(
+    ("position", "listed", "said"),
+    [
+        (0, "a password of the screen", "The old screen had a password. The new one has none."),
+        (4, "maybe a password of the screen", "It may be a password. The new one has none."),
+    ],
+)
+def test_a_screen_with_a_password_or_an_unknown_setting_is_listed(
+    position: int, listed: str, said: str
+) -> None:
     settings = bytearray(page_settings(15))
-    settings[0] = 1
+    settings[position] = 1
     code = format_script(project_of((), screen_of(2, settings=bytes(settings))))
     top, _, rest = code.partition("\nfrom ")
-    assert '- screen 102 "Page 2": maybe a password of the screen' in top
+    assert f'- screen 102 "Page 2": {listed}\n' in top
     assert ADVICE in " ".join(top.split())
-    assert "It may be a password." in comments(rest.partition("screen(102")[2])
+    assert said in comments(rest.partition("screen(102")[2])
 
 
 def test_lines_are_short() -> None:

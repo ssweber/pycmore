@@ -50,6 +50,7 @@ from .live_fakes import FakeDatabase, project_tables
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
 
 FIELDS = Path(__file__).parent / "fixtures" / "ea9" / "v6.80" / "fields.eap9"
+PASSWORD_FILE = Path(__file__).parent / "fixtures" / "cmore-micro" / "v4.51" / "password.mgp"
 PLC = Device("click")
 TAGS = [PLC.tag(name, f"C{n}") for n, name in enumerate(("A", "B", "SPARE"), 1)]
 INTERLOCK = Property(0x13ED, True)
@@ -57,7 +58,10 @@ PASSWORD = Property(0x141B, True)  # The setting of a type that has no field for
 
 
 def locked(settings: bytes | None = None, *, at: int = 0) -> bytes:
-    """Return *settings*, or those of a blank screen, with a byte that pycmore cannot read."""
+    """Return *settings*, or those of a blank screen, with a bit in the byte *at*.
+
+    In an `.mgp` file, byte 0 says that the screen has a password. pycmore cannot read it in an `.eap9` file.
+    """
     changed = bytearray(settings or page_settings(15))
     changed[at] |= 1
     return bytes(changed)
@@ -113,9 +117,22 @@ def test_one_line_names_every_screen() -> None:
     old = [Screen(n, name, settings=locked()) for n, name in enumerate(names, 1)]
     new = [Screen(n + 100, name) for n, name in enumerate(names, 1)]
     assert said(old, new, micro=True, file=Path("old.mgp")) == [
-        '"Settings", "Machine Mode", "Recipes", "Service" and "Drives" may have a password in old.mgp. The new '
+        '"Settings", "Machine Mode", "Recipes", "Service" and "Drives" have a password in old.mgp. The new '
         "screens have none."
     ]
+
+
+def test_micro_says_has_for_a_password_and_may_for_an_unknown_byte() -> None:
+    settings = [locked(), locked(at=9), locked(locked(), at=9), page_settings(15)]
+    old = [Screen(n, f"S{n}", settings=each) for n, each in enumerate(settings, 1)]
+    new = [Screen(n, f"S{n}") for n in range(1, 5)]
+    assert said(old, new, micro=True) == [
+        '"S1" and "S3" have a password in old.eap9. The new screens have none.',
+        '"S2" may have a password in old.eap9. The new screen has none.',
+    ]
+    # Another group can open the new screen, so it has a password too.
+    other = bytes([0x80, *page_settings(15)[1:]])
+    assert said(old[:1], [Screen(1, "S1", settings=other)], micro=True) == []
 
 
 def test_popup_windows_without_a_title_are_not_the_same_screen() -> None:
@@ -233,8 +250,9 @@ def test_the_text_says_what_helps(micro: bool) -> None:
     )
     found = [*protection_warnings([Screen(1, "Main", (pressed("New"),))], target, micro=micro)]
     lines = short_text(found, ("", "")).split("\n")
+    has = "has" if micro else "may have"
     assert [line.split(": ", 1)[1] for line in lines if ": access  " in line] == [
-        'access  "Main" may have a password in old.x. The new screen has none.',
+        f'access  "Main" {has} a password in old.x. The new screen has none.',
         f"access  {NEW} has a password, an interlock and a press delay in old.x. The new one does not.",
     ]
     advice = " ".join(" ".join(lines).split())
@@ -248,7 +266,7 @@ def test_the_text_says_what_helps(micro: bool) -> None:
 
 
 def _old_micro(path: Path) -> Path:
-    """Write a project with a screen that has a setting that pycmore cannot read."""
+    """Write a project with a screen that has a password."""
     with panel(PANEL_EA3_4IN, tags=TAGS) as hmi:
         with screen(1, "Main"):
             screen_button("Settings", to=2)
@@ -273,12 +291,31 @@ def test_write_micro_warns_and_writes_the_same_file(tmp_path: Path) -> None:
         button("Go", tag="A", action="set_on")
     found = _caught(lambda: write_micro(tmp_path / "new.mgp", hmi, workspace=old))
     assert found == [
-        '"Settings" may have a password in old.mgp. The new screen has none. Set each password again in C-more '
+        '"Settings" has a password in old.mgp. The new screen has none. Set each password again in C-more '
         "Micro after the import. Until then, anyone at the panel can use what it protected."
     ]
     with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(103, "Service"):
         button("Go", tag="A", action="set_on")
     assert _caught(lambda: write_micro(tmp_path / "other.mgp", hmi, workspace=old)) == []
+
+
+@windows
+def test_a_password_that_ea1_pgm_saved(tmp_path: Path) -> None:
+    """In the fixture, the group Managers can open the screen Settings, and Main has no password."""
+    old = tmp_path / "old.mgp"
+    copyfile(PASSWORD_FILE, old)
+    assert {s.title: (s.settings or bytes(11))[0] for s in read_micro(old).screens} == {
+        "Settings": 1,
+        "Main": 0,
+    }
+    with panel(PANEL_EA3_4IN) as hmi:
+        for title in ("Settings", "Main"):
+            with screen(title=title, number=100 + len(title)):
+                text("Hello")
+    found = _caught(lambda: write_micro(tmp_path / "new.mgp", hmi, workspace=old))
+    assert [each.partition(" Set ")[0] for each in found] == [
+        '"Settings" has a password in old.mgp. The new screen has none.'
+    ]
 
 
 @windows
@@ -297,7 +334,7 @@ def test_the_filters_of_the_user_work(tmp_path: Path) -> None:
         button("Go", tag="A", action="set_on")
     with warnings.catch_warnings():
         warnings.simplefilter("error", LayoutWarning)
-        with pytest.raises(LayoutWarning, match=r"access  \"Settings\" may have a password"):
+        with pytest.raises(LayoutWarning, match=r"access  \"Settings\" has a password"):
             write_micro(new, hmi, workspace=old)
     assert not new.exists()
     with warnings.catch_warnings(record=True) as caught:
@@ -374,7 +411,7 @@ def _noted(script: str) -> list[str]:
 def test_a_run_of_the_script_names_the_screens_of_its_note(tmp_path: Path) -> None:
     project = read_micro(_old_micro(tmp_path / "old.mgp"))
     assert _run(project, tmp_path / "new.py") == (
-        ['screen 102 "Settings": maybe a password of the screen'],
+        ['screen 102 "Settings": a password of the screen'],
         1,
     )
 
