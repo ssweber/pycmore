@@ -971,11 +971,11 @@ class Call:
         text = self._shown if isinstance(self._shown, str) else None
         if self._growing and not self.problems and (why := obj.keeps_font(project)):
             if self._growing.block is None:
-                text = (
+                said = (
                     f'has font="grow", which changes nothing. {why} Pass a Font to change the size.'
                 )
                 advice = ("Remove what has no effect.",)
-                self.warnings.append(Flaw(text, kind="unused", advice=advice))
+                self.warnings.append(Flaw(said, kind="unused", advice=advice))
             self._growing = None
         make = Make(
             None if self.problems else obj,

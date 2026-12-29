@@ -68,6 +68,8 @@ from pycmore.tags import (
     write_tags_csv,
 )
 
+from .ea9_reports import whole_texts
+
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
 
 T = TagDataType
@@ -608,7 +610,7 @@ def test_two_names_for_one_address_get_a_warning(tmp_path: Path) -> None:
             numeric_display("Word", tag="Word")
             numeric_display("Again", tag="Again")
             lamp("Bit", tag="Bit")
-    texts = [str(each.message) for each in seen]
+    texts = whole_texts(seen)
     assert len([text for text in texts if "have the same address" in text]) == 1
     assert any("'Word' and 'Again' have the same address, S16000005" in text for text in texts)
 
@@ -780,8 +782,8 @@ def test_one_file_of_the_suite_works_on_every_panel(tmp_path: Path) -> None:
         lamp("Run", tag="RUN")
     with pytest.warns(LayoutWarning) as seen:
         write_micro(tmp_path / "a.mgp", hmi)
-    (warning,) = seen
-    assert str(warning.message) == (
+    (text,) = whole_texts(seen)
+    assert text == (
         "The file does not have 4 tags, because C-more Micro cannot have them and nothing in the file uses them. "
         "A string with more than 40 characters: 'RECIPE' (64), 'LONGEST' (128). "
         "A string with an odd number of characters: 'ODD' (15). "

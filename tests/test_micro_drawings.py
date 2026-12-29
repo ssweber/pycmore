@@ -54,6 +54,7 @@ from pycmore.screens import (
 )
 from pycmore.tags import Tag, TagDataType
 
+from .ea9_reports import warns, whole_texts
 from .micro_candidates import micro_screen
 
 # `conftest.py` replaces this function in each test.
@@ -470,7 +471,7 @@ def said(installed: Path, tmp_path: Path) -> Callable[..., list[str]]:
                 write_ea9(tmp_path / "x.eap9", hmi)
             except ValueError as error:
                 found += getattr(error, "problems", None) or str(error).split("\n")
-        found += [str(each.message) for each in caught]
+        found += whole_texts(caught)
         found = [re.sub(r"\S+test_micro_drawings\.py:\d+", "HERE", each) for each in found]
         return [re.sub(rf"\b{way}(?= \"| \(|\(\)| lies)|IL_|PI_", "it", each) for each in found]
 
@@ -561,7 +562,7 @@ def test_a_warning_about_a_window_names_the_lamp_once(installed: Path) -> None:
         with popup(101, "Pump", tag="Show", close=None), stack():
             lamp("Clamp", tag=BIT, look="lock", visible=BIT)
             button("Off", tag="Show", action="set_off")
-    (found,) = [str(each.message) for each in caught if "The window has" in str(each.message)]
+    (found,) = [text for text in whole_texts(caught) if "The window has" in text]
     assert found.count('lamp "Clamp"') == 1
     assert "can lie above it" in found
 
@@ -627,15 +628,15 @@ def test_the_label_of_a_lamp_with_a_long_name_has_another_name(
 def test_a_drawing_that_nobody_sees_gets_a_warning(
     installed: Path, label: str, size: tuple[int, int], words: str
 ) -> None:
-    with pytest.warns(LayoutWarning, match="hardly see") as caught:
+    with warns("hardly see") as caught:
         built(label=label, at=(10, 10, *size))
-    (warning,) = [str(each.message) for each in caught]
+    (warning,) = whole_texts(caught)
     assert words in warning
     width, height = map(int, re.findall(r"at least (\d+) x (\d+)", warning)[0])
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         built(label=label, at=(10, 10, width, height))
-    with pytest.warns(LayoutWarning, match="hardly see"):
+    with warns("hardly see"):
         built(label=label, at=(10, 10, width - (not label), height - bool(label)))
 
 

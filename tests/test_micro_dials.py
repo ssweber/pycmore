@@ -31,7 +31,6 @@ from pycmore.screens import (
     PANEL_EA3_6IN,
     PLANT_LIGHT,
     LayoutError,
-    LayoutWarning,
     PanelSize,
     Style,
     bar,
@@ -41,6 +40,8 @@ from pycmore.screens import (
     write_ea9,
 )
 from tests import micro_fields as fields
+
+from .ea9_reports import warns, whole_texts
 
 LEVEL = [Tag("Level", TagDataType.SIGNED_INT_16)]
 FIXTURES = Path(__file__).parent / "fixtures/cmore-micro/v4.51"
@@ -495,7 +496,7 @@ def test_an_old_scale_with_rounded_numbers_stays(
     tags = {name: replace(tag, data_type=data_type) for name, tag in old.tags.items()}
     old = replace(old, tags=tags)
     assert old.losses == ()
-    with pytest.warns(LayoutWarning, match="shows rounded numbers next to its divisions") as found:
+    with warns("shows rounded numbers next to its divisions") as found:
         write_micro(tmp_path / "again.mgp", old.screens, old.tags)
     assert len(found) == 1
     again: Any = read_micro(tmp_path / "again.mgp").screens[0].objects[0]
@@ -518,13 +519,12 @@ def test_a_call_with_rounded_numbers_warns_once_and_its_advice_works(
             add("Level", tag="Level", limits=(0, 100), settings=settings)
         return hmi
 
-    with pytest.warns(LayoutWarning, match="With 3 large divisions from 0 to 100") as found:
+    with warns("With 3 large divisions from 0 to 100") as found:
         hmi = fill(**{"divisions.major": 3})
         if sys.platform == "win32":
             write_micro(tmp_path / "new.mgp", hmi)
-    (warning,) = found
-    advice = "Leave out divisions.major, or set divisions.tick_numbers to False."
-    assert str(warning.message).endswith(advice)
+    (text,) = whole_texts(found)
+    assert text.endswith("Leave out divisions.major, or set divisions.tick_numbers to False.")
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         fill()

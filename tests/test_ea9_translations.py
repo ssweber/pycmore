@@ -39,6 +39,8 @@ from pycmore.screens import (
 from pycmore.tags import Tag, TagDataType
 from tests.language_project import build_project
 
+from .ea9_reports import whole_texts
+
 EXPORT = Path(__file__).parent / "fixtures/cmore/v9.03/language-arrays/arrays_language.XLS"
 RUN = Tag("Run", TagDataType.DISCRETE)
 START = LanguageKey("Pumps", "PB_Start", "OffText")
@@ -247,7 +249,7 @@ def test_a_text_has_the_same_flaws_in_language_1_and_2(words: str) -> None:
             warnings.simplefilter("always")
             with screen(1, "Pumps", title_bar=False):
                 button(words, tag="Run", name="PB_Start", width=100, height=60)
-        return hmi, [str(each.message) for each in caught]
+        return hmi, whole_texts(caught)
 
     first = button_with(words)[1]
     hmi, nothing = button_with("Go")
@@ -335,7 +337,7 @@ def test_the_label_of_a_group_gets_the_advice_of_the_panel() -> None:
             warnings.simplefilter("always")
             with screen(1, "Pumps"), row(), group(label, width=120):
                 button("Go", tag="Run", width=80, height=60)
-        return hmi, [str(each.message) for each in caught]
+        return hmi, whole_texts(caught)
 
     words = "Kühlmittelpumpen im Keller"
     (warned,) = grouped(words)[1]

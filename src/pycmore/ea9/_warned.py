@@ -67,6 +67,12 @@ class Source:
     def __str__(self) -> str:
         return f"{self.file}:{self.line}{self.notes}"
 
+    @property
+    def place(self) -> tuple[str, int, int]:
+        """The file, the line and the number of the call, to sort by."""
+        call = re.search(r"call (\d+)", self.notes)
+        return self.file, self.line, int(call[1]) if call else 0
+
     def caller_and_rest(self) -> tuple[str, str]:
         """Return the two parts of `notes` without the parentheses: the place of the caller, and which call it is."""
         notes = self.notes.strip(" ()")
@@ -317,11 +323,14 @@ def _table_of(group: Sequence[Warned]) -> Table:
         for each, label in zip(group, labels, strict=True)
     ]
     count = Counter(keys)
+    # One caller of all the objects does not tell them apart.
+    one_caller = len({each.source.caller_and_rest()[0] for each in group}) == 1
     rows, advice = [], dict[str, None]()
     for each, label, key in zip(group, labels, keys, strict=True):
         flaw = flaw_of(each.text)
         assert flaw.row is not None
-        caller, rest = each.source.caller_and_rest()
+        _, rest = each.source.caller_and_rest()
+        caller = "" if one_caller else _caller(each.source)
         # The number of the call is only for two objects of a loop that have the same name.
         notes = ", ".join(filter(None, (caller, rest if count[key] > 1 else "")))
         name = f"{label} ({notes})" if notes else label
@@ -396,6 +405,12 @@ def beside(source: Source, file: str | None) -> str:
     return f"{name}{source.line}"
 
 
+def _caller(source: Source) -> str:
+    """Return the line that called the function of the user with the line *source*, or "" if there is none."""
+    file, _, line = source.caller_and_rest()[0].removeprefix("called from ").rpartition(":")
+    return f"called from {beside(Source(file, int(line)), source.file)}" if file else ""
+
+
 class _Line(NamedTuple):
     """What a short line says about its objects."""
 
@@ -403,7 +418,7 @@ class _Line(NamedTuple):
     file: str
     line: int
     short: str
-    #: The line in the body of the screen that called a function of the user, or "".
+    #: The `_caller`.
     caller: str
 
 
@@ -415,10 +430,9 @@ def _short_lines(warned: Iterable[Warned]) -> dict[_Line, list[tuple[Warned, Fla
         whole = flaw_of(each.text)
         for flaw in whole.parts or (whole,):
             source = flaw.place or each.source
-            caller = source.caller_and_rest()[0].removeprefix("called from ")
             short = flaw.short or f"{NAME * bool(each.name)} {first_sentence(flaw)}".strip()
             files.setdefault(source.file, len(files))
-            line = _Line(flaw.kind, source.file, source.line, short, caller)
+            line = _Line(flaw.kind, source.file, source.line, short, _caller(source))
             found.setdefault(line, []).append((each, flaw))
     order = sorted(
         found, key=lambda line: (KINDS.index(line.kind), files[line.file], line.line, line.caller)
@@ -435,8 +449,7 @@ def _shown_line(line: _Line, about: Sequence[tuple[Warned, Flaw]], wide: int) ->
     if NAME in line.short and more:
         text += f" ({more} more like it)"
     if line.caller:
-        file, _, number = line.caller.rpartition(":")
-        text += f" (called from {beside(Source(file, int(number)), line.file)})"
+        text += f" ({line.caller})"
     return f"{near(line.file)}:{line.line}: {line.kind:<{wide}}  {text}"
 
 

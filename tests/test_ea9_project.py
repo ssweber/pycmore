@@ -21,7 +21,6 @@ import pytest
 
 from pycmore import screens
 from pycmore.ea9 import project
-from pycmore.ea9._blocks import LayoutWarning
 from pycmore.ea9._container import V6_52, V6_80, Container, parse_container, version_text
 from pycmore.ea9._convert import screen_from_record, screen_to_record
 from pycmore.ea9._devices import FilePlan, plan_file
@@ -54,6 +53,7 @@ from pycmore.ea9._schema import (
     TagRef,
     Text,
 )
+from pycmore.ea9._warned import near
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.objects import (
     Caption,
@@ -80,6 +80,7 @@ from pycmore.tags import INTERNAL_DEVICE, Cells, Device, Tag, TagDataType
 
 from .ea9_bytes import build
 from .ea9_candidates import build_ea9_project
+from .ea9_reports import warns
 
 DEVTOOLS = Path(__file__).resolve().parents[1] / "devtools"
 sys.path.insert(0, str(DEVTOOLS))
@@ -288,9 +289,9 @@ def test_too_many_fonts_are_a_warning_if_the_panel_can_be_an_ea9(
     """The EA9 editor 6.80 opened a project that C-more 9.03 refused. A CM5 panel of 7 inches has the size of an EA9."""
     path = tmp_path / "a.eap9"
     text = rf"\d+ fonts and {screens} screens, and C-more 9.03 cannot"
-    with pytest.warns(LayoutWarning, match=text) as given:
+    with warns(text) as given:
         write_ea9(path, many_fonts(name, most, screens, panel), [])
-    assert [each.filename for each in given] == [__file__]
+    assert [each.filename for each in given] == [f"write_ea9() at {near(__file__)}"]
     assert path.exists()
 
 

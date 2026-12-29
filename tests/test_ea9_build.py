@@ -557,10 +557,7 @@ def test_a_screen_button_that_is_hard_to_press_is_a_warning():
     errors, (problem,) = report(lambda: one_screen(lambda: screen_button("Go", to=2, height=50)))
 
     assert errors == ()
-    assert (
-        "is 160 x 50 pixels. That is too low. An object that an operator presses should be"
-        in problem
-    )
+    assert "is 160 x 50 pixels. 60 x 60 is recommended for a finger" in problem
 
 
 def test_a_text_in_a_row_is_level_with_the_middle_of_its_neighbors():

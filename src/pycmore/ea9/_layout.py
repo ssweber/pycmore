@@ -1180,21 +1180,24 @@ class _Solver:
         each = (pressed[0] // columns, pressed[1] // rows)
         if min(each) >= self.touch:
             return
-        what, size = f"is {width} x {height}", f"{width} x {height}"
+        what = size = f"{width} x {height}"
+        text = f"is {what} pixels."
         if pressed != (width, height):
             left = f"{pressed[0]} x {pressed[1]}"
             what += f", with {left} to press"
+            text += f" Its label, its frame and what it shows leave {left} pixels to press."
             size += f", {left} to press"
         if node.parts != (1, 1):
             what += f", and each of its {columns * rows} buttons is {each[0]} x {each[1]}"
+            text += f" Each of its {columns * rows} buttons is {each[0]} x {each[1]} pixels."
             size += f", each of its {columns * rows} buttons {each[0]} x {each[1]}"
         best = f"{self.touch} x {self.touch}"
-        text = f"{what} pixels. {best} is recommended for a finger on this panel.{node.note}"
+        text += f" {best} is recommended for a finger on this panel.{node.note}"
         self.warn(
             node,
             text,
             kind="small",
-            short=f"{NAME} {what}, {best} is recommended",
+            short=f"{NAME} is {what}, {best} is recommended",
             advice=("Make them larger if there is room.", *filter(None, [node.note.strip()])),
             row=Row(
                 f"{{}} objects are small for a finger. {best} is recommended on this panel.",

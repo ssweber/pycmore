@@ -16,7 +16,6 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9._blocks import LayoutWarning
 from pycmore.ea9._object import Caption, Label, ProjectContents, Visibility
 from pycmore.ea9._records import Property
 from pycmore.ea9._rect import Rect
@@ -40,7 +39,7 @@ from pycmore.ea9.project import _screen_problems, write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Device, Tag, TagDataType
 
-from .ea9_reports import report
+from .ea9_reports import report, warns
 from .ea9_types import (
     FONT,
     RECT,
@@ -438,7 +437,7 @@ def test_a_tag_that_a_press_does_not_write_can_have_an_address_of_the_values(
 ) -> None:
     tags = [click(name, T.DISCRETE, "C1") for name in ("Go", "GoAlias")]
     tags.append(click("Seen", T.DISCRETE, "C2"))
-    with pytest.warns(LayoutWarning, match="'Go' and 'GoAlias' have the same address, C1 of A"):
+    with warns("'Go' and 'GoAlias' have the same address, C1 of A"):
         with panel(PANEL_7IN, tags=tags) as hmi, screen(1, "Test", title_bar=False):
             recipe_button("Cola", values={"Go": False}, **arguments)
 
@@ -560,7 +559,7 @@ def test_a_button_that_is_too_small_for_a_finger_is_a_warning() -> None:
     errors, (found,) = report(lambda: recipe({"Speed": 1}, height=40))
     assert errors == ()
     assert 'recipe_button "Cola"' in found
-    assert "An object that an operator presses should be at least 60 x 60" in found
+    assert "60 x 60 is recommended for a finger on this panel." in found
 
 
 def test_a_value_type_that_is_not_that_of_the_tag_is_refused() -> None:

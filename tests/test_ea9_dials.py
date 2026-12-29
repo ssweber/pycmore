@@ -70,7 +70,7 @@ from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import STATES
 from pycmore.tags import Tag, TagDataType
 
-from .ea9_reports import report
+from .ea9_reports import report, whole_texts
 from .ea9_types import (
     COMMON,
     FONT,
@@ -1847,10 +1847,8 @@ def test_the_write_warns_about_the_wheels_if_the_call_did_not_know_the_tag(
             warnings.simplefilter("always")
             obj = built(lambda: thumbwheel("Batch", tag=tag, **options))
         contents = ProjectContents({"Batch": written}, {1})
-        with warnings.catch_warnings(record=True) as in_write:
-            warnings.simplefilter("always")
-            project._fitted(Screen(1, "Main", (obj,)), contents)  # noqa: SLF001
-        return [str(w.message) for w in in_call], [str(w.message) for w in in_write]
+        in_write = project._object_warnings(Screen(1, "Main", (obj,)), contents)  # noqa: SLF001
+        return whole_texts(in_call), [each.text for each in in_write]
 
     word, bcd = Tag("Batch", T.UNSIGNED_INT_16), Tag("Batch", T.BCD_INT_16)
     more = "digits=5" if "digits" in options else '"wheels": 5 in settings'

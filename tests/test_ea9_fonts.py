@@ -62,6 +62,8 @@ from pycmore.tags import Tag, TagDataType
 from tests.micro_candidates import KOYO_SIZES, micro_screen
 from tests.test_ea9_feel import NEEDED_ON_MICRO, SHORTEST, _good
 
+from .ea9_reports import whole_texts
+
 PROGRAMS = Path(r"C:\Program Files (x86)\AutomationDirect")
 EA9_NAMES = (
     "Arial, Arial Black, Comic Sans MS, Courier New, Georgia, Impact, Kino MT, Tahoma, "
@@ -610,7 +612,7 @@ def test_a_panel_warns_about_characters_that_a_font_lacks() -> None:
     with pytest.warns(build.LayoutWarning) as warned, panel(PANEL_7IN) as hmi:
         with screen(1, "Test"):
             text("Next →", name="ST_Next", font=Font("Georgia", 14), height=40)
-    (message,) = [str(each.message) for each in warned]
+    (message,) = whole_texts(warned)
     assert message.endswith(
         "text \"Next →\" has characters that its font does not have. C-more shows an empty box in place of '→', "
         "because Georgia does not have this character. Use Arial Black or Impact, or other characters."

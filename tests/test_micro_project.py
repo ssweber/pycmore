@@ -92,7 +92,7 @@ from pycmore.tags import (
 from pycmore.tags import KINDS as DEVICE_KINDS
 
 from . import micro_candidates as candidates
-from .ea9_reports import report
+from .ea9_reports import report, warns, whole_texts
 from .micro_candidates import micro_screen
 from .test_ea9_feel import PICTURES as FILES
 
@@ -789,7 +789,7 @@ def _places(*objects: Any) -> list[str]:
     """Return the warnings of `write_micro` about the places of *objects*, without the name of the screen."""
     where = "Screen 1 'Main', "
     found = screen_warnings([micro_screen(1, "Main", objects)], micro=True)
-    return [each.removeprefix(where) for each in found]
+    return [each.text.removeprefix(where) for each in found]
 
 
 @windows
@@ -798,11 +798,11 @@ def test_write_micro_builds_objects_that_overlap(tmp_path: Path) -> None:
     path = tmp_path / "project.mgp"
     with pytest.warns(LayoutWarning) as caught:
         write_micro(path, [micro_screen(1, "Main", objects)])
-    (text,) = [str(each.message) for each in caught]
+    (text,) = whole_texts(caught)
     assert text == (
         "Screen 1 'Main', Rectangle 'BX' lies above ChangeScreen 'Go' and StaticText 'Under'. EA1-PGM warns that "
-        "objects that overlap may not work on the panel as expected, and the owner of an EA3-T6CL reported that an "
-        "object on top covered only a part of those below it. Move them apart, or let visible= show only one at a "
+        "they may not work on the panel. The owner of an EA3-T6CL reported that the upper object covered only a part of "
+        "the others. Move them apart, or let visible= show only one at a "
         "time, as in a stack. Or put Rectangle 'BX' before the others in the screen, so that it lies behind. If they "
         "must stay there, try them on the panel."
     )
@@ -820,7 +820,7 @@ def _written(path: Path, *objects: Any) -> list[str]:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         write_ea9(path, [Screen(1, "Main", objects, panel=PANEL_4IN)], [Tag("BIT", T.DISCRETE)])
-    return [str(each.message) for each in caught]
+    return whole_texts(caught)
 
 
 @windows
@@ -905,7 +905,7 @@ def test_two_objects_that_never_show_together_have_no_warning(tmp_path: Path) ->
     _project(tmp_path, micro_screen(1, "Main", (first, second)), tags=tags)
     (text,) = _places(first, replace(second, visibility=candidates.WHEN))
     assert text.startswith("ChangeScreen 'Second' lies above ChangeScreen 'First'")
-    assert "More than one of them can show at a time." in text
+    assert "More than one can show at a time." in text
 
 
 @windows
@@ -917,12 +917,12 @@ def test_objects_with_conditions_of_their_own_give_one_warning(tmp_path: Path) -
     path = tmp_path / "project.mgp"
     with pytest.warns(LayoutWarning) as caught:
         write_micro(path, [micro_screen(1, "Main", tuple(objects))], tags)
-    (text,) = [str(each.message) for each in caught]
+    (text,) = whole_texts(caught)
     assert text.startswith(
         "Screen 1 'Main', ChangeScreen 'Go E' lies above ChangeScreen 'Go D', ChangeScreen 'Go C', "
         "ChangeScreen 'Go B' and 2 more. "
     )
-    assert "More than one of them can show at a time. EA1-PGM warns that " in text
+    assert "More than one can show at a time. EA1-PGM warns that " in text
     assert [obj.name for obj in read_micro(path).screens[0].objects] == [o.name for o in objects]
 
 
@@ -1430,7 +1430,7 @@ def test_a_tag_name_and_a_string_have_at_most_40_characters(tmp_path: Path) -> N
         "Use only its first 40 characters: dataclasses.replace(tag, data_count=40)."
     )
     # A tag that nothing uses must not stop the file.
-    with pytest.warns(LayoutWarning, match="does not have 2 tags, because C-more Micro cannot"):
+    with warns("does not have 2 tags, because C-more Micro cannot"):
         _project(tmp_path, micro_screen(1, "Main"), tags=tags(42))
     assert read_micro(tmp_path / "p.mgp").tags == {}
 

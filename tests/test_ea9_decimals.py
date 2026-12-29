@@ -15,12 +15,12 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import project
-from pycmore.ea9._blocks import LayoutWarning
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._devices import plan_file
 from pycmore.ea9._object import ProjectContents, StyledObject, get_field, with_fields
 from pycmore.ea9._panels import PANEL_7IN
 from pycmore.ea9._schema import Number
+from pycmore.ea9._warned import near
 from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     bar,
@@ -40,6 +40,8 @@ from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
 from tests.ea9_reports import report
 from tests.test_ea9_digits import built, problems, refused
+
+from .ea9_reports import warns, whole_texts
 
 T = TagDataType
 WORD, FLOAT = Tag("N", T.SIGNED_INT_16), Tag("N", T.FLOATING_PT_32)
@@ -400,14 +402,11 @@ def test_a_number_that_no_one_has_tested_gets_one_message(
         return
     assert found == []
     contents = ProjectContents({"N": tag, "Point": POINT, "Shown": SHOWN}, {1})
-    with warnings.catch_warnings(record=True) as in_write:
-        warnings.simplefilter("always")
-        page = project._fitted(Screen(1, "One", (obj,)), contents)  # noqa: SLF001
+    written = Screen(1, "One", (obj,))
+    page = project._fitted(written, contents)  # noqa: SLF001
+    in_write = [each.text for each in project._object_warnings(written, contents)]  # noqa: SLF001
 
-    texts = [
-        [text for each in said if says in (text := str(each.message))]
-        for said in (in_call, in_write)
-    ]
+    texts = [[text for text in said if says in text] for said in (whole_texts(in_call), in_write)]
     assert (len(texts[0]), len(texts[1])) == (known != FLOAT, 0)
     if high is not None:
         (obj,) = page.objects
@@ -435,9 +434,9 @@ def test_write_ea9_warns_if_the_call_could_not(
     obj = built(lambda: numeric_display("N", tag=WORD, decimals=1))
     changed = with_fields(obj, SCALING)
 
-    with pytest.warns(LayoutWarning, match="Screen 1 'One', NumericDisplay .* has scaling") as said:
+    with warns("Screen 1 'One', NumericDisplay .* has scaling") as said:
         write_ea9(tmp_path / "a.eap9", (Screen(1, "One", (changed,)),), [WORD])
-    assert [each.filename for each in said] == [__file__]
+    assert [each.filename for each in said] == [f"write_ea9() at {near(__file__)}"]
 
 
 def test_numbers_with_scaling_stay_as_they_are_with_a_warning(

@@ -546,7 +546,7 @@ def test_the_standard_size_has_room_for_each_line_of_a_text(
                 # The label takes the height that a finger needs, and a press on it does nothing.
                 errors, (warning,) = said(fill, size, theme=theme, tags=TAGS)
                 assert not errors
-                assert "That is too low." in warning
+                assert "60 x 60 is recommended for a finger" in warning
             elif name == "trend" and size == PORTRAIT and frame == "raised":
                 # The panel is 2 pixels too narrow for the last button of a trend with this frame.
                 errors, (warning,) = said(fill, size, theme=theme, tags=TAGS)

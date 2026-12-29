@@ -380,7 +380,7 @@ def run_python(page: Path, *, pyrung: bool = False) -> None:
             assert said == ([(shown[1], without_places(shown[2]))] if shown else [])
 
 
-MESSAGE = re.compile(r"(LayoutError|LayoutWarning): (.*)")
+MESSAGE = re.compile(r"(LayoutError|LayoutWarning): (.*)", re.DOTALL)
 
 
 def without_places(message: str) -> str:

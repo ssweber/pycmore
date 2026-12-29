@@ -53,6 +53,8 @@ from pycmore.tags import (
 from tests.live_fakes import _tag
 from tests.test_cli_add_screens_programs import DEVICES, Bench, File, plc_row
 
+from .ea9_reports import whole_texts
+
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
 
 T = TagDataType
@@ -385,7 +387,7 @@ def test_two_names_for_one_address_get_a_warning() -> None:
             numeric_display("Word", tag="Word")
             numeric_display("Again", tag="Again")
             lamp("Bit", tag="Bit")
-    texts = [str(each.message) for each in seen]
+    texts = whole_texts(seen)
     assert len([text for text in texts if "have the same address" in text]) == 1
     assert any("'Word' and 'Again' have the same address, V5" in text for text in texts)
 

@@ -601,7 +601,7 @@ def test_a_micro_warns_once_about_objects_that_can_show_at_the_same_time() -> No
     assert errors == ()
     assert re.search(
         r'lamp "Pump 1" \(Fault\).* lies above lamp "Pump 1" \(Manual\) at .* and lamp "Pump 1" \(Run\) at .*'
-        r"More than one of them can show at a time\. EA1-PGM warns",
+        r"More than one can show at a time\. EA1-PGM warns",
         warning,
     )
     errors, (warning,) = said(without_a_stack, PANEL_EA3_4IN)
@@ -620,7 +620,7 @@ def test_a_micro_warns_about_an_object_that_always_covers_another_one(visible: s
         lamp("Below", tag="Run", visible="Fault")
 
     for fill, advice in (
-        (stacked(in_a_stack), "Let visible= show only one of them at a time."),
+        (stacked(in_a_stack), "Let visible= show only one at a time."),
         (in_one_place, "Move them apart, or let visible= show only one at a time, as in a stack."),
     ):
         errors, (warning,) = said(fill, PANEL_EA3_4IN)

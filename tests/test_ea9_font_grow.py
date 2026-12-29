@@ -38,7 +38,6 @@ from pycmore.screens import (
     PLANT_LIGHT,
     Font,
     LayoutError,
-    LayoutWarning,
     Panel,
     PanelSize,
     Style,
@@ -78,7 +77,7 @@ from pycmore.screens import (
 )
 from pycmore.tags import Tag, TagDataType
 
-from .ea9_reports import cut_texts, report
+from .ea9_reports import cut_texts, report, warns
 from .test_ea9_feel import EACH_FORM, _add, _good
 
 BIT, WORD, REAL = TagDataType.DISCRETE, TagDataType.SIGNED_INT_16, TagDataType.FLOATING_PT_32
@@ -558,7 +557,7 @@ def test_a_number_in_a_warning_does_not_hold_the_others_back() -> None:
             long(font)
         return hmi
 
-    with pytest.warns(LayoutWarning, match="of the 20 characters"):
+    with warns("of the 20 characters"):
         off, on = build(None), build("grow")
     assert len(off.warnings) == len(on.warnings) == 1
     number, name = map(font_of, objects(on))
@@ -961,7 +960,7 @@ def test_grow_does_not_hide_too_many_fonts(tmp_path: Path) -> None:
         return hmi
 
     write_ea9(tmp_path / "few.eap9", build(None))
-    with pytest.warns(LayoutWarning, match="cannot open a file with so many"):
+    with warns("cannot open a file with so many"):
         write_ea9(tmp_path / "many.eap9", build("grow"))
 
 

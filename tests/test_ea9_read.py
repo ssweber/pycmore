@@ -65,6 +65,8 @@ from pycmore.screens import (
     write_micro,
 )
 
+from .ea9_reports import warns, whole_texts
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
 from tests import ea9_fields  # noqa: E402
@@ -252,16 +254,13 @@ def test_write_ea9_accepts_what_read_ea9_read(tmp_path: Path) -> None:
     )
     first, again = tmp_path / "a.eap9", tmp_path / "b.eap9"
     tags = [Tag("Level", TagDataType.FLOATING_PT_32)]
-    with pytest.warns(LayoutWarning, match="The panel does not show the part past its edge"):
+    with warns("The panel does not show the part past its edge"):
         write_ea9(first, [Screen(1, "Old", objects)], tags)
     old = read_ea9(first)
     with pytest.warns(LayoutWarning) as caught:
         write_ea9(again, old.screens, old.tags)
-    assert [re.findall(r"'(\w+)' has the angle", str(each.message)) for each in caught] == [
-        ["Out"],
-        ["Up"],
-        ["Ring"],
-    ]
+    found = "\n".join(whole_texts(caught))
+    assert re.findall(r"'(\w+)' has the angle", found) == ["Out", "Up", "Ring"]
     assert read_ea9(again).screens == old.screens
 
 

@@ -1147,7 +1147,7 @@ def test_a_small_button_gets_a_warning(draw: Draw, height: int) -> None:
     )
 
     assert not errors
-    assert f" x {height} pixels." in warning and "at least 60 x 60" in warning
+    assert f" x {height} pixels." in warning and "60 x 60 is recommended" in warning
 
 
 @pytest.mark.parametrize(

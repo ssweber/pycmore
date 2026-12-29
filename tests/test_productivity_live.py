@@ -46,6 +46,8 @@ from pycmore.screens import (  # noqa: E402
 )
 from tests.test_ea9_devices_live import drivers, state  # noqa: E402
 
+from .ea9_reports import whole_texts
+
 pytestmark = pytest.mark.cmore
 
 PRESS = Device("click", "PRESS", ip="192.0.2.10")
@@ -110,7 +112,7 @@ def test_a_click_and_a_productivity_on_one_screen(tmp_path: Path, program: str) 
         # Another number for the screen, because an import does not replace a screen.
         write(files["first"], 22, tags, files["project"])
         write(files["second"], 23, tags, files["project"])
-    texts = [str(each.message) for each in seen]
+    texts = whole_texts(seen)
     assert any("has no PLC OVEN, so the import adds" in text for text in texts)
     assert any("does not have 2 tags, because C-more Micro" in text for text in texts) == micro
 

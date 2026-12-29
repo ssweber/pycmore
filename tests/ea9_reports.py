@@ -5,16 +5,19 @@ from __future__ import annotations
 import itertools
 import re
 import warnings
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Generator, Iterable
+from contextlib import contextmanager
 from dataclasses import replace
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 from unittest import mock
+
+import pytest
 
 from pycmore.ea9 import _blocks
 from pycmore.ea9._blocks import LayoutError, LayoutWarning
-from pycmore.ea9._layout import merged
 from pycmore.ea9._object import StyledObject
 from pycmore.ea9._panels import PanelSize
+from pycmore.ea9._warned import merged
 from pycmore.ea9.objects import Screen, StaticText
 from pycmore.ea9.svg import to_svg
 
@@ -28,7 +31,7 @@ CUT = re.compile(
 
 
 class Report(NamedTuple):
-    """What a call said. Each warning starts with its file and line, as Python prints it."""
+    """What a call said. Each warning starts with its file and line."""
 
     errors: tuple[str, ...]
     warnings: tuple[str, ...]
@@ -89,6 +92,25 @@ def cut_texts(screens: Iterable[Screen], size: PanelSize, warned: Iterable[str])
     return found
 
 
+def whole_texts(caught: Iterable[warnings.WarningMessage]) -> list[str]:
+    """Return the whole texts of each `LayoutWarning` in *caught*, and the text of each other warning."""
+    return [
+        text
+        for each in caught
+        for text in (
+            each.message.texts if isinstance(each.message, LayoutWarning) else (str(each.message),)
+        )
+    ]
+
+
+@contextmanager
+def warns(match: str) -> Generator[pytest.WarningsRecorder]:
+    """Do what `pytest.warns` does for a `LayoutWarning`, but look for *match* in the whole texts."""
+    with pytest.warns(LayoutWarning) as caught:
+        yield caught
+    assert any(re.search(match, text) for text in whole_texts(caught)), (match, whole_texts(caught))
+
+
 def report(fill: Callable[[], Any]) -> Report:
     """Call *fill*, which has a `panel` block, and return what it says."""
     errors: tuple[str, ...] = ()
@@ -99,7 +121,8 @@ def report(fill: Callable[[], Any]) -> Report:
         except LayoutError as error:
             errors = error.problems
     assert all(found.category is LayoutWarning for found in caught), caught
-    return Report(errors, tuple(f"{w.filename}:{w.lineno}: {w.message}" for w in caught))
+    said = [each for w in caught for each in cast(LayoutWarning, w.message)._found]
+    return Report(errors, tuple(f"{source.file}:{source.line}: {text}" for source, text in said))
 
 
 def report_each(fill: Callable[[], Any]) -> Report:

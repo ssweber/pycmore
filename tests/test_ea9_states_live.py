@@ -21,7 +21,6 @@ from pycmore.ea9.kinds import MultiStateIndicator
 from pycmore.ea9.kinds.selectors import TriStateSwitch
 from pycmore.screens import (
     PANEL_7IN,
-    LayoutWarning,
     grid,
     panel,
     screen,
@@ -34,6 +33,8 @@ from tests.test_cmore_runner import FIXTURES, cd, cr
 from tests.test_ea9_messages_live import import_screens
 from tests.test_ea9_project_live import project_rows, read_screen
 
+from .ea9_reports import warns
+
 pytestmark = pytest.mark.cmore
 
 TAG, NUMBERS, TEXT_COLORS, BACK_COLORS, TAGS = 0x65, 0x548, 0x10E, 0x10F, 0x975
@@ -45,8 +46,8 @@ HAND, AUTO = (Tag(f"State {name}", TagDataType.DISCRETE) for name in ("Hand", "A
 def build_states():
     """Return the `hmi` with the screen of the test."""
     # Only the text of 499 characters does not fit.
-    warns = pytest.warns(LayoutWarning, match="cuts off the text 'MM MM")
-    with warns, panel(PANEL_7IN) as hmi, screen(41, "States"), grid(3):
+    warned = warns("cuts off the text 'MM MM")
+    with warned, panel(PANEL_7IN) as hmi, screen(41, "States"), grid(3):
         for first, role in enumerate(("info", "warning", "danger")):
             states = {0: f"Zero {role}", -7: "Minus seven", 300 + first: "Many"}
             text_display(

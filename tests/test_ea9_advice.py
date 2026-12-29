@@ -57,7 +57,7 @@ from pycmore.screens import (
 )
 from pycmore.tags import Device, Tag, TagDataType
 
-from .ea9_reports import Report, report
+from .ea9_reports import Report, report, whole_texts
 from .test_ea9_feel import EACH_FORM, NEEDED_ON_MICRO, _good, _parameters, _values
 from .test_ea9_sizes import framed
 from .test_micro_drawings import installed  # noqa: F401
@@ -596,11 +596,8 @@ def test_the_same_line_of_code_gives_one_warning_that_names_each_object() -> Non
                 button(name, tag="Bit", height=20)
 
     (warning,) = warned(fill)
-    assert re.search(r'button "Go" \(Bit\) \(called from .*\) is 160 x 20 pixels\.', warning)
-    assert warning.endswith(
-        ' The same line of code does this 3 times: button "Go" (Bit), button "Jog" (Bit) and button '
-        '"Stop" (Bit).'
-    )
+    assert "3 objects are small for a finger." in warning
+    assert re.findall(r"\d+  (Go|Jog|Stop) +160 x 20\n", warning) == ["Go", "Jog", "Stop"]
 
 
 def test_a_warning_about_many_objects_always_names_the_stop() -> None:
@@ -608,7 +605,7 @@ def test_a_warning_about_many_objects_always_names_the_stop() -> None:
         with grid(5):
             for n in range(20):
                 role = "stop" if n == 15 else "secondary"
-                button(f"B{n}", tag="Bit", role=role, width=70, height=20)
+                button(f"B{n}", tag="Bit", action="toggle", role=role, width=70)
 
     (warning,) = warned(fill)
     assert "does this 20 times: " in warning
@@ -627,7 +624,7 @@ def test_a_warning_about_a_row_names_each_screen() -> None:
 
     with pytest.warns(match="") as caught, panel(PANEL_7IN):
         fill()
-    (warning,) = [str(each.message) for each in caught]
+    (warning,) = whole_texts(caught)
     assert warning.startswith('Screen 2 "Page 2": the row needs 900 pixels of width and has 768.')
     assert warning.endswith(" times: the row on screen 2 and the row on screen 3.")
 
@@ -647,8 +644,8 @@ def test_a_shape_over_a_start_and_a_stop_gives_a_warning_for_each() -> None:
 @pytest.mark.parametrize(
     "places",
     [
-        ((0, 0, 160, 58), (0, 100, 160, 24)),  # Too small for a finger.
         ((700, 0, 160, 80), (790, 100, 160, 80)),  # Outside the panel.
+        ((0, 460, 160, 80), (200, 440, 160, 80)),  # Below it.
     ],
 )
 def test_a_stop_with_other_numbers_has_its_own_warning(places: Any) -> None:
@@ -659,6 +656,18 @@ def test_a_stop_with_other_numbers_has_its_own_warning(places: Any) -> None:
     jog, stop = warned(fill, tags=None)
     assert '"Jog"' in jog and '"Stop"' not in jog
     assert '"Stop"' in stop and '"Jog"' not in stop
+
+
+def test_a_table_has_each_object_with_its_own_numbers() -> None:
+    def fill() -> None:
+        button("Jog", tag="Jog_Bit", at=(0, 0, 160, 58))
+        button("Stop", tag="Stop_Bit", role="stop", at=(0, 100, 160, 24))
+
+    (both,) = warned(fill, tags=None)
+    assert re.findall(r"\d+  (\w+) +(\d+ x \d+)\n", both) == [
+        ("Jog", "160 x 58"),
+        ("Stop", "160 x 24"),
+    ]
 
 
 @pytest.mark.parametrize("across", [False, True])
@@ -714,8 +723,10 @@ with panel(PANEL_7IN, tags=TAGS), screen(1, "Main"):
     with pytest.warns(LayoutWarning) as caught:
         exec(compile(code, path, "exec"), dict(globals()))
     (found,) = caught
-    assert (found.filename, found.lineno) == (path, 3)
-    assert 'button "Go" (Bit) toggles' in str(found.message)
+    # Python prints this path. It is no file, so Python finds no line of code to print after the warning.
+    assert (found.filename, found.lineno) == (f"panel() at {path}", 2)
+    assert f'{path}:3: press  "Go" toggles' in str(found.message)
+    assert any('button "Go" (Bit) toggles' in text for text in whole_texts(caught))
 
 
 def test_different_addresses_do_not_become_one_warning() -> None:
@@ -910,7 +921,7 @@ def test_all_advice_to_grow_can_be_followed_together() -> None:
     (rest,) = warned(lambda: fill(grow=1))
     assert rest == second
     # Together, the buttons of the selectors would be too low for a finger.
-    assert 'selector "Mode"' in warned(lambda: fill(True, grow=1))[0]
+    assert "  Mode (call 2)  " in warned(lambda: fill(True, grow=1))[0]
 
 
 def test_no_advice_to_grow_if_a_window_would_cover_a_stop() -> None:
@@ -1099,7 +1110,7 @@ def test_who_follows_the_advice_about_a_place_on_a_micro_gets_no_warning() -> No
         if first.block == second.block == "title_bar":
             continue  # The bar puts them side by side.
         errors, warnings = said(lambda one=first, two=second: _add(one, two), PANEL_EA3_6IN)[0]
-        places = [each for each in warnings if "EA1-PGM warns that objects that overlap" in each]
+        places = [each for each in warnings if "EA1-PGM warns that they may not work" in each]
         assert errors == () and len(places) == 1, (first, second)
         assert ("A press there works only the upper one." in places[0]) == (
             first.kind == second.kind == "button"

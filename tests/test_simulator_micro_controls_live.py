@@ -44,7 +44,7 @@ from tests.simulator_micro_project import (  # noqa: E402
 )
 from tests.test_simulator_micro_live import MICRO, MOVED, _ink, _object, simulator  # noqa: E402
 
-pytestmark = [pytest.mark.cmore, pytest.mark.filterwarnings("ignore:.*should be at least")]
+pytestmark = [pytest.mark.cmore, pytest.mark.filterwarnings("ignore:(?s).*is recommended")]
 
 UP, DOWN = (0.25, 0.7), (0.75, 0.7)
 

@@ -14,6 +14,7 @@ from pycmore import Device, Tag, TagDataType
 from pycmore.ea9 import project
 from pycmore.ea9._blocks import LayoutWarning
 from pycmore.ea9._schema import DISCRETE, TagRef
+from pycmore.ea9._warned import near
 from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
@@ -34,6 +35,8 @@ from pycmore.screens import (
     write_ea9,
     write_micro,
 )
+
+from .ea9_reports import warns, whole_texts
 
 T = TagDataType
 PLC = Device("click")
@@ -278,8 +281,9 @@ def test_two_names_with_one_address_get_one_warning(files: Any, late: bool) -> N
         assert len(said) == (0 if late else 1)
         files(hmi, [RUN, stop])
     (warning,) = said
-    assert warning.category is LayoutWarning and warning.filename == __file__
-    text = str(warning.message)
+    assert warning.category is LayoutWarning
+    assert warning.filename.endswith(f"() at {near(__file__)}")
+    (text,) = whole_texts(said)
     assert text.startswith("The tags 'Run' and 'Stop' have the same address, C001 of DEV001.")
     assert 'button "Start" (Run) at ' in text and 'button "Stop" (Stop) at ' in text
 
@@ -291,7 +295,7 @@ def test_a_writer_gives_each_warning_about_an_address_that_no_panel_gave(files: 
         with warnings.catch_warnings(record=True) as found:
             warnings.simplefilter("always")
             files(screens, tags)
-        return [str(each.message) for each in found]
+        return whole_texts(found)
 
     # Two panels in one file.
     with panel(PANEL_7IN) as a, screen(1, "One"):
@@ -312,7 +316,7 @@ def test_a_writer_gives_each_warning_about_an_address_that_no_panel_gave(files: 
     assert "The tags 'Run' and 'Stop' have the same address" in text
 
     # The panel gave this warning, so the writer does not, also if it gets the screens alone.
-    with pytest.warns(LayoutWarning, match="'Run' and 'Stop' have the same address"):
+    with warns("'Run' and 'Stop' have the same address"):
         hmi = _panel(lambda: lamp("A", tag=RUN), lambda: lamp("B", tag=stop))
     assert said(hmi, None) == said(hmi.screens, hmi.tags) == []
 
@@ -322,9 +326,9 @@ def test_write_micro_warns_about_an_address_too(tmp_path: Path) -> None:
     with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
         lamp("A", tag="Run")
         lamp("B", tag="Other")
-    with pytest.warns(LayoutWarning, match="'Run' and 'Other' have the same address") as said:
+    with warns("'Run' and 'Other' have the same address") as said:
         write_micro(tmp_path / "a.mgp", hmi, [RUN, PLC.tag("Other", "C1")])
-    assert [each.filename for each in said] == [__file__]
+    assert [each.filename for each in said] == [f"write_micro() at {near(__file__)}"]
 
 
 @pytest.mark.parametrize(

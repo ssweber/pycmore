@@ -541,12 +541,12 @@ PAGES = (False,) * 3 + (True, False, False, True) + (False,) * 3
         (PLANT_LIGHT, {"buttons.each": PAGES}, 182, 3),
     ],
 )
-@pytest.mark.filterwarnings("ignore:.* shows only the icons of its buttons")
+@pytest.mark.filterwarnings("ignore:(?s).* shows only the icons of its buttons")
 def test_each_button_is_wide_enough_for_a_finger(
     theme: Theme, settings: dict[str, Any], least: int, count: int
 ) -> None:
     problem = _warned(theme, width=least - 1, settings=settings)
-    assert f"Each of its {count} buttons is 59 pixels wide, and a finger needs 60" in problem
+    assert f"Each of its {count} buttons is 59 pixels wide, and 60 is recommended" in problem
     assert f"at least {least} pixels wide" in problem
     assert _place(theme, width=least, settings=settings).rect.width == least
 
@@ -623,7 +623,7 @@ def _list(
     found: list[Font | None] = []
     errors, said = report(fill)
     assert errors == ()
-    return found[0], " ".join(text for text in said if "wide, and a finger" not in text)
+    return found[0], " ".join(text for text in said if "is recommended" not in text)
 
 
 SIZES = [

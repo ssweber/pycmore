@@ -208,23 +208,22 @@ def test_each_arrow_has_room_for_a_finger_in_every_frame(
 
 
 @pytest.mark.parametrize(
-    ("function", "size", "buttons", "side"),
+    ("function", "size", "buttons"),
     [
-        ("brightness", (110, 136), "2 buttons is 53 x 65", "narrow"),
-        ("volume", (150, 136), "3 buttons is 43 x 67", "narrow"),
-        ("volume", (240, 90), "3 buttons is 70 x 30", "low"),
+        ("brightness", (110, 136), "2 buttons is 53 x 65"),
+        ("volume", (150, 136), "3 buttons is 43 x 67"),
+        ("volume", (240, 90), "3 buttons is 70 x 30"),
     ],
 )
 def test_arrows_that_are_too_small_are_a_warning(
-    function: str, size: tuple[int, int], buttons: str, side: str
+    function: str, size: tuple[int, int], buttons: str
 ) -> None:
     width, height = size
     errors, (warned,) = report(
         lambda: _added(lambda: ARROWS[function]("P", width=width, height=height))
     )
     assert errors == ()
-    said = f"Each of its {buttons} pixels. That is too {side}. An object that an operator presses should be"
-    assert said in warned
+    assert f"Each of its {buttons} pixels. 60 x 60 is recommended for a finger" in warned
 
 
 @pytest.mark.parametrize("theme", THEMES)

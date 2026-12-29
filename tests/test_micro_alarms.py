@@ -22,6 +22,7 @@ from pycmore.ea9._micro_alarms import (
     tags_with,
 )
 from pycmore.ea9._source import tag_database
+from pycmore.ea9._warned import near
 from pycmore.ea9.micro import _DATABASE, _base, read_micro
 from pycmore.ea9.move import move_screens
 from pycmore.live._project import _QUERIES
@@ -41,6 +42,8 @@ from pycmore.screens import (
     write_micro,
 )
 from pycmore.tags import CLICK_PROTOCOL, Device
+
+from .ea9_reports import whole_texts
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="The tags need Jet.")
 T = TagDataType
@@ -132,8 +135,8 @@ def test_a_number_of_a_tag_with_decimals_gets_a_warning(tmp_path: Path) -> None:
             alarm = MicroAlarm("Tank full", when(WORD, ">=", number))
             write_micro(tmp_path / "p.mgp", hmi, alarms=[alarm])
         assert all(each.category is LayoutWarning for each in given)
-        assert all(each.filename == __file__ for each in given)
-        return [str(each.message) for each in given]
+        assert all(each.filename.endswith(f"at {near(__file__)}") for each in given)
+        return whole_texts(given)
 
     (warning,) = write(90)
     assert warning.startswith("Alarm 'Tank full' uses 90 as a number in the tag 'UNSIGNED_INT_16'.")
@@ -144,7 +147,7 @@ def test_a_number_of_a_tag_with_decimals_gets_a_warning(tmp_path: Path) -> None:
     assert warning.startswith(
         "1 place uses the number in a tag that the operator reads with decimals."
     )
-    assert "900) (Alarm 'Tank full') means 90.0." in warning
+    assert "Alarm 'Tank full': when('UNSIGNED_INT_16', '>=', 900) means 90.0" in warning
 
 
 @windows
@@ -168,7 +171,7 @@ def test_a_text_that_the_panel_cuts_off_gets_a_warning(
             warnings.simplefilter("always")
             write_micro(tmp_path / "p.mgp", hmi, alarms=[MicroAlarm(whole, when(BIT, "==", 1))])
         assert [alarm.text for alarm in read_micro(tmp_path / "p.mgp").alarms] == [whole]
-        said = [str(each.message) for each in given]
+        said = whole_texts(given)
         assert len(said) == (length > room), said
         if said:
             assert f"The operator sees only the first {room}: {whole[:room]!r}." in said[0]

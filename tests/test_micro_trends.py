@@ -41,6 +41,8 @@ from pycmore.screens import (
     write_ea9,
 )
 
+from .ea9_reports import whole_texts
+
 _T = TagDataType
 TAGS = [
     Tag("Level", _T.SIGNED_INT_16),
@@ -383,7 +385,7 @@ def _placed(size: PanelSize, at: tuple[int, int, int, int], **values: Any) -> tu
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         screens = _screens(_call(**{"tag": None, "label": "", "at": at, **values}), size)
-    return screens[0].objects, "\n".join(str(each.message) for each in caught)
+    return screens[0].objects, "\n".join(whole_texts(caught))
 
 
 def _names(count: int, name: str) -> dict[str, str]:
@@ -466,7 +468,7 @@ def test_many_names_do_not_cover_the_object_below() -> None:
     others = [each for each in screen_.objects if each is not display]
     assert len(others) == 9
     assert all(each.rect.bottom <= display.rect.y for each in others)
-    assert any("is 200 x 100 pixels." in str(each.message) for each in caught)
+    assert any("is 200 x 100 pixels." in text for text in whole_texts(caught))
 
 
 def test_a_shorter_title_or_fewer_divisions_help_too() -> None:
@@ -542,7 +544,7 @@ def _preview(width: int, height: int, **settings: Any) -> tuple[str, str]:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         screens = _screens(call)
-    return to_svg(screens[0], PANEL_EA3_4IN), "\n".join(str(each.message) for each in caught)
+    return to_svg(screens[0], PANEL_EA3_4IN), "\n".join(whole_texts(caught))
 
 
 def test_the_preview_has_the_chart_of_ea1_pgm() -> None:

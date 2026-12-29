@@ -300,11 +300,11 @@ def qr(text: str, *, label: str | None = None, **common: Unpack[Common[QrSetting
         else:
             call.set("text", text, {"text": held})
     if back is not None and contrast(0, back) < _LIGHT:
-        text = (
+        said = (
             f"has the back_color {back}, which is dark. A phone may not find the code on it. Pass a lighter "
             "color, such as 15."
         )
         short = f"a phone may not find {OBJECT} on the dark back_color {back}"
         advice = ("Pass a lighter back_color, such as 15.",)
-        call.warnings.append(Flaw(text, kind="drawing", short=short, advice=advice))
+        call.warnings.append(Flaw(said, kind="drawing", short=short, advice=advice))
     call.place("reading")

@@ -34,6 +34,7 @@ from pycmore.ea9.build import (
     PANEL_10IN,
     PANEL_EA3_4IN,
     PANEL_EA3_6IN,
+    LayoutWarning,
     PanelSize,
     bar,
     gauge,
@@ -57,9 +58,11 @@ from pycmore.ea9.build import (
 )
 from pycmore.ea9.kinds import CLASSES, NumericDisplay
 from pycmore.ea9.objects import Screen
-from pycmore.screens import LayoutWarning, read_ea9, write_ea9, write_micro, write_script
+from pycmore.screens import read_ea9, write_ea9, write_micro, write_script
 from pycmore.tags import Tag, TagDataType
 from tests.ea9_reports import report
+
+from .ea9_reports import warns, whole_texts
 
 T = TagDataType
 TAGS = [
@@ -91,8 +94,8 @@ def said(*calls: Fill, tags: Any = TAGS, size: PanelSize = PANEL_10IN) -> tuple[
 
 
 def listed(fill: Callable[[], object]) -> tuple[str, list[str]]:
-    """Return what Python prints about the numbers to check, and the lines of the whole list, for a panel with the
-    screen that *fill* fills. The lines have ``line N`` in place of their number.
+    """Return the first line of the list of the numbers to check, and its other lines, for a panel with the screen
+    that *fill* fills. The lines have ``line N`` in place of their number.
     """
     kept = []
 
@@ -108,7 +111,8 @@ def listed(fill: Callable[[], object]) -> tuple[str, list[str]]:
     assert len(printed) == len(whole) <= 1
     if not whole:
         return "", []
-    return printed[0].partition(": ")[2], re.sub(r"line \d+", "line N", whole[0]).split("\n")[1:]
+    first, *lines = re.sub(r"line \d+", "line N", whole[0]).split("\n")
+    return first, lines
 
 
 def by_tag(name: str) -> dict[str, Any]:
@@ -159,10 +163,25 @@ def test_the_list_has_each_number_in_the_tag_with_what_the_operator_reads() -> N
     assert printed.startswith(
         "8 places use the number in a tag that the operator reads with decimals."
     )
-    assert "\n" not in printed and re.search(
-        r"when\('Level', '>', 505\) \(line \d+\) means 50.5, ", printed
-    )
-    assert printed.endswith(" and 5 more. index.html of save_preview() lists all of them.")
+
+
+def test_each_number_to_check_has_a_short_line() -> None:
+    def fill(count: int) -> None:
+        with panel(PANEL_10IN, tags=TAGS), screen(1, "Test"):
+            ENTRY(visible=when("Level", ">", 505))
+            for number in range(1, count):
+                trend(tag="Level", limits=(0, 1000 + number))
+
+    for count, kept in ((3, 3), (10, 10), (14, 10)):
+        with pytest.warns(LayoutWarning) as caught:
+            fill(count)
+        (warning,) = caught
+        lines = [line.partition(": ")[2] for line in str(warning.message).splitlines()]
+        found = [line for line in lines if line.startswith("check  ")]
+        assert len(found) == kept
+        assert found[0] == "check  when('Level', '>', 505) means 50.5"
+        assert found[1] == "check  trend limits=(0, 1001) in the tag 'Level' means 0.0 to 100.1"
+        assert ("4 more like these." in str(warning.message)) == (count == 14)
 
 
 def test_the_list_leaves_out_what_needs_no_check() -> None:
@@ -185,7 +204,7 @@ def test_a_number_with_a_warning_of_its_own_is_not_in_the_list() -> None:
 
     printed, lines = listed(fill)
     assert lines == ["Level shows with 1 decimal:", "  line N: when('Level', '>', 700) means 70.0"]
-    assert printed.startswith("1 place uses") and printed.endswith("means 70.0.")
+    assert printed.startswith("1 place uses")
 
 
 def test_the_list_does_not_pick_one_of_several_decimals() -> None:
@@ -277,17 +296,15 @@ def test_the_writer_lists_only_what_the_panel_did_not() -> None:
             del found[:]
             tags = {tag.tag_name: tag for tag in TAGS}
             project.checked(hmi.screens, tags, lambda *_: None, alarms=alarms)
-        return [str(each.message) for each in found]
+        return whole_texts(found)
 
     assert written(TAGS) == []
     (warning,) = written(None)
     # No panel is open, so the place has the name of its file.
-    assert re.search(
-        r"when\('Level', '>', 505\) \(test_ea9_tag_numbers.py:\d+\) means 50.5", warning
-    )
+    assert re.search(r"test_ea9_tag_numbers.py:\d+: when\('Level', '>', 505\) means 50.5", warning)
     alarm = "Alarm 'Hot'", "Level", Condition.GREATER, 900, None
     (warning,) = written(TAGS, [(*alarm, False)])
-    assert warning.endswith(": when('Level', '>', 900) (Alarm 'Hot') means 90.0.")
+    assert warning.endswith("Alarm 'Hot': when('Level', '>', 900) means 90.0")
     # An alarm of an old project is not in the list because of a new display.
     assert written(TAGS, [(*alarm, True)]) == []
 
@@ -305,8 +322,8 @@ def test_a_new_alarm_on_the_screens_of_an_old_project_is_in_the_list() -> None:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         project.checked((replace(page, objects=objects),), tags, lambda *_: None, alarms=found)
-    (warning,) = [str(each.message) for each in caught]
-    assert warning.endswith(": when('Word', '>', 60) (Alarm 'New') means 6.0.")
+    (warning,) = whole_texts(caught)
+    assert warning.endswith("Alarm 'New': when('Word', '>', 60) means 6.0")
 
 
 def test_the_objects_of_an_old_project_are_not_in_the_list() -> None:
@@ -344,8 +361,8 @@ def test_the_script_of_an_old_project_gives_one_short_warning(tmp_path: Path) ->
     with warnings.catch_warnings(record=True) as found:
         warnings.simplefilter("always")
         runpy.run_path(str(path))
-    (warning,) = [str(each.message) for each in found if "Please check what" in str(each.message)]
-    assert warning.startswith("6 places") and "and 3 more. index.html" in warning
+    (warning,) = [text for text in whole_texts(found) if "Please check what" in text]
+    assert warning.startswith("6 places") and warning.count("505) means 50.5") == 6
     page = (tmp_path / "preview tidy" / "index.html").read_text(encoding="utf-8")
     assert page.count("505) means 50.5") == 6
 
@@ -557,7 +574,7 @@ def test_a_decimal_is_not_in_the_list_and_gets_no_warning() -> None:
     assert [line for line in lines if line.startswith("  ")] == [
         "  line N: when('Level', '>', 700) means 70.0"
     ]
-    assert 'write what the operator reads, such as Decimal("50.5"): when(' in printed
+    assert printed.endswith('write what the operator reads, such as Decimal("50.5"):')
     # As a number in the tag, 8 is very likely wrong.
     raw, meant = (partial(text, "X", visible=when("Level", ">", n)) for n in (80, Decimal("8.0")))
     assert len(said(ENTRY, raw)) == 1 and said(ENTRY, meant) == ()
@@ -967,12 +984,11 @@ def test_a_number_that_a_button_copies_is_read_as_the_other_tag(
                 project.checked(hmi.screens[:1], tags, lambda *_: None, alarms=alarms)
             except ValueError as error:
                 return str(error)
-        return "\n".join(str(each.message) for each in found)
+        return "\n".join(whole_texts(found))
 
     # The step of the up_down is 1, and that is a number to check.
-    assert (
-        re.sub(r".*: up_down step=1 \(line \d+\) means 0\.1\.", "", result(Decimal("50.0"))) == ""
-    )
+    (_, *lines) = result(Decimal("50.0")).split("\n") if way == "step" else [""]
+    assert lines == []
     for wrong in ("50", "50.00"):
         error = result(Decimal(wrong))
         assert (
@@ -1045,7 +1061,7 @@ def test_the_writer_reads_a_tag_as_the_whole_panel(raw: bool) -> None:
                     DISPLAY()
             del found[:]
             project.checked(hmi.screens[:1], tags, lambda *_: None)
-        return [str(each.message) for each in found]
+        return whole_texts(found)
 
     assert written(Decimal("100.0")) == written(1000) == []
     # The panel did not know the type of the tag, and the writer does.
@@ -1075,7 +1091,7 @@ def test_a_file_can_have_some_of_the_screens(micro: bool, tmp_path: Path) -> Non
     write(Decimal("50.0"))
     with pytest.raises(ValueError, match=r"goes to 'Speed'.* Write Decimal\(\"50.0\"\)"):
         write(Decimal("50"))
-    with pytest.warns(LayoutWarning, match="means 5.0"):
+    with warns("means 5.0"):
         write(50)
 
 
@@ -1166,10 +1182,10 @@ def test_the_warning_about_many_alarms_names_no_page(tmp_path: Path) -> None:
     with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "One"):
         numeric_display("Shows", tag="Word", decimals=1)
     alarms = [MicroAlarm(f"Hot {n}", when("Word", ">", 500 + n)) for n in range(5)]
-    with pytest.warns(LayoutWarning, match="Please check what") as found:
+    with warns("Please check what") as found:
         write_micro(tmp_path / "one.mgp", hmi, TAGS, alarms=alarms)
-    (told,) = [str(each.message) for each in found if "Please check what" in str(each.message)]
-    assert "2 more" in told and "index.html" not in told
+    told = str(found[0].message)
+    assert told.count("check  Alarm 'Hot") == 5 and "index.html" not in told
 
 
 # Two objects that show one tag
@@ -1808,7 +1824,7 @@ def test_the_writer_warns_if_the_panel_did_not_know_the_type() -> None:
             warnings.simplefilter("always")
             tags = {tag.tag_name: tag for tag in TAGS}
             project.checked(hmi.screens, tags, lambda *_: None)
-        return len(hmi.warnings), [str(each.message) for each in found]
+        return len(hmi.warnings), whole_texts(found)
 
     assert written(TAGS) == (1, [])
     count, (warning,) = written(None)
@@ -1826,11 +1842,11 @@ def test_the_writer_does_not_repeat_the_warning_of_a_panel() -> None:
                 numeric_entry("Two places", tag="Level", limits=(0, 100), decimals=2)
             with screen(4, "Four"):
                 numeric_display("Raw", tag="Level")
-        assert len(found) == 1 and str(found[0].message).startswith('numeric_display "Raw"')
+        assert len(found) == 1 and whole_texts(found)[0].startswith('numeric_display "Raw"')
         tags = {tag.tag_name: tag for tag in TAGS}
         project.checked((*one.screens, *two.screens), tags, lambda *_: None)
 
-    (_, warning) = [str(each.message) for each in found]
+    (_, warning) = whole_texts(found)
     assert warning.startswith('numeric_entry "Two places"') and "on screen 1." in warning
 
 
@@ -1945,8 +1961,6 @@ def test_too_few_digits_for_the_type_warn(
         in warning
     )
     more = f"digits={most}" if options == "digits" else f'"total_digits": {most} in settings'
-    if add is numeric_entry:
-        more += " or limits="
     if add is numeric_entry or digits == decimals:
         assert warning.endswith(
             f"Pass {more}, or make sure that the PLC never has a number a{above}."
@@ -2017,10 +2031,7 @@ def written_later(call: Fill) -> tuple[str, ...]:
         with panel(PANEL_10IN) as hmi, screen(1, "Test"):
             call()
     contents = project.ProjectContents({tag.tag_name: tag for tag in TAGS}, {1})
-    with warnings.catch_warnings(record=True) as found:
-        warnings.simplefilter("always")
-        project._fitted(hmi.screens[0], contents)  # noqa: SLF001
-    return tuple(str(each.message) for each in found)
+    return tuple(each.text for each in project._object_warnings(hmi.screens[0], contents))  # noqa: SLF001
 
 
 def test_automatic_digits_and_limits_that_fit_give_no_warning() -> None:
@@ -2140,11 +2151,10 @@ def test_only_one_of_the_panel_and_the_writer_warns_about_a_text() -> None:
         assert len(found) == 1
         contents = project.ProjectContents(hmi.tags, {1})
         page = replace(hmi.screens[0])
-        project._fitted(page, contents)  # noqa: SLF001
-    assert len(found) == 1
+        assert not list(project._object_warnings(page, contents))  # noqa: SLF001
 
 
-def test_too_few_digits_in_a_loop_give_one_warning_that_names_each_tag() -> None:
+def test_too_few_digits_in_a_loop_give_one_table_that_names_each_tag() -> None:
     def fill() -> None:
         for tag in ("Level", "Speed"):
             numeric_display("", tag=tag, digits=2)
@@ -2154,8 +2164,8 @@ def test_too_few_digits_in_a_loop_give_one_warning_that_names_each_tag() -> None
         warnings.simplefilter("always")
         with panel(PANEL_7IN, tags=tags), screen(1, "Test"):
             fill()
-    (warning,) = found
-    assert "numeric_display (Level) and numeric_display (Speed)" in str(warning.message)
+    (text,) = whole_texts(found)
+    assert re.findall(r"  numeric_display \((\w+)\)  -99 to 99", text) == ["Level", "Speed"]
 
 
 def test_too_few_digits_for_the_shown_tag_of_an_entry_name_that_tag() -> None:

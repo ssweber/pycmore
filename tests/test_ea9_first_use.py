@@ -436,7 +436,7 @@ MISTAKES: dict[str, tuple[Callable[[], object], str]] = {
         "range.maximum is 40000",
     ),
     "size of a type": (lambda: numeric_display("A", tag="Word", height=30), "for the number"),
-    "size for a finger": (lambda: button("A", tag="Bit", height=20), "An object that an operator"),
+    "size for a finger": (lambda: button("A", tag="Bit", height=20), "60 x 60 is recommended"),
     "option": (lambda: lamp("A", tag="Bit", width=0), "width=0. Use a whole number"),
     "option of a block": (wrong_gap, "gap=-1. Use a whole number"),
     "width of the screen": (lambda: lamp("A", tag="Bit", width=5000), "needs 5000 pixels"),
@@ -622,7 +622,7 @@ def test_all_mistakes_in_the_numbers_of_an_entry_come_together() -> None:
 
 def test_a_number_that_is_too_low_can_also_be_too_small_for_a_finger() -> None:
     low, small = said_about(lambda: numeric_entry("N", tag="W", width=30, height=40))
-    assert "for the number" in low and "at least 60 x 60" in small
+    assert "for the number" in low and "60 x 60 is recommended" in small
 
 
 def test_a_theme_with_a_mistake_comes_with_the_other_mistakes() -> None:

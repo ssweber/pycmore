@@ -21,6 +21,7 @@ from pycmore.ea9._blocks import PanelBlock as panel
 from pycmore.ea9._layout import Box, Leaf, Options, Spacer, arrange
 from pycmore.ea9._panels import PANEL_7IN, PanelSize
 from pycmore.ea9._rect import Rect
+from pycmore.ea9._warned import near
 
 from .ea9_reports import report, report_each
 
@@ -1349,22 +1350,18 @@ def test_too_small_to_press():
 
     assert warnings_of(build) == [
         f'{HERE}:{number_of(where) + 1}: Screen 1 "Test": numeric_entry "Speed" (Pump1_Speed) is '
-        "751 x 48 pixels. That is too low. An object that an operator presses should be at least 60 x 60 "
-        "on this panel.",
+        "751 x 48 pixels. 60 x 60 is recommended for a finger on this panel.",
     ]
 
 
-@pytest.mark.parametrize(
-    ("size", "says"),
-    [((48, 90), "too narrow"), ((90, 48), "too low"), ((40, 40), "too low and too narrow")],
-)
-def test_which_side_is_too_small_to_press(size: tuple[int, int], says: str) -> None:
+@pytest.mark.parametrize("size", [(48, 90), (90, 48), (40, 40)])
+def test_each_side_can_be_too_small_to_press(size: tuple[int, int]) -> None:
     (warning,) = warnings_of(lambda: button(at=(0, 0, *size)))
-    assert f"is {size[0]} x {size[1]} pixels. That is {says}. An object" in warning
+    assert f"is {size[0]} x {size[1]} pixels. 60 x 60 is recommended" in warning
 
 
-def test_objects_with_the_same_flaw_share_a_warning() -> None:
-    """One warning for each kind and screen has the line of each object, so that an author finds it."""
+def test_small_objects_share_a_table() -> None:
+    """The table has the line of each object, so that an author finds it."""
 
     def build() -> None:
         button("One", at=(0, 0, 90, 50))
@@ -1374,22 +1371,18 @@ def test_objects_with_the_same_flaw_share_a_warning() -> None:
         for n in range(2):
             button("Five", at=(400 + 100 * n, 0, 90, 51 + n))
 
-    low, narrow = warnings_of(build)
-    first = number_of(low.partition(": Screen")[0])
-    assert low == (
-        f'{HERE}:{first}: Screen 1 "Test": 4 objects are lower than 60 pixels: button "One" (90 x 50, line {first}), '
-        f'button "Three" (90 x 55, line {first + 2}), button "Five" (90 x 51, line {first + 5}) and '
-        f'button "Five" (90 x 52, line {first + 5}, call 2). An object that an operator presses should be at least '
-        "60 x 60 on this panel."
-    )
-    assert f':{first + 3}: Screen 1 "Test": button "Four"' in narrow and "too narrow" in narrow
-
-    def two() -> None:
-        button("One", at=(0, 0, 90, 50))
-        button("Two", at=(100, 0, 90, 55))
-
-    # Two warnings are short enough, and each says more about its object.
-    assert len(warnings_of(two)) == 2
+    (table,) = warnings_of(build)
+    first = number_of(table.partition(": 5 objects")[0])
+    assert table.splitlines() == [
+        f"{HERE}:{first}: 5 objects are small for a finger. 60 x 60 is recommended on this panel.",
+        "  line  object         size",
+        f"  {first}  One            90 x 50",
+        f"  {first + 2}  Three          90 x 55",
+        f"  {first + 3}  Four           50 x 90",
+        f"  {first + 5}  Five           90 x 51",
+        f"  {first + 5}  Five (call 2)  90 x 52",
+        "  Make them larger if there is room.",
+    ]
 
 
 def test_the_touch_size_comes_from_the_panel():
@@ -1397,7 +1390,7 @@ def test_the_touch_size_comes_from_the_panel():
         button(width=40, height=40)
 
     assert layout_of(build, PanelSize(800, 480, touch=40)) == [(16, 16, 40, 40)]
-    assert "at least 60 x 60" in warnings_of(build)[0]
+    assert "60 x 60 is recommended" in warnings_of(build)[0]
 
 
 def test_outside_the_panel():
@@ -1468,11 +1461,20 @@ def test_a_warning_comes_once_with_the_line_of_the_call():
 
     (found,) = caught
     printed = warnings.formatwarning(
-        found.message, found.category, found.filename, found.lineno, line=""
+        found.message, found.category, found.filename, found.lineno, found.line
     )
-    text = "Screen 1: lamp needs 900 pixels of width and the screen at"
-    assert printed.startswith(f"{HERE}:{number_of(where) + 1}: LayoutWarning: {text}")
-    assert hmi.warnings == (str(found.message),)
+    line_of_lamp = number_of(where) + 1
+    assert printed.splitlines() == [
+        f"panel() at {near(HERE)}:{line_of_lamp - 3}: LayoutWarning: Please check these lines:",
+        f"{near(HERE)}:{line_of_lamp}: layout  lamp needs 900 pixels of width and the screen has 768",
+        "",
+        "layout  Make something in it smaller, or put something on another screen.",
+        "",
+        "Found 1 warning. None of them stops pycmore. save_preview() explains each one in index.html.",
+    ]
+    (text,) = hmi.warnings
+    assert text.startswith("Screen 1: lamp needs 900 pixels of width and the screen at")
+    assert isinstance(found.message, LayoutWarning) and found.message.texts == hmi.warnings
 
 
 @pytest.mark.parametrize("action", ["error", "ignore"])

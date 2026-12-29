@@ -42,6 +42,8 @@ from pycmore.ea9.themes import BUTTONS, MEANINGS, STATES
 from pycmore.screens import PLANT_LIGHT, LayoutError, PanelSize, Theme
 from pycmore.tags import Device, DeviceKind, Tag, TagDataType
 
+from .ea9_reports import whole_texts
+
 ROOT = Path(__file__).resolve().parents[1]
 SHEET = ROOT / "src" / "pycmore" / _agents.CHEATSHEET_FILE
 TEXT = SHEET.read_text(encoding="utf-8")
@@ -369,7 +371,7 @@ def built(
             for number, title in ((2, "Menu"), (3, "Pumps")):
                 with screens.screen(number, title):
                     screens.text(title)
-    return hmi, [str(each.message) for each in caught]
+    return hmi, whole_texts(caught)
 
 
 def last(code: str, size: PanelSize = CM5, **options: Any) -> Any:

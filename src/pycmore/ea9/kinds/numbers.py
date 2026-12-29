@@ -388,32 +388,42 @@ class Pointed(StyledObject):
                 if limits
                 else "scaling.display1 and scaling.display2"
             )
-            yield (
+            text = (
                 "has scaling, and decimals or a tag that sets the point. If its tag holds whole numbers, "
                 "C-more's simulator makes the scaled number a whole number and only puts a point into it. "
                 f"A scaled 100 then shows as 10.0 with one decimal. So pass {names} without the point, such as "
                 "1000 for 100.0. If you already do, ignore this warning. pycmore writes the numbers as you "
                 "passed them."
             )
+            short = f"{OBJECT} has scaling and a point, and C-more may put the point into the scaled number"
+            advice = f"Pass {names} without the point, such as 1000 for 100.0. If you already do, ignore this."
+            yield Flaw(text, kind="numbers", short=short, advice=advice)
         elif by_tag and limits and True in own:
-            yield (
+            text = (
                 "has limits, and another tag sets the point. C-more then ignores decimals. If its tag holds "
                 "whole numbers, limits are the numbers in it, without a point."
             )
+            advice = "If its tag holds whole numbers, pass limits= as the numbers in it, without a point."
+            yield Flaw(text, kind="numbers", advice=advice)
         if two and len(own | other) == 2 and limits and (places or by_tag):
-            yield (
+            text = (
                 "has limits, display_tag and a point. If only one of its two tags holds whole numbers, the keypad "
                 "in C-more's simulator showed the limits wrong, such as 1000 or 100..0 for 100.0. pycmore writes "
                 "the limits for tag, not for display_tag. Use two tags that hold whole numbers, or two of the "
                 "type Floating_PT_32."
             )
+            short = f"the keypad may show the limits of {OBJECT} wrong, because it has display_tag and a point"
+            advice = "Use two tags that hold whole numbers, or two of the type Floating_PT_32."
+            yield Flaw(text, kind="numbers", short=short, advice=advice)
         elif two and project.micro and limits and places and not (scaled or by_tag) and True in own:
-            yield (
+            text = (
                 "has limits, decimals and display_tag. No one has tested which numbers a C-more Micro compares "
                 "then. If tag holds whole numbers, pycmore writes "
                 f"{round(max(limits) * 10**places)} for {max(limits):.{places}f}, as without display_tag. "
                 "Enter a number above limits on your panel to test it."
             )
+            advice = "Enter a number above limits on your panel to test which numbers it compares."
+            yield Flaw(text, kind="numbers", advice=advice)
 
     def tag_points(self) -> Iterator[tuple[str, int | str | Shows | None]]:
         if get_field(self, "scaling.enabled") or not self.shows_number():

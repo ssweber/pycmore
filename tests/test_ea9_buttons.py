@@ -647,7 +647,7 @@ def test_a_switch_has_room_for_a_finger_inside_its_label_and_frame() -> None:
     assert "C-more has no room for the text 'OFF'" in texts
     assert (
         "is 160 x 60 pixels. Its label, its frame and what it shows leave 142 x 23 pixels to press. "
-        "That is too low. An object that an operator presses should be at least 60 x 60" in found
+        "60 x 60 is recommended for a finger on this panel." in found
     )
 
 

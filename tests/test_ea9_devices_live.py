@@ -50,6 +50,8 @@ from pycmore.screens import (  # noqa: E402
     write_micro,
 )
 
+from .ea9_reports import whole_texts
+
 pytestmark = pytest.mark.cmore
 
 Row = dict[str, Any]
@@ -129,7 +131,7 @@ def test_an_import_uses_no_tag_of_another_plc(
         # Another number for the screen, because an import does not replace a screen.
         for number, name in ((22, "first"), (23, "second")):
             write(files[name], number, [*tags.values(), *NEW_TAGS])
-    assert any("has no PLC THIRD, so the import adds" in str(each.message) for each in seen)
+    assert any("has no PLC THIRD, so the import adds" in text for text in whole_texts(seen))
     with monkeypatch.context() as patch:
         patch.setattr(_devices, "_number_of", lambda name, taken: 2)
         files["renamed"] = tmp_path / f"renamed{suffix}"
