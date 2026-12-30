@@ -65,9 +65,9 @@ _COLUMNS = len(_HEADER)
 class Message:
     """One message of the Message Database.
 
-    `number` is the MsgID. `texts` holds String1 to String9, the text in each language. It
-    accepts any sequence of up to nine strings and stores a tuple of nine, padded with "". An
-    empty string is an empty cell. A text may hold embedded-value markup, which is kept as
+    `number` is the MsgID, at least 1. `texts` holds String1 to String9, the text in each
+    language. It accepts any sequence of up to nine strings and stores a tuple of nine, padded
+    with "". An empty string is an empty cell. A text may hold embedded-value markup, which is kept as
     text. `text_color` and `back_color` are the message's colors, and `text_blink` and
     `back_blink` make them blink. `text_size` is the font size. `log` is the Log check box.
     `sound` is the Sound check box. `sound_file` is the file name that C-more exports, for
@@ -76,7 +76,7 @@ class Message:
 
     Raises:
         TypeError: A field has the wrong type.
-        ValueError: `texts` holds more than nine texts.
+        ValueError: `number` is below 1, or `texts` holds more than nine texts.
     """
 
     number: int
@@ -94,6 +94,8 @@ class Message:
     def __post_init__(self) -> None:
         check_int("Message", "number", self.number)
         owner = f"Message {self.number}"
+        if self.number < 1:
+            raise ValueError(f"{owner}: C-more numbers messages from 1.")
         object.__setattr__(self, "texts", texts(self.texts, owner))
         for name in ("text_size", "sound_repeat"):
             check_int(owner, name, getattr(self, name))
@@ -155,7 +157,11 @@ _SIZES = range(1, 501)
 _REPEATS = range(11)
 
 
-def _check_limits(message: Message) -> None:
+def check_message_limits(message: Message) -> None:
+    """Raise `ValueError` if C-more 9.03 does not import *message*, because a value is past a limit.
+
+    It does not check for characters that an `.xls` file cannot have, such as a zero byte.
+    """
     owner = f"Message {message.number}"
     if message.number > MAX_NUMBER:
         raise ValueError(
@@ -183,7 +189,7 @@ def _unique_messages(
     unique = unique_records(messages, Message, lambda message: message.number, "number")
     if check_limits:
         for message in unique.values():
-            _check_limits(message)
+            check_message_limits(message)
     return unique
 
 

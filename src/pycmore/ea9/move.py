@@ -7,8 +7,8 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Any, Literal
 
-from .._common import without_embedded
-from ..messages import MAX_NUMBER, MAX_TEXT
+from .._common import OPT_OUT
+from ..messages import Message, check_message_limits
 from ..tags import ETHERNET_KINDS, KINDS, Device, Tag, _unique_tags
 from ._checks import one_project
 from ._draw import PAD, Canvas, fit_text, size_flaws, text_lines, text_room
@@ -99,6 +99,9 @@ def move_screens(
     An object is lost if *tags* makes its internal tag a tag of a PLC, or the reverse. It is also lost if the tag
     has another kind of number, such as a float, or 16 bits instead of 32.
 
+    `messages` of the result has the messages of *project* that C-more 9.03 accepts. A message with a number
+    below 1 or above 999, or with a text of more than 200 characters, is lost.
+
     `losses` of the result lists what differs from *project*. A `Loss` with `note` is a changed look, or
     something to set or check in C-more. Any other `Loss` is a lost object or function. `move_screens` returns
     such a loss only with ``allow_loss=True``. Otherwise it raises `MoveError`. An object that could then do
@@ -160,7 +163,7 @@ def move_screens(
     losses = (*errors, *(loss for loss in mover.losses if loss.note))
     screens = of_project(screens, source)
     return ScreenProject(
-        panel, screens, new_tags, losses, messages=project.messages, alarms=project.alarms
+        panel, screens, new_tags, losses, messages=mover.messages, alarms=project.alarms
     )
 
 
@@ -186,9 +189,9 @@ def _about_plc(plc: Device) -> str:
     return f"It is {plc} in the new file.{lacks} Check its other settings in C-more."
 
 
-def _on_cm5(message: MicroMessage) -> bool:
-    """Return whether the Message Database of C-more 9.03 accepts the number and the text of *message*."""
-    return 0 <= message.number <= MAX_NUMBER and len(without_embedded(message.text)) <= MAX_TEXT
+def _check_on_cm5(message: MicroMessage) -> None:
+    """Raise `ValueError` if C-more 9.03 refuses the number or the length of the text of *message*."""
+    check_message_limits(Message(message.number, (message.text,)))
 
 
 class _Mover:
@@ -204,6 +207,7 @@ class _Mover:
         if fit == "keep":
             self.across = self.down = self.factor
         self.contents = ProjectContents(tags, {screen.number for screen in old.screens})
+        self.messages: dict[int, MicroMessage] = {}
         self.losses: list[Loss] = []
         # Why an object with this tag would do something else.
         self.changed: dict[str, str] = {}
@@ -217,18 +221,22 @@ class _Mover:
         lose, old, tags = self._loser(None), self.old.tags, self.contents.tags
         if messages := self.old.messages:
             reason = (
-                f"write_ea9 writes no messages. The old project has {len(messages)}. They are in `messages` of "
-                "the result. Add them to the Message Database in C-more, or a text_lookup shows an error text."
+                f"write_ea9 writes no messages. The old project has {len(messages)}. Those that C-more accepts are in "
+                "`messages` of the result. Add them to the Message Database in C-more, or a text_lookup "
+                "shows an error text."
             )
             lose("Messages", None, reason, note=True)
             # `losses` of the old project says what a C-more Micro refuses, and a CM5 allows more.
             for message in messages.values():
-                if not _on_cm5(message):
+                try:
+                    _check_on_cm5(message)
+                except ValueError as err:
                     reason = (
-                        f"C-more 9.03 imports only numbers up to {MAX_NUMBER} and texts of up to {MAX_TEXT} "
-                        "characters."
+                        str(err).removeprefix(f"Message {message.number}: ").removesuffix(OPT_OUT)
                     )
-                    lose("Message", str(message.number), reason)
+                    lose("Message", str(message.number), reason.rstrip())
+                else:
+                    self.messages[message.number] = message
         if alarms := self.old.alarms:
             reason = (
                 f"write_ea9 writes no alarms. The old project has {len(alarms)}. They are in `alarms` of the "

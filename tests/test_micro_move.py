@@ -29,6 +29,7 @@ from pycmore.ea9._micro import (
     micro_defaults,
     page_settings,
 )
+from pycmore.ea9._micro_messages import MicroMessage
 from pycmore.ea9._object import ProjectContents, StyledObject, Unread, get_field, with_fields
 from pycmore.ea9._panels import (
     EA9_PANELS,
@@ -1007,6 +1008,34 @@ def test_a_field_that_cannot_move_and_is_no_look_is_a_loss() -> None:
     moved, [loss] = _moved(_lacks(_button(), "action", 9))
     assert moved == []
     assert (loss.setting, loss.value, loss.note) == ("action", 9, False)
+
+
+@pytest.mark.parametrize(
+    ("number", "text", "reason"),
+    [
+        (0, "Filling", "C-more numbers messages from 1."),
+        (1000, "Filling", "C-more refuses a MsgID above 999."),
+        (2, "a" * 201, "String1 has 201 characters."),
+    ],
+)
+def test_move_reports_the_message_check(number: int, text: str, reason: str) -> None:
+    one = MicroMessage(1, "Full")
+    old = replace(_project(tags=()), messages={number: MicroMessage(number, text), 1: one})
+    with pytest.raises(MoveError) as caught:
+        move_screens(old, PANEL_7IN)
+    [loss] = caught.value.losses
+    assert (loss.kind, loss.name) == ("Message", str(number))
+    assert reason in loss.reason
+    moved = move_screens(old, PANEL_7IN, allow_loss=True)
+    assert moved.messages == {1: one}
+    assert caught.value.losses[0] in moved.losses
+
+
+def test_a_message_with_the_stored_value_of_a_tag_moves() -> None:
+    # C-more stores a value in a text with the control characters U+0007, U+000B and U+001B.
+    stored = MicroMessage(12, "Level \x073208<Int>0\x1b\x0b2\x0b10015\x0b0\x0b0\x0b")
+    old = replace(_project(tags=()), messages={12: stored})
+    assert move_screens(old, PANEL_7IN).messages == {12: stored}
 
 
 def test_the_losses_of_the_project() -> None:
