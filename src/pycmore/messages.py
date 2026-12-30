@@ -239,7 +239,8 @@ def format_messages_xls(
     depend on the tag's data type and are not checked.
 
     Raises:
-        TypeError: An item is not a `Message`.
+        TypeError: *messages* is a single message, a path or another value that is not a collection. Or an item is
+            not a `Message`.
         ValueError: Two messages share a number, a message is past a limit that
             *check_limits* checks, a text has a control character, or the rows do not fit in an `.xls` file (cell length, row
             count, file size). A limit's message names the message.

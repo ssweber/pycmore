@@ -198,6 +198,8 @@ def panel_contents(
     else:
         found = _unique_tags(() if tags is None else tags)
     pages = screens_by_number(screens, "write_micro" if micro else "write_ea9")
+    if not pages:
+        raise ValueError("There are no screens. Pass at least one.")
     check_panels(pages.values(), micro=micro)
     # With the Panel block itself, the user replaces its tags on purpose, and may do so for another machine.
     drawn = () if isinstance(screens, Panel) else pages.values()
@@ -336,8 +338,8 @@ def write_ea9(
     not write. If it raises, it writes no file, and the old file stays as it was.
 
     Raises:
-        TypeError: *path* is not a path, an item of *screens* is not a screen from `hmi.screens` or from a reader, or an item
-            of *tags* is not a `Tag`.
+        TypeError: *path* is not a path, *screens* is not a panel or a list of screens from `hmi.screens` or from a reader,
+            or *tags* is not a collection of `Tag` objects.
         ValueError: The project is not valid. Each line of the message names one problem, with
             its screen and object, its tag or its PLC. Or *workspace* is no `.eap9` file and no folder
             that this version of `pycmore pull` wrote for a CM5 or an EA9 project.
@@ -552,8 +554,6 @@ def _screen_problems(
 ) -> Iterator[str]:
     """Yield a problem for each thing that *screens* cannot have."""
     screens = tuple(screens)
-    if not screens:
-        yield "There are no screens. Pass at least one."
     numbers, windows = {screen.number for screen in screens}, shown_in_windows(screens)
     for screen in screens:
         contents = ProjectContents(tags, numbers, micro, screen.panel or PANEL_7IN, windows)

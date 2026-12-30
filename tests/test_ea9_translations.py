@@ -549,9 +549,15 @@ def test_a_screen_block_is_not_a_finished_screen() -> None:
         main = Screen(1, "Main")
         with main:
             text("One")
-    for screens in ([main], [*hmi.screens, main], main):
+    for screens in ([main], [*hmi.screens, main], main, hmi.screens[0], "texts.xls", ""):
         with pytest.raises(TypeError, match="Expected one hmi, or a list of screens such as"):
             check_languages(screens, "languages.xls")  # ty: ignore[invalid-argument-type]
+
+
+def test_the_error_about_a_screen_alone_is_short() -> None:
+    with pytest.raises(TypeError, match=r"got Screen\(number=1.*\.\.\.\.$") as error:
+        check_languages(build().screens[0], {})
+    assert len(str(error.value)) < 200
 
 
 def test_the_finished_screens_give_the_same_problems_as_the_panel() -> None:

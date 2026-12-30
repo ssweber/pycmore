@@ -336,6 +336,13 @@ def test_an_error_about_the_panel_or_the_screens_names_what_to_write(tmp_path: P
             write(tmp_path / name, [hmi])  # ty: ignore[invalid-argument-type]
 
 
+def test_a_writer_needs_a_screen(tmp_path: Path) -> None:
+    for write, name in ((screens.write_ea9, "a.eap9"), (screens.write_micro, "a.mgp")):
+        with pytest.raises(ValueError, match=r"^There are no screens\. Pass at least one\.$"):
+            write(tmp_path / name, [])
+        assert not (tmp_path / name).exists()
+
+
 def test_an_error_names_the_block_that_a_call_is_inside() -> None:
     with pytest.raises(screens.LayoutError, match=r"It is inside Popup\(\) at"):
         with screens.Panel(screens.PANEL_7IN), screens.Popup(2, "Pump", tag="Show"):

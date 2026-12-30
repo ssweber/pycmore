@@ -203,6 +203,12 @@ def test_writers_reject_an_item_that_is_not_a_tag() -> None:
         format_tags_csv(["A"])  # ty: ignore[invalid-argument-type]
 
 
+def test_writers_reject_a_tag_alone_and_a_path() -> None:
+    for tags in (Tag("A", "Discrete"), "tags.csv", None):
+        with pytest.raises(TypeError, match="^Expected a list of Tag records, got "):
+            format_tags_csv(tags)  # ty: ignore[invalid-argument-type]
+
+
 def test_tag_accepts_the_enum_or_its_text() -> None:
     assert Tag("A", TagDataType.DISCRETE) == Tag("A", "Discrete")
     assert Tag("A", "Discrete").data_type is TagDataType.DISCRETE

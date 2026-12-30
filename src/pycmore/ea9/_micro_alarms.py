@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Literal, NamedTuple, get_args
 
+from .._common import collection
 from ..tags import Tag, TagDataType
 from ._calls import COMPARISONS, When, tag_name
 from ._checks import _bit_value, _similar, better, is_old, range_problem, two_tags
@@ -21,7 +22,7 @@ from ._decimals import Meant, number_in
 from ._object import Visibility
 from ._panels import PanelSize
 from ._schema import NUMBER, Condition
-from ._values import shown
+from ._values import cut, shown
 from ._warned import Flaw
 
 Backlight = Literal["normal", "blue", "red", "purple", "green", "cyan", "yellow", "off"]
@@ -113,12 +114,14 @@ def all_alarms(alarms: Iterable[MicroAlarm] | None) -> tuple[MicroAlarm, ...]:
     """Return *alarms*, the argument of `write_micro`, as a tuple."""
     if alarms is None:
         return ()
-    if isinstance(alarms, MicroAlarm | str | Mapping):
-        raise TypeError(f"alarms is {shown(alarms)}. Pass a list of MicroAlarm.")
-    found = tuple(alarms)
+    if isinstance(alarms, Mapping):
+        raise TypeError(f"alarms is {cut(shown(alarms), 80)}. Pass a list of MicroAlarm records.")
+    found = tuple(collection(alarms, MicroAlarm))
     for number, alarm in enumerate(found, 1):
         if not isinstance(alarm, MicroAlarm):
-            raise TypeError(f"Item {number} of alarms is {shown(alarm)}. Pass a MicroAlarm.")
+            raise TypeError(
+                f"Item {number} of alarms is {cut(shown(alarm), 80)}. Pass a MicroAlarm."
+            )
     return found
 
 

@@ -953,8 +953,8 @@ def write_micro(
     file, and the old file stays as it was.
 
     Raises:
-        TypeError: *path* is not a path, an item of *screens* is not a screen from `hmi.screens` or from a reader, an item
-            of *tags* is not a `Tag`, an item of *messages* is not a `MicroMessage`, or an item of *alarms* is not a `MicroAlarm`.
+        TypeError: *path* is not a path, *screens* is not a panel or a list of screens from `hmi.screens` or from a reader,
+            or *tags*, *messages* or *alarms* is not a collection of `Tag`, `MicroMessage` or `MicroAlarm` objects.
         ValueError: A screen has no panel, the screens are for different panels or
             for a panel that pycmore does not write for, or the project is not valid. Each line of the
             message names one problem, with its screen and object, its tag or its PLC. Or *workspace* is no `.mgp`

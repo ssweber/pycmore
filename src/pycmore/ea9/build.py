@@ -586,12 +586,18 @@ class Panel(_blocks.PanelBlock):
 def screens_by_number(
     screens: Panel | Iterable[objects.Screen], caller: str
 ) -> dict[int, objects.Screen]:
-    """Return the finished screens of one panel or of several, in the order given."""
+    """Return the finished screens of *screens* by number, in the order given.
+
+    *caller* is the function that the error about an open panel names.
+
+    Raises:
+        LayoutError: The block of the panel is still open.
+        TypeError: *screens* is not a panel or a list of finished screens.
+        ValueError: Two screens have the same number.
+    """
     expected = "one hmi, or a list of screens such as [*hmi.screens, *other.screens]"
     if isinstance(screens, Panel):
         screens = screens._all_screens(caller)
-    elif isinstance(screens, str | bytes) or not isinstance(screens, Iterable):
-        raise TypeError(f"Expected {expected}, got {screens!r}.")
     return unique_records(
         screens, objects.Screen, lambda screen: screen.number, "number", expected=expected
     )

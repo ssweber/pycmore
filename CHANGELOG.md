@@ -10,7 +10,7 @@
   - The files `cmore-cheatsheet.md` and `AGENTS.pycmore.md` in your folder still have the old names. `pycmore pull` writes them again. So does `pycmore write-script`, if you give the script a new file name. Do not use `--force`, because it replaces the script that you have.
 - `Message` now raises `ValueError` for a number below 1, because C-more 9.03 does not import message 0. 0.2.0 accepted it. Number your messages from 1. If a `messages.json` or an `.xls` file has such a message, pycmore refuses the whole file until you take it out. `pycmore pull` writes the files of your folder without it, and says so.
 - `move_screens` now raises `MoveError` for a message 0. With `allow_loss=True`, `messages` of the result leaves out each message that C-more refuses. 0.2.0 kept these messages in the result.
-- `check_languages` now raises `ValueError` if two of the screens have the same number. 0.2.0 accepted them and could mix up their texts. If you pass the block of a screen by mistake, the error now says what to pass.
+- `check_languages` now raises `ValueError` if two of the screens have the same number. 0.2.0 accepted them and could mix up their texts. Give each screen its own number. If you pass the block of a screen by mistake, the error now says what to pass.
 
 ### Added
 
@@ -20,6 +20,11 @@
 
 - The text of a plain button is now black in `PLANT_LIGHT`, and white on a lighter gray in `PLANT_DARK`. In 0.2.0 the text was gray, so the button looked disabled. `PLANT_LIGHT_PLAIN_BUTTONS` changes like `PLANT_LIGHT`, and the labels of `PLANT_DARK` are brighter. Your screens change the next time that you run your script. To keep the old text of `PLANT_LIGHT`, pass `replace(PLANT_LIGHT, secondary=Colors(4, 12))` as the theme, or write `secondary = { text = 4, back = 12 }` into `pycmore.toml`.
 - A theme with `frame="none"` no longer gives a warning on a C-more Micro. A button still gets a thin edge there.
+
+### Fixed
+
+- `write_micro` without any screen now says "There are no screens. Pass at least one." 0.2.0 raised `IndexError`.
+- `write_tags_csv` and the other writers now say what to pass if you give them a single record or a path instead of a list.
 
 ## 0.2.0 - 2026-12-29
 
