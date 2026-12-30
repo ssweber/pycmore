@@ -1,6 +1,6 @@
 # Your first screen
 
-Write a screen in Python, look at it in your browser, and import it into a copy of your project. To add tags and alarms without a screen, follow the [quickstart](quickstart.md).
+Write a screen in Python, look at it in your browser, and import it into a copy of your project. To add only tags and alarms, follow the [quickstart](quickstart.md).
 
 You need Windows, C-more 9.03, a project for a CM5 panel and [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs Python if you have none. For other panels, see [EA9](../guides/screens-import.md#import-into-an-ea9-project) and [C-more Micro](../guides/screens-micro.md).
 
@@ -68,24 +68,33 @@ Open `preview/index.html` in your browser:
 
 ![A screen with the buttons Start and Stop in a row, and a number below them](../guides/images/first-screen.svg)
 
-Change the script and run it again until you like the screen.
+The 850 is only a value for the preview, from `values=`. The panel shows the number in the tag. Change the script and run it again until you like the screen.
 
-## Import it
-
-Add the three tags to your project:
+## Add the tags
 
 ```bash
+# Write the three tags into plant/tags.csv.
 uv run pycmore add-screens pump.eap9 plant
+
+# See what the push will change: 3 tags to add, and nothing else.
+uv run pycmore diff plant
+
+# Add them to the open project.
 uv run pycmore push plant
 ```
 
-Save the project in C-more. Then convert the file for C-more:
+Save the project in C-more.
+
+## Convert the file
+
+The next command starts a C-more that you cannot see. Like each start of C-more, it [can connect to the panel](../guides/command.md#convert-screens) whose address C-more saved last. pycmore transfers nothing to it.
 
 ```bash
+# Make pump.cmpv, which C-more can import.
 uv run pycmore convert-screens pump.eap9
 ```
 
-This starts a C-more that you cannot see, and makes `pump.cmpv`. Like each start of C-more, it [can connect to the panel](../guides/command.md#convert-screens) whose address C-more saved last. pycmore transfers nothing to it.
+## Import it
 
 In C-more:
 
@@ -94,10 +103,11 @@ In C-more:
 3. Select all screens and press OK.
 4. Open screen 101, and save the project.
 
-To change the screen later, read [Import the screens again](../guides/screens-import.md#import-the-screens-again). Add `--force` when you convert the file again.
+The operator cannot reach the screen yet. In C-more, add a button to the first screen that opens screen 101, and [one that goes back](../guides/screens-import.md#try-the-new-screens-first).
 
 ## Next steps
 
-- [Into your project](../guides/screens-import.md): show the screen on the panel
+- [Into your project](../guides/screens-import.md): what to check before you transfer the project
+- [Import the screens again](../guides/screens-import.md#import-the-screens-again): if you change the script later
 - [Screens from Python](../guides/screens.md): rows, grids, and many screens from one function
 - [Screen examples](../guides/examples.md): pumps, tanks and valves to copy
