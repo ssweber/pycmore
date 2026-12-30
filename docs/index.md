@@ -22,11 +22,12 @@ pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clickn
 
 | | |
 |---|---|
-| [Screens from Python](guides/screens.md) | Write screens as Python code, look at a preview and import them. The first page lists the six others, such as [Into your project](guides/screens-import.md). Early work |
-| [Screens cheat sheet](guides/cheatsheet.md) | The panels, every object with a short call, and what costs time, on one page |
+| [Screens from Python](guides/screens.md) | Write screens as Python code, look at a preview and import them. The first page lists the others, such as [Into your project](guides/screens-import.md). Early work |
+| [Cheat sheet for AI agents](guides/cheatsheet.md) | The panels, every object with a short call, and what costs time, on one page |
 | [Screen examples](guides/examples.md) | Input and output pages, pumps, tanks, valves and more, to copy and change |
 | [The pycmore command](guides/command.md) | Every command, and the workspace files |
 | [Undo and recovery](guides/recovery.md) | Take a push back, also when `undo` refuses |
+| [Translations](guides/translations.md) | Show the texts of a CM5 panel in other languages |
 | [CLICK nicknames](guides/nicknames.md) | Add and move C-more tags from a CLICK nickname CSV |
 | [Screen pictures](guides/screenshots.md) | Save one screen or every screen as PNG files |
 | [Files from Python](guides/files.md) | Write files that C-more imports, and read the files that it exports |

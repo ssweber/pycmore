@@ -75,8 +75,6 @@ A Productivity has [its own limits for strings](formats/tags.md#strings). C-more
 
 - What C-more does with a tag CSV that has two names which differ only in case. `push` refuses such a name.
 - `push` with a new event in a project that has a Mail or FTP action.
-- A dialog that C-more opens while `push` writes. Do not use C-more until the command ends.
-- `screenshot` at another zoom than 100%, or with another view of the Screen List than thumbnails.
 
 [File formats](formats/index.md) lists what is not confirmed about each file.
 

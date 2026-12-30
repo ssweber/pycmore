@@ -262,4 +262,4 @@ texts.xls has 2 problems. Correct them before you import the file into C-more.
   Language 2: 1 text is the same as in language 1: 'OK'. Check whether the translation is missing.
 ```
 
-The last line is not a problem if the text is right in both languages. The command changes neither file, and it needs no C-more. [What `check-languages` checks](command-details.md#what-check-languages-checks) has every check.
+[What `check-languages` checks](command-details.md#what-check-languages-checks) has every check.

@@ -72,7 +72,7 @@ File > Project Transfer replaces the project on the panel. Nobody has tested the
 With numbers from 101, the old and the new screens can be in one project. **A press on a new screen runs the machine**, because its buttons write to the same addresses as the old ones. File > Simulation shows the screens on your computer first.
 
 - **The operators go on with the old screens:** in C-more, add a button to screen 1 that opens screen 101, and one to screen 101 that goes back. The object is Screen Change in C-more 9.03, and Screen Change Pushbutton in the other two programs.
-- **Nobody needs the panel during the test:** set the Start Screen Number to 101 and transfer the project. Set it back to 1 afterwards.
+- **Nobody needs the panel during the test:** set the Start Screen Number to 101 and transfer the project. Afterwards, set it back to the old number and transfer again.
 
 When nobody needs the old screens any more:
 
@@ -95,7 +95,7 @@ An import never replaces a screen. If your project has the number of a new scree
 - Setup > PLC <-> Panel. With "Current Screen", the panel writes its screen number to the PLC. With "Switch to Screen Number", the PLC changes the screen.
 - The Event Manager of a CM5 or an EA9 panel, for events with the action Screen Change.
 
-If so, change the numbers there, or give the new screens the old numbers:
+If so, change the numbers in the PLC program and in the events, or give the new screens the old numbers:
 
 1. Import the new screens with the numbers from 101, and try them.
 2. Delete the old screens. Keep the new ones.

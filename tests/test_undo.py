@@ -84,7 +84,7 @@ class Pushed(Run):
         exit_code, result = self("undo", self.ws)
         assert (exit_code, result["error"]["code"]) == (EXIT_REFUSED, code), result
         assert result["written"] is False
-        assert "limits/#undo-a-push" in result["error"]["message"]
+        assert "guides/recovery/" in result["error"]["message"]
         assert self.db.writes == []
         assert without_ref(self.db.tables) == without_ref(tables)
         assert {p: p.read_bytes() for p in files} == files

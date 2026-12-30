@@ -219,7 +219,7 @@ A CM5 or an EA9 panel shows the messages and the alarms of your project.
 
 Open a copy of the project file, because C-more can save by itself.
     docs/guides/recovery.md: It seemed to save one open project by itself, twice
-    docs/guides/recovery.md: Auto Save wrote a push into the `.eap9` file 5 minutes later.
+    docs/guides/recovery.md: With Auto Save at 5 minutes, it wrote a push into the `.eap9` file 5 minutes later.
 If it has another file name, run `pycmore pull plant --force` once.
     tests/test_cli.py: def test_pull_replaces_a_workspace_of_another_project_only_with_force
     docs/guides/screens-import.md: If the copy has another file name than the last one, run `pycmore pull plant --force` once

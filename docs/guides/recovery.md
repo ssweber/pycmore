@@ -36,13 +36,15 @@ If you have neither a copy nor a backup, look for `Documents\AutomationDirect\C-
 
 If an object on a screen uses a tag that was added since the push, the tag is gone afterwards. Nobody has tested what C-more does then. Nobody has tried these steps in the EA9 editor.
 
+**If you imported a Language Edit file that changes `Language1`**, read [Language Edit can crash C-more](translations.md#language-edit-can-crash-c-more) first. Step 7 can cause that crash.
+
 1. Copy the project file to another folder in File Explorer.
 2. Open the project in C-more and close every dialog. **Do not close or restart C-more before step 7**, because its working folder changes with each start.
 3. Run `pycmore status`. Check that it names your project and says `idle: pycmore may push.` Note the path after `working folder:`.
 
     If several C-more are open, add `--pid` to choose one. If two of them have a project with the same name, compare the line `screen:` with the screen that each one shows. If you cannot tell them apart, stop here.
 
-4. Find the backup in `.pycmore\backups` in your workspace, or in the folder of `--backup-dir`. Its name has the project and the time of the push. Use only a backup of this project, and none with `-before-undo` in its name. To take back several pushes, use the backup of the first one.
+4. Find the backup in `.pycmore\backups` in your workspace, or in the folder of `--backup-dir`. Its name has the project and the time of the push. Use only a backup of this project. To take back several pushes, use the backup of the first one. A backup with `-before-undo` in its name is from an `undo`. Use it only to take that `undo` back.
 5. In PowerShell, first copy the database as it is now to a folder that exists. Replace the paths with yours, and use a new file name each time:
 
     ```powershell
@@ -69,8 +71,8 @@ pycmore never saves your project. C-more can save a push before you do, without 
 
 | Program | What we saw | The setting |
 |---|---|---|
-| EA9 editor | Auto Save wrote a push into the `.eap9` file 5 minutes later. | File > Auto Save and Backup |
-| C-more Micro | Auto Save wrote a push into the `.mgp` file 5 minutes later. In a project that pycmore wrote, Auto Save is on, every 30 minutes. | File > Project Option |
+| EA9 editor | With Auto Save at 5 minutes, it wrote a push into the `.eap9` file 5 minutes later. | File > Auto Save and Backup |
+| C-more Micro | With Auto Save at 5 minutes, it wrote a push into the `.mgp` file 5 minutes later. In a project that pycmore wrote, Auto Save is on, every 30 minutes. | File > Project Option |
 | C-more 9.03 | It seemed to save one open project by itself, twice, 30 minutes apart. Nobody has tested this. | Auto Save and Backup |
 
 - **Work on a copy of the project**, or turn Auto Save off before you push.
@@ -90,7 +92,4 @@ Do not make the copy with Save Project As. C-more then has the copy open, and `p
 pycmore's tests tried `undo` and each way back in C-more 9.03 on a small project, and the database was the same as before the push. They put back the backup once in C-more Micro too. They did not cover:
 
 - a restored project on a panel
-- a project that was saved with Save Project, and not with Save Project As
 - a push that ended with an error, or a crash of C-more after a push
-- a backup that you put back after C-more was closed and started again
-- a tag of the push that something other than a screen, an event or a message uses, such as a setting of the panel

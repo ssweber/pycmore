@@ -26,7 +26,7 @@ Keep `texts.xls`. You need it again if you change your screens.
 Screens that you import again have no translations.
 
 1. Export Language Edit again, to a new file.
-2. Copy your translations from the old `texts.xls` into the new file. `Key1` is the screen, `Key2` the object and `Key3` the kind of text. For a selector, a valve or a trend, the end of `Key4` also counts, such as `|1`.
+2. Copy the translations of your screens from the old `texts.xls` into the new file. Leave the rows of messages and alarms as they are. `Key1` is the screen, `Key2` the object and `Key3` the kind of text. For a selector, a valve, a trend or a `text_display` with `states=`, the end of `Key4` also counts, such as `|1`.
 3. Check and import the new file as before.
 
 **Do not import the old file again.** An import replaces all nine languages of each row, so it would also bring back old messages and alarm texts.
@@ -44,7 +44,7 @@ Each object has a name. Language Edit shows it in `Key2`, and C-more in the Prop
 
 - **An object without a tag**, such as a `text` or a `screen_button`, gets another name if you change its text. Pass the old name as `name=` to keep it.
 - **Two objects of one kind with the same tag** get their names by their order in your code. Pass `name=` to both.
-- **Give each screen its own title.** If two have the same one, Language Edit also needs the number of the screen, and the numbers in C-more must be those of your code.
+- **Give each screen its own title.** `check-languages` finds a screen by its title.
 
 ## Check the file in Python
 
@@ -62,14 +62,14 @@ for problem in check_languages(hmi, "texts.xls"):
 
 ## Language Edit can crash C-more
 
-This is a fault of C-more 9.03, and it happens without pycmore too. An import can change `Language1` of one of these texts:
+C-more 9.03 has this fault without pycmore too. After an import that changes `Language1` of one of these texts, C-more can crash when you next use the Tag Name Database or the Message Database:
 
 - the text of a button or a lamp while it is off (`OffText`)
 - the text of a selector while the button is off (`OffTextArray`)
 - a text of a valve (`TextArray`)
 - the text of a box (`Text`), which is empty unless you wrote one
 
-C-more can then crash when you next use the Tag Name Database or the Message Database. **`pycmore push` and `pycmore undo` open the Tag Name Database.** So do this right after such an import:
+**`pycmore push` and `pycmore undo` open the Tag Name Database.** So do this right after such an import:
 
 1. Save the project with Save Project As.
 2. Close C-more and start it again.

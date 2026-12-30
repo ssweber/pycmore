@@ -116,8 +116,8 @@ CONVERT_ADVICE = {
     "version": "Name the EA-PGM.exe of C-more 9.03 with --exe.",
     "timeout": "Try again with a higher --timeout.",
 }
-UNDO_GUIDE = "https://pyrung.com/pycmore/limits/#undo-a-push"
-BACKUP_GUIDE = "https://pyrung.com/pycmore/limits/#put-back-the-backup-of-the-database"
+UNDO_GUIDE = "https://pyrung.com/pycmore/guides/recovery/"
+BACKUP_GUIDE = "https://pyrung.com/pycmore/guides/recovery/#put-back-the-backup-of-the-database"
 PUT_BACK = f"put back the backup of EA_.mdb. {BACKUP_GUIDE} has the steps."
 
 

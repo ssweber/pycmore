@@ -7,7 +7,8 @@ This page shows how to place objects and how to write many screens. It also says
 - [Objects and roles](screens-objects.md): buttons, trends, recipes, valves and windows, and the meaning of each color
 - [Tags and PLCs](screens-tags.md): the tags of a CLICK, a Productivity, a Do-more or another PLC
 - [Sizes, fonts and colors](screens-look.md): the constant of your panel, and a look of your own
-- [Into your project](screens-import.md): every step up to the running panel, and translations
+- [Into your project](screens-import.md): every step up to the running panel
+- [Translations](translations.md): the texts in other languages
 - [C-more Micro](screens-micro.md): what differs on an EA3-T4CL and an EA3-T6CL
 - [Start from an old project](screens-old-project.md): a script from the screens that you have
 

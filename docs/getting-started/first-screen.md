@@ -107,7 +107,7 @@ The operator cannot reach the screen yet. In C-more, add a button to the first s
 
 ## Next steps
 
-- [Into your project](../guides/screens-import.md): what to check before you transfer the project
+- [Into your project](../guides/screens-import.md#before-you-transfer): what to check before you transfer the project
 - [Import the screens again](../guides/screens-import.md#import-the-screens-again): if you change the script later
 - [Screens from Python](../guides/screens.md): rows, grids, and many screens from one function
 - [Screen examples](../guides/examples.md): pumps, tanks and valves to copy
