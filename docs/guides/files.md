@@ -86,8 +86,6 @@ The [event notes](../formats/events.md#all-layout) say which values C-more accep
 
 ## Messages
 
-C-more 9.03 numbers messages from 1 to 999. If the tag can be 0, use `text_display("Step", tag="Step", states={0: "Filling", 1: "Tank full"})` to show a text for 0.
-
 ```python
 from pycmore import Message, write_messages_xls
 
@@ -97,6 +95,8 @@ messages = [
 ]
 write_messages_xls("messages.xls", messages)
 ```
+
+C-more 9.03 numbers messages from 1 to 999. To show a text when a tag is 0, import `text_display` from `pycmore.screens` and call `text_display("Step", tag="Step", states={0: "Filling", 1: "Tank full"})`.
 
 C-more holds nine languages for each text. `texts` accepts up to nine strings, language 1 first. The languages that you leave out are empty.
 

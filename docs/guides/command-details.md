@@ -77,6 +77,7 @@ A trigger in `events.json` names the data type of its tag. The default is `"D"`.
 `pull` lists each record that it leaves out, with the reason:
 
 - a tag whose name or address holds a character that `tags.csv` cannot hold. The file uses the Windows-1252 code page, as C-more's export does.
+- a message whose number is below 1,
 - a message or alarm text that holds an embedded value, which shows the live value of a tag,
 - an event whose trigger is not one tag, or whose actions are not one Alarm,
 - a message or event of an EA9 or C-more Micro project whose color number is not in the palette.

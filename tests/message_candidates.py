@@ -184,9 +184,9 @@ def build_range_messages() -> tuple[list[Message], list[Message]]:
 
     def messages(first: int, sizes: tuple[int, int], repeats: tuple[int, int]) -> list[Message]:
         made = [
-            *(Message(0, ("Range",), text_size=n) for n in sizes),
+            *(Message(first, ("Range",), text_size=n) for n in sizes),
             *(
-                Message(0, ("Range",), sound=on, sound_repeat=n)
+                Message(first, ("Range",), sound=on, sound_repeat=n)
                 for on in (True, False)
                 for n in repeats
             ),

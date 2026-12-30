@@ -260,9 +260,10 @@ def test_message_rejects_ten_texts() -> None:
         Message(number=1, texts=("a",) * 10)
 
 
-def test_message_accepts_a_number_below_zero() -> None:
-    # No C-more run has shown which numbers C-more refuses, so the dataclass does not check.
-    assert Message(number=-1, text_size=-2, sound_repeat=-3).number == -1
+@pytest.mark.parametrize("number", [0, -1])
+def test_message_refuses_a_number_below_one(number: int) -> None:
+    with pytest.raises(ValueError, match=f"Message {number}: C-more numbers messages from 1"):
+        Message(number=number)
 
 
 def test_message_rejects_a_bool_number() -> None:

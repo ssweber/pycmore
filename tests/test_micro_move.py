@@ -1010,12 +1010,22 @@ def test_a_field_that_cannot_move_and_is_no_look_is_a_loss() -> None:
     assert (loss.setting, loss.value, loss.note) == ("action", 9, False)
 
 
-def test_move_refuses_message_zero() -> None:
+@pytest.mark.parametrize(
+    ("number", "text", "reason"),
+    [
+        (0, "Filling", "C-more numbers messages from 1."),
+        (1000, "Filling", "C-more refuses a MsgID above 999."),
+        (2, "a" * 201, "String1 has 201 characters."),
+    ],
+)
+def test_move_reports_the_message_check(number: int, text: str, reason: str) -> None:
     one = MicroMessage(1, "Full")
-    old = replace(_project(tags=()), messages={0: MicroMessage(0, "Filling"), 1: one})
+    old = replace(_project(tags=()), messages={number: MicroMessage(number, text), 1: one})
     with pytest.raises(MoveError) as caught:
         move_screens(old, PANEL_7IN)
-    assert [(loss.kind, loss.name) for loss in caught.value.losses] == [("Message", "0")]
+    [loss] = caught.value.losses
+    assert (loss.kind, loss.name) == ("Message", str(number))
+    assert reason in loss.reason
     moved = move_screens(old, PANEL_7IN, allow_loss=True)
     assert moved.messages == {1: one}
     assert caught.value.losses[0] in moved.losses

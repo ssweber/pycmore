@@ -912,7 +912,7 @@ _DEFAULTS = {
     kind: {name: text for name, _, text in field_changes(None, record)}
     for kind, record in {
         "tags": Tag("", TagDataType.DISCRETE),
-        "messages": Message(0),
+        "messages": Message(1),
         "events": Event(0, "", TagTrigger("")),
     }.items()
 }
@@ -1145,8 +1145,6 @@ def _check_messages(project: Project, messages: dict[int, Message], problems: li
             except (TypeError, ValueError) as err:
                 problems.append(str(err).removesuffix(OPT_OUT).rstrip())
             problems += _color_problems(owner, message, editor)
-        elif number < 1:
-            problems.append(f"{owner}: C-more numbers messages from 1.")
         if reason := project.skipped["messages"].get(str(number)):
             problems.append(f"{owner}: pycmore cannot change it, because {reason}.")
         _check_text(owner, message.texts, problems)

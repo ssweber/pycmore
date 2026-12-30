@@ -7,8 +7,8 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Any, Literal
 
-from .._common import without_embedded
-from ..messages import MAX_NUMBER, MAX_TEXT
+from .._common import OPT_OUT
+from ..messages import Message, check_messages
 from ..tags import ETHERNET_KINDS, KINDS, Device, Tag, _unique_tags
 from ._checks import one_project
 from ._draw import PAD, Canvas, fit_text, size_flaws, text_lines, text_room
@@ -186,9 +186,9 @@ def _about_plc(plc: Device) -> str:
     return f"It is {plc} in the new file.{lacks} Check its other settings in C-more."
 
 
-def _on_cm5(message: MicroMessage) -> bool:
-    """Return whether the Message Database of C-more 9.03 accepts the number and the text of *message*."""
-    return 1 <= message.number <= MAX_NUMBER and len(without_embedded(message.text)) <= MAX_TEXT
+def _on_cm5(message: MicroMessage) -> None:
+    """Raise if the Message Database of C-more 9.03 refuses the number or text of *message*."""
+    check_messages({message.number: Message(message.number, (message.text,))})
 
 
 class _Mover:
@@ -225,14 +225,15 @@ class _Mover:
             lose("Messages", None, reason, note=True)
             # `losses` of the old project says what a C-more Micro refuses, and a CM5 allows more.
             for message in messages.values():
-                if _on_cm5(message):
-                    self.messages[message.number] = message
-                else:
+                try:
+                    _on_cm5(message)
+                except (TypeError, ValueError) as err:
                     reason = (
-                        f"C-more 9.03 imports only numbers from 1 to {MAX_NUMBER} and texts of up to {MAX_TEXT} "
-                        "characters."
+                        str(err).removeprefix(f"Message {message.number}: ").removesuffix(OPT_OUT)
                     )
-                    lose("Message", str(message.number), reason)
+                    lose("Message", str(message.number), reason.rstrip())
+                else:
+                    self.messages[message.number] = message
         if alarms := self.old.alarms:
             reason = (
                 f"write_ea9 writes no alarms. The old project has {len(alarms)}. They are in `alarms` of the "

@@ -65,8 +65,8 @@ _COLUMNS = len(_HEADER)
 class Message:
     """One message of the Message Database.
 
-    `number` is the MsgID. `texts` holds String1 to String9, the text in each language. It
-    accepts any sequence of up to nine strings and stores a tuple of nine, padded with "". An
+    `number` is the MsgID and must be at least 1. `texts` holds String1 to String9, the text in
+    each language. It accepts any sequence of up to nine strings and stores a tuple of nine, padded with "". An
     empty string is an empty cell. A text may hold embedded-value markup, which is kept as
     text. `text_color` and `back_color` are the message's colors, and `text_blink` and
     `back_blink` make them blink. `text_size` is the font size. `log` is the Log check box.
@@ -76,7 +76,7 @@ class Message:
 
     Raises:
         TypeError: A field has the wrong type.
-        ValueError: `texts` holds more than nine texts.
+        ValueError: `number` is below 1, or `texts` holds more than nine texts.
     """
 
     number: int
@@ -94,6 +94,8 @@ class Message:
     def __post_init__(self) -> None:
         check_int("Message", "number", self.number)
         owner = f"Message {self.number}"
+        if self.number < 1:
+            raise ValueError(f"{owner}: C-more numbers messages from 1.")
         object.__setattr__(self, "texts", texts(self.texts, owner))
         for name in ("text_size", "sound_repeat"):
             check_int(owner, name, getattr(self, name))
@@ -157,8 +159,6 @@ _REPEATS = range(11)
 
 def _check_limits(message: Message) -> None:
     owner = f"Message {message.number}"
-    if message.number < 1:
-        raise ValueError(f"{owner}: C-more numbers messages from 1. " + OPT_OUT)
     if message.number > MAX_NUMBER:
         raise ValueError(
             f"{owner}: number is {message.number}. C-more refuses a MsgID above {MAX_NUMBER}. "

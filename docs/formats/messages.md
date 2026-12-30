@@ -116,10 +116,8 @@ messages of the file:
 - A Numeric value with more total digits than its tag's data type allows. For the
   `Signed_int_16` tag `Speed SP`, 5 total digits passed and 6 got "String1.Numeric.TotalDigits
   Data Range Error."
-- A message number above 999: "MsgID is already exists in the Message Database or Data range
+- A message number of 0 or above 999: "MsgID is already exists in the Message Database or Data range
   Error."
-
-C-more 9.03 also refused message 0 with the same MsgID error.
 
 Another test imported messages into a CM5-T7W project only. C-more refused these:
 
@@ -127,9 +125,10 @@ Another test imported messages into a CM5-T7W project only. C-more refused these
 - A sound repeat count below 0 or above 10, also if Sound is off: "SoundRepeat Data Range Error."
 
 `format_messages_xls` and `write_messages_xls` raise `ValueError` for a text of more than
-200 characters in any of String1 to String9, and for a number, a text size or a sound repeat
-count that C-more refuses. Nothing is written. Pass `check_limits=False` to write the message anyway.
-The writers always refuse a control character, such as a zero byte. A text can have a tab and a line break.
+200 characters in any of String1 to String9, a number above 999, or a text size or sound
+repeat count outside those ranges. Nothing is written. Pass `check_limits=False` to skip
+these limits. `Message` always refuses a number below 1. The writers always refuse a control
+character, such as a zero byte. A text can have a tab and a line break.
 
 C-more counts a text after it expands each embedded value. The writers cannot know the length
 of the expanded value, so they count only the text outside each complete `<!<` ... `!>`. An

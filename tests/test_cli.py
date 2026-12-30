@@ -1643,9 +1643,12 @@ def test_diff_says_that_the_project_changed_also_beside_an_invalid_record(run: R
 @pytest.mark.parametrize("number", [0, -1])
 def test_push_refuses_message_numbers_below_one(run: Run, number: int) -> None:
     run("pull", str(run.workspace))
-    run.edit(messages=[Message(number, ["Filling"])])
+    path = run.workspace / "messages.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["messages"].append({"number": number, "texts": ["Filling"]})
+    path.write_text(json.dumps(document), encoding="utf-8")
     code, result = run("push", str(run.workspace))
-    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "invalid")
+    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "workspace")
     assert result["error"]["details"] == [f"Message {number}: C-more numbers messages from 1."]
     assert run.db.writes == []
 
@@ -1861,6 +1864,15 @@ def test_push_reports_any_other_error_after_the_write_as_exit_4(
     assert (code, result["error"]["code"]) == (EXIT_PARTIAL, "after_write")
     assert result["written"] is True
     assert "PermissionError" in result["error"]["message"]
+
+
+def test_pull_leaves_out_message_zero(run: Run) -> None:
+    messages = run.db.tables["Message"]
+    messages.append({**messages[0], "MsgID": 0})
+    code, result = run("pull", str(run.workspace))
+    assert code == EXIT_OK, result
+    assert result["left_out"]["messages"]["0"] == "Message 0: C-more numbers messages from 1."
+    assert [message.number for message in read_workspace(run.workspace).messages] == [8]
 
 
 def test_pull_leaves_out_a_tag_that_a_tag_csv_cannot_hold(run: Run) -> None:
