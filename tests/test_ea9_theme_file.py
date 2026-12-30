@@ -269,7 +269,7 @@ theme = "classic"
 """
     assert mistakes(folder, text) == [
         "1: theme is 'dark'. Use one of 'plant_light', 'plant_light_plain_buttons', 'plant_dark', "
-        "'classic'.",
+        "'classic', 'material_light', 'material_dark'.",
         "2: frame is not valid. The frame of a theme is 'rised'. Did you mean 'raised'?",
         "3: 'smalest_text' is not a key of this file. Did you mean smallest_text?",
         "4: success is not valid. A color number is 200. It must be 0 to 127.",

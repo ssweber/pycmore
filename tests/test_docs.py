@@ -105,6 +105,8 @@ PICTURES = {
         "popup.svg": "preview/101 - Pump 1.svg",
     },
     LOOK_PAGE: {
+        "material-light.svg": "material/1 - Mixer 1.svg",
+        "material-dark.svg": "material/2 - Mixer 2.svg",
         "look.svg": "preview/1 - Pump.svg",
         "grow.svg": "preview/1 - Large texts.svg",
         "frames.svg": "preview/1 - Frames.svg",

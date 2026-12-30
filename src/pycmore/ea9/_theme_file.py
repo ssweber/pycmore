@@ -31,6 +31,8 @@ _THEMES = {
     "plant_light_plain_buttons": themes.PLANT_LIGHT_PLAIN_BUTTONS,
     "plant_dark": themes.PLANT_DARK,
     "classic": themes.CLASSIC,
+    "material_light": themes.MATERIAL_LIGHT,
+    "material_dark": themes.MATERIAL_DARK,
 }
 _SMALL = "panel_4in"
 _PROGRAMS = "programs"

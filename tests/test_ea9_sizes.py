@@ -75,7 +75,7 @@ from pycmore.ea9.objects import (
 )
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
-from pycmore.ea9.themes import CLASSIC, PLANT_DARK, PLANT_LIGHT, Theme
+from pycmore.ea9.themes import CLASSIC, MATERIAL_LIGHT, PLANT_DARK, PLANT_LIGHT, Theme
 from pycmore.tags import Tag, TagDataType
 
 from .ea9_reports import report
@@ -85,7 +85,7 @@ T = TagDataType
 PORTRAIT = PanelSize(272, 480, small=True)
 MICRO_PORTRAIT = PanelSize(272, 480, micro=True, small=True)
 PANELS = {"4 inch": PANEL_4IN, "4 inch portrait": PORTRAIT, "7 inch": PANEL_7IN}
-THEMES = [PLANT_LIGHT, PLANT_DARK, CLASSIC]
+THEMES = [PLANT_LIGHT, PLANT_DARK, CLASSIC, MATERIAL_LIGHT]
 # One frame for each width of a side. The size of a slider, a bar or a gauge depends on nothing else of the
 # frame, and such an object takes long to check.
 SIDES = [

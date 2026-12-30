@@ -116,6 +116,8 @@ from .svg import popup_svg, to_svg
 from .themes import (
     CLASSIC,
     LIMITS,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
     PLANT_DARK,
     PLANT_LIGHT,
     PLANT_LIGHT_PLAIN_BUTTONS,
@@ -126,6 +128,8 @@ from .themes import (
 
 __all__ = [
     "CLASSIC",
+    "MATERIAL_DARK",
+    "MATERIAL_LIGHT",
     "PANEL_10IN",
     "PANEL_12IN",
     "PANEL_15IN",

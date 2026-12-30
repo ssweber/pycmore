@@ -36,6 +36,8 @@ from typing import TYPE_CHECKING
 from .ea9._script import write_script
 from .ea9.build import (
     CLASSIC,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
     PANEL_4IN,
     PANEL_7IN,
     PANEL_10IN,
@@ -120,6 +122,8 @@ __all__: list[str] = [
     "CLASSIC",
     "MicroAlarm",
     "MicroMessage",
+    "MATERIAL_DARK",
+    "MATERIAL_LIGHT",
     "PANEL_10IN",
     "PANEL_12IN",
     "PANEL_15IN",

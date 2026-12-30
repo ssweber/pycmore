@@ -200,7 +200,7 @@ Its `limits=` and `zones=` are what the operator reads.
 **`when`, `trend`, `up_down`, `recipe_button`, `recipe_table_button` and `save_preview(values=)` use the number in the tag: 505.** Or pass what the operator reads: `decimal.Decimal("50.5")`.
     test_the_number_in_the_tag
 
-The themes are `PLANT_LIGHT`, `PLANT_LIGHT_PLAIN_BUTTONS`, `PLANT_DARK` and `CLASSIC`.
+The themes are `PLANT_LIGHT`, `PLANT_LIGHT_PLAIN_BUTTONS`, `PLANT_DARK`, `CLASSIC`, `MATERIAL_LIGHT` and `MATERIAL_DARK`.
     test_the_themes_and_the_font_argument
 `font=` is for an object with a text, or for a block such as `Panel` or `row`.
     test_the_themes_and_the_font_argument

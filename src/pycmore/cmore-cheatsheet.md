@@ -200,7 +200,7 @@ with Panel(PANEL_7IN, theme) as hmi:
         button("Stop", tag="Stop", role="stop", grow=1, style=Style(frame="none"))
 ```
 
-- The themes are `PLANT_LIGHT`, `PLANT_LIGHT_PLAIN_BUTTONS`, `PLANT_DARK` and `CLASSIC`.
+- The themes are `PLANT_LIGHT`, `PLANT_LIGHT_PLAIN_BUTTONS`, `PLANT_DARK`, `CLASSIC`, `MATERIAL_LIGHT` and `MATERIAL_DARK`.
 - `font=` is for an object with a text, or for a block such as `Panel` or `row`.
 - `Colors` uses the numbers 0 to 127 of [this table](https://pyrung.com/pycmore/reference/api/screen-settings/#colors).
 - A C-more Micro has only Arial and the KOYO and DSEG fonts.

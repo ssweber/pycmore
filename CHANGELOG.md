@@ -12,6 +12,14 @@
 - `move_screens` now raises `MoveError` for a message 0. With `allow_loss=True`, `messages` of the result leaves out each message that C-more refuses. 0.2.0 kept these messages in the result.
 - `check_languages` now raises `ValueError` if two of the screens have the same number. 0.2.0 accepted them and could mix up their texts. If you pass the block of a screen by mistake, the error now says what to pass.
 
+### Added
+
+- `MATERIAL_LIGHT` and `MATERIAL_DARK` are two flat themes with the colors of Material Design. Pass one to `Panel`, or write `theme = "material_light"` into `pycmore.toml`. [The themes](https://pyrung.com/pycmore/guides/screens-look/#the-themes) shows both.
+
+### Changed
+
+- The text of a plain button is now black in `PLANT_LIGHT`, and white on a lighter gray in `PLANT_DARK`. In 0.2.0 it was gray and looked like that of a disabled button. The labels of `PLANT_DARK` are brighter too. Your screens change the next time that you run your script. To keep the old text of `PLANT_LIGHT`, pass `replace(PLANT_LIGHT, secondary=Colors(4, 12))` as the theme.
+
 ## 0.2.0 - 2026-12-29
 
 Write the screens of a CM5, an EA9 panel or a C-more Micro in Python, look at them in your browser, and import them into your project. pycmore can also convert the screens of existing EA9 and C-more Micro projects to Python, and the `pycmore` commands now also work in open EA9 and Micro projects. Start with [Your first screen](https://pyrung.com/pycmore/getting-started/first-screen/). If you used 0.1.0, read Breaking changes first.

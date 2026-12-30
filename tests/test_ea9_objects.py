@@ -55,6 +55,8 @@ from pycmore.ea9.objects import (
 )
 from pycmore.ea9.themes import (
     CLASSIC,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
     PLANT_DARK,
     PLANT_LIGHT,
     PLANT_LIGHT_PLAIN_BUTTONS,
@@ -460,12 +462,15 @@ def test_a_button_has_the_colors_of_its_role_in_both_states() -> None:
             assert (state.text_color, state.back_color) == (colors.text, colors.back)
 
 
+# The title bar of these themes is as dark as the page, or has the color of `primary`.
+OWN_CURRENT = (PLANT_DARK, MATERIAL_LIGHT, MATERIAL_DARK)
+
+
 @pytest.mark.parametrize("theme", THEMES)
 def test_the_button_of_the_open_screen_has_the_colors_of_its_theme(theme: Theme) -> None:
-    # Only PLANT_DARK has colors of its own for it, because its title bar is as dark as the
-    # page.
-    current = theme.current if theme is PLANT_DARK else theme.title
-    assert (theme.current is None) == (theme is not PLANT_DARK)
+    own = theme in OWN_CURRENT
+    current = theme.current if own else theme.title
+    assert (theme.current is None) == (not own)
     assert current is not None
     for role, colors in (("secondary", theme.secondary), ("current", current)):
         content = theme.style(ChangeScreen("SB", RECT), role).content
@@ -794,8 +799,8 @@ def test_each_pair_of_a_theme_has_contrast_to_read(theme: Theme) -> None:
         for item in fields(theme)
         if isinstance(getattr(theme, item.name), Colors)
     }
-    # No theme has a pressed color. PLANT_DARK has a color for the current screen.
-    assert len(pairs) == (17 if theme is PLANT_DARK else 16)
+    # No theme has a pressed color. Some have one for the current screen.
+    assert len(pairs) == (17 if theme in OWN_CURRENT else 16)
     low = {name: contrast(p.text, p.back) for name, p in pairs.items()}
     assert {name: value for name, value in low.items() if value < 4.5} == {}
 
@@ -805,14 +810,15 @@ def _rgb(number: int) -> tuple[int, int, int]:
     return red, green, blue
 
 
-def test_the_current_button_of_the_dark_theme_stands_out() -> None:
-    assert PLANT_DARK.current is not None
-    back = PLANT_DARK.current.back
-    assert contrast(back, PLANT_DARK.page.back) >= 3
-    assert contrast(back, PLANT_DARK.secondary.back) >= 3
+@pytest.mark.parametrize("theme", [PLANT_DARK, MATERIAL_DARK])
+def test_the_current_button_of_a_dark_theme_stands_out(theme: Theme) -> None:
+    assert theme.current is not None
+    back = theme.current.back
+    assert contrast(back, theme.page.back) >= 3
+    assert contrast(back, theme.secondary.back) >= 3
 
 
-@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC])
+@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, MATERIAL_LIGHT, MATERIAL_DARK])
 def test_start_is_green_and_stop_is_red(theme: Theme) -> None:
     red, green, blue = _rgb(theme.start.back)
     assert green > red and green > blue
@@ -820,10 +826,11 @@ def test_start_is_green_and_stop_is_red(theme: Theme) -> None:
     assert red > green and red > blue
 
 
-def test_start_and_stop_stand_out_on_the_dark_page() -> None:
+@pytest.mark.parametrize("theme", [PLANT_DARK, MATERIAL_DARK])
+def test_start_and_stop_stand_out_on_a_dark_page(theme: Theme) -> None:
     # 3 is the contrast that WCAG 2 asks of a control against what is around it.
-    for colors in (PLANT_DARK.start, PLANT_DARK.stop):
-        assert contrast(colors.back, PLANT_DARK.page.back) >= 3
+    for colors in (theme.start, theme.stop):
+        assert contrast(colors.back, theme.page.back) >= 3
 
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK])
