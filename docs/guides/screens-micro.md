@@ -118,6 +118,7 @@ write_micro("tank.mgp", hmi, alarms=alarms)
 ```
 
 - **An import leaves the alarms behind.** In a project that you have already, type them under Setup > Alarm Control Setup.
+- **The text covers the top edge of the screen, also a part of the title bar.** Do not put a Stop there.
 - **The panel shows only one alarm at a time**, the first in the list whose condition is true.
 - **The number is the one in the tag.** If the screen shows 90.0 with `decimals=1`, pass 900 or `Decimal("90.0")`.
 - The tag is a Discrete, an Unsigned_int_16 or a BCD_int_16. For any other tag, compare the number in the PLC and use a bit.
@@ -204,5 +205,5 @@ write_micro("pump.mgp", hmi)
 ## Bars, gauges and labels
 
 - **A target on a bar:** `settings={"target.value": 80}` draws a line at 80, and `"target.tag": "Setpoint"` at the number in that tag.
-- **A scale with a decimal point:** if the tag holds whole numbers, `decimals=` is an error. Pass `settings={"divisions.tick_numbers": False}`, and add a `numeric_display` with `decimals=`.
+- **A scale with a decimal point:** if the tag holds whole numbers, hide the numbers of the scale. Keep `decimals=1`, add `settings={"divisions.tick_numbers": False}`, and put a `numeric_display` with the same `decimals=` beside it.
 - **A label with a line break** can take more room than its lines need. Look at the preview, or use a label with one line.

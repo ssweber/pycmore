@@ -1482,7 +1482,7 @@ def trend(
       off, the old lines can stay in view until the panel records again.
     - ``"hide_lines": True`` adds a check box for each line to the legend. With it, the operator hides the line.
 
-    The guide describes the buttons, and what the panel records. Only the button ``>>|`` brings back the present
+    The guide says what the panel records. Only the button ``>>|`` brings back the present
     after an operator dragged the lines, so keep the scroll buttons.
 
     The graph is 240 pixels high, or more if its legend needs that. On a 4 inch panel it is 196 pixels high.

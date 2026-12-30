@@ -142,7 +142,7 @@ with Panel(PANEL_7IN, theme, tags=tags) as hmi, Screen(1, "Cleaning"):
     lamp("CIP", tag="Run", role="cleaning")
 ```
 
-You can use it wherever you can use `success`. For a Stop, always pass `role="stop"` and change `stop=` in the theme, because pycmore protects only that role from being covered.
+You can use it wherever you can use `success`. For a Stop, always pass `role="stop"` and change `stop=` in the theme, because only for that role does pycmore warn you if something can cover it.
 
 ### A font
 
@@ -183,7 +183,7 @@ hmi.save_preview("grow", values=values)
 
 ### One object or one row
 
-Every object accepts `font=` and `style=`. A `Style` has a frame and fonts. A `row` or another block accepts `font=` too:
+Pass `font=` or `style=` to one object. A `Style` has a frame and fonts. If an object has neither, pycmore warns you. A `row` or another block accepts `font=` too:
 
 ```python
 flat = Style(frame="none", font=Font("Arial", 24, bold=True))
@@ -273,7 +273,6 @@ Pass the panel of your own project. **C-more does not scale the screens when you
 | EA3-T6CL | `PANEL_EA3_6IN` | 320 x 240 |
 
 - For a panel in portrait, add `.portrait`, such as `PANEL_10IN.portrait`.
-- A CM5-RHMI project can have another size if C-more converted it from an EA9-RHMI project. Pass that size, such as `PanelSize(720, 480)`.
 - On a larger panel, the objects keep their size, so more of them fit. Only 4 and 6 inch panels have smaller objects and fonts.
 - An `.eap9` file from pycmore is always a project for a 7 inch panel. The import keeps the places of your objects on every CM5 and EA9 panel.
 

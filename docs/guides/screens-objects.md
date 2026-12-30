@@ -65,9 +65,9 @@ with row():
 
 ![Four buttons: Runs in green, Stop in red, and Reset and Forward in gray](images/object-button.svg)
 
-Without `action=`, the bit is on only during the press. `lamp=` is for a command that the PLC can refuse. The operator then sees that the pump runs, and not only that somebody pressed the button.
+Without `action=`, the bit is on only during the press. `action="set_on"` turns it on and leaves it on, and `"set_off"` turns it off. `lamp=` is for a command that the PLC can refuse. The operator then sees that the pump runs, and not only that somebody pressed the button.
 
-**Pass `role="stop"` to every button that stops something.** Only then does pycmore warn you if something can cover it.
+**Pass `role="stop"` to every button that stops something**, also to a `switch`, a `picture_button` or a `recipe_button`. Only then does pycmore warn you if something can cover it.
 
 **Do not write to an output that the PLC program writes too.** If the PLC program writes it too, the press has no effect or only a short one. So on a page that turns on outputs by hand, give each button a bit of its own, such as C1. [Inputs and outputs](examples.md#inputs-and-outputs) shows such a page.
 
@@ -248,7 +248,7 @@ with row():
 
 ![The numbers 850 rpm, 50.5 and 128](images/object-numeric-display.svg)
 
-A number has room for the longest value of its tag. With fewer `digits=`, pycmore warns you, unless you say with `limits=` that the PLC sends no longer number. Nothing checks that.
+A number has room for the longest value of its tag. If you pass fewer `digits=`, pycmore warns you. If the PLC never sends a longer number, say so with `limits=`, and the warning ends. Nothing checks that.
 
 ### `numeric_entry`
 
@@ -340,11 +340,12 @@ In your code, some arguments are what the operator reads, and others are the num
 `Decimal` is from Python's `decimal` module. Write the quotes, and as many digits after the point as the operator reads: `Decimal("50.0")`, not `Decimal("50")`.
 
 - **Pass the same `decimals=` to every object of a tag.**
-- **In a new project, use a floating point tag** for a number with a point, such as a DF register. 50.5 is then 50.5 everywhere. Only `when` cannot compare such a tag, so let the PLC do that.
+- **In a new project, use a floating point tag** for a number with a point, such as a DF register. The tag then holds 50.5, and you write 50.5 in your code. Still pass `decimals=1`, or the panel shows 51. `when` cannot compare such a tag, so let the PLC do that.
 
 ### My number is wrong on the panel
 
 - **It shows 505 or 5.05 instead of 50.5.** `decimals=` is missing or different. Pass `decimals=1` to each object of the tag.
+- **It shows 51 instead of 50.5.** The tag is a floating point tag, and `decimals=` is missing.
 - **A recipe, a trend or `visible=` is wrong by a factor of 10.** It uses the number in the PLC. Write 505 or `Decimal("50.5")`.
 - **It shows `####` or `1e+04`.** The number is longer than `digits=`. Pass more digits, or leave `digits=` out.
 - **It is the value of something else.** Look at the PLC and the address of the tag in the Tag Name Database. If there is a second tag such as `Speed(1)`, read [Before you transfer](screens-import.md#before-you-transfer).
@@ -436,7 +437,7 @@ recipe_table_button("Drinks", sheet="Drinks", recipes=DRINKS)
 
 The operator presses the number of a row, opens the menu with the three lines, and presses Write and then OK. The table is a recipe sheet of C-more, and `sheet=` is its name.
 
-**Run `pycmore add-screens` before each import of a sheet.** It refuses in these two cases. In an import by hand, C-more 9.03 shows no message:
+**Run `pycmore add-screens` before each import of a sheet.** For a CM5, it refuses in these two cases. In an import by hand, C-more 9.03 shows no message:
 
 - **Old values.** If your project has a sheet with the same name, C-more keeps the old one.
 - **A wrong tag.** If your project has another tag `Speed`, the sheet writes to that one.
@@ -644,7 +645,6 @@ hmi.save_preview("preview")
 - **Never put a question before a Stop.** For a question such as "Start pump 1?", `close="No"` changes the text of the Close button.
 - If only the PLC turns the bit on, name the screens, as in `over=["Pumps", "Tanks"]`.
 - **The window has no password.** Pass [`password=`](screens.md#a-password-for-a-screen) to each screen that opens it. The start screen has none either, so do not open the window from there.
-- In C-more, the contents are screen 101. The screen below gets a hidden object `PW_101`, a Popup Window Frame. The Object Layer List shows it.
 
 These windows were tried in C-more's simulator, not on a panel.
 
@@ -684,7 +684,7 @@ Lamps, texts and shapes use the first five. A `button` accepts all nine and alwa
 
 ## Other settings
 
-Every object accepts `font=`. `settings=` changes what has no argument of its own:
+`font=` changes the font of an object with a text. `settings=` changes what has no argument of its own:
 
 ```python
 text("Hall 3", height=40, font=Font("Verdana", 24))
