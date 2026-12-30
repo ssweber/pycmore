@@ -8,7 +8,7 @@ It works for CM5, EA9 and C-more Micro panels, with the same functions. A C-more
 
 pycmore also edits the tags, messages and alarms of the project that you have open, as text files that you or an AI agent can change.
 
-You stay in charge: pycmore never saves your project and never transfers one to a panel. You check the changes in C-more, and save when you're happy. But [C-more may save a change by itself](limits.md#ea9-may-save-a-push-by-itself), so work on a copy of your project.
+You stay in charge: pycmore never saves your project and never transfers one to a panel. You check the changes in C-more, and save when you're happy. But [C-more may save a change by itself](limits.md#c-more-may-save-by-itself), so work on a copy of your project.
 
 pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clicknick/), which adds tools to the CLICK software, and [pyrung](https://pyrung.com/pyrung/), which lets you write and test ladder logic in Python. [CLICK nicknames](guides/nicknames.md) shows how to add the tags of your PLC to the panel.
 

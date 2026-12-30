@@ -41,16 +41,18 @@ The comments in the script tell you what is different:
 
 ## Before you import
 
-**Some locks are gone.** A button that was locked in the old project can work for anyone at the panel. The comments in the script name each one. Put them back before you transfer the project:
+**Some locks are gone.** A button that was locked in the old project can work for anyone at the panel. The comments in the script name each one. Replace them before you transfer the project:
 
 | Lost | What to do |
 |---|---|
-| The password of a button or an entry | Set it again in C-more, or lock the whole [screen with `password=`](screens.md#a-password-for-a-screen). |
-| An interlock | Check its condition in the PLC program, or set it again in C-more. |
-| A press delay (Micro only) | Set it again in C-more Micro. |
+| The password of a button or an entry | Lock the whole [screen with `password=`](screens.md#a-password-for-a-screen), or set the password of the object again in C-more. |
+| An interlock | Check its condition in the PLC program. A password does not replace it. |
 | Function keys (Micro only) | Add them to the new screens in C-more Micro. |
 
-The script keeps the password groups of a screen.
+The script keeps the password of a whole screen, as in `password="Managers"`. Two cases need you:
+
+- **A popup window** opens without a password, and so does the start screen. So open the window from another screen that has `password=`.
+- **"Maybe a password of the screen"** in the list means that pycmore could not tell. Look at the old screen, and pass `password=` if it had one.
 
 ## Import into the old project
 
@@ -58,7 +60,7 @@ Always work on a copy. [Into your project](screens-import.md) shows the import i
 
 **In C-more Micro**, the new screens get the old number plus 100, so both sets fit into the project.
 
-1. Import the new screens, and put the locks and the function keys back.
+1. Import the new screens, and add the function keys.
 2. [Try the new screens](screens-import.md#try-the-new-screens-first) on the panel.
 3. Set the Start Screen Number to the new first screen, such as 101.
 4. Delete the old screens.
@@ -67,7 +69,7 @@ Always work on a copy. [Into your project](screens-import.md) shows the import i
 
 1. Give one old screen a number that you do not need, with Screen > Rename Screen. Take one that no event opens.
 2. Delete the other old screens.
-3. Import the new screens, and put the locks back.
+3. Import the new screens.
 4. Delete the last old screen, and check the Start Screen Number.
 
 ## Good to know
