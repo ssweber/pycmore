@@ -34,7 +34,7 @@ with Screen(1, "Pumps", back="Main"):
         spacer()
 ```
 
-pycmore puts the objects into rows and gives them its own colors and fonts. It guesses, so compare the pictures with the old screens. **To keep the old look instead**, add `--exact`. To keep it only for some screens, name them: `--exact Main 5`.
+pycmore puts the objects into rows and gives them its own colors and fonts. It guesses, so compare the pictures with the old screens. **To keep the old look instead**, add `--exact`. The new screens are then in `line3 new.eap9`. To keep only some screens as they were, name them: `--exact Main 5`.
 
 The comments in the script tell you what is different:
 
@@ -48,7 +48,7 @@ The comments in the script tell you what is different:
 
 | Lost | What to do |
 |---|---|
-| The password of a button or an entry | Lock the whole [screen with `password=`](screens.md#a-password-for-a-screen), or set the password of the object again in C-more. |
+| The password of a button or an entry | Lock the whole [screen with `password=`](screens.md#a-password-for-a-screen), or set the password of the object again in the EA9 editor or in C-more 9.03. |
 | An interlock | Check its condition in the PLC program. A password does not replace it. |
 | Function keys (Micro only) | Add them to the new screens in C-more Micro. |
 
@@ -70,15 +70,24 @@ Always work on a copy. [Into your project](screens-import.md) shows the import i
 
 **In the EA9 editor**, the new screens have the same numbers as the old ones. So the old ones must go first.
 
-1. Give one old screen a number that you do not need, with Screen > Rename Screen. Take one that no event opens.
+1. Give one old screen a number that no new screen has, with Screen > Rename Screen. Take one that no event opens.
 2. Delete the other old screens.
 3. Import the new screens.
 4. Delete the last old screen, and check the Start Screen Number.
 
+**Into another project**, such as one for a CM5 panel:
+
+```bash
+# Get the PLCs and the tags of the project that is open in C-more.
+pycmore pull plant
+```
+
+Then write `workspace="plant"` in the last line of the script. Otherwise a button can end up on the wrong PLC. [Into your project](screens-import.md) has the next steps.
+
 ## Good to know
 
-- **Keep the old project file.** The script reads it at each run. This is how the new screens find their tags. Without it, the import can add every tag a second time.
-- **Keep the pictures** that the command saves beside the script.
+- **Keep the old project file and the saved pictures.** The script reads them at each run.
+- **Keep `workspace=`** in the last line of the script. Without it, the import can add every tag a second time.
 - **Events of an EA9 project** are not in the script. They stay in the project.
 
 ## Messages of an old Micro project
@@ -114,4 +123,4 @@ For an `.mgp` file, use `read_micro`.
 
 ## If pycmore refuses the project
 
-You always get the script and its pictures. But the last line of the script, which writes the new project, can end with an error. The top of the script then says why. The usual reason is an object with a system tag of C-more, such as `SYS SECOND`. Give the object another tag, or leave it out and add it in C-more.
+You still get the script and its pictures. But the last line of the script, which writes the new project, can end with an error. The top of the script then says why. The usual reason is an object with a system tag of C-more, such as `SYS SECOND`. Give the object another tag, or leave it out and add it in C-more.
