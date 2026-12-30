@@ -706,7 +706,7 @@ def add_languages() -> None:
 
 # The text "Translated" has one letter in the first language, and one more in each further language. The
 # import leaves the first language as it is, because C-more 9.03 can crash after an import that changes the
-# first language of some texts. `docs/limits.md` lists them.
+# first language of some texts. `docs/guides/translations.md` lists them.
 TRANSLATIONS = [
     LanguageRow(LanguageKey("Languages", "Translated", "Text"), ["M" * n for n in range(1, 10)])
 ]

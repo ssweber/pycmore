@@ -10,7 +10,7 @@ Every option, rule and exit code of the `pycmore` command. [The pycmore command]
 | `--force` | `convert-screens` | Replace the `.cmpv` file if it exists. Without it, `convert-screens` refuses. |
 | `--force` | `add-screens` | Go on if the screens do not fit on the panel. It does not skip the check of the tags. |
 | `--no-agents` | `pull`, `write-script` | Do not write [the guide for AI agents](command.md#work-with-an-ai-agent) and the cheat sheet, and do not change `AGENTS.md` or `CLAUDE.md`. |
-| `--exe PATH` | `convert-screens` | Use this `EA-PGM.exe` of C-more 9.03. You need it only if pycmore does not [find C-more](screens-import.md#where-c-more-is-installed). |
+| `--exe PATH` | `convert-screens` | Use this `EA-PGM.exe` of C-more 9.03. You need it only if pycmore does not [find C-more](#where-c-more-is-installed). |
 | `--timeout SECONDS` | `convert-screens` | Set the longest that one step in C-more may take. The default is 300. |
 | `--dry-run` | `push`, `undo`, `add-nicknames`, `add-screens` | Show the changes and write nothing. `push --dry-run` fails if a push would refuse now. |
 | `--backup-dir DIR` | `push`, `undo` | Put the backup in this folder, not in the workspace. |
@@ -142,12 +142,12 @@ If a record is not valid, `diff` lists every change, then the reasons, and exits
 4. It copies `EA_.mdb`, the database of the open project, to `.pycmore/backups` in the workspace, or to the folder that `--backup-dir` names.
 5. It checks again that C-more is not busy. Then it writes all changes in one transaction. If a row changed in the meantime, or the database refuses one change, the transaction rolls back and the project stays as it was. If a `pull` replaced the files of the workspace since `push` read them, `push` also stops before the write.
 6. It reads every changed record back and compares it with the workspace.
-7. It opens C-more's Tag Name Database and closes it with OK, so that C-more asks you to save the project. C-more Micro does not ask after that OK. There, `push` also opens Project Option and closes it with OK. Auto Save of [EA9](../limits.md#ea9-may-save-a-push-by-itself) and of [C-more Micro](../limits.md#c-more-micro-may-save-a-push-by-itself) may save the push by itself after this step. If somebody changes a setting in Project Option before pycmore presses OK, or opens another window, pycmore does not press OK and exits with 4. A tooltip does not count as a window here. Finish the dialog yourself then. If C-more shows a window that pycmore does not expect, pycmore stops and presses nothing more. You then see the window in C-more.
+7. It opens C-more's Tag Name Database and closes it with OK, so that C-more asks you to save the project. C-more Micro does not ask after that OK. There, `push` also opens Project Option and closes it with OK. Auto Save of [EA9](recovery.md#c-more-can-save-by-itself) and of [C-more Micro](recovery.md#c-more-can-save-by-itself) may save the push by itself after this step. If somebody changes a setting in Project Option before pycmore presses OK, or opens another window, pycmore does not press OK and exits with 4. A tooltip does not count as a window here. Finish the dialog yourself then. If C-more shows a window that pycmore does not expect, pycmore stops and presses nothing more. You then see the window in C-more.
 8. It prints what it wrote and the path of the backup, and reminds you to save the project in C-more.
 
 If your edits change the data type of a tag, `push` also opens the Tag Name Database and closes it with OK before step 4. See [the rules for tags](#the-rules-that-push-checks).
 
-**OK in the Tag Name Database may crash C-more if you imported a Language Edit file that changes language 1 of an object's OffText.** Before you push, save the project with Save Project As, close C-more, start it again and open the saved project. See [Language Edit can crash C-more](../limits.md#language-edit-can-crash-c-more).
+**OK in the Tag Name Database may crash C-more if you imported a Language Edit file that changes language 1 of an object's OffText.** Before you push, save the project with Save Project As, close C-more, start it again and open the saved project. See [Language Edit can crash C-more](translations.md#language-edit-can-crash-c-more).
 
 C-more is busy while it shows a dialog or another window of its own, while its main window is disabled, while the file `EA_.ldb` exists, or while a program holds `EA_.mdb` open. A tooltip counts as a window.
 
@@ -247,7 +247,7 @@ Language Edit finds the text of an alarm by the number of its action, and these 
 7. It compares every table with the backup of the push.
 8. It opens the Tag Name Database and closes it with OK, so that C-more asks you to save the project. In C-more Micro, it then also opens Project Option and closes it with OK, as `push` does.
 
-If `undo` refuses, it changes no record. If it refuses after step 5, C-more may still ask you to save the project. [When `undo` refuses](../limits.md#when-undo-refuses) says what you can do.
+If `undo` refuses, it changes no record. If it refuses after step 5, C-more may still ask you to save the project. [When `undo` refuses](recovery.md#when-undo-refuses) says what you can do.
 
 Your files keep the edits of the push. `pycmore diff DIR` lists them again, and `push` writes them again. To drop them, run `pycmore pull DIR --force`. If the files do not come from the project as it was before the undo, for example because you pulled another project into the folder, the output says so instead.
 
@@ -362,6 +362,8 @@ If a step fails, `OUT` stays as it was. If C-more reports that it changed an obj
 
 You can have your own C-more open. pycmore reads only the titles of its windows. If one of them shows a project with the file name of `OUT`, `convert-screens` refuses, because a later save there could replace the converted file. It cannot tell the folders apart, so it refuses also if that project is in another folder.
 
+Without `convert-screens`, you can do the same by hand: open the `.eap9` file in C-more 9.03, confirm the conversion, and save it with Save Project As as a `.cmpv` file.
+
 If you press Ctrl+C, pycmore ends its C-more first. That can take some seconds. If you end pycmore itself, for example in the Task Manager, Windows ends that C-more too. A folder `pycmore-ea-...` and a folder `pycmore-convert-...` can then stay in your temp folder. You can delete them.
 
 With `--json`, the command prints these fields:
@@ -373,6 +375,20 @@ With `--json`, the command prints these fields:
 
 If the command fails, `picture` is the path of the picture, or `null`.
 
+### Where C-more is installed
+
+`convert-screens` needs C-more 9.03, and a [drawing of a lamp](screens-micro.md#drawings-of-a-lamp) needs C-more Micro 4.51. pycmore looks for them in Windows' list of installed programs, and then in the usual folders. If it does not find yours, name the folder in `pycmore.toml`:
+
+```toml
+[programs]
+cm5 = "D:/HMI/C-more HMI Ver9.03"
+micro = "D:/HMI/C-more micro"
+```
+
+- A command looks for `pycmore.toml` in the current folder, and `Panel` looks in the folder of your Python file. In a repository or in your home folder, both also look in the folders above.
+- In `pyproject.toml`, the header is `[tool.pycmore.programs]`.
+- If a folder that you set does not have the program, pycmore says so and does not look anywhere else.
+
 ## What `check-languages` checks
 
 `pycmore check-languages EAP9 XLS` compares `XLS`, a Language Edit file, with the screens in `EAP9`. It reads the two files and writes nothing. It finds each text by the title of the screen, the name of the object and the property, as C-more does. These are the problems, by `kind` in the JSON output. If there is one of them, the command exits with 1:
@@ -382,7 +398,7 @@ If the command fails, `picture` is the path of the picture, or `null`.
 | `fit` | A translation does not fit, or C-more breaks it inside a word. The message has a size that is enough. The same kind is for a label of more than 40 characters or a text for off of more than 500. C-more refuses such a row. |
 | `font` | A translation has characters that the font of its object does not have. C-more shows an empty box for each. The message names the fonts that have them. [Fonts](../reference/api/screen-settings.md#fonts) lists what each font has. |
 | `object` | The file has texts for an object that the screen does not have, for example because it has another name now. C-more refuses these rows. The same kind is for a translation of a state, a button or a line that you removed from your code. |
-| `changed` | Language 1 of the file is not the text of your code. An import would change it in C-more, and for some texts C-more can [crash afterwards](../limits.md#language-edit-can-crash-c-more). |
+| `changed` | Language 1 of the file is not the text of your code. An import would change it in C-more, and for some texts C-more can [crash afterwards](translations.md#language-edit-can-crash-c-more). |
 | `empty` | A translation is empty. An import would empty the text in C-more. |
 
 Three kinds are only notes. The command prints them too, and they do not change the exit code:
@@ -443,13 +459,13 @@ In EA9 and C-more Micro, the message can start with "Do not save in C-more yet".
 
 1. Copy the project's `.eap9` or `.mgp` file to another folder in File Explorer. Auto Save may write that file at any time, without asking. It does so if the project has unsaved changes of your own, or if a `push` or an `undo` has already pressed OK in a dialog.
 2. Run the command that the message names. `pycmore diff DIR` shows what the project holds. If `undo` cannot tell whether it wrote, the message names `pycmore undo DIR`.
-3. If the project is as you want it, save it in C-more. If not, [put back the backup of the database](../limits.md#put-back-the-backup-of-the-database).
+3. If the project is as you want it, save it in C-more. If not, [put back the backup of the database](recovery.md#put-back-the-backup-of-the-database).
 
 Do not count on closing the project without saving. If Auto Save has saved it in the meantime, the write is in the project file.
 
 If the write is right and only the OK at the end failed, the message says to save the project now. EA9 and C-more Micro may not ask then, and Auto Save may save the change without asking.
 
-C-more 9.03 may not ask you to save the change either. If the output of the command says so, open the Tag Name Database in C-more, close it with OK, then save the project. If you imported a change to an OffText before, read [Language Edit can crash C-more](../limits.md#language-edit-can-crash-c-more) first.
+C-more 9.03 may not ask you to save the change either. If the output of the command says so, open the Tag Name Database in C-more, close it with OK, then save the project. If you imported a change to an OffText before, read [Language Edit can crash C-more](translations.md#language-edit-can-crash-c-more) first.
 
 ## JSON output
 

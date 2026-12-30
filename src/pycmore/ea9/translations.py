@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 _NAMED = 3  # The number of texts that a message names if it is about several.
 _LONGEST = 60  # The characters of a text that a message shows.
 _BAR = "ST_TitleBar"  # The name that `Screen` gives the title bar.
-# C-more 9.03 can crash after an import that changes language 1 of these Key3. See docs/limits.md.
+# C-more 9.03 can crash after an import that changes language 1 of these Key3. See docs/guides/translations.md.
 _CRASHES = {"OffText", "OffTextArray", "TextArray"}
 NOTES = frozenset({"row", "screen", "same"})
 """The kinds of `LanguageProblem` that can be right. The command does not fail because of them."""

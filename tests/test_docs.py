@@ -71,6 +71,8 @@ OBJECTS_PAGE = DOCS / "guides" / "screens-objects.md"
 TAGS_PAGE = DOCS / "guides" / "screens-tags.md"
 LOOK_PAGE = DOCS / "guides" / "screens-look.md"
 IMPORT_PAGE = DOCS / "guides" / "screens-import.md"
+TRANSLATIONS_PAGE = DOCS / "guides" / "translations.md"
+DETAILS_PAGE = DOCS / "guides" / "command-details.md"
 MICRO_PAGE = DOCS / "guides" / "screens-micro.md"
 OLD_PROJECT_PAGE = DOCS / "guides" / "screens-old-project.md"
 # The examples of these pages need the files that `prepare_screens` writes.
@@ -81,6 +83,7 @@ PAGES_ABOUT_SCREENS = [
     TAGS_PAGE,
     LOOK_PAGE,
     IMPORT_PAGE,
+    TRANSLATIONS_PAGE,
     MICRO_PAGE,
     OLD_PROJECT_PAGE,
 ]
@@ -368,7 +371,7 @@ def run_python(page: Path, *, pyrung: bool = False) -> None:
     pyrung is not a dependency of pycmore, so most environments do not have it.
     """
     namespace: dict[str, Any] = {}
-    if page == IMPORT_PAGE:  # The page says that `hmi` is the panel of the reader.
+    if page in (IMPORT_PAGE, TRANSLATIONS_PAGE):  # There, `hmi` is the panel of the reader.
         with screens.Panel(screens.PANEL_7IN) as hmi, screens.Screen(1, "Main"):
             screens.text("Hello")
         namespace["hmi"] = hmi
@@ -577,8 +580,8 @@ def test_a_panel_reads_the_example_of_pycmore_toml(
     """`Panel` refuses a file with a wrong key, so this test fails if the page shows one."""
     monkeypatch.chdir(tmp_path)
     (example,) = [text for language, text in blocks(LOOK_PAGE) if language == "toml"]
-    (programs,) = [text for language, text in blocks(IMPORT_PAGE) if language == "toml"]
-    assert read_programs_of(programs, tmp_path).keys() == {"cm5", "ea9", "micro"}
+    (programs,) = [text for language, text in blocks(DETAILS_PAGE) if language == "toml"]
+    assert read_programs_of(programs, tmp_path).keys() == {"cm5", "micro"}
     Path("pycmore.toml").write_text(example, encoding="utf-8")
     code = f"""
 with Panel({size}) as hmi, Screen(1, "Main"):

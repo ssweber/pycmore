@@ -8,7 +8,7 @@ It works for CM5, EA9 and C-more Micro panels, with the same functions. A C-more
 
 pycmore also edits the tags, messages and alarms of the project that you have open, as text files that you or an AI agent can change.
 
-You stay in charge: pycmore never saves your project and never transfers one to a panel. You check the changes in C-more, and save when you're happy. But [C-more may save a change by itself](limits.md#c-more-may-save-by-itself), so work on a copy of your project.
+You stay in charge: pycmore never saves your project and never transfers one to a panel. You check the changes in C-more, and save when you're happy. But [C-more may save a change by itself](guides/recovery.md#c-more-can-save-by-itself), so work on a copy of your project.
 
 pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clicknick/), which adds tools to the CLICK software, and [pyrung](https://pyrung.com/pyrung/), which lets you write and test ladder logic in Python. [CLICK nicknames](guides/nicknames.md) shows how to add the tags of your PLC to the panel.
 
@@ -25,7 +25,8 @@ pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clickn
 | [Screens from Python](guides/screens.md) | Write screens as Python code, look at a preview and import them. The first page lists the six others, such as [Into your project](guides/screens-import.md). Early work |
 | [Screens cheat sheet](guides/cheatsheet.md) | The panels, every object with a short call, and what costs time, on one page |
 | [Screen examples](guides/examples.md) | Input and output pages, pumps, tanks, valves and more, to copy and change |
-| [The pycmore command](guides/command.md) | Every command, the workspace files, how to take a push back |
+| [The pycmore command](guides/command.md) | Every command, and the workspace files |
+| [Undo and recovery](guides/recovery.md) | Take a push back, also when `undo` refuses |
 | [CLICK nicknames](guides/nicknames.md) | Add and move C-more tags from a CLICK nickname CSV |
 | [Screen pictures](guides/screenshots.md) | Save one screen or every screen as PNG files |
 | [Files from Python](guides/files.md) | Write files that C-more imports, and read the files that it exports |
@@ -34,7 +35,7 @@ pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clickn
 
 - [File formats](formats/index.md): the columns and limits of each C-more file.
 - [API reference](reference/index.md): every public function and class.
-- [Known limits](limits.md): what pycmore does not do, and how to undo a push.
+- [Known limits](limits.md): which programs, PLCs and panels work, and what nobody has tested.
 
 ## API stability
 
