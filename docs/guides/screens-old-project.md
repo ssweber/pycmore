@@ -109,7 +109,7 @@ pycmore push plant
 
 ## Alarms of an old Micro project
 
-An import does not bring alarms along. The project keeps the ones that it has. Change them in Setup > Alarm Control Setup.
+An import does not bring alarms along. The project keeps the ones that it has. [Change the alarms of a project](screens-micro.md#change-the-alarms-of-a-project) shows how to change them.
 
 ## The same in Python
 

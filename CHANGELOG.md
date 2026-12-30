@@ -2,6 +2,16 @@
 
 <!-- Entries follow the CHANGELOG rule in the bob plugin's `writing` skill. -->
 
+## Unreleased
+
+### Breaking changes
+
+- `write_micro` now refuses an alarm with a text of more than 128 characters. 0.3.0 accepted up to 255, but C-more Micro added a wrong character to such a text when it saved the project. Shorten such a text. A panel shows at most 53 characters of it.
+
+### Added
+
+- `pycmore pull`, `diff` and `push` with `--alarms` change the alarms of a C-more Micro project that you have already, and `write_micro_alarms` does it from Python. Save the project and close C-more Micro first. pycmore copies the old file before it writes. [Guide](https://pyrung.com/pycmore/guides/screens-micro/#change-the-alarms-of-a-project)
+
 ## 0.3.0 - 2026-12-30
 
 You can now say which groups can open a screen, with `password="Managers"`, and choose between two Material themes. If you have scripts from 0.2.0, change `panel`, `screen` and `popup` in them to `Panel`, `Screen` and `Popup` when you upgrade. The guides are much shorter, and [Objects and roles](https://pyrung.com/pycmore/guides/screens-objects/) shows a picture of almost every object with the code that makes it.

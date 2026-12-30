@@ -99,6 +99,10 @@ def test_the_guide_fits_the_program(editor: Editor) -> None:
     assert ("Auto Save is on in File > Auto Save and Backup" in text) == (editor == EA9)
     assert ("This file has no events" in text) == (editor == MICRO)
     assert ("alarms=alarms" in text) == (editor == MICRO)
+    # A plain pull does not write alarms.json, so the guide says which command does.
+    assert ("`pycmore pull . --alarms FILE.mgp` writes the alarms to `alarms.json`" in text) == (
+        editor == MICRO
+    )
     assert ("convert-screens" in text) == (editor == CM5)
     assert "exit code 4" in text
     assert ("PANEL_EA9_7IN" in text) == (editor == EA9)

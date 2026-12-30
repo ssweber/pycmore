@@ -1,9 +1,11 @@
-"""Keep backups of a workspace's three files, and put them back.
+"""Keep backups of the files of a workspace, and put them back.
 
 `pull` and `restore` replace `tags.csv`, `messages.json` and `events.json`. Before they destroy
 a record that only those files hold, they copy the files to `.pycmore/edits/<time>`. The name is
 the UTC time of the copy. The SHA-256 of each file identifies a backup, so pycmore keeps one
 backup of the same files. The backups of `EA_.mdb` that `push` makes are in another folder.
+
+`pull --alarms` replaces `alarms.json` in the same way. A backup has either that file or the other three.
 
 A message without a `text_size` has another size in C-more Micro than in the other programs. Only the
 workspace's snapshot names the program. If pycmore cannot read the snapshot, a record counts as held
@@ -15,20 +17,32 @@ from __future__ import annotations
 import os
 import re
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ._editors import EDITORS, Editor
 from ._project import KINDS, Project, as_stored
-from ._workspace import FILES, WorkspaceError, file_hashes, read_base, read_file, replace_files
+from ._workspace import (
+    ALARMS_FILE,
+    FILES,
+    WorkspaceError,
+    file_hashes,
+    read_base,
+    read_file,
+    replace_files,
+)
+
+if TYPE_CHECKING:
+    from ..ea9._micro_alarms import MicroAlarm
 
 EDITS_FOLDER = Path(".pycmore") / "edits"
-#: pycmore deletes the oldest backups above this number.
+#: pycmore deletes the oldest backups above this number. Those of `alarms.json` count apart from the others.
 KEPT_BACKUPS = 20
 
+_FILES = {**FILES, "alarms": ALARMS_FILE}
 #: The records of each kind by their keys.
 Held = dict[str, dict[Any, Any]]
 
@@ -69,6 +83,11 @@ class Backup:
     def time(self) -> datetime:
         """The local time of the backup."""
         return _local_time(_order(self.name)[0])
+
+    @property
+    def files(self) -> list[str]:
+        """The names of the workspace files in the backup."""
+        return [name for name in _FILES.values() if (self.folder / name).is_file()]
 
 
 @dataclass(frozen=True)
@@ -122,16 +141,17 @@ def _new_name(kept: list[Backup], now: datetime) -> str:
     return stamp
 
 
-def _back_up(folder: Path, now: datetime) -> Path:
-    """Copy the workspace files of *folder* to a backup that is the newest, and return it.
+def _back_up(folder: Path, now: datetime, kinds: Iterable[str]) -> Path:
+    """Copy the files of *kinds* in *folder* to a backup that is the newest, and return it.
 
     If a backup holds the same files, rename it instead, so that it is the newest.
     """
     root = folder / EDITS_FOLDER
     root.mkdir(parents=True, exist_ok=True)
-    hashes = file_hashes(folder)
+    names = [_FILES[kind] for kind in kinds]
+    hashes = file_hashes(folder, names)
     kept = backups(folder)
-    same = next((b.folder for b in kept if file_hashes(b.folder) == hashes), None)
+    same = next((b.folder for b in kept if _hashes(b.folder) == hashes), None)
     if same is not None and same == kept[0].folder:
         return same
     new = root / _new_name(kept, now)
@@ -144,12 +164,17 @@ def _back_up(folder: Path, now: datetime) -> Path:
         partial.mkdir()
         for name in hashes:
             shutil.copyfile(folder / name, partial / name)
-        if file_hashes(partial) != hashes:
+        if _hashes(partial) != hashes:
             raise OSError(f"a file in {folder} changed during the copy")
         return partial.rename(new)
     except OSError:
         shutil.rmtree(partial, ignore_errors=True)
         raise
+
+
+def _hashes(backup: Path) -> dict[str, str]:
+    """Return the hash of each file in the folder of a backup."""
+    return file_hashes(backup, _FILES.values())
 
 
 def _programs(folder: Path) -> list[Editor]:
@@ -160,12 +185,15 @@ def _programs(folder: Path) -> list[Editor]:
         return list(EDITORS.values())
 
 
-def _read(folder: Path, editor: Editor) -> tuple[dict[str, list[Any]], list[str]]:
-    """Return the records that the workspace files in *folder* hold for *editor*, and the files
+def _read(
+    folder: Path, editor: Editor, kinds: Iterable[str]
+) -> tuple[dict[str, list[Any]], list[str]]:
+    """Return the records of *kinds* that the files in *folder* hold for *editor*, and the files
     that pycmore cannot read as records."""
-    records: dict[str, list[Any]] = {kind: [] for kind in KINDS}
+    records: dict[str, list[Any]] = {kind: [] for kind in kinds}
     unreadable = []
-    for kind, name in FILES.items():
+    for kind in records:
+        name = _FILES[kind]
         if (folder / name).is_file():
             try:
                 records[kind] = read_file(folder, kind, editor)
@@ -174,31 +202,36 @@ def _read(folder: Path, editor: Editor) -> tuple[dict[str, list[Any]], list[str]
     return records, unreadable
 
 
-def _key(kind: str, record: Any) -> Any:
-    return record.tag_name if kind == "tags" else record.number
+def _with_keys(kind: str, records: Iterable[Any]) -> list[tuple[Any, Any]]:
+    """Return each of *records* with its key. That of an alarm is its place in the list, which is its priority."""
+    if kind == "alarms":
+        return [*enumerate(records, 1)]
+    return [(each.tag_name if kind == "tags" else each.number, each) for each in records]
 
 
-def _keep(folder: Path, held_for: Callable[[Editor], Held], now: datetime) -> Backup | None:
-    """Back up the workspace files if they hold a record that will be gone, or if pycmore cannot
+def _keep(
+    folder: Path, held_for: Callable[[Editor], Held], now: datetime, kinds: Sequence[str] = KINDS
+) -> Backup | None:
+    """Back up the files of *kinds* if they hold a record that will be gone, or if pycmore cannot
     read one of them. Return None if there is no need.
 
     *held_for* returns the records that will be there afterwards, as a program reads them.
     """
-    lost: dict[str, dict[str, None]] = {kind: {} for kind in KINDS}
+    lost: dict[str, dict[str, None]] = {kind: {} for kind in kinds}
     unreadable: list[str] = []
     for editor in _programs(folder):
         held = held_for(editor)
-        records, unreadable = _read(folder, editor)
+        records, unreadable = _read(folder, editor, kinds)
         for kind, found in records.items():
-            for record in found:
-                there = held[kind].get(_key(kind, record))
+            for key, record in _with_keys(kind, found):
+                there = held[kind].get(key)
                 # Another spelling of an address is no change, as in `diff`.
                 if there != (as_stored(there, record) if kind == "tags" else record):
-                    lost[kind][str(_key(kind, record))] = None
+                    lost[kind][str(key)] = None
     only_here = {kind: list(keys) for kind, keys in lost.items() if keys}
     if not only_here and not unreadable:
         return None
-    return Backup(_back_up(folder, now), only_here, unreadable)
+    return Backup(_back_up(folder, now, kinds), only_here, unreadable)
 
 
 def keep_edits(folder: Path, project: Project, now: datetime) -> Backup | None:
@@ -218,16 +251,31 @@ def keep_edits(folder: Path, project: Project, now: datetime) -> Backup | None:
     return _keep(folder, lambda editor: held, now)
 
 
+def keep_alarms(folder: Path, alarms: Iterable[MicroAlarm], now: datetime) -> Backup | None:
+    """Back up `alarms.json` of the workspace *folder* if a pull of *alarms* would destroy an alarm
+    that only that file holds, or change its place in the list.
+
+    Raises:
+        OSError: The file could not be read or copied.
+    """
+    held: Held = {"alarms": dict(_with_keys("alarms", alarms))}
+    return _keep(folder, lambda editor: held, now, ["alarms"])
+
+
 def prune(folder: Path, keep: str | None = None) -> None:
-    """Delete the oldest backups of the workspace *folder*, so that `KEPT_BACKUPS` stay.
+    """Delete the oldest backups of the workspace *folder*, so that `KEPT_BACKUPS` of `alarms.json` stay, and as many
+    of the other files.
 
     The backup named *keep* stays. So does a folder that holds anything but workspace files. A
     backup that cannot be deleted is left for the next time.
     """
-    for backup in backups(folder)[KEPT_BACKUPS:]:
+    kinds: tuple[list[Backup], list[Backup]] = ([], [])
+    for backup in backups(folder):
+        kinds[ALARMS_FILE in backup.files].append(backup)
+    for backup in (*kinds[0][KEPT_BACKUPS:], *kinds[1][KEPT_BACKUPS:]):
         try:
             names = {p.name for p in backup.folder.iterdir()}
-            if backup.name != keep and names <= set(FILES.values()):
+            if backup.name != keep and names <= set(_FILES.values()):
                 # A half deleted folder must not look like a backup.
                 backup.folder.rename(backup.folder.with_name(_PRUNING + backup.name))
         except OSError:
@@ -259,17 +307,18 @@ def restore(folder: Path, name: str | None, now: datetime) -> Restored:
         )
     edits = None
     try:
-        hashes = file_hashes(chosen.folder)
+        hashes = _hashes(chosen.folder)
+        kinds = ["alarms"] if ALARMS_FILE in hashes else KINDS
         contents = {n: (chosen.folder / n).read_bytes() for n in hashes}
-        current = file_hashes(folder)
+        current = _hashes(folder)
         if all(current.get(n) == sha for n, sha in hashes.items()):
             return Restored(chosen, [], None)
 
         def held_for(editor: Editor) -> Held:
-            records, _ = _read(chosen.folder, editor)
-            return {kind: {_key(kind, r): r for r in found} for kind, found in records.items()}
+            records, _ = _read(chosen.folder, editor, kinds)
+            return {kind: dict(_with_keys(kind, found)) for kind, found in records.items()}
 
-        edits = _keep(folder, held_for, now)
+        edits = _keep(folder, held_for, now, kinds)
         replace_files(folder, contents)
     except OSError as err:
         raise RestoreError(str(err), chosen, edits) from err

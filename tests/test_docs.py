@@ -40,6 +40,7 @@ import pytest
 from devtools.check_docs_site import broken_links
 from pycmore import screens
 from pycmore.cli import EXIT_OK, Env, main
+from pycmore.ea9 import _alarm_file
 from pycmore.ea9._images import PictureFile, png_of
 from pycmore.ea9._theme_file import read_programs
 from pycmore.ea9.objects import Screen
@@ -565,17 +566,23 @@ def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         # `picture_button` warns if its two pictures are the same.
         color = (0, 200, 0) if name == "run" else (0, 0, 200)
         (folder / f"{name}.png").write_bytes(png_of(PictureFile(60, 40, bytes(color) * 2400)))
+    fault = Tag("PUMP1_FAULT", TagDataType.DISCRETE)
+    alarm = screens.MicroAlarm("Pump fault", screens.when(fault, "==", 1))
     if sys.platform != "win32":
         # The writers need Windows for the tags. Everything else runs everywhere.
-        for writer in ("write_ea9", "write_micro", "write_script"):
+        for writer in ("write_ea9", "write_micro", "write_micro_alarms", "write_script"):
             monkeypatch.setattr(screens, writer, lambda *args, **options: None)
         for reader in ("read_ea9", "read_micro"):
-            monkeypatch.setattr(screens, reader, lambda path: SimpleNamespace(messages={}))
+            monkeypatch.setattr(
+                screens, reader, lambda path: SimpleNamespace(messages={}, alarms=[alarm])
+            )
         return
     # The old projects of the examples.
     screens.write_ea9(folder / "drinks.eap9", [Screen(1, "Main")])
     blank = Screen(1, "Main", panel=screens.PANEL_EA3_4IN)
-    screens.write_micro(folder / "line3.mgp", [blank], messages={3: "Stopped"})
+    screens.write_micro(folder / "line3.mgp", [blank], messages={3: "Stopped"}, alarms=[alarm])
+    # The user can have C-more Micro open during the test.
+    monkeypatch.setattr(_alarm_file, "_system", lambda: FakeSystem(folder / "no C-more", pids=()))
 
 
 @pytest.mark.parametrize("page", PICTURES, ids=page_name)

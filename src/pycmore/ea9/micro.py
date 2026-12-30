@@ -80,6 +80,7 @@ from ._micro_alarms import (
     all_alarms,
     comparisons,
     cut_texts,
+    old_alarms,
     read_alarms,
     with_alarms,
 )
@@ -355,6 +356,8 @@ def read_micro(path: str | Path) -> ScreenProject:
     tags, tag_names, tag_losses = read_tags(rows, found_devices)
     losses += plc_losses(found_devices, tags, PROGRAMS[True])
     sections, blank = list(project.sections), list(_base(CLICK_PROTOCOL).sections)
+    known = old_alarms(sections[_ALARMS] or b"", blank[_ALARMS] or b"", tag_names)
+    alarm_project = replace(found_devices, alarms=known.fingerprint)
     alarms, found = _read_alarms(sections, blank, tag_names, tags)
     losses += found
     pictures, found = _read_pictures(sections, blank)
@@ -386,7 +389,7 @@ def read_micro(path: str | Path) -> ScreenProject:
         model,
         messages,
         path=path,
-        alarms=tuple(replace(alarm, project=found_devices) for alarm in alarms),
+        alarms=tuple(replace(alarm, project=alarm_project) for alarm in alarms),
     )
 
 
@@ -907,8 +910,8 @@ def write_micro(
     *alarms* is a list of up to 16 `MicroAlarm`, such as
     ``[MicroAlarm("Tank full", when("Tank_Level", ">=", 90), backlight="yellow")]``. The first one has the
     highest priority. If a condition has a `Tag` that is not in *tags*, the project gets that tag too. If you
-    import the project into another one, EA1-PGM 4.51 leaves the alarms behind. Type them into its Alarm Control
-    Setup.
+    import the project into another one, EA1-PGM 4.51 leaves the alarms behind. `write_micro_alarms` writes them into
+    the file of that project.
 
     This function refuses what `write_ea9` refuses. It also refuses these:
 
@@ -924,7 +927,7 @@ def write_micro(
     - A screen with more than 255 texts and shapes, or more than 64 other objects.
     - A message with a number above 255, or with a text that is longer than 128 characters or has other
       characters than those of ASCII.
-    - An alarm with a text of more than 255 characters, or with a tag that is not of the type Discrete,
+    - An alarm with a text of more than 128 characters, or with a tag that is not of the type Discrete,
       Unsigned_int_16 or BCD_int_16. You get a warning for a text that the panel shows only in part.
 
     You get a warning if objects lie on each other and can show at the same time, because EA1-PGM warns that they

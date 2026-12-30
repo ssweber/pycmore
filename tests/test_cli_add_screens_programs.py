@@ -20,6 +20,7 @@ from pycmore.cli import EXIT_OK, EXIT_REFUSED
 from pycmore.ea9._container import MICRO as MICRO_FILE
 from pycmore.ea9._container import Container, format_container, parse_container
 from pycmore.ea9._micro import PANEL_TYPE_AT
+from pycmore.ea9._micro_alarms import _HEAD
 from pycmore.ea9._records import ObjectRecord, format_screen, parse_screen
 from pycmore.ea9._source import read_source
 from pycmore.ea9.micro import _base
@@ -60,6 +61,7 @@ class File:
     numbers: tuple[int, ...] = (7, 8)
     sheets: dict[str, str] | None = None
     panel: int = 20  # The type of the panel of an .mgp file.
+    alarm: bool = False  # Whether an .mgp file has an alarm.
 
     def write(self, path: Path) -> Path:
         tables = {"Device": self.devices, "Tag": self.tags, "Message": self.messages}
@@ -78,6 +80,10 @@ class File:
             sections[0] = (
                 first[:PANEL_TYPE_AT] + bytes([self.panel, 0]) + first[PANEL_TYPE_AT + 2 :]
             )
+        if self.alarm:
+            empty = bytes(_HEAD.size)
+            record = _HEAD.pack(RUN_ROW["TagID"], 0, 0xFF, 0, 8, 0, 0, 0, 0, 4) + b"Trip"
+            sections[1] = (sections[1] or b"").removesuffix(empty * 16) + record + empty * 15
         blank = parse_screen(base.screens[0], **form)
         text = ObjectRecord("TxStaticText" if micro else "StaticText", (0, 0, 100, 60), ())
         screens = tuple(
@@ -547,6 +553,15 @@ def test_another_look_of_a_message_is_a_note(micro: Bench) -> None:
     assert result["notes"] == [
         "The message 5 of the project has the same text, but another color, size or sound. Your screens show the "
         "text as the project has it."
+    ]
+
+
+def test_the_alarms_of_the_file_are_a_note(micro: Bench) -> None:
+    result, _ = micro.add(File(alarm=True))
+    assert result["ready"]
+    assert result["notes"] == [
+        "pumps.mgp has 1 alarm. The import leaves them out. Write them into the saved project with pycmore push "
+        "--alarms, or type them in C-more Micro, in Setup > Alarm Control Setup."
     ]
 
 

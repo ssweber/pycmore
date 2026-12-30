@@ -42,6 +42,8 @@ TAGS_FILE = "tags.csv"
 MESSAGES_FILE = "messages.json"
 EVENTS_FILE = "events.json"
 FILES = {"tags": TAGS_FILE, "messages": MESSAGES_FILE, "events": EVENTS_FILE}
+#: The alarms of a saved C-more Micro project. `_alarms.py` describes the file.
+ALARMS_FILE = "alarms.json"
 BASE_FILE = Path(".pycmore") / "base.json"
 FORMAT_VERSION = 1
 
@@ -195,14 +197,27 @@ def format_events_json(events: Iterable[Event]) -> bytes:
     return _dump("events", [event_json(e) for e in events])
 
 
-def _load(path: Path, kind: str, parse: Callable[[Any, int], Any]) -> list:
+def load_records(
+    path: Path,
+    kind: str,
+    parse: Callable[[Any, int], Any],
+    parse_float: Callable[[str], Any] | None = None,
+) -> list:
+    """Return what *parse* makes of each record in the list *kind* of the JSON file *path*.
+
+    *parse_float* makes the numbers with a point, as in `json.loads`.
+
+    Raises:
+        WorkspaceError: The file is not valid. The error lists every problem.
+        OSError: The file cannot be read.
+    """
     content = path.read_bytes()
     if content.startswith(BYTE_ORDER_MARKS):
         raise WorkspaceError(
             [f"{path.name} starts with a byte-order mark. Save it in UTF-8 without one."]
         )
     try:
-        document = json.loads(content.decode("utf-8"))
+        document = json.loads(content.decode("utf-8"), parse_float=parse_float)
     except UnicodeDecodeError as err:
         raise WorkspaceError([f"{path.name} is not UTF-8 text: {err}. Save it in UTF-8."]) from err
     except json.JSONDecodeError as err:
@@ -269,13 +284,9 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def file_hashes(folder: Path) -> dict[str, str]:
-    """Return the hash of each workspace file in *folder* that exists."""
-    return {
-        name: _sha((folder / name).read_bytes())
-        for name in FILES.values()
-        if (folder / name).is_file()
-    }
+def file_hashes(folder: Path, names: Iterable[str] = tuple(FILES.values())) -> dict[str, str]:
+    """Return the hash of each file of *names* in *folder* that exists."""
+    return {name: _sha((folder / name).read_bytes()) for name in names if (folder / name).is_file()}
 
 
 def _check_base(data: Any) -> None:
@@ -548,12 +559,16 @@ def read_file(folder: Path, kind: str, editor: Editor) -> list[Any]:
         ValueError: The file does not hold valid records.
         TypeError: A record holds a value of a type that its field does not take.
     """
+    if kind == "alarms":
+        from ._alarms import read_alarms_json
+
+        return read_alarms_json(folder)
     path = folder / FILES[kind]
     if kind == "tags":
         return list(read_tags_csv(path).values())
     if kind == "events":
-        return _load(path, kind, event_from_json)
-    return _load(path, kind, partial(message_from_json, editor=editor))
+        return load_records(path, kind, event_from_json)
+    return load_records(path, kind, partial(message_from_json, editor=editor))
 
 
 def read_workspace(folder: Path) -> Records:

@@ -127,6 +127,23 @@ class System(ABC):
         """Return the pid of each running program of `PROGRAMS`: EA-PGM.exe and EA1-PGM.exe."""
 
     @abstractmethod
+    def programs(self) -> dict[int, str]:
+        """Return the file name, in lower case, of each running program of `PROGRAMS` by its pid.
+
+        It has those of every Windows user, also if Windows does not tell pycmore their `exe_path`.
+        """
+
+    @abstractmethod
+    def in_this_session(self, pid: int) -> bool:
+        """Return whether *pid* runs in the Windows session of pycmore. pycmore sees no window of another session.
+
+        If Windows denies the answer, the process is of another user, and the result is False.
+
+        Raises:
+            OSError: Windows does not say. The process can have ended.
+        """
+
+    @abstractmethod
     def exe_path(self, pid: int) -> Path | None:
         """Return the path of the program that *pid* runs, or None if Windows does not say."""
 
@@ -144,6 +161,9 @@ class System(ABC):
         thread's desktop.
 
         It sends no message. So it also works while the program does not answer.
+
+        Raises:
+            OSError: Windows does not list the windows.
         """
 
     @abstractmethod
@@ -462,6 +482,8 @@ class Win32System(System):
             ctypes.POINTER(w.DWORD),
         ]
         k.QueryFullProcessImageNameW.restype = w.BOOL
+        k.ProcessIdToSessionId.argtypes = [w.DWORD, ctypes.POINTER(w.DWORD)]
+        k.ProcessIdToSessionId.restype = w.BOOL
         k.CloseHandle.argtypes = [w.HANDLE]
         k.GetTempPathW.argtypes = [w.DWORD, w.LPWSTR]
         k.GetTempPathW.restype = w.DWORD
@@ -667,22 +689,37 @@ class Win32System(System):
     # ------------------------------------------------------------------ System
 
     def ea_pgm_processes(self) -> list[int]:
+        return [*self.programs()]
+
+    def programs(self) -> dict[int, str]:
         k = self.kernel32
         snapshot = k.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
         if snapshot in (None, self._w.HANDLE(-1).value):
             raise ctypes.WinError(ctypes.get_last_error())
-        found: list[int] = []
+        found: dict[int, str] = {}
         try:
             entry = _ProcessEntry()
             entry.dwSize = ctypes.sizeof(_ProcessEntry)
             more = k.Process32FirstW(snapshot, ctypes.byref(entry))
             while more:
-                if entry.szExeFile.casefold() in PROGRAMS:
-                    found.append(entry.th32ProcessID)
+                if (name := entry.szExeFile.casefold()) in PROGRAMS:
+                    found[entry.th32ProcessID] = name
                 more = k.Process32NextW(snapshot, ctypes.byref(entry))
         finally:
             k.CloseHandle(snapshot)
         return found
+
+    def _session(self, pid: int) -> int:
+        number = self._w.DWORD()
+        if not self.kernel32.ProcessIdToSessionId(pid, ctypes.byref(number)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return number.value
+
+    def in_this_session(self, pid: int) -> bool:
+        try:
+            return self._session(pid) == self._session(os.getpid())
+        except PermissionError:
+            return False
 
     def exe_path(self, pid: int) -> Path | None:
         handle = self.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
@@ -715,7 +752,11 @@ class Win32System(System):
         return ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF
 
     def _visible_windows(self, pid: int) -> list[int]:
-        """Return the handle of each visible top-level window of *pid* on this desktop."""
+        """Return the handle of each visible top-level window of *pid* on this desktop.
+
+        Raises:
+            OSError: Windows does not list the windows.
+        """
         u = self.user32
         hwnds: list[int] = []
 
@@ -726,7 +767,10 @@ class Win32System(System):
                 hwnds.append(hwnd)
             return True
 
-        u.EnumWindows(self.WNDENUMPROC(callback), 0)
+        # On a desktop without windows, EnumWindows returns 0 too, but sets no error.
+        ctypes.set_last_error(0)
+        if not u.EnumWindows(self.WNDENUMPROC(callback), 0) and (err := ctypes.get_last_error()):
+            raise ctypes.WinError(err)
         return hwnds
 
     def titles(self, pid: int) -> list[tuple[str, str]]:
@@ -742,7 +786,12 @@ class Win32System(System):
         u = self.user32
         silent: set[int] = set()
         found = []
-        for hwnd in self._visible_windows(pid):
+        try:
+            hwnds = self._visible_windows(pid)
+        except OSError:
+            # The commands then say that the program shows no main window.
+            hwnds = []
+        for hwnd in hwnds:
             # A thread that does not answer for one window does not answer for its others.
             thread = u.GetWindowThreadProcessId(hwnd, None)
             title = None

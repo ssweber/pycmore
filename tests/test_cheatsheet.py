@@ -276,8 +276,10 @@ If a number is taken, your message gets another one without a warning.
     tests/test_cli_add_screens_programs.py: def test_a_message_that_the_project_lacks_goes_into_messages_json
 **Alarms of a C-more Micro.** An import leaves them behind.
     tests/test_micro_project_live.py: def test_an_import_leaves_the_alarms_behind
-Type them under Setup > Alarm Control Setup.
-    docs/research/micro-screens.md: The project has 16 alarms, which Setup > Alarm Control Setup shows.
+Close C-more Micro and use `pycmore push --alarms` or `write_micro_alarms`.
+    tests/test_micro_alarm_file.py: def test_the_example_of_the_guide
+    tests/test_cli_alarms.py: def test_pull_diff_and_push
+    tests/test_cli_alarms.py: def test_every_command_refuses_while_c_more_micro_is_open
 **Recipe tables.** An import into C-more 9.03 keeps an old table with the same name.
     docs/research/ea9-architecture.md: sheet with that name, C-more keeps it, shows no message
 **Passwords.** `password="Managers"` locks a `Screen`, but not the start screen or a `Popup`.
@@ -451,7 +453,7 @@ def test_the_sheet_names_every_public_name() -> None:
 
 def test_the_commands_exist() -> None:
     found = [each.split()[1:] for each in quoted(PROSE) if each.startswith("pycmore ")]
-    assert len(found) == 5
+    assert len(found) == 6
     for argv in found:
         _parser().parse_args(argv)  # It exits if there is no such command.
 

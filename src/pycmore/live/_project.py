@@ -1563,7 +1563,7 @@ def plan(
         product = project.editor.product
         problems.append(
             f"{product} has no events, so pycmore cannot write those of events.json. Take them out of "
-            f"the file, and make the alarms in {product}."
+            f"the file. For the alarms, use pycmore pull DIR --alarms FILE.mgp and pycmore push DIR --alarms."
         )
     if problems:
         raise PlanError(problems)

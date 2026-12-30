@@ -9,6 +9,7 @@ Every option, rule and exit code of the `pycmore` command. [The pycmore command]
 | `--force` | `pull` | Replace files that you edited and have not pushed, or files from another project. Without it, `pull` refuses. |
 | `--force` | `convert-screens` | Replace the `.cmpv` file if it exists. Without it, `convert-screens` refuses. |
 | `--force` | `add-screens` | Go on if the screens do not fit on the panel. It does not skip the check of the tags. |
+| `--alarms [FILE.mgp]` | `pull`, `diff`, `push` | Work only on [the alarms of a saved C-more Micro project](#alarms-of-a-c-more-micro). |
 | `--no-agents` | `pull`, `write-script` | Do not write [the guide for AI agents](command.md#work-with-an-ai-agent) and the cheat sheet, and do not change `AGENTS.md` or `CLAUDE.md`. |
 | `--exe PATH` | `convert-screens` | Use this `EA-PGM.exe` of C-more 9.03. You need it only if pycmore does not [find C-more](#where-c-more-is-installed). |
 | `--timeout SECONDS` | `convert-screens` | Set the longest that one step in C-more may take. The default is 300. |
@@ -102,14 +103,14 @@ pycmore restore plant list
 pycmore restore plant 20261217T093000Z
 ```
 
-The first command uses the newest backup. The second lists the backups, the newest first, with their local time. The third uses an older one. The name of a backup is a time in UTC.
+The first command uses the newest backup. The second lists the backups, the newest first, with their local time and their files. The third uses an older one. The name of a backup is a time in UTC.
 
 **Run `pycmore diff plant` after `restore`, before you push.** The files hold old values. If somebody has changed a record in C-more since then, `diff` lists it as an update, or as an addition if it was deleted. A push would undo that change. Edit the files to keep what C-more holds.
 
 - If the workspace holds a record that the backup does not, `restore` backs up the workspace's files first. That backup is then the newest, so a second `pycmore restore plant` puts them back.
 - `restore` puts back every file of the backup, or none if one cannot be replaced.
-- `restore` changes only the three files. To take a push out of the project, use [`undo`](#what-undo-does).
-- pycmore keeps the last 20 of these backups and deletes older ones. It makes no second backup of the same files. If a backup already holds them, pycmore renames it to the current time. The old name then no longer works, so run `pycmore restore plant list`. It never deletes a backup in `.pycmore/backups`.
+- `restore` changes only the files that the backup has. To take a push out of the project, use [`undo`](#what-undo-does).
+- pycmore keeps the last 20 of these backups and deletes older ones. Backups of `alarms.json` count apart. It makes no second backup of the same files. If a backup already holds them, pycmore renames it to the current time. The old name then no longer works, so run `pycmore restore plant list`. It never deletes a backup in `.pycmore/backups`.
 
 `pull --json` and `restore --json` give the backup that they made in `edits_backup`, which is `null` if they made none:
 
@@ -234,6 +235,18 @@ Overwrite replaces the trigger and all actions of the event. Do not use the Simp
 
 Language Edit finds the text of an alarm by the number of its action, and these steps change the numbers. Export Language Edit again afterwards, and do not import an older Language Edit file. Its texts could go to the wrong alarms.
 
+## Alarms of a C-more Micro
+
+With `--alarms`, `pull`, `diff` and `push` work on the saved `.mgp` file and only on its alarms. [Change the alarms of a project](screens-micro.md#change-the-alarms-of-a-project) shows the steps. The commands refuse while C-more Micro is open on your computer, whatever project it shows.
+
+- **`pull` remembers the file**, so `diff` and `push` need no name. If you moved or renamed it, name it once more, as in `pycmore push plant --alarms NEW.mgp`. While the old file is still there, they refuse another one.
+- **`alarms.json` holds the fields of [`MicroAlarm`](../reference/api/screens.md#pycmore.screens.MicroAlarm)**, in UTF-8. Leave out `backlight`, `beep` and `led` if the alarm does not use them.
+- **`push` replaces the whole list.** It refuses if the alarms in the file changed since the pull, if an alarm is not valid, or if the project does not have the tag. It also refuses if the tag of an alarm got another type, address or PLC. You can save other changes in C-more Micro between the pull and the push.
+- **The copy is beside the project file**, such as `line3-old.mgp`. pycmore never replaces or deletes a copy. `--backup-dir` does not work here.
+- `pull` backs up your edits of `alarms.json` as it does with [the other files](#backups-of-your-edits), and `restore` puts them back. The `records` of such a backup are the places of the alarms in the list.
+- The commands also refuse while another user of the computer has C-more Micro open. They do not see one that has just started and shows no window yet.
+- After the write, `push` reads the file again and compares the alarms. If they differ, it exits with 4 and names the copy.
+
 ## What `undo` does
 
 `undo` takes back the last push from this workspace. It deletes the records that the push added. It restores the old values of the records that the push updated. You can run it before or after you save the project in C-more. Do not work in C-more while `undo` runs. It does not change `tags.csv`, `messages.json` or `events.json`.
@@ -321,7 +334,7 @@ It prints a note, and does not refuse, in these cases:
 - The project has a tag such as `Pump1_Cmd(1)`. An earlier import may have added it.
 - The project has no device with the name of the PLC in the file. The import adds a PLC with that name, also if the file has only internal tags. The screens do not use it. If you pass `workspace`, this does not happen.
 - The project seems to have a screen with the number of one of yours. The EA9 editor and C-more Micro then give your screen another number, and your buttons go to the old screen. This note is the first of the steps at the end. It says what to do before the import. For C-more 9.03 there is no note, because it changes the buttons too.
-- The `.mgp` file has alarms. An import leaves them out, so type them in C-more Micro, in Setup > Alarm Control Setup.
+- The `.mgp` file has alarms. An import leaves them out. Write them into the saved project [with `push --alarms`](#alarms-of-a-c-more-micro), or type them in C-more Micro, in Setup > Alarm Control Setup.
 
 If `tags.csv` or `messages.json` changes while the command runs, `add-screens` writes nothing and asks you to run it again.
 
@@ -449,11 +462,11 @@ With `--json`, the command prints these fields:
 | 0 | The command did what it says. |
 | 1 | pycmore refused the input or the request, and wrote nothing to the project. `convert-screens` also exits with 1 if C-more did not convert everything in the file or showed an error, or if pycmore could not write the `.cmpv` file. It also exits with 1 if `pycmore.toml` is not valid TOML, has a mistake in its `[programs]`, or names a folder that lacks C-more 9.03. `check-languages` also exits with 1 if it found a problem that is not only a [note](#what-check-languages-checks). `write-script` also exits with 1 if it wrote no script. |
 | 2 | The command line is not valid. |
-| 3 | pycmore found no single C-more with a project open, the command does not work in the program that has the project open, or C-more is busy. `push` and `undo` also exit with 3 if C-more could not count the uses of the tags, before they wrote anything. They also exit with 3 if you stop them with Ctrl+C before the write, or if any other error stops them before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a project with the file name of the result open, or if you stopped it with Ctrl+C. It also exits with 3 if its own C-more ended, took too long or showed a window that pycmore does not know, or if the conversion failed for another reason. |
+| 3 | A command with `--alarms` found an open C-more Micro. Or pycmore found no single C-more with a project open, the command does not work in the program that has the project open, or C-more is busy. `push` and `undo` also exit with 3 if C-more could not count the uses of the tags, before they wrote anything. They also exit with 3 if you stop them with Ctrl+C before the write, or if any other error stops them before the write. `screenshot` also exits with 3 if it could not show a screen, if it could not put C-more back as it was, or if you stopped it with Ctrl+C. If it could not write a picture, it exits with 1 when it put C-more back, and with 3 when it did not. `convert-screens` exits with 3 if there is no C-more 9.03, if a C-more has a project with the file name of the result open, or if you stopped it with Ctrl+C. It also exits with 3 if its own C-more ended, took too long or showed a window that pycmore does not know, or if the conversion failed for another reason. |
 | 4 | `push` or `undo` wrote to the project, or cannot tell whether it did, and a step failed or you stopped it with Ctrl+C. |
 | 5 | pycmore could not read the database, or the database refused the write and rolled it back. pycmore wrote nothing to the project. |
 
-After exit 4, the output says which step failed and names the backup of `EA_.mdb` from before the write. Look at C-more first, and close any dialog that it shows. Then run `pycmore diff DIR` to see what the project holds. After a push with exit 4, `undo` works only if the whole push is in the project. It compares the project with the backup to find out.
+After exit 4 of `push --alarms`, the output names the copy of the project file. It says how to put the copy back, and what you then lose. After any other exit 4, the output says which step failed and names the backup of `EA_.mdb` from before the write. Look at C-more first, and close any dialog that it shows. Then run `pycmore diff DIR` to see what the project holds. After a push with exit 4, `undo` works only if the whole push is in the project. It compares the project with the backup to find out.
 
 In EA9 and C-more Micro, the message can start with "Do not save in C-more yet". pycmore could not check then whether the project is as it should be. Do these steps in this order:
 

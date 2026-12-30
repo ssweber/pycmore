@@ -18,6 +18,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from pycmore.live._editors import program_name
 from pycmore.live._jet import Guard, JetError, Statement, Table
 from pycmore.live._win32 import (
     ROLE_LISTITEM,
@@ -372,6 +373,14 @@ class FakeSystem(System):
 
     def ea_pgm_processes(self) -> list[int]:
         return list(self.pids)
+
+    def programs(self) -> dict[int, str]:
+        # `ProgramSystem` and others replace the two methods.
+        paths = {pid: self.exe_path(pid) for pid in self.ea_pgm_processes()}
+        return {pid: program_name(path) if path else "ea-pgm.exe" for pid, path in paths.items()}
+
+    def in_this_session(self, pid: int) -> bool:
+        return True
 
     def exe_path(self, pid: int) -> Path | None:
         return Path("C:/Program Files (x86)/AutomationDirect/C-more/EA-PGM.exe")

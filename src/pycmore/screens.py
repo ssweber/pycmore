@@ -33,6 +33,7 @@ A choice is always a word in quotes, such as `action="toggle"` or `settings={"so
 
 from typing import TYPE_CHECKING
 
+from .ea9._alarm_file import write_micro_alarms
 from .ea9._script import write_script
 from .ea9.build import (
     CLASSIC,
@@ -207,6 +208,7 @@ __all__: list[str] = [
     "when",
     "write_ea9",
     "write_micro",
+    "write_micro_alarms",
     "write_script",
 ]
 

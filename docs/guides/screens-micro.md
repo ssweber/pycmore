@@ -117,7 +117,7 @@ alarms = [  # the most important one first
 write_micro("tank.mgp", hmi, alarms=alarms)
 ```
 
-- **An import leaves the alarms behind.** In a project that you have already, type them under Setup > Alarm Control Setup.
+- **An import leaves the alarms behind.** Write them into the file of a project that you have already, [as below](#change-the-alarms-of-a-project).
 - **The text covers the top edge of the screen, also a part of the title bar.** Do not put a Stop there.
 - **The panel shows only one alarm at a time**, the first in the list whose condition is true.
 - **The number is the one in the tag.** If the screen shows 90.0 with `decimals=1`, pass 900 or `Decimal("90.0")`.
@@ -126,6 +126,52 @@ write_micro("tank.mgp", hmi, alarms=alarms)
 - Nobody has tried `beep=`, or `led=` on an EA3-T4CL.
 
 [`MicroAlarm`](../reference/api/screens.md#pycmore.screens.MicroAlarm) has all colors.
+
+### Change the alarms of a project
+
+**Save the project and close C-more Micro first.** Then change the alarms in its file:
+
+```bash
+# Write the alarms of the project to plant/alarms.json, and edit that file.
+pycmore pull plant --alarms line3.mgp
+
+# Look at the changes.
+pycmore diff plant --alarms
+
+# Copy the project to line3-old.mgp, then change only its alarms.
+pycmore push plant --alarms
+```
+
+`alarms.json` has one alarm on each line, the most important one first:
+
+```json
+{
+  "format": "pycmore.alarms",
+  "version": 1,
+  "alarms": [
+    {"text": "Pump fault", "condition": ["PUMP_FAULT", "==", 1], "backlight": "red", "beep": true},
+    {"text": "Tank nearly full", "condition": ["TANK_LEVEL", ">=", 90], "backlight": ["yellow", "normal"], "led": "F1"}
+  ]
+}
+```
+
+An alarm that you take out of the file is deleted at the push. Everything else in the project stays as it is.
+
+- **pycmore refuses while C-more Micro is open on your computer.** It cannot see a C-more Micro on another computer. If one has the same file open, its next save puts the old alarms back.
+- **Look at the result.** Open the project and check the alarms under Setup > Alarm Control Setup. Nobody has sent such a project to a panel yet.
+- **`pycmore undo` does not take this push back.** Close C-more Micro and rename `line3.mgp` to another name. Then rename `line3-old.mgp` to `line3.mgp`. You lose what you saved in the project after the push.
+
+The same in Python:
+
+```python
+from dataclasses import replace
+
+from pycmore.screens import read_micro, write_micro_alarms
+
+alarms = list(read_micro("line3.mgp").alarms)  # the most important one first
+alarms[0] = replace(alarms[0], text="Pump 1 fault")
+write_micro_alarms("line3.mgp", alarms)  # copies the old file to line3-old.mgp first
+```
 
 ## Trends on a C-more Micro
 

@@ -111,10 +111,11 @@ A run of EA1-PGM never changes a file of the user. If a file was changed, added 
 
 ## The pycmore command
 
-The `pycmore` command is a product that Sam runs, not a development tool. On 2026-12-17 Sam approved two things that the runner never does. The command writes into the working `EA_.mdb` of a project that he has open in C-more. It also presses OK in his Tag Name Database. An agent may run every command, `push` included, and the command asks for no confirmation. There are two exceptions:
+The `pycmore` command is a product that Sam runs, not a development tool. On 2026-12-17 Sam approved two things that the runner never does. The command writes into the working `EA_.mdb` of a project that he has open in C-more. It also presses OK in his Tag Name Database. An agent may run every command, `push` included, and the command asks for no confirmation. There are three exceptions:
 
 - `convert-screens`: Sam has not said yet whether an agent may run it without asking, so ask first. The live tests may run it on test files.
 - Any command on a project that Sam opened in EA9 or C-more Micro: before an agent runs it, it asks Sam and names the command and the project.
+- `push --alarms`: it writes into a saved `.mgp` file while C-more Micro is closed. Before an agent runs it, it asks Sam and names the project file. Sam decided this on 2026-12-30.
 
 The runner's rules above still hold for `devtools/`.
 

@@ -31,6 +31,7 @@ from pycmore.screens import (
     Screen,
     when,
     write_micro,
+    write_micro_alarms,
 )
 
 BIT = Tag("BIT", "Discrete")
@@ -60,6 +61,10 @@ MICRO: dict[str, tuple[Callable[[Any], object], Any]] = {
     "tags of write_micro": (_micro("tags"), BIT),
     "messages of write_micro": (_micro("messages"), MicroMessage(1, "Hello")),
     "alarms of write_micro": (_micro("alarms"), MicroAlarm("Fault", when(BIT, "==", 1))),
+    "write_micro_alarms": (
+        lambda records: write_micro_alarms("never-written.mgp", records),
+        MicroAlarm("Fault", when(BIT, "==", 1)),
+    ),
 }
 
 

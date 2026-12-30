@@ -268,7 +268,8 @@ MICRO = Editor(
     message_size=3,  # 8x16, the default of `MicroMessage` too.
     missing_kinds={
         "events": "C-more Micro writes the alarms only into the saved .mgp file, so pycmore cannot "
-        "read them from the open project."
+        "read them from the open project. To work on them, save the project, close C-more Micro and run "
+        "pycmore pull DIR --alarms FILE.mgp."
     },
     palette=PALETTE,
     writer="write_micro",

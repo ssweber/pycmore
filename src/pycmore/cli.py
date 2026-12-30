@@ -12,16 +12,16 @@ object instead of text. The exit codes are:
   `.cmpv` file. For `check-languages`, also: the file has a problem. For `write-script`, pycmore
   wrote no script.
 - 2: The command line is not valid.
-- 3: pycmore found no single C-more with a project open, the command does not work in the program
-  that has the project open, C-more is busy, or `screenshot` could not show a screen or could not
-  put C-more back as it was. `screenshot` also exits with
-  3 if you stop it with Ctrl+C. `push` and `undo` exit with 3 if C-more could not count the uses
+- 3: `--alarms` found an open C-more Micro. Or pycmore found no single C-more with a project open,
+  the command does not work in the program that has the project open, C-more is busy, or
+  `screenshot` could not show a screen or could not put C-more back as it was. `screenshot` also
+  exits with 3 if you stop it with Ctrl+C. `push` and `undo` exit with 3 if C-more could not count the uses
   of the tags, or if they stopped for another reason before they wrote anything. They also exit
   with 3 if you stop them with Ctrl+C before the write. `convert-screens` exits with 3 if there is
   no C-more 9.03, if a C-more has a project with the name of the `.cmpv` file open, if you stop it
   with Ctrl+C, or if the conversion failed for another reason.
 - 4: pycmore wrote to the project, or cannot tell whether it did, and a step failed. The
-  output says which step, and names the backup.
+  output says which step, and names the backup or the copy.
 - 5: pycmore could not read the database, or the database refused the write and rolled it
   back. pycmore wrote nothing to the project.
 """
@@ -38,15 +38,18 @@ import shutil
 import sys
 import time
 from collections.abc import Callable, Generator, Iterable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
 if TYPE_CHECKING:
+    from .ea9._alarm_file import AlarmFile
+    from .ea9._micro_alarms import MicroAlarm
     from .ea9.cmpv import Conversion
     from .live._add_screens import Conflict, MessageConflict
+    from .live._alarms import AlarmBase
     from .live._cmore import Shot, StepTimes, Target
     from .live._editors import Editor
     from .live._edits import Backup
@@ -67,6 +70,7 @@ EXIT_PARTIAL = 4
 EXIT_DATABASE = 5
 
 KIND_NAMES = {"tags": "tag", "messages": "message", "events": "event"}
+RECORD_NAMES = {**KIND_NAMES, "alarms": "alarm"}
 SAVE_REMINDER = "Save the project in C-more to keep the changes."
 ASK_TO_SAVE = (
     "C-more may not ask you to save this change when you close the project. To make it ask, open "
@@ -304,7 +308,7 @@ def _records(project: Project, kind: str) -> dict[Any, Any]:
 def _changes_json(changes: Sequence[Change]) -> list[dict[str, Any]]:
     return [
         {
-            "kind": KIND_NAMES[c.kind],
+            "kind": RECORD_NAMES[c.kind],
             "key": c.key,
             "action": c.action,
             "fields": [{"field": f, "old": old, "new": new} for f, old, new in c.fields],
@@ -575,11 +579,12 @@ def _other_screens(
 
 
 def cmd_pull(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    from .live._alarms import ALARM_BASE_FILE
     from .live._edits import keep_edits, prune
     from .live._workspace import BASE_FILE, edited_files, pull
 
     if args.dir is None:
-        if not BASE_FILE.is_file():
+        if not BASE_FILE.is_file() and not (args.alarms is not None and ALARM_BASE_FILE.is_file()):
             raise Failure(
                 EXIT_USAGE,
                 "usage",
@@ -587,6 +592,8 @@ def cmd_pull(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
                 "pycmore pull plant. For the current folder, run pycmore pull .",
             )
         args.dir = "."
+    if args.alarms is not None:
+        return _pull_alarms(env, args)
     folder = Path(args.dir)
     target = _target(env, args)
     _refuse_other_program(folder, target)
@@ -656,7 +663,21 @@ def cmd_pull(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[s
         for key, reason in skipped.items():
             lines.append(f"  not pulled: {KIND_NAMES[kind]} {key}, because {reason}")
     lines += data["notes"].values()
+    lines += _old_alarms_note(folder, target.project or "")
     return data, lines + _edits_text(folder, kept) + guide
+
+
+def _old_alarms_note(folder: Path, project: str) -> list[str]:
+    """Return a line if `alarms.json` in *folder* is from another project than *project*, the one of a `pull`."""
+    from .live._workspace import ALARMS_FILE
+
+    base = None
+    with contextlib.suppress(Failure):
+        base = _alarm_base(folder)
+    if base is None or not (folder / ALARMS_FILE).is_file():
+        return []
+    name = Path(base.file).name
+    return [] if name.casefold() == project.casefold() else [f"{ALARMS_FILE} is still from {name}."]
 
 
 def _write_guide(
@@ -737,7 +758,7 @@ def _edits_text(folder: Path, kept: Backup | None) -> list[str]:
     if kept.records:
         lines.append("The workspace no longer holds these records as they are in the backup:")
     for kind, keys in kept.records.items():
-        lines += [f"  {KIND_NAMES[kind]} {key}" for key in keys]
+        lines += [f"  {RECORD_NAMES[kind]} {key}" for key in keys]
     for name in kept.unreadable:
         lines.append(f"pycmore could not read {name}, so check it in the backup.")
     return [*lines, f"To put the files back, run pycmore restore {folder} {kept.name}."]
@@ -755,15 +776,24 @@ def _backup_note(folder: Path) -> str:
 
 def cmd_restore(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     from .live._edits import NoBackupError, RestoreError, backups, restore
+    from .live._workspace import ALARMS_FILE
 
     folder = Path(args.dir)
     try:
         if args.time == "list":
             found = backups(folder)
             listed = [
-                {"name": b.name, "time": b.time.isoformat(), "folder": str(b.folder)} for b in found
+                {
+                    "name": b.name,
+                    "time": b.time.isoformat(),
+                    "folder": str(b.folder),
+                    "files": b.files,
+                }
+                for b in found
             ]
-            lines = [f"{b.name}  (taken {b.time:%Y-%m-%d %H:%M:%S})" for b in found]
+            lines = [
+                f"{b.name}  (taken {b.time:%Y-%m-%d %H:%M:%S})  {', '.join(b.files)}" for b in found
+            ]
             return {"backups": listed}, lines or [f"{folder} has no backup of its files yet."]
         result = restore(folder, args.time, env.now())
     except NoBackupError as err:
@@ -800,7 +830,8 @@ def cmd_restore(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], lis
     return data, [
         f"Restored {', '.join(result.files)} in {folder} from the backup {result.backup.name}.",
         *_edits_text(folder, result.kept),
-        f"Run pycmore diff {folder} before you push. The files hold old values, so a push would "
+        f"Run pycmore diff {folder}{' --alarms' if result.files == [ALARMS_FILE] else ''} before you push. "
+        "The files hold old values, so a push would "
         "also undo what somebody has changed in C-more since then.",
     ]
 
@@ -937,6 +968,8 @@ def _prepare(env: Env, args: argparse.Namespace, *, idle: bool = False) -> Prepa
 
 
 def cmd_diff(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    if args.alarms is not None:
+        return _diff_alarms(env, args)
     ready = _prepare(env, args)
     return _diff_report(env, args, ready.target, ready.plan, ready.changed)
 
@@ -1235,6 +1268,14 @@ def _nothing_written(data: dict[str, Any], put_back: Callable[[], None]) -> Gene
 
 
 def cmd_push(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    if args.alarms is not None:
+        if args.backup_dir:
+            raise Failure(
+                EXIT_USAGE,
+                "usage",
+                "--backup-dir is for the backup of EA_.mdb. push --alarms puts the copy of the .mgp file beside it.",
+            )
+        return _push_alarms(env, args)
     return _run_write(env, args, _push)
 
 
@@ -1590,8 +1631,461 @@ def _undo_text(pushed_at: str, target: Target, undo: Undo, *, dry_run: bool) -> 
     ]
 
 
+# ---------------------------------------------------------------------------- alarms of C-more Micro
+
+
+@dataclass(frozen=True)
+class AlarmsRead:
+    """What `diff --alarms` and `push --alarms` read: the files of the workspace, and the `.mgp` file.
+
+    `written` is the hash of `alarms.json`.
+    """
+
+    folder: Path
+    base: AlarmBase
+    file: AlarmFile
+    alarms: list[MicroAlarm]
+    written: str | None
+
+
+def _alarm_base(folder: Path) -> AlarmBase | None:
+    from .live._alarms import read_alarm_base
+    from .live._workspace import WorkspaceError
+
+    try:
+        return read_alarm_base(folder)
+    except WorkspaceError as err:
+        raise Failure(
+            EXIT_REFUSED, "workspace", "The workspace is not valid.", err.problems
+        ) from err
+    except OSError as err:
+        raise _alarm_file_failure(folder, err) from err
+
+
+def _alarm_file_failure(path: Path, err: Exception) -> Failure:
+    return Failure(EXIT_REFUSED, "file", f"pycmore could not read {path}: {_os_reason(err)}")
+
+
+def _alarm_path(args: argparse.Namespace, base: AlarmBase | None) -> Path:
+    """Return the whole path of the `.mgp` file that `--alarms` names, or that the workspace has from before."""
+    again = f"pycmore {args.command} {args.dir} --alarms"
+    if args.alarms:
+        if Path(args.alarms).suffix.lower() != ".mgp":
+            raise Failure(
+                EXIT_USAGE,
+                "usage",
+                f"{args.alarms} is not the name of an .mgp file. Write the folder of the workspace before --alarms, "
+                f"as in pycmore {args.command} plant --alarms, and the file after it.",
+            )
+        path = Path(os.path.abspath(args.alarms))
+    elif base is None:
+        raise Failure(
+            EXIT_USAGE if args.command == "pull" else EXIT_REFUSED,
+            "no_alarms",
+            f"{Path(args.dir).resolve()} has no alarms yet. Name the file of your project, as in "
+            f"pycmore pull {args.dir} --alarms line3.mgp.",
+        )
+    else:
+        path = Path(base.file)
+    if not path.is_file():
+        moved = f" If you moved or renamed it, name it again: {again} NEW.mgp"
+        raise Failure(
+            EXIT_REFUSED, "no_file", f"There is no file {path}.{'' if args.alarms else moved}"
+        )
+    return path
+
+
+def _read_alarm_file(env: Env, path: Path) -> AlarmFile:
+    """Read the `.mgp` file at *path*. Refuse if C-more Micro is open, or if pycmore cannot read all alarms."""
+    from .ea9._alarm_file import AlarmFileError, read_alarm_file, refuse_open
+    from .live._jet import JetError
+
+    try:
+        refuse_open(env.get_system(), "the command")
+        file = read_alarm_file(path)
+    except AlarmFileError as err:
+        raise Failure(EXIT_CMORE, err.code, str(err)) from err
+    except JetError as err:
+        raise Failure(EXIT_DATABASE, "database", str(err)) from err
+    except OSError as err:
+        raise _alarm_file_failure(path, err) from err
+    except ValueError as err:
+        raise Failure(EXIT_REFUSED, "file", str(err)) from err
+    if file.old.problems:
+        raise Failure(
+            EXIT_REFUSED,
+            "alarms",
+            f"pycmore cannot read all alarms of {path}, so it wrote nothing.",
+            file.old.problems,
+        )
+    return file
+
+
+def _pull_alarms(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    from .live._alarms import AlarmBase, alarms_hash, format_alarms_json, write_alarm_base
+    from .live._editors import MICRO
+    from .live._edits import keep_alarms, prune
+    from .live._workspace import ALARMS_FILE, replace_files
+
+    folder = Path(args.dir)
+    try:
+        base = _alarm_base(folder)
+    except Failure:
+        if not (args.force and args.alarms):
+            raise
+        base = None
+    path = _alarm_path(args, base)
+    project = _base(folder)
+    if project and project.editor != MICRO:
+        raise Failure(
+            EXIT_REFUSED,
+            "other_program",
+            f"The workspace {folder.resolve()} was pulled from {project.project} in {project.editor.product}, and "
+            f"{path.name} is a project of {MICRO.product}. Pull these alarms into another folder.",
+        )
+    known = base is not None and Path(base.file) == path
+    if not args.force:
+        _refuse_other_alarms(folder, base, path)
+        # After a rename, `base.json` still has the old name. If the user has pulled these alarms, they know.
+        if project and not known and project.project.casefold() != path.name.casefold():
+            raise _other_file(folder, project.project, path)
+    file = _read_alarm_file(env, path)
+    contents = format_alarms_json(file.alarms)
+    try:
+        written = alarms_hash(folder)
+        if written and written != (base and base.written) and not args.force:
+            raise Failure(
+                EXIT_REFUSED,
+                "edited",
+                f"{folder / ALARMS_FILE} holds edits that pycmore has not pushed. Push them, or run pull with "
+                f"--force to replace them. {_backup_note(folder)}",
+            )
+        kept = keep_alarms(folder, file.alarms, env.now())
+    except OSError as err:
+        raise Failure(
+            EXIT_REFUSED,
+            "edits_backup",
+            f"pycmore could not back up {folder / ALARMS_FILE} before the pull, so it replaced nothing: "
+            f"{_os_reason(err)}",
+        ) from err
+    warnings = _tags_of_backup(kept, base, file)
+    data = {
+        "file": str(path),
+        "files": {"alarms": str(folder / ALARMS_FILE)},
+        "warnings": warnings,
+        "counts": {"alarms": len(file.alarms)},
+        "edits_backup": _edits_json(kept),
+    }
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        replace_files(folder, {ALARMS_FILE: contents})
+        time = env.now().astimezone().isoformat(timespec="seconds")
+        written = alarms_hash(folder) or ""
+        write_alarm_base(
+            folder, AlarmBase(str(path), file.fingerprint, written, time, file.tag_texts)
+        )
+    except OSError as err:
+        where = f" The backup of your file is {kept.folder}." if kept else ""
+        raise Failure(
+            EXIT_REFUSED,
+            "file",
+            f"pycmore could not write the workspace {folder}: {_os_reason(err)}{where}",
+            data=data,
+        ) from err
+    if kept:
+        prune(folder)
+    lines = [f"Pulled the alarms of {path.name} into {folder}:"]
+    return data, [
+        *lines,
+        f"  {_number(len(file.alarms), 'alarm')}",
+        *_edits_text(folder, kept),
+        *warnings,
+    ]
+
+
+def _tags_of_backup(kept: Backup | None, base: AlarmBase | None, file: AlarmFile) -> list[str]:
+    """Return a warning about the tags of the alarms in the backup *kept* that are other tags in *file*.
+
+    After a `restore`, `push` compares the tags with those of this pull. So it cannot see the change.
+    """
+    from .live._alarms import read_alarms_json
+    from .live._workspace import WorkspaceError
+
+    if kept is None or base is None:
+        return []
+    try:
+        tags = [*file.changed_tags(base.tags, read_alarms_json(kept.folder))]
+    except (OSError, WorkspaceError):
+        return []
+    if not tags:
+        return []
+    return [f"If you restore the backup, its alarms use other tags than before: {'; '.join(tags)}."]
+
+
+def _refuse_other_alarms(folder: Path, base: AlarmBase | None, path: Path) -> None:
+    """Refuse *path* if the workspace has the alarms of another file that is still there.
+
+    If that file is gone, the user moved or renamed it.
+    """
+    if base and Path(base.file) != path and Path(base.file).is_file():
+        raise _other_file(folder, base.file, path)
+
+
+def _other_file(folder: Path, other: str, path: Path) -> Failure:
+    return Failure(
+        EXIT_REFUSED,
+        "other_project",
+        f"The workspace {folder.resolve()} is for {other}, and you named {path}. Pull that project into another "
+        "folder. If it is the same project under a new name, run "
+        f'pycmore pull {folder} --alarms "{path}" --force. {_backup_note(folder)}',
+    )
+
+
+def _read_alarms(env: Env, args: argparse.Namespace) -> AlarmsRead:
+    from .live._alarms import alarms_hash, read_alarms_json
+    from .live._workspace import ALARMS_FILE, WorkspaceError
+
+    folder = Path(args.dir)
+    base = _alarm_base(folder)
+    path = _alarm_path(args, base)
+    if base is None:
+        args.alarms = ""
+        _alarm_path(args, base)
+    assert base is not None
+    _refuse_other_alarms(folder, base, path)
+    try:
+        written = alarms_hash(folder)
+        alarms = read_alarms_json(folder)
+    except WorkspaceError as err:
+        raise Failure(
+            EXIT_REFUSED, "workspace", "The workspace is not valid.", err.problems
+        ) from err
+    except OSError as err:
+        raise _alarm_file_failure(folder / ALARMS_FILE, err) from err
+    return AlarmsRead(folder, base, _read_alarm_file(env, path), alarms, written)
+
+
+def _alarm_counts(changes: Sequence[Change], same: int) -> dict[str, dict[str, int]]:
+    found = {action: sum(c.action == action for c in changes) for action in _ALARM_WORDS}
+    return {"alarms": {**found, "unchanged": same}}
+
+
+_ALARM_WORDS = {"add": "added", "update": "updated", "remove": "removed"}
+
+
+def _alarms_changed(read: AlarmsRead) -> str | None:
+    """Return why `push --alarms` refuses if the file has other alarms than at the pull, or None.
+
+    It also refuses if a tag of an alarm is another one, because an alarm must not go onto another tag.
+    """
+    name = read.file.path.name
+    if read.file.fingerprint != read.base.fingerprint:
+        why = f"The alarms in {name} changed since the pull, so push refuses."
+    elif tags := [*read.file.changed_tags(read.base.tags, read.alarms)]:
+        why = (
+            f"These tags in {name} changed since the pull, or it is another project, so push refuses: "
+            f"{'; '.join(tags)}."
+        )
+    else:
+        return None
+    return (
+        f"{why} Run pycmore pull {read.folder} --alarms --force to start again from the file, then make the edits "
+        f"again. {_backup_note(read.folder)}"
+    )
+
+
+def _alarm_report(read: AlarmsRead) -> tuple[dict[str, Any], list[str]]:
+    """Return what `diff --alarms` and `push --alarms` say about the changes."""
+    from .live._alarms import alarm_changes
+
+    changes, same = alarm_changes(read.file, read.alarms)
+    refusal = _alarms_changed(read)
+    data = {
+        "file": str(read.file.path),
+        "counts": _alarm_counts(changes, same),
+        "changes": _changes_json(changes),
+        "changed_in_cmore": ["alarms"] if refusal else [],
+        "warnings": [],
+    }
+    counts = data["counts"]["alarms"]
+    lines = [
+        f"alarms: {counts['add']} to add, {counts['update']} to update, {counts['remove']} to remove, "
+        f"{counts['unchanged']} unchanged"
+    ]
+    for change in changes:
+        mark = {"add": "+", "remove": "-"}.get(change.action, "~")
+        lines.append(f"  {mark} alarm {change.key}")
+        for name, old, new in change.fields:
+            values = {"add": new, "remove": old}.get(change.action, f"{old} -> {new}")
+            lines.append(f"      {name}: {values}")
+    return data, lines
+
+
+def _new_alarms(read: AlarmsRead, data: dict[str, Any]) -> bytes:
+    """Return the bytes of the file with the alarms of the workspace, and put the notes about them into *data*."""
+    try:
+        new, notes = read.file.with_alarms(read.alarms)
+    except ValueError as err:
+        raise Failure(
+            EXIT_REFUSED,
+            "invalid",
+            "alarms.json holds alarms that pycmore cannot write, so pycmore wrote nothing. Fix the alarms below.",
+            str(err).splitlines(),
+            data,
+        ) from err
+    data["warnings"] = [str(note) for note in notes]
+    return new
+
+
+def _diff_alarms(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    read = _read_alarms(env, args)
+    data, lines = _alarm_report(read)
+    refusal = _alarms_changed(read)
+    data["push_refusal"] = {"code": "changed_since_pull", "message": refusal} if refusal else None
+    if refusal:
+        return data, [*lines, refusal]
+    try:
+        _new_alarms(read, data)
+    except Failure as failure:
+        failure.first = lines
+        raise
+    return data, [*lines, *data["warnings"]]
+
+
+def _push_alarms(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
+    data: dict[str, Any] = {"written": False}
+    try:
+        return data, _write_alarms(env, args, data)
+    except KeyboardInterrupt as err:
+        if data["written"] is False:
+            text = "You stopped pycmore push with Ctrl+C. It did not change the project."
+            raise Failure(EXIT_CMORE, "interrupted", _with_notes(text, err), data=data) from err
+        when = (
+            "after it wrote the alarms."
+            if data["written"]
+            else "and it cannot read the file to see whether it wrote the alarms."
+        )
+        raise Failure(
+            EXIT_PARTIAL,
+            "interrupted",
+            f"You stopped pycmore push with Ctrl+C {when} {_alarm_way_back(data)}",
+            data=data,
+        ) from err
+
+
+def _alarm_way_back(data: dict[str, Any]) -> str:
+    return _put_alarms_back(data["backup"], data["file"])
+
+
+def _put_alarms_back(copy: str, file: str) -> str:
+    """Return how the user takes a `push --alarms` back. Nobody can tell what else the file holds by then."""
+    return (
+        f"To take the push back, close C-more Micro, rename {file} to another name, then rename {copy} to "
+        f"{Path(file).name}. You then lose what you saved in the project after the push."
+    )
+
+
+def _with_notes(text: str, err: BaseException) -> str:
+    """Return *text* with the notes of *err*. `replace_file` names a copy that it made in one."""
+    return " ".join([text, *getattr(err, "__notes__", ())])
+
+
+def _write_alarms(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]:
+    """Run `push --alarms`, put the JSON output into *data* and return the lines of text."""
+    from .ea9._alarm_file import AlarmFileError, copy_path, read_alarm_file, replace_file
+    from .live._alarms import alarms_hash, write_alarm_base
+    from .live._workspace import ALARMS_FILE
+
+    read = _read_alarms(env, args)
+    file, path = read.file, read.file.path
+    report, lines = _alarm_report(read)
+    data.update(report)
+    if refusal := _alarms_changed(read):
+        raise Failure(EXIT_REFUSED, "changed_since_pull", refusal, data=data)
+    new = _new_alarms(read, data)
+    if args.dry_run:
+        lines += data["warnings"]
+        return [*lines, "This was a dry run, so pycmore wrote nothing."]
+    if alarms_hash(read.folder) != read.written or _alarm_base(read.folder) != read.base:
+        raise _file_changed(read.folder / ALARMS_FILE, "push")
+    if new == file.data:
+        # The user can have named the file again, or changed only the spaces in alarms.json.
+        write_alarm_base(
+            read.folder, replace(read.base, file=str(path), written=read.written or "")
+        )
+        return [f"Nothing to push: {path.name} holds every alarm of the workspace."]
+    copy = copy_path(path)
+    try:
+        replace_file(file, new, copy, env.get_system(), "the command")
+    except BaseException as err:
+        if getattr(err, "__notes__", ()):  # `replace_file` made the copy.
+            data["backup"] = str(copy)
+        if isinstance(err, AlarmFileError):
+            code = EXIT_REFUSED if err.code == "file_changed" else EXIT_CMORE
+            raise Failure(code, err.code, _with_notes(str(err), err), data=data) from err
+        if isinstance(err, OSError):
+            text = f"pycmore could not write {path}, and the file is as it was: {_os_reason(err)}"
+            raise Failure(EXIT_REFUSED, "file", _with_notes(text, err), data=data) from err
+        if not isinstance(err, KeyboardInterrupt):
+            raise
+        data["written"] = None
+        with contextlib.suppress(OSError):
+            data["written"] = path.read_bytes() == new
+        if data["written"] is not False:  # The write comes after the copy.
+            data["backup"] = str(copy)
+        raise
+    data |= {"written": True, "backup": str(copy)}
+    try:
+        after = read_alarm_file(path)
+        if after.data != new or after.meanings(after.alarms) != file.meanings(read.alarms):
+            raise ValueError("the file does not hold the alarms of the workspace")
+        time = env.now().astimezone().isoformat(timespec="seconds")
+        base = replace(
+            read.base, file=str(path), fingerprint=after.fingerprint, time=time, copy=str(copy)
+        )
+        write_alarm_base(read.folder, replace(base, written=read.written or ""))
+    except (OSError, RuntimeError, ValueError) as err:
+        raise Failure(
+            EXIT_PARTIAL,
+            "after_write",
+            f"pycmore wrote the alarms to {path}, but a later step failed: {err}. {_alarm_way_back(data)}",
+            data=data,
+        ) from err
+    counts = data["counts"]["alarms"]
+    done = [
+        f"{_number(n, 'alarm')} {word}" for key, word in _ALARM_WORDS.items() if (n := counts[key])
+    ]
+    return [
+        f"Wrote to {path.name}: {', '.join(done)}.",
+        *data["warnings"],
+        f"Copy of the file from before: {copy}",
+        _alarm_way_back(data),
+        "Open the project in C-more Micro and check the alarms under Setup > Alarm Control Setup.",
+    ]
+
+
+def _undo_alarms_note(folder: Path) -> list[str]:
+    """Return a line that says that `undo` leaves the alarms alone, if the copy of the last `push --alarms` is there.
+
+    It does not say how to go back, because the user can have saved other work in the project since then.
+    """
+    try:
+        base = _alarm_base(folder)
+    except Failure:
+        return []
+    if base is None or base.copy is None or not Path(base.copy).is_file():
+        return []
+    return [f"undo does not cover push --alarms. The copy from before that push is {base.copy}."]
+
+
 def cmd_undo(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
-    return _run_write(env, args, _undo)
+    note = _undo_alarms_note(Path(args.dir))
+    try:
+        data, lines = _run_write(env, args, _undo)
+    except Failure as failure:
+        failure.details += note
+        raise
+    return data, [*lines, *note]
 
 
 def _undo(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> list[str]:
@@ -2002,8 +2496,8 @@ def cmd_add_screens(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any],
         if source.alarms:
             what = f"has {_number(source.alarms, 'alarm')}"
         notes.append(
-            f"{path.name} {what}. The import leaves them out. Type them in {editor.product}, in Setup > Alarm Control "
-            "Setup."
+            f"{path.name} {what}. The import leaves them out. Write them into the saved project with pycmore push "
+            f"--alarms, or type them in {editor.product}, in Setup > Alarm Control Setup."
         )
     # What the user does before anything else.
     first = []
@@ -2558,6 +3052,16 @@ class _Exact(argparse.Action):
         setattr(namespace, self.dest, values or True)
 
 
+def _alarms_option(parser: argparse.ArgumentParser, text: str) -> None:
+    parser.add_argument(
+        "--alarms",
+        nargs="?",
+        const="",
+        metavar="FILE",
+        help=f"{text}. Close C-more Micro first (default: the FILE of the last pull --alarms)",
+    )
+
+
 _WORKSPACE_HELP = "the folder of the workspace (default: the current folder)"
 
 
@@ -2604,6 +3108,10 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="do not write AGENTS.pycmore.md and cmore-cheatsheet.md for AI agents, or change AGENTS.md and CLAUDE.md",
     )
+    _alarms_option(
+        p,
+        "write the alarms of FILE, a saved .mgp file of C-more Micro, to the workspace, and nothing else",
+    )
     p = commands.add_parser(
         "restore",
         parents=[common],
@@ -2617,6 +3125,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     p = commands.add_parser("diff", parents=[common], help="show what push would change")
     p.add_argument("dir", nargs="?", default=".", help=_WORKSPACE_HELP)
+    _alarms_option(p, "compare the alarms with the saved .mgp file of C-more Micro")
     p = commands.add_parser("push", parents=[common], help="write the workspace to the project")
     p.add_argument("dir", nargs="?", default=".", help=_WORKSPACE_HELP)
     p.add_argument(
@@ -2626,6 +3135,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--backup-dir", help="folder for the backup of EA_.mdb (default: DIR/.pycmore/backups)"
+    )
+    _alarms_option(
+        p, "write the alarms into the saved .mgp file of C-more Micro, and copy the old file first"
     )
     p = commands.add_parser(
         "undo",
