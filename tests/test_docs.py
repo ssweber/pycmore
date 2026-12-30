@@ -95,7 +95,7 @@ CHEATSHEET = ROOT / "src" / "pycmore" / "cmore-cheatsheet.md"
 PICTURES = {
     FIRST_SCREEN_PAGE: {"first-screen.svg": "preview/101 - Pump.svg"},
     SCREENS_PAGE: {
-        "conveyor.svg": "preview/1 - Conveyor.svg",
+        "conveyor.svg": "preview/101 - Conveyor.svg",
         "rows.svg": "preview/1 - Rows.svg",
         "groups.svg": "preview/2 - Groups.svg",
         "pumps.svg": "preview/7 inch/11 - Pumps 2 of 3.svg",
