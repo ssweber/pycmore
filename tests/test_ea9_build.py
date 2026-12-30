@@ -22,6 +22,7 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment
 from pycmore.ea9.build import (
     CLASSIC,
+    MATERIAL_LIGHT,
     PANEL_4IN,
     PANEL_7IN,
     PANEL_EA3_4IN,
@@ -294,7 +295,9 @@ def _random_object(rng: random.Random, n: int) -> None:
 def test_random_screens_go_to_a_record_and_back():
     rng = random.Random(20261221)
     for _ in range(100):
-        theme = rng.choice([PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS])
+        theme = rng.choice(
+            [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS, MATERIAL_LIGHT]
+        )
         with Panel(PanelSize(1600, 1000), theme) as hmi:
             with Screen(
                 rng.randrange(1, 100), rng.choice(["", "Pumps"]), title_bar=rng.random() < 0.8
@@ -601,7 +604,9 @@ def test_the_standard_sizes():
     ]
 
 
-@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS])
+@pytest.mark.parametrize(
+    "theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS, MATERIAL_LIGHT]
+)
 def test_a_label_with_more_lines_makes_a_lamp_only_as_high_as_it_needs(theme: Any) -> None:
     def height(label: str) -> int:
         (obj,) = added(lambda: lamp(label, tag="T"), theme=theme)
@@ -617,7 +622,9 @@ def test_a_label_with_more_lines_makes_a_lamp_only_as_high_as_it_needs(theme: An
     assert height("Pump\nmotor\ntwo") == (118 if raised else 83)
 
 
-@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS])
+@pytest.mark.parametrize(
+    "theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS, MATERIAL_LIGHT]
+)
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_4IN], ids=["7 inch", "4 inch"])
 @pytest.mark.parametrize("label", ["Pump", "Pump\nmotor", "Pump\nmotor\ntwo"])
 def test_a_button_with_a_label_has_the_size_of_one_with_a_lamp(theme: Any, size: Any, label: str):
@@ -632,7 +639,9 @@ def test_a_button_with_a_label_has_the_size_of_one_with_a_lamp(theme: Any, size:
     assert one.pressed_box(one.rect).height >= size.touch
 
 
-@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS])
+@pytest.mark.parametrize(
+    "theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS, MATERIAL_LIGHT]
+)
 @pytest.mark.parametrize("add", [numeric_entry, numeric_display])
 def test_a_number_has_room_under_a_label_of_any_height(theme: Any, add: Any):
     labels = ["\n".join(["Pump"] * lines) for lines in range(1, 6)]

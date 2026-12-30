@@ -38,6 +38,8 @@ from pycmore.ea9._schema import Alignment, Choice, Each, Int, LanguageText, Text
 from pycmore.ea9.objects import Label, Screen
 from pycmore.ea9.themes import (
     CLASSIC,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
     PLANT_DARK,
     PLANT_LIGHT,
     PLANT_LIGHT_PLAIN_BUTTONS,
@@ -47,7 +49,8 @@ from pycmore.ea9.themes import (
 TABLE = json.loads(
     (Path(__file__).resolve().parents[1] / "devtools" / "ea9_settings.json").read_text("utf-8")
 )
-THEMES = [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS]
+MATERIAL = [MATERIAL_LIGHT, MATERIAL_DARK]
+THEMES = [PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS, *MATERIAL]
 TAGS = {f"tag{n}": n for n in range(1, 10)}
 PICTURES = {Picture(2, 1, bytes((n, 0, 0, 0, n, 0))): n for n in range(2, 6)}
 FONT = Font("Arial", 33, italic=True)

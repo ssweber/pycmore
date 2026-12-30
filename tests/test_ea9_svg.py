@@ -54,6 +54,7 @@ NS = "{http://www.w3.org/2000/svg}"
 RECT = Rect(16, 68, 186, 104)
 LABEL_FONT = Font("Arial", 11)
 THEMES = [themes.PLANT_LIGHT, themes.PLANT_DARK, themes.CLASSIC]
+THEMES += [themes.MATERIAL_LIGHT, themes.MATERIAL_DARK]
 CLASSES = {
     cls.__name__: cls
     for cls in (PushButton, IndicatorLight, NumericEntry, NumericDisplay, ChangeScreen, StaticText)

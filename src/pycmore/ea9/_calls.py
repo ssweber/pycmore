@@ -589,8 +589,9 @@ class Make:
 def _styled(obj: StyledObject, theme: Theme, role: str) -> StyledObject:
     """Return *obj* with the look of *theme*.
 
-    On a C-more Micro, a button cannot have the frame ``none``, so it gets ``simple``. `Panel` warns. A text
-    from a tag gets a KOYO font there. The theme sets nothing that the type does not have there.
+    On a C-more Micro, a button cannot have the frame ``none``, so it gets ``simple``. `Panel` warns if the call sets
+    that frame, and not if the theme does. A text from a tag gets a KOYO font there. The theme sets nothing that the
+    type does not have there.
     """
     if not _blocks.is_micro():
         return theme.style(obj, role)

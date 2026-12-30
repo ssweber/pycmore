@@ -50,7 +50,7 @@
 <rect x="368" y="150" width="160" height="2" fill="#9e9c9e"/>
 <rect x="368" y="152" width="160" height="2" fill="#949294"/>
 <rect x="368" y="154" width="160" height="2" fill="#848284"/>
-<text x="448" y="123.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="65.52" lengthAdjust="spacingAndGlyphs">Details</text>
+<text x="448" y="123.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="65.52" lengthAdjust="spacingAndGlyphs">Details</text>
 </g>
 <g><title>ShowPopupWindow PW_101</title>
 </g>
@@ -77,7 +77,7 @@
 <rect x="360" y="54" width="88" height="2" fill="#9e9c9e"/>
 <rect x="360" y="56" width="88" height="2" fill="#949294"/>
 <rect x="360" y="58" width="88" height="2" fill="#848284"/>
-<text x="404" y="37.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="54.41" lengthAdjust="spacingAndGlyphs">Close</text>
+<text x="404" y="37.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="54.41" lengthAdjust="spacingAndGlyphs">Close</text>
 </g>
 <g><title>NumericEntry NE_Pump1_Speed</title>
 <rect x="16" y="76" width="200" height="96" fill="#d6d3d6"/>

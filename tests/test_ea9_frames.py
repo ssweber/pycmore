@@ -161,7 +161,6 @@ def test_a_wider_font_needs_the_width_that_c_more_showed(
 
 
 @pytest.mark.parametrize(("frame", "widths"), MICRO_WIDTHS.items())
-@pytest.mark.filterwarnings("ignore:The frame of the theme is 'none'")
 def test_a_number_needs_the_size_that_ea1_pgm_showed(frame: Frame, widths: tuple[int, int]) -> None:
     for add, groove, width in zip(
         (numeric_display, numeric_entry), (True, False), widths, strict=True

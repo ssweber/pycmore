@@ -200,7 +200,7 @@ with Panel(PANEL_7IN, theme) as hmi:
         button("Stop", tag="Stop", role="stop", grow=1, style=Style(frame="none"))
 ```
 
-- The themes are `PLANT_LIGHT`, `PLANT_LIGHT_PLAIN_BUTTONS`, `PLANT_DARK` and `CLASSIC`.
+- The themes are `PLANT_LIGHT`, `PLANT_LIGHT_PLAIN_BUTTONS`, `PLANT_DARK`, `CLASSIC`, `MATERIAL_LIGHT` and `MATERIAL_DARK`.
 - `font=` is for an object with a text, or for a block such as `Panel` or `row`.
 - `Colors` uses the numbers 0 to 127 of [this table](https://pyrung.com/pycmore/reference/api/screen-settings/#colors).
 - A C-more Micro has only Arial and the KOYO and DSEG fonts.
@@ -243,7 +243,6 @@ For a new CM5 or EA9 panel, first make a project for your panel type in C-more. 
 - **Outputs.** If a button and the PLC program both write `Y1`, the press has no lasting effect. Let the button write a bit such as `C1`.
 - **A number without a text.** `text_display` is then empty. Give each number that the PLC can write a text, also 0.
 - **A `valve`** shows MOVING if both switches are off, and also if both are on.
-- **A label with two lines** can take more room on a C-more Micro than its lines need.
 - **A `trend` on a C-more Micro** is empty each time that its screen opens.
 
 **A button on a screen is no emergency stop.** Test each screen on the panel.

@@ -77,7 +77,7 @@ from ._panels import (
     PanelSize,
 )
 from ._rect import NO_PLACE, Rect
-from ._schema import FRAME, LAST_SCREEN, ActionName, Alignment, ButtonAction, Frame, FrameName
+from ._schema import FRAME, LAST_SCREEN, ActionName, Alignment, ButtonAction, FrameName
 from ._sizes import (
     GAP,
     GROUP_PADDING,
@@ -116,6 +116,8 @@ from .svg import popup_svg, to_svg
 from .themes import (
     CLASSIC,
     LIMITS,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
     PLANT_DARK,
     PLANT_LIGHT,
     PLANT_LIGHT_PLAIN_BUTTONS,
@@ -126,6 +128,8 @@ from .themes import (
 
 __all__ = [
     "CLASSIC",
+    "MATERIAL_DARK",
+    "MATERIAL_LIGHT",
     "PANEL_10IN",
     "PANEL_12IN",
     "PANEL_15IN",
@@ -688,17 +692,16 @@ def _small_fonts(theme: Theme, file: ThemeFile) -> list[Flaw]:
 
 
 def _frame_warning(theme: Theme, file: ThemeFile) -> list[Flaw]:
-    """Return a warning if some objects of a C-more Micro cannot have the frame of *theme*."""
+    """Return a warning if a C-more Micro does not have the frame of *theme*.
+
+    There is no warning for the frame ``none``, although a button then gets ``simple``. `MATERIAL_LIGHT` has that frame,
+    and its user did not choose it.
+    """
     frame = FRAME.held(theme.frame)
     near = nearest_frame(frame)
-    if near != frame:
-        end = f"A C-more Micro does not have it, so the objects get the nearest one, {shown(near)}."
-    elif frame == Frame.NONE:
-        end = (
-            f"On a C-more Micro, a button cannot have that frame, so it gets {shown(Frame.SIMPLE)}."
-        )
-    else:
+    if near == frame:
         return []
+    end = f"A C-more Micro does not have it, so the objects get the nearest one, {shown(near)}."
     text = f"The frame of the theme is {shown(frame)}{file.place('frame')}. {end}"
     # Both sentences are the short line.
     return [Flaw(text, kind="look")]

@@ -12,6 +12,7 @@ import pytest
 from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import ProjectContents
+from pycmore.ea9._palette import contrast
 from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment, Condition
@@ -54,6 +55,7 @@ from pycmore.ea9.themes import Colors
 from pycmore.tags import Tag, TagDataType
 from tests.ea9_types import (
     COMMON,
+    MATERIAL,
     RECT,
     THEMES,
     Row,
@@ -250,8 +252,9 @@ def test_a_shape_without_arguments_is_a_part_of_the_page(theme: Any) -> None:
         assert (obj.fill, obj.on_color, obj.off_color) == (True, theme.panel.back, None)
         assert obj.line_color == theme.border
     assert (divider.line_color, divider.line_width) == (theme.border, 2)
-    assert theme.panel.back != theme.page.back
-    assert theme.border not in (theme.panel.back, theme.page.back)
+    # Only the line shows an area of the Material themes.
+    assert theme.panel.back != theme.page.back or theme in MATERIAL
+    assert min(contrast(theme.border, each.back) for each in (theme.panel, theme.page)) >= 2.5
 
 
 def test_a_shape_with_a_tag_runs() -> None:

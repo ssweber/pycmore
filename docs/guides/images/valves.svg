@@ -49,7 +49,7 @@
 <rect x="28" y="338" width="222" height="2" fill="#9e9c9e"/>
 <rect x="28" y="340" width="222" height="2" fill="#949294"/>
 <rect x="28" y="342" width="222" height="2" fill="#848284"/>
-<text x="139" y="304.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="51.06" lengthAdjust="spacingAndGlyphs">Open</text>
+<text x="139" y="304.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="51.06" lengthAdjust="spacingAndGlyphs">Open</text>
 </g>
 <g><title>PushButton PB_Inlet_Close_Cmd</title>
 <rect x="28" y="360" width="222" height="92" fill="#c6c3c6"/>
@@ -61,7 +61,7 @@
 <rect x="28" y="446" width="222" height="2" fill="#9e9c9e"/>
 <rect x="28" y="448" width="222" height="2" fill="#949294"/>
 <rect x="28" y="450" width="222" height="2" fill="#848284"/>
-<text x="139" y="413.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="54.41" lengthAdjust="spacingAndGlyphs">Close</text>
+<text x="139" y="413.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="54.41" lengthAdjust="spacingAndGlyphs">Close</text>
 </g>
 <g><title>Rectangle GR_Outlet</title>
 <rect x="278.5" y="76.5" width="244" height="387" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
@@ -102,7 +102,7 @@
 <rect x="290" y="338" width="221" height="2" fill="#9e9c9e"/>
 <rect x="290" y="340" width="221" height="2" fill="#949294"/>
 <rect x="290" y="342" width="221" height="2" fill="#848284"/>
-<text x="400.5" y="304.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="51.06" lengthAdjust="spacingAndGlyphs">Open</text>
+<text x="400.5" y="304.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="51.06" lengthAdjust="spacingAndGlyphs">Open</text>
 </g>
 <g><title>PushButton PB_Outlet_Close_Cmd</title>
 <rect x="290" y="360" width="221" height="92" fill="#c6c3c6"/>
@@ -114,7 +114,7 @@
 <rect x="290" y="446" width="221" height="2" fill="#9e9c9e"/>
 <rect x="290" y="448" width="221" height="2" fill="#949294"/>
 <rect x="290" y="450" width="221" height="2" fill="#848284"/>
-<text x="400.5" y="413.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="54.41" lengthAdjust="spacingAndGlyphs">Close</text>
+<text x="400.5" y="413.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="54.41" lengthAdjust="spacingAndGlyphs">Close</text>
 </g>
 <g><title>Rectangle GR_Drain</title>
 <rect x="539.5" y="76.5" width="244" height="387" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
@@ -155,7 +155,7 @@
 <rect x="551" y="338" width="221" height="2" fill="#9e9c9e"/>
 <rect x="551" y="340" width="221" height="2" fill="#949294"/>
 <rect x="551" y="342" width="221" height="2" fill="#848284"/>
-<text x="661.5" y="304.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="51.06" lengthAdjust="spacingAndGlyphs">Open</text>
+<text x="661.5" y="304.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="51.06" lengthAdjust="spacingAndGlyphs">Open</text>
 </g>
 <g><title>PushButton PB_Drain_Close_Cmd</title>
 <rect x="551" y="360" width="221" height="92" fill="#c6c3c6"/>
@@ -167,6 +167,6 @@
 <rect x="551" y="446" width="221" height="2" fill="#9e9c9e"/>
 <rect x="551" y="448" width="221" height="2" fill="#949294"/>
 <rect x="551" y="450" width="221" height="2" fill="#848284"/>
-<text x="661.5" y="413.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="54.41" lengthAdjust="spacingAndGlyphs">Close</text>
+<text x="661.5" y="413.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="54.41" lengthAdjust="spacingAndGlyphs">Close</text>
 </g>
 </svg>

@@ -19,6 +19,8 @@ from pycmore.ea9._schema import Condition, LabelPosition
 from pycmore.ea9._values import shown
 from pycmore.ea9.build import (
     CLASSIC,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
     PANEL_7IN,
     PLANT_DARK,
     PLANT_LIGHT,
@@ -126,7 +128,7 @@ def test_a_clock_with_hands_has_no_second_hand_unless_the_caller_sets_it() -> No
     assert with_hand.second_hand is True and with_hand.second_hand_color is not None
 
 
-@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC])
+@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, MATERIAL_LIGHT, MATERIAL_DARK])
 def test_each_part_of_a_clock_with_hands_shows_on_its_face(theme: Theme) -> None:
     obj = _analog(theme, settings={"second_hand": True})
     assert obj.back_color is not None
@@ -134,7 +136,7 @@ def test_each_part_of_a_clock_with_hands_shows_on_its_face(theme: Theme) -> None
         assert color is not None and contrast(color, obj.back_color) >= 3
 
 
-@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC])
+@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, MATERIAL_LIGHT, MATERIAL_DARK])
 def test_the_second_hand_shows_on_every_back_color(theme: Theme) -> None:
     for back in range(128):
         obj = _analog(theme, settings={"second_hand": True, "back_color": back})

@@ -370,7 +370,7 @@ PLANT_LIGHT = Theme(
     danger=Colors(15, 17),
     light=Colors(0, 15),
     primary=Colors(15, 53),
-    secondary=Colors(4, 12),
+    secondary=Colors(0, 12),
     start=Colors(0, 33),
     stop=Colors(15, 18),
     panel=Colors(2, 14),
@@ -385,7 +385,7 @@ PLANT_LIGHT_PLAIN_BUTTONS = replace(PLANT_LIGHT, start=WHITE_START, stop=BLACK_S
 PLANT_DARK = Theme(
     page=Colors(14, 2),
     title=Colors(15, 0),
-    label=Colors(12, 2),
+    label=Colors(14, 2),
     idle=Colors(11, 4),
     setpoint=Colors(15, 0),
     reading=Colors(14, 3),
@@ -395,7 +395,7 @@ PLANT_DARK = Theme(
     danger=Colors(15, 17),
     light=Colors(0, 15),
     primary=Colors(15, 53),
-    secondary=Colors(11, 4),
+    secondary=Colors(15, 5),
     start=Colors(0, 33),
     stop=Colors(0, 16),
     panel=Colors(14, 3),
@@ -427,3 +427,53 @@ CLASSIC = Theme(
     frame="raised",
 )
 """A theme with a gray page and the frame ``raised``."""
+
+# Color 106 of the palette looks like the indigo of Material Design, and color 111 like its light indigo. `reading` is not
+# the color of `page` or `panel`, because C-more draws no edge around the empty part of a bar.
+MATERIAL_LIGHT = Theme(
+    page=Colors(2, 13),
+    title=Colors(15, 106),
+    label=Colors(5, 13),
+    idle=Colors(4, 12),
+    setpoint=Colors(2, 15),
+    reading=Colors(2, 14),
+    success=Colors(0, 89),
+    info=INFO,
+    warning=Colors(0, 29),
+    danger=Colors(15, 70),
+    light=Colors(0, 15),
+    primary=Colors(15, 106),
+    secondary=Colors(106, 15),
+    start=Colors(15, 35),
+    stop=Colors(15, 18),
+    panel=Colors(5, 13),
+    border=8,
+    frame="none",
+    # With the indigo of the title bar, the button of the open screen would look like the main button.
+    current=Colors(0, 111),
+)
+"""A flat theme with the colors of Material Design: an indigo title bar, and white buttons with indigo texts."""
+
+MATERIAL_DARK = Theme(
+    page=Colors(14, 1),
+    title=Colors(15, 3),
+    label=Colors(12, 1),
+    idle=Colors(11, 3),
+    setpoint=Colors(15, 3),
+    reading=Colors(15, 2),
+    success=Colors(0, 89),
+    info=INFO,
+    warning=Colors(0, 29),
+    danger=Colors(0, 68),
+    light=Colors(0, 15),
+    primary=Colors(15, 106),
+    secondary=Colors(15, 4),
+    start=Colors(0, 86),
+    stop=Colors(15, 70),
+    panel=Colors(12, 1),
+    border=6,
+    frame="none",
+    # The title bar has the color of an entry, so it cannot mark a button.
+    current=Colors(0, 111),
+)
+"""A flat theme with a black page, and dark gray buttons with white texts. It goes with `MATERIAL_LIGHT`."""

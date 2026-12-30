@@ -200,7 +200,7 @@ Its `limits=` and `zones=` are what the operator reads.
 **`when`, `trend`, `up_down`, `recipe_button`, `recipe_table_button` and `save_preview(values=)` use the number in the tag: 505.** Or pass what the operator reads: `decimal.Decimal("50.5")`.
     test_the_number_in_the_tag
 
-The themes are `PLANT_LIGHT`, `PLANT_LIGHT_PLAIN_BUTTONS`, `PLANT_DARK` and `CLASSIC`.
+The themes are `PLANT_LIGHT`, `PLANT_LIGHT_PLAIN_BUTTONS`, `PLANT_DARK`, `CLASSIC`, `MATERIAL_LIGHT` and `MATERIAL_DARK`.
     test_the_themes_and_the_font_argument
 `font=` is for an object with a text, or for a block such as `Panel` or `row`.
     test_the_themes_and_the_font_argument
@@ -302,8 +302,6 @@ Give each number that the PLC can write a text, also 0.
     ADVICE
 **A `valve`** shows MOVING if both switches are off, and also if both are on.
     tests/test_simulator_live.py: def test_a_valve_shows_each_state_of_its_two_switches
-**A label with two lines** can take more room on a C-more Micro than its lines need.
-    tests/test_simulator_micro_labels_live.py: def test_a_label_of_several_lines_takes_the_height_that_pycmore_calculates
 **A `trend` on a C-more Micro** is empty each time that its screen opens.
     tests/test_simulator_micro_trends_live.py: def test_the_graph_of_a_micro_starts_again_when_its_screen_opens
 **A button on a screen is no emergency stop.** Test each screen on the panel.

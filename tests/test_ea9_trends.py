@@ -42,7 +42,15 @@ from pycmore.ea9.kinds.trends import (
 )
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
-from pycmore.ea9.themes import CLASSIC, PLANT_DARK, PLANT_LIGHT, Style, Theme
+from pycmore.ea9.themes import (
+    CLASSIC,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
+    PLANT_DARK,
+    PLANT_LIGHT,
+    Style,
+    Theme,
+)
 from pycmore.screens import Font
 from pycmore.tags import Tag, TagDataType
 
@@ -240,7 +248,7 @@ def test_the_seventh_line_repeats_a_color_with_dashes() -> None:
     assert obj.line_styles[6] == TrendLine.THICK_DASHED
 
 
-@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC])
+@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, MATERIAL_LIGHT, MATERIAL_DARK])
 def test_the_lines_are_readable_on_the_chart_of_each_theme(theme: Theme) -> None:
     obj = made(tags=[Tag(f"T{n}", T.SIGNED_INT_16) for n in range(6)], limits=(0, 9), theme=theme)
     assert all(contrast(color, obj.chart_color) >= 3 for color in obj.line_colors)
@@ -400,7 +408,7 @@ def test_the_standard_call_has_no_warning() -> None:
     assert said("Level", tag="Level", limits=(0, 100)) == ((), ())
 
 
-@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC])
+@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, MATERIAL_LIGHT, MATERIAL_DARK])
 @pytest.mark.parametrize("count", [1, 3, 6, 16])
 def test_the_standard_size_shows_everything(theme: Theme, count: int) -> None:
     tags = {Tag(f"T{n}", T.SIGNED_INT_16): f"Line {n}" for n in range(count)}

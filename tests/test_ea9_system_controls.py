@@ -16,6 +16,8 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Frame, ObjectStyle
 from pycmore.ea9.build import (
     CLASSIC,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
     PANEL_4IN,
     PANEL_7IN,
     PLANT_DARK,
@@ -94,7 +96,7 @@ WITHOUT: dict[type, set[str]] = {
         "TEXTALIGNMENT",
     },
 }  # fmt: skip
-THEMES = [PLANT_LIGHT, PLANT_DARK, CLASSIC]
+THEMES = [PLANT_LIGHT, PLANT_DARK, CLASSIC, MATERIAL_LIGHT, MATERIAL_DARK]
 ARROWS = {"brightness": brightness, "volume": volume}
 
 

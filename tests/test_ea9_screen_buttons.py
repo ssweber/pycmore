@@ -121,8 +121,8 @@ def test_screen_list_puts_each_argument_in_its_field() -> None:
         next_page=False,
         previous_page=False,
         on=Caption(text_color=0, back_color=13, font=font),
-        off=Caption(text_color=11, back_color=4),
-        content=Caption(text_color=11, back_color=4, font=font),
+        off=Caption(text_color=15, back_color=5),
+        content=Caption(text_color=15, back_color=5, font=font),
         visibility=Visibility(True, "Ready", Condition.EQUAL, 1),
         locked=True,
     )
@@ -287,7 +287,7 @@ def test_the_edge_of_the_preview_has_the_back_color_of_the_content() -> None:
     obj = added(lambda: screen_list(to=(1, 2)), PLANT_DARK)
     svg = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
 
-    assert "#424142" in svg
+    assert "#525152" in svg
     assert "#c6c3c6" not in svg and "#d6d3d6" not in svg
 
 

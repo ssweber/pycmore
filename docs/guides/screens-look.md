@@ -36,6 +36,58 @@ On a larger panel, the objects keep their size, so more of them fit. The EA9-T6C
 
 Pass the panel of your own project. C-more does not scale the screens when you import them. The size is for the layout only: an `.eap9` file from pycmore is always a project for a 7 inch panel, and the import keeps the places of your objects on every CM5 and EA9 panel. All screens of a file must be for the same panel.
 
+## The themes
+
+A theme has the colors, the frame and the fonts of all objects. If you pass none, `Panel` uses the one in [`pycmore.toml`](#one-look-for-a-whole-project). Without such a file, it uses `PLANT_LIGHT`.
+
+| Theme | Look |
+|---|---|
+| `PLANT_LIGHT` | light gray, with a soft green for what runs |
+| `PLANT_LIGHT_PLAIN_BUTTONS` | the same, with a white Start and a black Stop |
+| `PLANT_DARK` | a dark page with light texts |
+| `CLASSIC` | a gray page, beveled edges, and green digits on black |
+| `MATERIAL_LIGHT` | flat, with an indigo title bar and white buttons, as in Material Design |
+| `MATERIAL_DARK` | flat, with a black page and dark gray buttons |
+
+Pass the theme after the size of the panel. This example gives the second screen another theme, to show both:
+
+```python
+from pycmore import Tag, TagDataType
+from pycmore.screens import MATERIAL_DARK, MATERIAL_LIGHT, PANEL_7IN, Panel, Screen
+from pycmore.screens import button, lamp, numeric_display, numeric_entry, row
+
+tags = [Tag(name, TagDataType.DISCRETE) for name in ("Start", "Stop", "Reset", "Jog", "Run")]
+tags += [Tag("Speed", TagDataType.SIGNED_INT_16), Tag("Speed SP", TagDataType.SIGNED_INT_16)]
+
+
+def mixer():
+    with row(grow=1):
+        lamp("Running", tag="Run", grow=1)
+        numeric_display("Speed, rpm", tag="Speed", grow=1)
+        numeric_entry("Set point, rpm", tag="Speed SP", grow=1)
+    with row(grow=1):
+        button("Start", tag="Start", role="start", grow=1)
+        button("Stop", tag="Stop", role="stop", grow=1)
+        button("Reset", tag="Reset", role="primary", grow=1)
+        button("Jog", tag="Jog", grow=1)
+
+
+with Panel(PANEL_7IN, MATERIAL_LIGHT, tags=tags) as hmi:
+    with Screen(1, "Mixer 1"):
+        mixer()
+    with Screen(2, "Mixer 2", theme=MATERIAL_DARK):
+        mixer()
+
+hmi.save_preview("material", values={"Run": 1, "Speed": 1250, "Speed SP": 1300})
+```
+
+![Flat white, green, red and blue buttons below a green lamp and two numbers, on a light gray page](images/material-light.svg)
+
+![The same screen on a black page, with dark gray buttons](images/material-dark.svg)
+
+- C-more cannot draw a button with a soft shadow or with slightly round corners, so these two themes are flat. On a C-more Micro, their buttons have a thin edge, because a button there cannot be without one.
+- In every theme, C-more draws the arrows of an `up_down` in black on gray. A C-more Micro draws them on white.
+
 ## Your own look
 
 Here all buttons are flat, the values have a larger font, and a lamp that is on is blue:
@@ -187,7 +239,7 @@ If you choose a frame that a C-more Micro does not have, pycmore warns you and u
 Write the theme into a file named `pycmore.toml`. Put it beside the Python file that calls `Panel`, or in a folder above it in the same repository. Each `Panel` without a theme reads the file:
 
 ```toml
-theme = "plant_light"  # or plant_light_plain_buttons, plant_dark, classic
+theme = "plant_light"  # or plant_light_plain_buttons, plant_dark, classic, material_light, material_dark
 frame = "raised"
 value_font = { name = "Arial", size = 30, bold = true }
 success = { text = 15, back = 52 }

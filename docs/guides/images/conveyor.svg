@@ -20,7 +20,7 @@
 <rect x="16" y="158" width="160" height="2" fill="#9e9c9e"/>
 <rect x="16" y="160" width="160" height="2" fill="#949294"/>
 <rect x="16" y="162" width="160" height="2" fill="#848284"/>
-<text x="96" y="131.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="35.52" lengthAdjust="spacingAndGlyphs">Jog</text>
+<text x="96" y="131.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="35.52" lengthAdjust="spacingAndGlyphs">Jog</text>
 </g>
 <g><title>IndicatorLight IL_Jog</title>
 <rect x="192" y="84" width="160" height="80" fill="#d6d3d6"/>
