@@ -2,12 +2,15 @@
 
     PYCMORE_LIVE=1 uv run pytest tests/test_micro_alarms_live.py
 
-EA1-PGM saves a project that pycmore wrote. pycmore replaces the alarms in that file, and EA1-PGM opens and saves each
-result. All other parts must be those of a save without a replacement.
+EA1-PGM saves a project that pycmore wrote. `write_micro_alarms` and `pycmore push --alarms` replace the alarms in
+copies of that file and give the same bytes, and EA1-PGM opens and saves each result.
+All other parts must be those of a save without a replacement.
 """
 
 from __future__ import annotations
 
+import io
+import shutil
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -22,11 +25,14 @@ import cmore_runner as cr  # noqa: E402
 import micro_folder  # noqa: E402
 import micro_state  # noqa: E402
 
-from pycmore.ea9._alarm_file import read_alarm_file  # noqa: E402
+from pycmore.cli import EXIT_OK, Env, main  # noqa: E402
+from pycmore.ea9 import _alarm_file  # noqa: E402
 from pycmore.ea9.micro import read_micro, write_micro  # noqa: E402
-from pycmore.screens import MicroMessage  # noqa: E402
+from pycmore.live._alarms import format_alarms_json  # noqa: E402
+from pycmore.screens import MicroAlarm, MicroMessage, write_micro_alarms  # noqa: E402
 
 from . import micro_fields as fields  # noqa: E402
+from .live_fakes import FakeSystem  # noqa: E402
 from .micro_candidates import differences  # noqa: E402
 
 pytestmark = pytest.mark.cmore
@@ -34,7 +40,27 @@ pytestmark = pytest.mark.cmore
 ALARMS = fields.ALARMS["alarms"]
 
 
-def test_ea1_pgm_shows_the_new_alarms_and_keeps_the_rest(tmp_path: Path) -> None:
+class NoPrograms(FakeSystem):
+    """No C-more Micro. The one of the user can be open during the test, and has none of the files here."""
+
+    def __init__(self, folder: Path) -> None:
+        super().__init__(folder / "no programs", pids=())
+
+
+def _push(folder: Path, project: Path, alarms: tuple[MicroAlarm, ...]) -> None:
+    """Pull the alarms of *project*, write *alarms* into `alarms.json` and push them, as a user does."""
+    system, out = NoPrograms(folder), io.StringIO()
+    env = Env(system=lambda: system, out=out)
+    workspace = folder / f"workspace {project.stem}"
+    assert main(["pull", str(workspace), "--alarms", str(project)], env) == EXIT_OK, out.getvalue()
+    (workspace / "alarms.json").write_bytes(format_alarms_json(alarms))
+    assert main(["push", str(workspace), "--alarms"], env) == EXIT_OK, out.getvalue()
+
+
+def test_ea1_pgm_shows_the_new_alarms_and_keeps_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_alarm_file, "_system", lambda: NoPrograms(tmp_path))
     if not cd.MICRO.exe.is_file():
         pytest.fail(f"This test needs C-more Micro 4.51, and there is no {cd.MICRO.exe}.")
     screens, tags = fields.PROJECTS["controls"]
@@ -74,7 +100,12 @@ def test_ea1_pgm_shows_the_new_alarms_and_keeps_the_rest(tmp_path: Path) -> None
         control = saved(base, tmp_path / "control.mgp")
         for name, alarms in cases.items():
             project = tmp_path / f"{name}.mgp"
-            project.write_bytes(read_alarm_file(base).with_alarms(alarms)[0])
+            shutil.copy(base, project)
+            write_micro_alarms(project, alarms)
+            pushed = tmp_path / f"{name}_pushed.mgp"
+            shutil.copy(base, pushed)
+            _push(tmp_path, pushed, alarms)
+            assert pushed.read_bytes() == project.read_bytes(), name
             saved(project, tmp_path / f"{name}_saved.mgp")
     assert result["changed_outside"]["files"] == []
 

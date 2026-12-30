@@ -6,11 +6,11 @@
 
 ### Breaking changes
 
-- `write_micro` now refuses an alarm with a text of more than 128 characters. 0.3.0 accepted up to 255, but C-more Micro added a wrong character to such a text when it saved the project. Shorten the text. A panel shows at most 53 characters.
+- `write_micro` now refuses an alarm with a text of more than 128 characters. 0.3.0 accepted up to 255, but C-more Micro added a wrong character to such a text when it saved the project. Shorten such a text. A panel shows at most 53 characters of it.
 
 ### Added
 
-- `write_micro_alarms` changes the alarms of a C-more Micro project that you have already, and copies the old file first. Save the project and close C-more Micro before you run it. [Guide](https://pyrung.com/pycmore/guides/screens-micro/#change-the-alarms-of-a-project)
+- `pycmore pull`, `diff` and `push` with `--alarms` change the alarms of a C-more Micro project that you have already, and `write_micro_alarms` does it from Python. Save the project and close C-more Micro first. pycmore copies the old file before it writes. [Guide](https://pyrung.com/pycmore/guides/screens-micro/#change-the-alarms-of-a-project)
 
 ## 0.3.0 - 2026-12-30
 

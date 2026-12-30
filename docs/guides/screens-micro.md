@@ -131,6 +131,38 @@ write_micro("tank.mgp", hmi, alarms=alarms)
 
 **Save the project and close C-more Micro first.** Then change the alarms in its file:
 
+```bash
+# Write the alarms of the project to plant/alarms.json, and edit that file.
+pycmore pull plant --alarms line3.mgp
+
+# Look at the changes.
+pycmore diff plant --alarms
+
+# Copy the project to line3-old.mgp, then change only its alarms.
+pycmore push plant --alarms
+```
+
+`alarms.json` has one alarm on each line, the most important one first:
+
+```json
+{
+  "format": "pycmore.alarms",
+  "version": 1,
+  "alarms": [
+    {"text": "Pump fault", "condition": ["PUMP_FAULT", "==", 1], "backlight": "red", "beep": true},
+    {"text": "Tank nearly full", "condition": ["TANK_LEVEL", ">=", 90], "backlight": ["yellow", "normal"], "led": "F1"}
+  ]
+}
+```
+
+An alarm that you take out of the file is deleted at the push. Everything else in the project stays as it is.
+
+- **pycmore refuses while C-more Micro is open on your computer.** It cannot see a C-more Micro on another computer. If one has the same file open, its next save puts the old alarms back.
+- **Look at the result.** Open the project and check the alarms under Setup > Alarm Control Setup. Nobody has sent such a project to a panel yet.
+- **`pycmore undo` does not take this push back.** Close C-more Micro and rename `line3.mgp` to another name. Then rename `line3-old.mgp` to `line3.mgp`. You lose what you saved in the project after the push.
+
+The same in Python:
+
 ```python
 from dataclasses import replace
 
@@ -140,12 +172,6 @@ alarms = list(read_micro("line3.mgp").alarms)  # the most important one first
 alarms[0] = replace(alarms[0], text="Pump 1 fault")
 write_micro_alarms("line3.mgp", alarms)  # copies the old file to line3-old.mgp first
 ```
-
-The list has all alarms that the project has afterwards, so an alarm that you take out is deleted. Everything else in the project stays as it is.
-
-- **pycmore refuses while C-more Micro is open on your computer.** It cannot see a C-more Micro on another computer. If one has the same file open, its next save puts the old alarms back.
-- **Look at the result.** Open the project and check the alarms under Setup > Alarm Control Setup. Nobody has sent such a project to a panel yet.
-- To go back, close C-more Micro and give the copy the old name.
 
 ## Trends on a C-more Micro
 

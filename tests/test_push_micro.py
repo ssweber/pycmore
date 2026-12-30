@@ -634,7 +634,7 @@ def test_a_workspace_with_events_is_refused(micro: Micro) -> None:
     micro.add(message(9, "Nine"))
     assert micro.problems() == [
         "C-more Micro has no events, so pycmore cannot write those of events.json. Take them out of the "
-        "file, and make the alarms in C-more Micro."
+        "file. For the alarms, use pycmore pull DIR --alarms FILE.mgp and pycmore push DIR --alarms."
     ]
 
 

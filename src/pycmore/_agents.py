@@ -92,8 +92,8 @@ _EVENTS = (
     "The alarms, in UTF-8. The trigger of each one is one tag, and its only action is an alarm."
 )
 _NO_EVENTS = (
-    "This file has no events. If you add one, `push` refuses. C-more Micro does not show its alarms to "
-    "pycmore. A new project file gets its alarms from `write_micro`, as in the example below."
+    "This file has no events. If you add one, `push` refuses. "
+    "`pycmore pull . --alarms FILE.mgp` writes the alarms to `alarms.json`, [as below](#alarms)."
 )
 _TAG = """\
 To add a tag, copy the row of a similar tag, or put a row such as this into `tags.csv`. Use the device and the
@@ -117,6 +117,18 @@ for a number. The `state` is `ON` or `OFF` for a Discrete tag. For a number it i
 `Range`, which means inside them. `texts` has one text for each language, language 1 first.
 """
 
+_ALARMS = """
+## Alarms
+
+pycmore reads and writes the alarms of C-more Micro only in the saved `.mgp` file. **Ask the user first to save the
+project and to close C-more Micro.** The commands refuse while it is open.
+
+- `pycmore pull . --alarms FILE.mgp` writes `alarms.json`. Later commands need no file name.
+- The first alarm in the list has the highest priority. An alarm that you take out is deleted at the next push.
+- `pycmore diff . --alarms` shows the changes, and `pycmore push . --alarms` writes them into the file. It first
+  copies the file. `undo` does not take this push back, but the output of the push says how to do it.
+- Then the user opens the project and checks the alarms under Setup > Alarm Control Setup.
+"""
 _LIMITS = """
 {product} has tighter limits than C-more 9.03. For example, the name of a new tag has to be in capitals.
 `pycmore push . --dry-run` names each value that is past a limit.
@@ -330,7 +342,8 @@ does this in C-more Micro:
    does not replace an interlock or a press delay.
 
 - The old `.mgp` project still has its alarms, so nobody has to type them again. An import leaves the alarms of
-  the script behind. If you changed one, the user changes it under Setup > Alarm Control Setup too.
+  the script behind. If you changed one, change it in the project with `pycmore pull --alarms` and
+  `pycmore push --alarms`, which need C-more Micro closed.
 - If the script has `messages`, read
   [Messages of an old Micro project]({DOCS}/guides/screens-old-project/#messages-of-an-old-micro-project) before the import.
   Otherwise the panel can show wrong texts.
@@ -364,7 +377,8 @@ def guide(editor: Editor | None) -> str:
         records=_TAG.format(protocol=113, name="PUMP RUN" if editor == MICRO else "Pump Run")
         + _MESSAGE
         + (_EVENT if has_events else ""),
-        limits=_LIMITS.format(**names, docs=DOCS) if editor.limits else "",
+        limits=("" if has_events else _ALARMS)
+        + (_LIMITS.format(**names, docs=DOCS) if editor.limits else ""),
     )
     commands = _COMMANDS.format(**names, docs=DOCS)
     if "screenshot" in editor.commands:

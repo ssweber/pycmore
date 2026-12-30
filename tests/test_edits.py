@@ -925,7 +925,9 @@ def test_restore_list_shows_the_local_time(run: Edits) -> None:
     ]
     run.keep_tag("A")
     local = START.astimezone()
-    assert run.text("restore", run.ws, "list") == [f"{FIRST}  (taken {local:%Y-%m-%d %H:%M:%S})"]
+    assert run.text("restore", run.ws, "list") == [
+        f"{FIRST}  (taken {local:%Y-%m-%d %H:%M:%S})  tags.csv, messages.json, events.json"
+    ]
     [backup] = run("restore", run.ws, "list")[1]["backups"]
     assert datetime.fromisoformat(backup["time"]) == START
 

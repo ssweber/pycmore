@@ -2685,7 +2685,7 @@ def _alarms_code(project: ScreenProject) -> list[str]:
         comment(
             "The old project has these alarms, and the first one is the most important. An import of the screens "
             "leaves the alarms of this script behind, and the old project keeps its own. To change one there, "
-            "use Setup > Alarm Control Setup."
+            "use pycmore push --alarms or Setup > Alarm Control Setup."
         ),
         f"alarms = [\n{indent(chr(10).join(items), '    ')}\n]",
         "",

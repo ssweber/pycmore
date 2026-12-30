@@ -48,7 +48,7 @@ The commands and the workspace files are the same in all three programs:
 | `screenshot` | yes | no | no |
 
 - **EA9 and C-more Micro can save a push by themselves**, without asking. Work on a copy of the project, or [turn Auto Save off](recovery.md#c-more-can-save-by-itself) first.
-- **Alarms of a C-more Micro** are not in the workspace. Change them in Setup > Alarm Control Setup.
+- **Alarms of a C-more Micro** are only in the saved file. `pull`, `diff` and `push` work on them with `--alarms`, [while C-more Micro is closed](screens-micro.md#change-the-alarms-of-a-project).
 - **Colors:** both have a palette of 128 colors. `push` refuses another one and names the closest.
 - **C-more Micro has tighter limits.** For example, tag names are in capitals, and message numbers end at 255. [The rules for C-more Micro](command-details.md#the-rules-for-c-more-micro) lists them.
 
