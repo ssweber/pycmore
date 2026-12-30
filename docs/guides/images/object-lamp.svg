@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="544" height="112" viewBox="0 0 544 112" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>IndicatorLight IL_P1_Run</title>
+<rect x="16" y="16" width="160" height="80" fill="#d6d3d6"/>
+<rect x="18" y="34" width="156" height="1" fill="#000000"/>
+<rect x="17" y="35" width="158" height="1" fill="#ffffff"/>
+<rect x="17" y="36" width="158" height="59" fill="#94c394"/>
+<rect x="17" y="36" width="158" height="1" fill="#4a614a"/>
+<rect x="17" y="36" width="1" height="59" fill="#4a614a"/>
+<rect x="174" y="36" width="1" height="59" fill="#4a614a"/>
+<rect x="17" y="85" width="158" height="2" fill="#8cb98c"/>
+<rect x="17" y="87" width="158" height="2" fill="#81aa81"/>
+<rect x="17" y="89" width="158" height="2" fill="#769c76"/>
+<rect x="17" y="91" width="158" height="2" fill="#6f926f"/>
+<rect x="17" y="93" width="158" height="2" fill="#628262"/>
+<rect x="16.5" y="16.5" width="159" height="79" fill="none" stroke="#6b696b"/>
+<rect x="16" y="95" width="160" height="1" fill="#8e8c8e"/>
+<text x="96" y="72.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="43.31" lengthAdjust="spacingAndGlyphs">RUN</text>
+<text x="96" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="51.62" lengthAdjust="spacingAndGlyphs">Pump 1</text>
+</g>
+<g><title>IndicatorLight IL_Fan</title>
+<rect x="192" y="16" width="160" height="80" fill="#d6d3d6"/>
+<rect x="194" y="34" width="156" height="1" fill="#000000"/>
+<rect x="193" y="35" width="158" height="1" fill="#ffffff"/>
+<rect x="193" y="36" width="158" height="59" fill="#c6c3c6"/>
+<rect x="193" y="36" width="158" height="1" fill="#636163"/>
+<rect x="193" y="36" width="1" height="59" fill="#636163"/>
+<rect x="350" y="36" width="1" height="59" fill="#636163"/>
+<rect x="193" y="85" width="158" height="2" fill="#bcb9bc"/>
+<rect x="193" y="87" width="158" height="2" fill="#adaaad"/>
+<rect x="193" y="89" width="158" height="2" fill="#9e9c9e"/>
+<rect x="193" y="91" width="158" height="2" fill="#949294"/>
+<rect x="193" y="93" width="158" height="2" fill="#848284"/>
+<rect x="192.5" y="16.5" width="159" height="79" fill="none" stroke="#6b696b"/>
+<rect x="192" y="95" width="160" height="1" fill="#8e8c8e"/>
+<text x="272" y="72.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="54.05" lengthAdjust="spacingAndGlyphs">STOP</text>
+<text x="272" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="25.81" lengthAdjust="spacingAndGlyphs">Fan</text>
+</g>
+<g><title>IndicatorLight IL_P1_Fault</title>
+<rect x="368" y="16" width="160" height="80" fill="#d6d3d6"/>
+<rect x="370" y="34" width="156" height="1" fill="#000000"/>
+<rect x="369" y="35" width="158" height="1" fill="#ffffff"/>
+<rect x="369" y="36" width="158" height="59" fill="#c60000"/>
+<rect x="369" y="36" width="158" height="1" fill="#630000"/>
+<rect x="369" y="36" width="1" height="59" fill="#630000"/>
+<rect x="526" y="36" width="1" height="59" fill="#630000"/>
+<rect x="369" y="85" width="158" height="2" fill="#bc0000"/>
+<rect x="369" y="87" width="158" height="2" fill="#ad0000"/>
+<rect x="369" y="89" width="158" height="2" fill="#9e0000"/>
+<rect x="369" y="91" width="158" height="2" fill="#940000"/>
+<rect x="369" y="93" width="158" height="2" fill="#840000"/>
+<rect x="368.5" y="16.5" width="159" height="79" fill="none" stroke="#6b696b"/>
+<rect x="368" y="95" width="160" height="1" fill="#8e8c8e"/>
+<text x="448" y="72.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="62.89" lengthAdjust="spacingAndGlyphs">FAULT</text>
+<text x="448" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="33.3" lengthAdjust="spacingAndGlyphs">Fault</text>
+</g>
+</svg>

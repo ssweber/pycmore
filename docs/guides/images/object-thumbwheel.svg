@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="232" height="168" viewBox="0 0 232 168" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>Thumbwheel TW_Count</title>
+<rect x="16" y="16" width="200" height="136" fill="#d6d3d6"/>
+<rect x="18" y="34" width="196" height="1" fill="#000000"/>
+<rect x="17" y="35" width="198" height="1" fill="#ffffff"/>
+<rect x="17" y="36" width="198" height="115" fill="#d6d3d6"/>
+<rect x="17" y="36" width="198" height="1" fill="#6b696b"/>
+<rect x="17" y="36" width="1" height="115" fill="#6b696b"/>
+<rect x="214" y="36" width="1" height="115" fill="#6b696b"/>
+<rect x="17" y="141" width="198" height="2" fill="#cbc8cb"/>
+<rect x="17" y="143" width="198" height="2" fill="#bbb8bb"/>
+<rect x="17" y="145" width="198" height="2" fill="#aba8ab"/>
+<rect x="17" y="147" width="198" height="2" fill="#a09ea0"/>
+<rect x="17" y="149" width="198" height="2" fill="#8e8c8e"/>
+<rect x="16.5" y="16.5" width="199" height="135" fill="none" stroke="#6b696b"/>
+<rect x="16" y="151" width="200" height="1" fill="#8e8c8e"/>
+<text x="116" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="39.97" lengthAdjust="spacingAndGlyphs">Count</text>
+<rect x="21" y="61" width="38" height="65" fill="#ffffff"/>
+<rect x="21.5" y="61.5" width="37" height="64" fill="none" stroke="#212021"/>
+<text x="40" y="103.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="15.56" lengthAdjust="spacingAndGlyphs">0</text>
+<rect x="21" y="40" width="38" height="21" fill="#c6c3c6"/>
+<rect x="21.5" y="40.5" width="37" height="20" fill="none" stroke="#636163"/>
+<rect x="35" y="49" width="10" height="2" fill="#000000"/>
+<rect x="39" y="45" width="2" height="10" fill="#000000"/>
+<rect x="21" y="126" width="38" height="21" fill="#c6c3c6"/>
+<rect x="21.5" y="126.5" width="37" height="20" fill="none" stroke="#636163"/>
+<rect x="35" y="135" width="10" height="2" fill="#000000"/>
+<rect x="59" y="61" width="38" height="65" fill="#ffffff"/>
+<rect x="59.5" y="61.5" width="37" height="64" fill="none" stroke="#212021"/>
+<text x="78" y="103.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="15.56" lengthAdjust="spacingAndGlyphs">0</text>
+<rect x="59" y="40" width="38" height="21" fill="#c6c3c6"/>
+<rect x="59.5" y="40.5" width="37" height="20" fill="none" stroke="#636163"/>
+<rect x="73" y="49" width="10" height="2" fill="#000000"/>
+<rect x="77" y="45" width="2" height="10" fill="#000000"/>
+<rect x="59" y="126" width="38" height="21" fill="#c6c3c6"/>
+<rect x="59.5" y="126.5" width="37" height="20" fill="none" stroke="#636163"/>
+<rect x="73" y="135" width="10" height="2" fill="#000000"/>
+<rect x="97" y="61" width="38" height="65" fill="#ffffff"/>
+<rect x="97.5" y="61.5" width="37" height="64" fill="none" stroke="#212021"/>
+<text x="116" y="103.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="15.56" lengthAdjust="spacingAndGlyphs">0</text>
+<rect x="97" y="40" width="38" height="21" fill="#c6c3c6"/>
+<rect x="97.5" y="40.5" width="37" height="20" fill="none" stroke="#636163"/>
+<rect x="111" y="49" width="10" height="2" fill="#000000"/>
+<rect x="115" y="45" width="2" height="10" fill="#000000"/>
+<rect x="97" y="126" width="38" height="21" fill="#c6c3c6"/>
+<rect x="97.5" y="126.5" width="37" height="20" fill="none" stroke="#636163"/>
+<rect x="111" y="135" width="10" height="2" fill="#000000"/>
+<rect x="135" y="61" width="38" height="65" fill="#ffffff"/>
+<rect x="135.5" y="61.5" width="37" height="64" fill="none" stroke="#212021"/>
+<text x="154" y="103.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="15.56" lengthAdjust="spacingAndGlyphs">2</text>
+<rect x="135" y="40" width="38" height="21" fill="#c6c3c6"/>
+<rect x="135.5" y="40.5" width="37" height="20" fill="none" stroke="#636163"/>
+<rect x="149" y="49" width="10" height="2" fill="#000000"/>
+<rect x="153" y="45" width="2" height="10" fill="#000000"/>
+<rect x="135" y="126" width="38" height="21" fill="#c6c3c6"/>
+<rect x="135.5" y="126.5" width="37" height="20" fill="none" stroke="#636163"/>
+<rect x="149" y="135" width="10" height="2" fill="#000000"/>
+<rect x="173" y="61" width="38" height="65" fill="#ffffff"/>
+<rect x="173.5" y="61.5" width="37" height="64" fill="none" stroke="#212021"/>
+<text x="192" y="103.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="15.56" lengthAdjust="spacingAndGlyphs">4</text>
+<rect x="173" y="40" width="38" height="21" fill="#c6c3c6"/>
+<rect x="173.5" y="40.5" width="37" height="20" fill="none" stroke="#636163"/>
+<rect x="187" y="49" width="10" height="2" fill="#000000"/>
+<rect x="191" y="45" width="2" height="10" fill="#000000"/>
+<rect x="173" y="126" width="38" height="21" fill="#c6c3c6"/>
+<rect x="173.5" y="126.5" width="37" height="20" fill="none" stroke="#636163"/>
+<rect x="187" y="135" width="10" height="2" fill="#000000"/>
+</g>
+</svg>

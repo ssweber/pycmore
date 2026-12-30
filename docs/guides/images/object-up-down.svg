@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="448" height="152" viewBox="0 0 448 152" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>IncDecValue ID_Speed</title>
+<rect x="16" y="16" width="200" height="120" fill="#d6d3d6"/>
+<rect x="18" y="34" width="196" height="1" fill="#000000"/>
+<rect x="17" y="35" width="198" height="1" fill="#ffffff"/>
+<rect x="17" y="36" width="198" height="99" fill="#c6c3c6"/>
+<rect x="17" y="36" width="198" height="1" fill="#636163"/>
+<rect x="17" y="36" width="1" height="99" fill="#636163"/>
+<rect x="214" y="36" width="1" height="99" fill="#636163"/>
+<rect x="17" y="125" width="198" height="2" fill="#bcb9bc"/>
+<rect x="17" y="127" width="198" height="2" fill="#adaaad"/>
+<rect x="17" y="129" width="198" height="2" fill="#9e9c9e"/>
+<rect x="17" y="131" width="198" height="2" fill="#949294"/>
+<rect x="17" y="133" width="198" height="2" fill="#848284"/>
+<rect x="16.5" y="16.5" width="199" height="119" fill="none" stroke="#6b696b"/>
+<rect x="16" y="135" width="200" height="1" fill="#8e8c8e"/>
+<text x="116" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="43.31" lengthAdjust="spacingAndGlyphs">Speed</text>
+<rect x="17" y="36" width="99" height="99" fill="#c6c3c6"/>
+<rect x="17" y="36" width="99" height="1" fill="#636163"/>
+<rect x="17" y="36" width="1" height="99" fill="#636163"/>
+<rect x="115" y="36" width="1" height="99" fill="#636163"/>
+<rect x="17" y="125" width="99" height="2" fill="#bcb9bc"/>
+<rect x="17" y="127" width="99" height="2" fill="#adaaad"/>
+<rect x="17" y="129" width="99" height="2" fill="#9e9c9e"/>
+<rect x="17" y="131" width="99" height="2" fill="#949294"/>
+<rect x="17" y="133" width="99" height="2" fill="#848284"/>
+<polygon points="66.5,55.8 36.8,115.2 96.2,115.2" fill="#000000"/>
+<rect x="116" y="36" width="99" height="99" fill="#c6c3c6"/>
+<rect x="116" y="36" width="99" height="1" fill="#636163"/>
+<rect x="116" y="36" width="1" height="99" fill="#636163"/>
+<rect x="214" y="36" width="1" height="99" fill="#636163"/>
+<rect x="116" y="125" width="99" height="2" fill="#bcb9bc"/>
+<rect x="116" y="127" width="99" height="2" fill="#adaaad"/>
+<rect x="116" y="129" width="99" height="2" fill="#9e9c9e"/>
+<rect x="116" y="131" width="99" height="2" fill="#949294"/>
+<rect x="116" y="133" width="99" height="2" fill="#848284"/>
+<polygon points="165.5,115.2 135.8,55.8 195.2,55.8" fill="#000000"/>
+</g>
+<g><title>NumericDisplay ND_Speed</title>
+<rect x="232" y="28" width="200" height="96" fill="#d6d3d6"/>
+<rect x="234" y="46" width="196" height="1" fill="#000000"/>
+<rect x="233" y="47" width="198" height="1" fill="#ffffff"/>
+<rect x="233" y="48" width="198" height="75" fill="#e7e3e7"/>
+<rect x="233" y="48" width="198" height="1" fill="#737173"/>
+<rect x="233" y="48" width="1" height="75" fill="#737173"/>
+<rect x="430" y="48" width="1" height="75" fill="#737173"/>
+<rect x="233" y="113" width="198" height="2" fill="#dbd7db"/>
+<rect x="233" y="115" width="198" height="2" fill="#cac6ca"/>
+<rect x="233" y="117" width="198" height="2" fill="#b8b5b8"/>
+<rect x="233" y="119" width="198" height="2" fill="#adaaad"/>
+<rect x="233" y="121" width="198" height="2" fill="#9a979a"/>
+<rect x="232.5" y="28.5" width="199" height="95" fill="none" stroke="#6b696b"/>
+<rect x="232" y="123" width="200" height="1" fill="#8e8c8e"/>
+<text x="332" y="95.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="62.22" lengthAdjust="spacingAndGlyphs">  850</text>
+<text x="332" y="42.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.42" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
+</g>
+</svg>

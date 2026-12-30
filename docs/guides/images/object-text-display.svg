@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="240" viewBox="0 0 768 240" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>MultiStateIndicator TD_Step. It has a text for each of these numbers: 0, 1, 2, 9.</title>
+<rect x="16" y="16" width="360" height="96" fill="#d6d3d6"/>
+<rect x="18" y="34" width="356" height="1" fill="#000000"/>
+<rect x="17" y="35" width="358" height="1" fill="#ffffff"/>
+<rect x="17" y="36" width="358" height="75" fill="#f7f300"/>
+<rect x="17" y="36" width="358" height="1" fill="#7b7900"/>
+<rect x="17" y="36" width="1" height="75" fill="#7b7900"/>
+<rect x="374" y="36" width="1" height="75" fill="#7b7900"/>
+<rect x="17" y="101" width="358" height="2" fill="#eae600"/>
+<rect x="17" y="103" width="358" height="2" fill="#d8d400"/>
+<rect x="17" y="105" width="358" height="2" fill="#c5c200"/>
+<rect x="17" y="107" width="358" height="2" fill="#b9b600"/>
+<rect x="17" y="109" width="358" height="2" fill="#a4a200"/>
+<rect x="16.5" y="16.5" width="359" height="95" fill="none" stroke="#6b696b"/>
+<rect x="16" y="111" width="360" height="1" fill="#8e8c8e"/>
+<text x="196" y="83.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="102.61" lengthAdjust="spacingAndGlyphs">Heating</text>
+<text x="196" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="30.81" lengthAdjust="spacingAndGlyphs">Step</text>
+</g>
+<g><title>IndicatorLight TD_Guard_Open</title>
+<rect x="392" y="16" width="360" height="96" fill="#d6d3d6"/>
+<rect x="394" y="34" width="356" height="1" fill="#000000"/>
+<rect x="393" y="35" width="358" height="1" fill="#ffffff"/>
+<rect x="393" y="36" width="358" height="75" fill="#e7e3e7"/>
+<rect x="393" y="36" width="358" height="1" fill="#737173"/>
+<rect x="393" y="36" width="1" height="75" fill="#737173"/>
+<rect x="750" y="36" width="1" height="75" fill="#737173"/>
+<rect x="393" y="101" width="358" height="2" fill="#dbd7db"/>
+<rect x="393" y="103" width="358" height="2" fill="#cac6ca"/>
+<rect x="393" y="105" width="358" height="2" fill="#b8b5b8"/>
+<rect x="393" y="107" width="358" height="2" fill="#adaaad"/>
+<rect x="393" y="109" width="358" height="2" fill="#9a979a"/>
+<rect x="392.5" y="16.5" width="359" height="95" fill="none" stroke="#6b696b"/>
+<rect x="392" y="111" width="360" height="1" fill="#8e8c8e"/>
+<text x="572" y="83.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="157.02" lengthAdjust="spacingAndGlyphs">Guard open</text>
+<text x="572" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="41.62" lengthAdjust="spacingAndGlyphs">Guard</text>
+</g>
+<g><title>DynamicText TD_Recipe_Name</title>
+<rect x="16" y="128" width="360" height="96" fill="#d6d3d6"/>
+<rect x="18" y="146" width="356" height="1" fill="#000000"/>
+<rect x="17" y="147" width="358" height="1" fill="#ffffff"/>
+<rect x="17" y="148" width="358" height="75" fill="#e7e3e7"/>
+<rect x="17" y="148" width="358" height="1" fill="#737173"/>
+<rect x="17" y="148" width="1" height="75" fill="#737173"/>
+<rect x="374" y="148" width="1" height="75" fill="#737173"/>
+<rect x="17" y="213" width="358" height="2" fill="#dbd7db"/>
+<rect x="17" y="215" width="358" height="2" fill="#cac6ca"/>
+<rect x="17" y="217" width="358" height="2" fill="#b8b5b8"/>
+<rect x="17" y="219" width="358" height="2" fill="#adaaad"/>
+<rect x="17" y="221" width="358" height="2" fill="#9a979a"/>
+<rect x="16.5" y="128.5" width="359" height="95" fill="none" stroke="#6b696b"/>
+<rect x="16" y="223" width="360" height="1" fill="#8e8c8e"/>
+<text x="196" y="195.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="60.64" lengthAdjust="spacingAndGlyphs">Cola</text>
+<text x="196" y="142.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="46.64" lengthAdjust="spacingAndGlyphs">Recipe</text>
+</g>
+</svg>

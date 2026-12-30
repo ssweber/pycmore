@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="64" viewBox="0 0 800 64" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>StaticText ST_Hall_3</title>
+<rect x="16" y="16" width="376" height="32" fill="#d6d3d6"/>
+<text x="204" y="37.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="38.3" lengthAdjust="spacingAndGlyphs">Hall 3</text>
+</g>
+<g><title>StaticText ST_Call_service</title>
+<rect x="408" y="16" width="376" height="32" fill="#c60000"/>
+<text x="596" y="37.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#ffffff" textLength="77.44" lengthAdjust="spacingAndGlyphs">Call service</text>
+</g>
+</svg>

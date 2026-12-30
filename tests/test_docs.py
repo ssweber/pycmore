@@ -8,6 +8,8 @@ that the page tells the reader to add to `tags.csv`, except on the page about ta
 `events.json`. The ```python blocks of a page run in order, in one namespace. If a block
 about screens gives a `LayoutError` or a `LayoutWarning`, the ```text block after it has the message.
 A ```toml block is the file `pycmore.toml` of the blocks after it, unless it starts with `[programs]`.
+On the page about the objects, a ```python block without a `Panel` has only calls for a screen. `run_calls` runs it on
+a screen of its own, and saves the picture that the page shows below the block.
 
 The page of the cheat sheet includes a file of the package, so that file has a test of its own.
 
@@ -100,12 +102,24 @@ PICTURES = {
         "pumps-4-inch.svg": "preview/4 inch/11 - Pumps 2 of 3.svg",
         "too-wide.svg": "preview/too wide/1 - Pumps.svg",
     },
+    # `run_calls` saves the pictures whose names start with "object-".
     OBJECTS_PAGE: {
         "objects.svg": "preview/1 - Mixer.svg",
-        "roles.svg": "preview/1 - Roles.svg",
+        **{
+            f"object-{name}.svg": f"calls/object-{name}.svg"
+            for name in """button switch selector screen-button screen-list
+            lamp emergency-stop text-display text-entry text shapes
+            numeric-display numeric-entry up-down slider thumbwheel gauge bar""".split()
+        },
         "trend.svg": "preview/1 - History.svg",
+        **{
+            f"object-{name}.svg": f"calls/object-{name}.svg"
+            for name in """alarm-list recipe-button recipe-table-button valve valve-fault
+            clock brightness volume language-button system-button qr""".split()
+        },
         "stacks.svg": "preview/1 - Pump 1.svg",
         "popup.svg": "preview/101 - Pump 1.svg",
+        "roles.svg": "preview/1 - Roles.svg",
     },
     LOOK_PAGE: {
         "material-light.svg": "material/1 - Mixer 1.svg",
@@ -380,9 +394,68 @@ def run_python(page: Path, *, pyrung: bool = False) -> None:
         if language == "toml" and not text.startswith("[programs]"):
             Path("pycmore.toml").write_text(text, encoding="utf-8")
         if language == "python" and ("from pyrung" in text) == pyrung:
+            if page == OBJECTS_PAGE and "Panel(" not in text:
+                run_calls(text, page.read_text(encoding="utf-8"))
+                continue
             said = said_by(compile(text, page_name(page), "exec"), namespace)
             shown = MESSAGE.search(after)
             assert said == ([(shown[1], without_places(shown[2]))] if shown else [])
+
+
+ON_A_SCREEN = """
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Pumps", title_bar=False):
+        exec(calls)
+    with Screen(2, "Tanks"):
+        text("Tanks")
+"""
+# The tags of the calls, with the value that a picture shows. The value decides the data type.
+SAMPLES: dict[str, bool | int | float | str] = {
+    **dict.fromkeys(("P1_Jog", "P1_Start", "P1_Stop", "P1_Reset", "P1_Reverse", "P1_Hand"), False),
+    **dict.fromkeys(("P1_Run", "P1_Fault", "P1_Auto", "Light", "Heat", "Guard_Open"), True),
+    **dict.fromkeys(("Fan", "EStop_OK", "V2_Open", "V3_Open", "V1_Closed", "V3_Closed"), False),
+    **dict.fromkeys(("V1_Open", "V2_Closed", "V4_Open", "V4_Closed", "V5_Open"), True),
+    **{"Mode": 4, "Step": 2, "Speed": 850, "My_Speed": 120, "Level": 505, "Parts": 128},
+    **{"Pressure": 165, "Fan_Speed": 60, "Count": 24, "Temp": 82.5},
+    **{"Recipe_Name": "Cola", "Batch_Name": "B-1024"},
+}
+TYPES: dict[type, str] = {
+    bool: "Discrete",
+    int: "Signed_int_16",
+    float: "Floating_PT_32",
+    str: "Ascii_String",
+}
+
+
+def run_calls(text: str, page: str) -> None:
+    """Run *text*, the calls for one screen. Save its picture under the name that *page* has below the block.
+
+    The picture ends 16 pixels after the last object.
+    """
+    tags = [
+        Tag(
+            name,
+            "Unsigned_int_16" if name == "Count" else TYPES[type(value)],
+            data_count=16 if isinstance(value, str) else 1,
+        )
+        for name, value in SAMPLES.items()
+    ]
+    names = {name: getattr(screens, name) for name in screens.__all__}
+    names |= {"calls": text, "tags": tags}
+    assert said_by(compile(ON_A_SCREEN, "calls", "exec"), names) == [], text
+    found = re.match(r"```\n\n!\[[^\]]*\]\(images/(.+?)\)", page.partition(text)[2])
+    if found is None:
+        return
+    values = {name: value for name, value in SAMPLES.items() if f'"{name}"' in text}
+    path = names["hmi"].save_preview("calls", values=values)[0]
+    objects = [obj.rect for obj in names["hmi"].screens[0].objects if obj.name != "ST_Page"]
+    width = max(rect.x + rect.width for rect in objects) + 16
+    height = max(rect.y + rect.height for rect in objects) + 16
+    picture = path.read_text(encoding="utf-8")
+    whole = 'width="800" height="480" viewBox="0 0 800 480"'
+    assert picture.count(whole) == 1
+    cut = f'width="{width}" height="{height}" viewBox="0 0 {width} {height}"'
+    Path("calls", found[1]).write_text(picture.replace(whole, cut), encoding="utf-8")
 
 
 MESSAGE = re.compile(r"(LayoutError|LayoutWarning): (.*)", re.DOTALL)
@@ -488,8 +561,9 @@ def prepare_screens(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert (folder / "drive" / "tags.csv").read_text(encoding="cp1252") == rows
     shutil.copy(FIXTURES / "fixture_language.XLS", folder / "texts.xls")
     for name in ("logo", "run", "stop", "pump"):
-        blue = PictureFile(60, 40, bytes((0, 0, 200)) * 2400)
-        (folder / f"{name}.png").write_bytes(png_of(blue))
+        # `picture_button` warns if its two pictures are the same.
+        color = (0, 200, 0) if name == "run" else (0, 0, 200)
+        (folder / f"{name}.png").write_bytes(png_of(PictureFile(60, 40, bytes(color) * 2400)))
     if sys.platform != "win32":
         # The writers need Windows for the tags. Everything else runs everywhere.
         for writer in ("write_ea9", "write_micro", "write_script"):

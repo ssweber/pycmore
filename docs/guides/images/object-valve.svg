@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="136" viewBox="0 0 720 136" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>ValveIndicator VA_V1_Open</title>
+<rect x="16" y="16" width="160" height="104" fill="#d6d3d6"/>
+<rect x="18" y="34" width="156" height="1" fill="#000000"/>
+<rect x="17" y="35" width="158" height="1" fill="#ffffff"/>
+<rect x="17" y="36" width="158" height="83" fill="#c6c3c6"/>
+<rect x="17" y="36" width="158" height="1" fill="#636163"/>
+<rect x="17" y="36" width="1" height="83" fill="#636163"/>
+<rect x="174" y="36" width="1" height="83" fill="#636163"/>
+<rect x="17" y="109" width="158" height="2" fill="#bcb9bc"/>
+<rect x="17" y="111" width="158" height="2" fill="#adaaad"/>
+<rect x="17" y="113" width="158" height="2" fill="#9e9c9e"/>
+<rect x="17" y="115" width="158" height="2" fill="#949294"/>
+<rect x="17" y="117" width="158" height="2" fill="#848284"/>
+<rect x="16.5" y="16.5" width="159" height="103" fill="none" stroke="#6b696b"/>
+<rect x="16" y="119" width="160" height="1" fill="#8e8c8e"/>
+<text x="96" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="18.33" lengthAdjust="spacingAndGlyphs">V1</text>
+<rect x="18" y="39" width="156" height="70" fill="#d6d3d6"/>
+<polygon points="90.9,76.2 101.1,76.2 101.1,96.9 90.9,96.9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+<polygon points="73.0,80.8 119.0,113.5 119.0,80.8 73.0,113.5" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+<polygon points="79.6,67.5 112.4,67.5 112.4,76.2 79.6,76.2" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+<text x="96" y="57.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="56.64" lengthAdjust="spacingAndGlyphs">OPEN</text>
+</g>
+<g><title>ValveIndicator VA_V2_Open</title>
+<rect x="192" y="16" width="160" height="104" fill="#d6d3d6"/>
+<rect x="194" y="34" width="156" height="1" fill="#000000"/>
+<rect x="193" y="35" width="158" height="1" fill="#ffffff"/>
+<rect x="193" y="36" width="158" height="83" fill="#c6c3c6"/>
+<rect x="193" y="36" width="158" height="1" fill="#636163"/>
+<rect x="193" y="36" width="1" height="83" fill="#636163"/>
+<rect x="350" y="36" width="1" height="83" fill="#636163"/>
+<rect x="193" y="109" width="158" height="2" fill="#bcb9bc"/>
+<rect x="193" y="111" width="158" height="2" fill="#adaaad"/>
+<rect x="193" y="113" width="158" height="2" fill="#9e9c9e"/>
+<rect x="193" y="115" width="158" height="2" fill="#949294"/>
+<rect x="193" y="117" width="158" height="2" fill="#848284"/>
+<rect x="192.5" y="16.5" width="159" height="103" fill="none" stroke="#6b696b"/>
+<rect x="192" y="119" width="160" height="1" fill="#8e8c8e"/>
+<text x="272" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="18.33" lengthAdjust="spacingAndGlyphs">V2</text>
+<rect x="194" y="39" width="156" height="70" fill="#d6d3d6"/>
+<polygon points="266.9,76.2 277.1,76.2 277.1,96.9 266.9,96.9" fill="#848284" stroke="#000000" stroke-width="1"/>
+<polygon points="249.0,80.8 295.0,113.5 295.0,80.8 249.0,113.5" fill="#848284" stroke="#000000" stroke-width="1"/>
+<polygon points="255.6,67.5 288.4,67.5 288.4,76.2 255.6,76.2" fill="#848284" stroke="#000000" stroke-width="1"/>
+<text x="272" y="57.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="83.28" lengthAdjust="spacingAndGlyphs">CLOSED</text>
+</g>
+<g><title>ValveIndicator VA_V3_Open</title>
+<rect x="368" y="16" width="160" height="104" fill="#d6d3d6"/>
+<rect x="370" y="34" width="156" height="1" fill="#000000"/>
+<rect x="369" y="35" width="158" height="1" fill="#ffffff"/>
+<rect x="369" y="36" width="158" height="83" fill="#c6c3c6"/>
+<rect x="369" y="36" width="158" height="1" fill="#636163"/>
+<rect x="369" y="36" width="1" height="83" fill="#636163"/>
+<rect x="526" y="36" width="1" height="83" fill="#636163"/>
+<rect x="369" y="109" width="158" height="2" fill="#bcb9bc"/>
+<rect x="369" y="111" width="158" height="2" fill="#adaaad"/>
+<rect x="369" y="113" width="158" height="2" fill="#9e9c9e"/>
+<rect x="369" y="115" width="158" height="2" fill="#949294"/>
+<rect x="369" y="117" width="158" height="2" fill="#848284"/>
+<rect x="368.5" y="16.5" width="159" height="103" fill="none" stroke="#6b696b"/>
+<rect x="368" y="119" width="160" height="1" fill="#8e8c8e"/>
+<text x="448" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="18.33" lengthAdjust="spacingAndGlyphs">V3</text>
+<rect x="370" y="39" width="156" height="70" fill="#d6d3d6"/>
+<polygon points="442.9,76.2 453.1,76.2 453.1,96.9 442.9,96.9" fill="#f7f300" stroke="#000000" stroke-width="1"/>
+<polygon points="425.0,80.8 471.0,113.5 471.0,80.8 425.0,113.5" fill="#f7f300" stroke="#000000" stroke-width="1"/>
+<polygon points="431.6,67.5 464.4,67.5 464.4,76.2 431.6,76.2" fill="#f7f300" stroke="#000000" stroke-width="1"/>
+<text x="448" y="57.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="81.06" lengthAdjust="spacingAndGlyphs">MOVING</text>
+</g>
+<g><title>IndicatorLight IL_V5_Open</title>
+<rect x="544" y="28" width="160" height="80" fill="#d6d3d6"/>
+<rect x="546" y="46" width="156" height="1" fill="#000000"/>
+<rect x="545" y="47" width="158" height="1" fill="#ffffff"/>
+<rect x="545" y="48" width="158" height="59" fill="#94c394"/>
+<rect x="545" y="48" width="158" height="1" fill="#4a614a"/>
+<rect x="545" y="48" width="1" height="59" fill="#4a614a"/>
+<rect x="702" y="48" width="1" height="59" fill="#4a614a"/>
+<rect x="545" y="97" width="158" height="2" fill="#8cb98c"/>
+<rect x="545" y="99" width="158" height="2" fill="#81aa81"/>
+<rect x="545" y="101" width="158" height="2" fill="#769c76"/>
+<rect x="545" y="103" width="158" height="2" fill="#6f926f"/>
+<rect x="545" y="105" width="158" height="2" fill="#628262"/>
+<rect x="544.5" y="28.5" width="159" height="79" fill="none" stroke="#6b696b"/>
+<rect x="544" y="107" width="160" height="1" fill="#8e8c8e"/>
+<text x="624" y="84.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="56.64" lengthAdjust="spacingAndGlyphs">OPEN</text>
+<text x="624" y="42.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="18.33" lengthAdjust="spacingAndGlyphs">V5</text>
+</g>
+</svg>

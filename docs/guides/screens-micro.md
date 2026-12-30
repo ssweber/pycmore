@@ -210,6 +210,8 @@ A `bar` and a `gauge` look different on a C-more Micro:
 - `screen_list` needs `settings={"object_type": "popup", "content.text": "Screens"}`. It is one button that opens a list over the whole panel. The list sorts the screens by number, and its top row is marked. A tap on a marked row shows its screen. A tap on another row marks that row. If you want one button for each screen, use a `row` of `screen_button`s.
 - `brightness` has no frame. Its label is a separate text. Its number shows only in a KOYO font, as the text of a `text_entry` does.
 
+## Trends on a C-more Micro
+
 You write a `trend` the same way for a C-more Micro, but the panel does less with it. These facts are from C-more's simulator:
 
 - **The graph is empty each time that its screen opens.** The panel does not read the tags while it shows another screen, and an operator cannot look at the past.
