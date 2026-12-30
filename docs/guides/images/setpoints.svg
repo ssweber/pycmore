@@ -36,7 +36,7 @@
 <rect x="278" y="190" width="245" height="2" fill="#b8b5b8"/>
 <rect x="278" y="192" width="245" height="2" fill="#adaaad"/>
 <rect x="278" y="194" width="245" height="2" fill="#9a979a"/>
-<text x="400.5" y="170.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="400.5" y="170.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="69.98" lengthAdjust="spacingAndGlyphs">  68.3</text>
 </g>
 <g><title>NumericEntry NE_Boiler_SP</title>
 <rect x="539" y="124" width="245" height="72" fill="#ffffff"/>
@@ -48,7 +48,7 @@
 <rect x="539" y="190" width="245" height="2" fill="#cccccc"/>
 <rect x="539" y="192" width="245" height="2" fill="#bfbfbf"/>
 <rect x="539" y="194" width="245" height="2" fill="#aaaaaa"/>
-<text x="661.5" y="170.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="661.5" y="170.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="69.98" lengthAdjust="spacingAndGlyphs">  70.0</text>
 </g>
 <g><title>StaticText ST_Supply_C</title>
 <rect x="16" y="233" width="246" height="32" fill="#d6d3d6"/>
@@ -64,7 +64,7 @@
 <rect x="278" y="279" width="245" height="2" fill="#b8b5b8"/>
 <rect x="278" y="281" width="245" height="2" fill="#adaaad"/>
 <rect x="278" y="283" width="245" height="2" fill="#9a979a"/>
-<text x="400.5" y="259.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="400.5" y="259.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="69.98" lengthAdjust="spacingAndGlyphs">  55.1</text>
 </g>
 <g><title>NumericEntry NE_Supply_SP</title>
 <rect x="539" y="213" width="245" height="72" fill="#ffffff"/>
@@ -76,7 +76,7 @@
 <rect x="539" y="279" width="245" height="2" fill="#cccccc"/>
 <rect x="539" y="281" width="245" height="2" fill="#bfbfbf"/>
 <rect x="539" y="283" width="245" height="2" fill="#aaaaaa"/>
-<text x="661.5" y="259.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="661.5" y="259.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="69.98" lengthAdjust="spacingAndGlyphs">  55.0</text>
 </g>
 <g><title>StaticText ST_Flow_l_min</title>
 <rect x="16" y="322" width="246" height="32" fill="#d6d3d6"/>
@@ -92,7 +92,7 @@
 <rect x="278" y="368" width="245" height="2" fill="#b8b5b8"/>
 <rect x="278" y="370" width="245" height="2" fill="#adaaad"/>
 <rect x="278" y="372" width="245" height="2" fill="#9a979a"/>
-<text x="400.5" y="348.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="400.5" y="348.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="77.78" lengthAdjust="spacingAndGlyphs"> 120.4</text>
 </g>
 <g><title>NumericEntry NE_Flow_SP</title>
 <rect x="539" y="302" width="245" height="72" fill="#ffffff"/>
@@ -104,7 +104,7 @@
 <rect x="539" y="368" width="245" height="2" fill="#cccccc"/>
 <rect x="539" y="370" width="245" height="2" fill="#bfbfbf"/>
 <rect x="539" y="372" width="245" height="2" fill="#aaaaaa"/>
-<text x="661.5" y="348.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="661.5" y="348.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="77.78" lengthAdjust="spacingAndGlyphs"> 120.0</text>
 </g>
 <g><title>StaticText ST_Pressure_bar</title>
 <rect x="16" y="411" width="246" height="32" fill="#d6d3d6"/>
@@ -120,7 +120,7 @@
 <rect x="278" y="457" width="245" height="2" fill="#b8b5b8"/>
 <rect x="278" y="459" width="245" height="2" fill="#adaaad"/>
 <rect x="278" y="461" width="245" height="2" fill="#9a979a"/>
-<text x="400.5" y="437.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="400.5" y="437.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="62.19" lengthAdjust="spacingAndGlyphs">   3.2</text>
 </g>
 <g><title>NumericEntry NE_Pressure_SP</title>
 <rect x="539" y="391" width="245" height="72" fill="#ffffff"/>
@@ -132,6 +132,6 @@
 <rect x="539" y="457" width="245" height="2" fill="#cccccc"/>
 <rect x="539" y="459" width="245" height="2" fill="#bfbfbf"/>
 <rect x="539" y="461" width="245" height="2" fill="#aaaaaa"/>
-<text x="661.5" y="437.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="85.58" lengthAdjust="spacingAndGlyphs">1234.5</text>
+<text x="661.5" y="437.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="62.19" lengthAdjust="spacingAndGlyphs">   3.5</text>
 </g>
 </svg>

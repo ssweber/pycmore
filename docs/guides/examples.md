@@ -205,7 +205,7 @@ hmi.save_preview("preview")
 
 **In the PLC:** a press turns the output for its direction on, and the other output off. Turn the output off when the limit switch of that direction is on, or after a time limit. After the time limit, also turn on a fault.
 
-The valve says MOVING while both switches are off. It also says MOVING while both are on, which is a fault of a switch. [Valves](screens-objects.md#valves) shows how to tell the two apart.
+The valve says MOVING while both switches are off. It also says MOVING while both are on, which is a fault of a switch. [`valve`](screens-objects.md#valve) shows how to tell the two apart.
 
 **To change it:** for a valve with one limit switch, replace `valve` with a `lamp`.
 
@@ -245,12 +245,14 @@ with Panel(PANEL_7IN, tags=tags) as hmi:
             for name, (unit, limits) in loops.items():
                 loop(name, unit, limits)
 
-hmi.save_preview("preview")
+actual = {"Boiler_PV": 683, "Supply_PV": 551, "Flow_PV": 1204, "Pressure_PV": 32}  # 683 is 68.3
+setpoints = {"Boiler_SP": 700, "Supply_SP": 550, "Flow_SP": 1200, "Pressure_SP": 35}
+hmi.save_preview("preview", values=actual | setpoints)
 ```
 
-![A table with the headings Loop, Actual and Setpoint, and four loops](images/setpoints.svg)
+![A table with the headings Loop, Actual and Setpoint. The boiler has 68.3 °C, and its setpoint is 70.0](images/setpoints.svg)
 
-**In the PLC:** a DS address holds whole numbers, so 50.5 °C is 505 there. Scale both values that way. The limits are only in the panel, so check the setpoint in the PLC too if something else can write it.
+**In the PLC:** a DS address holds whole numbers, so 50.5 °C is 505 there. Scale both values that way. The limits are only in the panel, so check the setpoint in the PLC too if something else can write it. If a number is wrong on the panel, read [My number is wrong on the panel](screens-objects.md#my-number-is-wrong-on-the-panel).
 
 **To change it:** pass another `decimals=` to both numbers. Both need the same one. In a DF address, 50.5 is 50.5.
 
