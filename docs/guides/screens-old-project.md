@@ -3,11 +3,14 @@
 `pycmore write-script` turns an old EA9 project (`.eap9`) or C-more Micro project (`.mgp`) into a Python script that you can edit:
 
 ```bash
+# Read the old project and write the script. The project stays as it is.
 pycmore write-script line3.eap9 line3.py
+
+# Save a picture of each screen in "preview tidy", and the new screens in "line3 tidy.eap9".
 python line3.py
 ```
 
-The first command only reads the old project. The second one saves a picture of each screen in the folder `preview tidy` and writes the new screens to `line3 tidy.eap9`, or to `line3 tidy.mgp` for a Micro. Change the script and run it again until you like the pictures.
+Change the script and run it again until you like the pictures.
 
 pycmore cannot read a `.cmpv` file, because C-more encrypts its screens.
 
@@ -82,12 +85,18 @@ Always work on a copy. [Into your project](screens-import.md) shows the import i
 
 **Never tick Message Database when you import.** C-more Micro would add each message again under another number, and the panel would show the old text.
 
-If you changed a message in the script, bring it into the project first:
+If you changed a message in the script, bring it into the project first. Open the copy in C-more Micro, and then:
 
-1. Open the copy in C-more Micro and run `pycmore pull plant`.
-2. Write each changed text into `plant/messages.json`.
-3. Run `pycmore add-screens "line3 tidy.mgp" plant` for the messages that are new.
-4. Run `pycmore push plant`, and save the project.
+```bash
+# Get the messages of the project. Then write each changed text into plant/messages.json.
+pycmore pull plant
+
+# Add the messages that are new.
+pycmore add-screens "line3 tidy.mgp" plant
+
+# Put them into the open project. Then save it in C-more Micro.
+pycmore push plant
+```
 
 ## Alarms of an old Micro project
 
