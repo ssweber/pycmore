@@ -1,8 +1,17 @@
 # Objects and roles
 
-This page shows what you can put on a screen, and which role gives an object its color. The [cheat sheet](cheatsheet.md#the-objects) has every object with a short call. [Rows, columns, grids and groups](screens.md#rows-columns-grids-and-groups) shows how to place them. If you installed pycmore with `uv add`, write `uv run pycmore` for `pycmore`.
+Find the object that you need by its picture. The code above each picture made it. The small examples leave out the `Panel` and the `Screen`, and the pictures show sample values.
 
-## Buttons, lamps and other objects
+| For | Functions |
+|---|---|
+| Buttons | [`button`](#button) a bit, [`switch`](#switch) on and off, [`selector`](#selector) one of several, [`picture_button`](#picture_button) with a picture, [`screen_button`](#screen_button) another screen, [`screen_list`](#screen_list) all screens |
+| Lamps and texts | [`lamp`](#lamp) a bit as a color, [`text_display`](#text_display) a text for a number, [`text_entry`](#text_entry) typing, [`text_lookup`](#text_lookup) messages, [`text`](#text) fixed texts, [`picture`](#picture) files, [`box`, `circle`, `line`](#box-circle-and-line) shapes |
+| Numbers | [`numeric_display`](#numeric_display) show, [`numeric_entry`](#numeric_entry) enter, [`up_down`](#up_down) in steps, [`slider`](#slider) drag, [`thumbwheel`](#thumbwheel) digit by digit, [`gauge`](#gauge) needle, [`bar`](#bar) level, [`trend`](#trend) history |
+| Alarms and recipes | [`alarm_list`](#alarm_list) alarms, [`recipe_button`](#recipe_button) several tags, [`recipe_table_button`](#recipe_table_button) a table |
+| Machine and panel | [`valve`](#valve) limit switches, [`clock`](#clock) time, [`brightness`](#brightness), [`volume`](#volume), [`language_button`](#language_button), [`system_button`](#system_button) screen off, [`qr`](#qr) QR code |
+| Several in one place | [`visible=`](#visible) only sometimes, [`stack`](#stack) on top of each other, [`Popup`](#popup) a window |
+
+A whole script looks like this:
 
 ```python
 from pycmore import Device
@@ -36,181 +45,316 @@ hmi.save_preview("preview")
 
 ![A switch, a button, a lamp, a text, a gauge and a selector with three buttons](images/objects.svg)
 
-- A `button` keeps its tag on only while the operator presses it. With `action="toggle"`, each press changes the tag to its other state. Such a button looks the same in both states unless you pass `on=`. Then pycmore gives a warning, unless something else on the screen shows the tag. [`ActionName`](../reference/api/screens.md#pycmore.screens.ActionName) lists the other actions.
-- A `button` with the tag of an output, such as Y1, writes the output itself. If the PLC program writes it too, the press has no effect or only a short one. So on a page that turns on outputs by hand, give each button a bit of its own, such as C1. [Inputs and outputs](examples.md#inputs-and-outputs) shows such a page.
-- `button("Start", tag="Pump1_Start", lamp="Pump1_Run", on="Runs")` writes one bit and shows another. It has the text "Runs" and the color of a running pump only while Pump1_Run is on. That color is the one of the role `success`, which a button with `lamp=` has if you pass no `role=`. A Stop keeps its color in both states, so pass `on=` there. Use `lamp=` if your PLC decides whether a press has an effect. The operator then sees that the pump runs, and not only that the button was pressed.
-- `picture_button("gear.png", tag="Setup")` is a button with a picture from a PNG or BMP file. With `on=` and `off=`, it has a picture for each state of its bit. With `lamp=`, its pictures show the state of another bit, and its color stays the same. `role="stop"` gives it the color of a Stop.
-- An `alarm_list` shows the active alarms. An alarm that ends leaves the list, also if nobody has confirmed it. To keep such an alarm in sight, add a list with `alarm_list(history=True)`.
-- `visible=` takes a Discrete tag, or a comparison with `when`. The object shows only while it is on or true.
-- The numbers of a `selector` are 1, 2, 4, 8 and so on, because C-more gives each button one bit.
-- For Hand, Off and Auto with a bit for Hand and one for Auto, use `selector("Pump 1", tags={"P1_Hand": "Hand", "P1_Auto": "Auto"}, off="Off")`. Its first button is Off and turns both bits off. Off is not a Stop. For a Stop, add a `button` with `role="stop"`.
-- With `tags=`, two bits of a `selector` can be on at the same time. The PLC can turn both on, and for a press the panel writes one bit after the other. Both buttons are then lit, and Off is not. So use the bits in the PLC in a way that only one of them counts.
-- A `lamp` is a status with a color, such as RUN in green. With `look="lock"`, it is [a drawing](screens-micro.md#drawings-of-a-lamp) of C-more Micro. A `text_display` is words to read. It shows the text in a tag, one of two texts for a bit, or a text for each number.
-- `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` accept `digits=` and `decimals=`. Their `limits=` are the numbers that the operator sees, and so are the `zones=` of a `gauge`. A `bar` has one color and no `zones=`. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point into the number, so the PLC gets 505 for 50.5. Then pass the same `decimals=` to each object of the tag. pycmore gives a warning if one object shows 505 as 50.5 and another one as 505 or 5.05. If a tag sets the point of an object, pycmore can only compare it with an object without a point.
-- If the tag of a `numeric_display` can have more digits than `digits=`, pycmore gives a warning. If your PLC never sends such a number, say so with `limits=`, as in `digits=3, limits=(0, 999)`. The warning then ends. Nothing checks this promise, and C-more does not get it.
-- A `trend`, an `up_down`, a recipe and `when` use the number in the tag, such as 505 for 50.5. In a new project, use a floating point tag for a number with a point, because the tag then has 50.5. `when` refuses such a tag, so let the PLC compare it. If an object shows whole numbers with decimals, a warning asks you to check these numbers. `index.html` of `save_preview` lists them all. The warning stays when they are right. To avoid it, pass what the operator reads as a `Decimal` of Python's `decimal` module, such as `Decimal("50.5")` for 505. Write the quotes and each digit that the operator reads, as in `Decimal("50.0")`. If every object that shows the tag scales it or gets its point from a tag, pass the number in the tag. Pass the tags to `Panel(tags=...)`, because pycmore must know their types.
+[Rows, columns, grids and groups](screens.md#rows-columns-grids-and-groups) shows how to place objects. The [API reference](../reference/api/screens.md) has all arguments. The [cheat sheet](cheatsheet.md#the-objects) says which objects a C-more Micro has.
 
-Here the PLC writes a number for each step, and the panel shows its text. The step 9 has the color of a fault:
+## Buttons
+
+### `button`
+
+Start, stop or set a bit.
 
 ```python
-from pycmore.screens import PANEL_7IN, Panel, Screen, row, text_display
-from pycmore.tags import Tag, TagDataType
-
-tags = [Tag("Step", TagDataType.SIGNED_INT_16), Tag("Guard_Open", TagDataType.DISCRETE)]
-STEPS = {0: "Ready", 1: "Filling", 2: "Heating", 9: "Too hot"}
-
-with Panel(PANEL_7IN, tags=tags) as hmi:
-    with Screen(1, "Mixer"), row():
-        text_display("Step", tag="Step", states=STEPS, roles={9: "danger"})
-        text_display("Guard", tag="Guard_Open", on="Guard open", off="Guard closed")
+with row():
+    # P1_Run is another bit, and lights the button.
+    button("Start", tag="P1_Start", role="start", lamp="P1_Run", on="Runs")
+    button("Stop", tag="P1_Stop", role="stop")
+    button("Reset", tag="P1_Reset", press_delay=2)  # after 2 seconds
+    # Changes at each press.
+    button("Forward", on="Reverse", tag="P1_Reverse", action="toggle")
 ```
 
-While the tag has a number without a text, such as 3, the object is empty and gray. So give each number that the PLC can write a text.
+![Four buttons: Runs in green, Stop in red, and Reset and Forward in gray](images/object-button.svg)
 
-The steps can also be the members of an `IntEnum`, as in `states={Step.FILL: "Filling", Step.HEAT: "Heating"}`.
+Without `action=`, the bit is on only during the press. `action="set_on"` turns it on and leaves it on, and `"set_off"` turns it off. `lamp=` is for a command that the PLC can refuse. The operator then sees that the pump runs, and not only that somebody pressed the button.
 
-Some inputs are on while everything is good, such as the contact of an emergency stop. A `lamp` is gray while its bit is off, so give this one the colors of a fault:
+**Pass `role="stop"` to every button that stops something**, also to a `switch`, a `picture_button` or a `recipe_button`. Only then does pycmore warn you if something can cover it.
+
+**Do not write to an output that the PLC program writes too.** If the PLC program writes it too, the press has no effect or only a short one. So on a page that turns on outputs by hand, give each button a bit of its own, such as C1. [Inputs and outputs](examples.md#inputs-and-outputs) shows such a page.
+
+### `switch`
+
+Turn a bit on and off.
 
 ```python
-from pycmore import Device
-from pycmore.screens import PANEL_7IN, PLANT_LIGHT, Panel, Screen, lamp, row
+with row():
+    switch("Light", tag="Light")
+    switch("Fan", tag="Fan", look="lever_up")
+```
 
+![A rotary switch that is on, and a lever switch that is off](images/object-switch.svg)
+
+### `selector`
+
+Choose one of several.
+
+```python
+with row():
+    # Two bits. Off turns both off.
+    selector("Pump 1", tags={"P1_Hand": "Hand", "P1_Auto": "Auto"}, off="Off")
+    # One number. Each button has one bit, so write 1, 2, 4, 8 and so on.
+    selector("Mode", tag="Mode", states={1: "Hand", 2: "Off", 4: "Auto"})
+```
+
+![Two rows of three buttons. Auto is lit in both](images/object-selector.svg)
+
+**Off is not a Stop.** Add a `button` with `role="stop"`. With `tags=`, both bits can be on at the same time, so write the PLC program in a way that only one of them counts.
+
+### `picture_button`
+
+A button with a picture from a PNG or BMP file.
+
+```python
+picture_button("pump.png", tag="P1_Jog")
+# A picture for each state of another bit.
+picture_button(tag="P1_Start", lamp="P1_Run", on="run.png", off="stop.png")
+```
+
+### `screen_button`
+
+Go to another screen, by its title or its number.
+
+```python
+with row():
+    screen_button("Pumps", to="Pumps")
+    screen_button("Tanks", to="Tanks")
+```
+
+![Two buttons. Pumps is dark, because that screen is open](images/object-screen-button.svg)
+
+### `screen_list`
+
+A button for each screen. The panel shows the title of the screen on it, and the preview its number.
+
+```python
+screen_list(to=["Pumps", "Tanks"])
+```
+
+![A row with the buttons Screen 1 and Screen 2](images/object-screen-list.svg)
+
+## Lamps and texts
+
+### `lamp`
+
+Show a bit as a color. A lamp is gray while its bit is off.
+
+```python
+with row():
+    lamp("Pump 1", tag="P1_Run", on="RUN", off="STOP")
+    lamp("Fan", tag="Fan", on="RUN", off="STOP")
+    lamp("Fault", tag="P1_Fault", role="danger", on="FAULT", off="OK")
+```
+
+![RUN in green, STOP in gray and FAULT in red](images/object-lamp.svg)
+
+Some inputs are on while everything is good, such as the contact of an emergency stop. Make that lamp red while the bit is off:
+
+```python
 bad = PLANT_LIGHT.danger
 red_when_off = {"off.text_color": bad.text, "off.back_color": bad.back}
-
-with Panel(PANEL_7IN, tags=[Device("click").tag("EStop_OK", "X1")]) as hmi:
-    with Screen(1, "Safety"), row():
-        lamp("Emergency stop", tag="EStop_OK", on="OK", off="PRESSED", settings=red_when_off)
+lamp(
+    "Emergency stop", tag="EStop_OK", on="OK", off="PRESSED", settings=red_when_off
+)
 ```
 
-The lamp says OK in green while the bit is on, and PRESSED in red while it is off. The same call works for a C-more Micro.
+![A red lamp that says PRESSED](images/object-emergency-stop.svg)
 
-These objects need no tag:
+### `text_display`
 
-- `clock("Time")` shows digits, and `clock("Time", look="analog")` a round clock with hands.
-- `qr("https://example.com/manual", label="Manual")` shows a QR code. The text can have only ASCII characters. The preview shows no real code, so scan the code on the panel before you rely on it.
-- `system_button("Screen off", action="screen_off")` turns the screen off, for example to clean it. The actions `hour_up` and `hour_down` change the clock of the panel by an hour.
-- `brightness("Brightness")` and `volume("Volume")` have arrows that change the brightness of the screen and the volume. A CM5 panel needs a USB audio adapter to play a sound file.
-- `language_button("Deutsch", language=2)` changes the language of the panel. It changes only texts that have a translation, so [translate the project](files.md#translate-a-project) after the import.
+Show a text for a number, a text for a bit, or the text in a tag.
 
-The [API reference](../reference/api/screens.md) lists every object, such as `bar`, `slider` and `picture`, with its arguments.
+```python
+STEPS = {0: "Ready", 1: "Filling", 2: "Heating", 9: "Too hot"}
+COLORS = {2: "warning", 9: "danger"}
 
-## The roles
+with row():
+    text_display("Step", tag="Step", states=STEPS, roles=COLORS)
+    text_display("Guard", tag="Guard_Open", on="Guard open", off="Guard closed")
+text_display("Recipe", tag="Recipe_Name")
+```
 
-A role says what a color means. The words are those of Bootstrap, and only `start` and `stop` are from pycmore:
+![Heating in yellow, Guard open and Cola](images/object-text-display.svg)
 
-| Role | On a machine, for example | Color in the default theme |
+**Give each number that the PLC can write a text, also 0.** For any other number, the object is empty and gray.
+
+### `text_entry`
+
+Let the operator type a text.
+
+```python
+text_entry("Batch", tag="Batch_Name")
+```
+
+![A field with the text B-1024](images/object-text-entry.svg)
+
+### `text_lookup`
+
+Show the message of your project that has the number in the tag.
+
+```python
+text_lookup("Step", tag="Step")
+```
+
+### `text`
+
+A text that does not change.
+
+```python
+with row():
+    text("Hall 3")
+    text("Call service", role="danger")
+```
+
+![Hall 3 on the page, and Call service on red](images/object-text.svg)
+
+### `picture`
+
+A PNG or BMP file, or a picture for each state.
+
+```python
+picture("logo.png")
+picture(tag="P1_Run", on="run.png", off="stop.png")
+picture(tag="Step", states={0: "stop.png", 1: "run.png"})
+```
+
+### `box`, `circle` and `line`
+
+Shapes. With a `tag=`, a box or a circle has the color of its role while the bit is on.
+
+```python
+with row():
+    box(width=120, height=80)
+    box(tag="P1_Run", look="triangle", width=80, height=80)
+    circle(tag="P1_Fault", role="danger", width=80, height=80)
+line()
+```
+
+![A gray box, a green triangle, a red circle and a line](images/object-shapes.svg)
+
+A [`group`](screens.md#rows-columns-grids-and-groups) puts a box with a label behind other objects.
+
+## Numbers
+
+### `numeric_display`
+
+Show a number.
+
+```python
+with row():
+    numeric_display("Speed", tag="Speed", suffix=" rpm")
+    numeric_display("Level, %", tag="Level", decimals=1)  # the PLC has 505
+    # The PLC never sends more than 999.
+    numeric_display("Parts", tag="Parts", digits=3, limits=(0, 999))
+```
+
+![The numbers 850 rpm, 50.5 and 128](images/object-numeric-display.svg)
+
+A number has room for the longest value of its tag. If you pass fewer `digits=`, pycmore warns you. If the PLC never sends a longer number, say so with `limits=`, and the warning ends. Nothing checks that.
+
+### `numeric_entry`
+
+Let the operator enter a number. A press opens a keypad.
+
+```python
+with row():
+    numeric_entry("Speed, rpm", tag="Speed", limits=(0, 1800))
+    # The operator can enter 0.0 to 100.0.
+    numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)
+```
+
+![Two fields with 850 and 50.5](images/object-numeric-entry.svg)
+
+`limits=` is only what the operator can enter. If something else can write the tag, check the number in the PLC too.
+
+### `up_down`
+
+Change a number in steps. It does not show the number, so put a `numeric_display` beside it.
+
+```python
+with row():
+    up_down("Speed", tag="Speed", step=10, limits=(0, 1800))
+    numeric_display("Speed, rpm", tag="Speed")
+```
+
+![Two buttons with arrows, and the number 850](images/object-up-down.svg)
+
+### `slider`
+
+Drag a rough value. The handle is small, so do not use it for gloves or an exact number.
+
+```python
+slider("Fan, %", tag="Fan_Speed", limits=(0, 100))
+```
+
+![A slider at 60](images/object-slider.svg)
+
+### `thumbwheel`
+
+Change a number digit by digit. The tag must be an Unsigned_int_16 or a BCD_int_16.
+
+```python
+thumbwheel("Count", tag="Count")
+```
+
+![A thumbwheel with five digits](images/object-thumbwheel.svg)
+
+### `gauge`
+
+Show a number with a needle, and color parts of its scale.
+
+```python
+zones = {"warning": (150, 180), "danger": (180, 200)}
+gauge("Pressure", tag="Pressure", limits=(0, 200), zones=zones)
+```
+
+![A gauge at 165, in the yellow zone](images/object-gauge.svg)
+
+### `bar`
+
+Show a level. A bar has only one color.
+
+```python
+with row():
+    bar("Level, %", tag="Level", limits=(0, 100), decimals=1, look="up")
+    bar("Speed, rpm", tag="Speed", limits=(0, 1800))
+```
+
+![An upright bar at 50.5, and a bar to the right at 850](images/object-bar.svg)
+
+### Numbers and decimals
+
+A DS register of a CLICK holds a whole number. `decimals=1` only puts a point into it:
+
+| In the PLC | Without `decimals=` | With `decimals=1` |
 |---|---|---|
-| `success` | running, OK, guard closed | green |
-| `info` | the operator has to do something, held | blue |
-| `warning` | suspended, close to a limit | yellow |
-| `danger` | fault, aborted | red |
-| `light` | on, and nothing to do: done, control power | white |
-| `primary` | the main button of a screen, such as Reset | dark blue |
-| `secondary` | any other button | gray |
-| `start`, `stop` | the buttons that start and stop something, such as a pump | green, red |
+| 0 | 0 | 0.0 |
+| 505 | 505 | 50.5 |
+| 1000 | 1000 | 100.0 |
 
-Pass `role="stop"` to every button that stops something, also to the Stop of a single pump. Only for such a button does pycmore check everything that can cover it, also a popup. `danger` is red too, but it is for a fault.
+In your code, some arguments are what the operator reads, and others are the number in the PLC:
 
-```python
-from pycmore import Tag, TagDataType
-from pycmore.screens import PANEL_4IN, Panel, Screen, lamp, row
+| Where | For 50.5, write |
+|---|---|
+| `limits=` of a `numeric_display`, `numeric_entry`, `gauge`, `bar` or `slider`, and `zones=` | `50.5` |
+| `when`, a recipe, a `trend`, an `up_down`, a `MicroAlarm`, and `values=` of `save_preview` | `505` or `Decimal("50.5")` |
 
-bits = [Tag("On", TagDataType.DISCRETE), Tag("Off", TagDataType.DISCRETE)]
+`Decimal` is from Python's `decimal` module. Write the quotes, and as many digits after the point as the operator reads: `Decimal("50.0")`, not `Decimal("50")`.
 
-with Panel(PANEL_4IN, tags=bits) as hmi:
-    with Screen(1, "Roles"), row():
-        for role in ("success", "info", "warning", "danger", "light"):
-            lamp(role, tag="On", role=role, width=68)
-        lamp("off", tag="Off", width=68)
+- **Pass the same `decimals=` to every object of a tag.**
+- **In a new project, use a floating point tag** for a number with a point, such as a DF register. The tag then holds 50.5, and you write 50.5 in your code. Still pass `decimals=1`, or the panel shows 51. `when` cannot compare such a tag, so let the PLC do that.
 
-hmi.save_preview("preview", values={"On": 1})
-```
+### My number is wrong on the panel
 
-![Five lamps that are on, in green, blue, yellow, red and white, and a gray lamp that is off](images/roles.svg)
+- **It shows 505 or 5.05 instead of 50.5.** `decimals=` is missing or different. Pass `decimals=1` to each object of the tag.
+- **It shows 51 instead of 50.5.** The tag is a floating point tag, and `decimals=` is missing.
+- **A recipe, a trend or `visible=` is wrong by a factor of 10.** It uses the number in the PLC. Write 505 or `Decimal("50.5")`.
+- **It shows `####` or `1e+04`.** The number is longer than `digits=`. Pass more digits, or leave `digits=` out.
+- **It is the value of something else.** Look at the PLC and the address of the tag in the Tag Name Database. If there is a second tag such as `Speed(1)`, read [Before you transfer](screens-import.md#before-you-transfer).
+- **It never changes.** Look in the Tag Name Database whether the tag is an internal one. An import without the tick at Tag Name Database makes such tags. Start again with a copy from before the import, and tick it.
+- **It shows 12345 in the preview.** The preview has no PLC. Pass the values, as in `save_preview("preview", values={"Speed": 850})`.
 
-- The first five are for a state. `lamp`, `text`, `box`, `circle` and `line` accept them as `role=`. A `text_display` with `states=` accepts them in `roles=`, and a `gauge` in `zones=`.
-- `button`, `switch`, `picture_button` and `recipe_button` accept all nine. A `screen_button` accepts all except `start` and `stop`. These objects always have the color of their role, so a `switch` with `role="success"` is green while it is off too. A `button` with `lamp=` is different: it has the color only while its bit is on, unless its role is `stop`.
+### `trend`
 
-You decide which state gets which role. This display shows some of the states of PackML:
-
-```python
-from pycmore.screens import PANEL_7IN, text_display
-
-STATES = {2: "Stopped", 4: "Idle", 5: "Suspended", 6: "Execute", 9: "Aborted", 11: "Held", 17: "Complete"}
-ROLES = {2: "light", 5: "warning", 6: "success", 9: "danger", 11: "info", 17: "light"}
-
-with Panel(PANEL_7IN, tags=[Tag("State", TagDataType.SIGNED_INT_16)]) as hmi:
-    with Screen(1, "Filler"):
-        text_display("State", tag="State", states=STATES, roles=ROLES)
-```
-
-- Idle has no role here, so it has the colors of any other value to read. In the default theme that is a light gray, close to the white of `light`.
-- The screen should match the lights on the machine. If the machine shows blue while it is held, give Held the role `info`. If its lights have other colors, change the colors of the roles in [your theme](screens-look.md#your-own-look).
-
-## Recipes
-
-A `recipe_button` writes a value to each of several tags. With `values=`, the values are fixed:
-
-```python
-from pycmore.screens import PANEL_7IN, Panel, Screen, recipe_button
-
-with Panel(PANEL_7IN) as hmi, Screen(1, "Drinks"):
-    recipe_button("Cola", values={"Speed": 100, "Heat": True})
-```
-
-With `values_from=`, each tag gets the value that another tag has at the press. Here `Speed` gets the value of `Cola_Speed`. As in `values=`, the button writes to the tag before the colon:
-
-```python
-from pycmore.screens import PANEL_7IN, Panel, Screen, column, numeric_entry, recipe_button
-
-with Panel(PANEL_7IN) as hmi, Screen(1, "Drinks"), column():
-    numeric_entry("Cola speed", tag="Cola_Speed", limits=(0, 200))
-    recipe_button("Cola", values_from={"Speed": "Cola_Speed"})
-```
-
-- **Use `values=`** if the recipe never changes, or if nobody may change it on the panel. To change it, change your code and transfer the project again.
-- **Use `values_from=`** if an operator may change the recipe on the panel, or if your PLC calculates it. Add a `numeric_entry` for each tag that the button copies. Limit what the operator can enter with `limits=`, because the button copies any value. If these tags are those of the PLC, the recipe is in the PLC, and a new transfer of the project does not change it.
-
-One button can have both. The two tags of a copy need the same data type. If an object shows one of them with `decimals=`, show the other one with the same number of decimals.
-
-A `recipe_table_button` is a button that opens a table of recipes on the panel. The operator selects a row and presses Write. [`recipe_table_button`](../reference/api/screens.md#pycmore.screens.recipe_table_button) has the steps:
-
-```python
-from pycmore.screens import PANEL_7IN, Panel, Screen, recipe_button, recipe_table_button, row, write_ea9
-from pycmore.tags import Tag, TagDataType
-
-tags = [
-    Tag("Speed", TagDataType.SIGNED_INT_16),
-    Tag("Heat", TagDataType.DISCRETE),
-    Tag("Temp", TagDataType.FLOATING_PT_32),
-]
-DRINKS = {
-    "Cola": {"Speed": 100, "Heat": True, "Temp": 82.5},
-    "Water": {"Speed": 140, "Heat": False, "Temp": 4.0},
-}
-
-with Panel(PANEL_7IN, tags=tags) as hmi:
-    with Screen(1, "Recipes"), row():
-        recipe_button("Cola", values=DRINKS["Cola"])
-        recipe_table_button("All drinks", sheet="Drinks", recipes=DRINKS)
-
-write_ea9("drinks.eap9", hmi)
-```
-
-C-more calls the table a recipe sheet. `sheet=` is its name in your project. With `edit=True`, the operator can also change the values and save them on the panel. Anyone who can open the screen can do that. [A password for a screen](screens.md#a-password-for-a-screen) limits who that is. The next transfer of the project overwrites the values that the operator saved.
-
-The table opens with up to 10 recipes and 5 tags in view. The operator drags the table to see the others, and pycmore warns that this is necessary. To show up to 20 of each, set `sheet_rows` and `sheet_columns`, as in `settings={"sheet_rows": 14}`. If you have more than 20 recipes, split them over several sheets, each with its own `recipe_table_button`. If a recipe has more than 20 tags, use a `recipe_button` for each recipe. It can write 99 tags.
-
-**An import does not replace a recipe sheet.** If your project has a sheet with the same name, C-more 9.03 keeps that one and shows no message. The table on the panel then has the old values. `pycmore add-screens` compares the sheets and refuses if they differ. If you import by hand, compare them yourself in C-more, in the Recipe Database.
-
-**A recipe sheet can write to a wrong tag.** The sheet names its tags by text. If your project has a tag `Speed` with another address or data type than the `Speed` in your code, an import by hand adds yours as `Speed(1)`. The sheet still says `Speed`, so it uses the tag of the project. C-more shows no message. To avoid this, run `pycmore add-screens` before each import. It refuses if one of the tags differs. Without it, compare each tag of your recipes with the Tag Name Database before you import: the exact name, the PLC, the address, the data type, the length of a text and the retentive setting.
-
-**Test each recipe on the panel.** One recipe from a `recipe_table_button` was loaded on a CM5-T4W. In the simulators of C-more and of C-more Micro, a `recipe_button` wrote and copied numbers, bits and texts. Nobody has tested either with a PLC.
-
-## Trends
-
-A `trend` draws the last minutes of a number as a line:
+Draw the last minutes of a number.
 
 ```python
 from pycmore.screens import PANEL_4IN, PANEL_7IN, Panel, Screen, row, trend, write_ea9
@@ -230,17 +374,14 @@ write_ea9("history.eap9", hmi)
 
 ![A graph with one line, and a graph with three lines and their names](images/trend.svg)
 
-- `minutes=` is the time from the left edge to the right edge. It is 10 if you leave it out.
-- `limits=` is the scale of all lines of the graph. A line leaves the graph while its number is outside.
-- The panel also records while it shows another screen. C-more's simulator does this. Nobody has tried it on a panel. C-more's help says that the panel loses the numbers when its power goes off.
-- An operator can drag the lines to look at the past. **The graph then stays in the past until the operator presses the button `>>|`.** So keep the scroll buttons. They are on unless you turn them off.
-- `settings={"buttons.pause": True, "buttons.stop": True, "buttons.clear": True}` adds three more buttons. Stop and Clear lose numbers, so think about who can press them.
-- `settings={"record_tag": "Record"}` lets the PLC decide when the panel records. **The panel records only while that bit is on.** This was seen in C-more's simulator.
-- `settings={"times": False}` removes the times and leaves more room for the lines. It also removes the cursor, which shows the value at the finger.
+- **An operator can drag the lines to look at the past. The graph then stays there until somebody presses `>>|`.** So keep the scroll buttons.
+- `minutes=` is 10 if you leave it out. A line leaves the graph while its number is outside `limits=`.
+- The panel also records while it shows another screen. C-more's help says that it loses the numbers when its power goes off.
+- With `settings={"record_tag": "Record"}`, the panel records **only** while that bit is on.
 
-A `trend` on a C-more Micro remembers nothing and has no buttons. [Other objects on a C-more Micro](screens-micro.md#other-objects-on-a-c-more-micro) lists the differences.
+The recording was tried in C-more's simulator, not on a panel. On a C-more Micro, [a trend does much less](screens-micro.md#trends-on-a-c-more-micro).
 
-If a graph is too small, C-more leaves out the legend, the scale and the times, or some buttons, and shows no message. pycmore warns about it and says what helps, and the preview leaves out the same parts. A graph with several lines has no room for everything below the title bar of a 4 inch panel. The title bar can say what the graph shows. So leave out the label, and make the space above and below the graph 2 pixels smaller:
+If a graph is too small, C-more leaves out parts of it, and pycmore warns you. On a 4 inch panel, leave out the label and make the space around the graph smaller:
 
 ```python
 with Panel(PANEL_4IN, tags=tags) as hmi:
@@ -248,39 +389,178 @@ with Panel(PANEL_4IN, tags=tags) as hmi:
         trend(tags=names, limits=(0, 120), minutes=60, grow=1)
 ```
 
-## Valves
+## Alarms and recipes
 
-A `valve` shows the two limit switches of a valve:
+### `alarm_list`
+
+Show the active alarms of your project. `alarm_list(history=True)` shows the past ones.
 
 ```python
-from pycmore.screens import PANEL_7IN, Panel, Screen, row, stack, valve
-
-with Panel(PANEL_7IN) as hmi:
-    with Screen(1, "Valves"):
-        with row():
-            for n in (1, 2, 3):
-                valve(f"V{n}", opened=f"V{n}_Open", closed=f"V{n}_Closed")
-        with row():
-            v4 = {"opened": "V4_Open", "closed": "V4_Closed"}
-            with stack():
-                fault = {"texts": ("OPEN", "CLOSED", "FAULT"), "back_colors": (15, 8, 17)}
-                valve("V4", **v4, visible="V4_Open", settings=fault)
-                valve("V4", **v4)
-
-hmi.save_preview("preview")
+alarm_list()
 ```
 
-It says OPEN while only the first tag is on, and CLOSED while only the second one is on. Otherwise it says MOVING.
+![A list with example alarms, and buttons below it](images/object-alarm-list.svg)
 
-**MOVING can also mean a fault of the switches.** C-more has the same look for both tags off and for both tags on. If you want to see the fault, use two valves in a `stack`, as for V4. The upper one shows only while `V4_Open` is on, so its third text and its third color, red, show only while both tags are on. C-more's simulator showed MOVING for a single valve, and FAULT for the stack.
+**An alarm that ends leaves the active list, also if nobody has confirmed it.** To keep it in sight, add a list with `history=True`.
 
-For a valve with one limit switch, use a `lamp`, such as `lamp("V5", tag="V5_Open", on="OPEN", off="NOT OPEN")`. pycmore refuses a `valve` with one tag, because C-more then shows a wrong state.
+pycmore writes no alarms into the `.eap9` file. Make them in C-more, or [with `pycmore push`](command.md). A C-more Micro has [alarms of its own](screens-micro.md#alarms-on-a-c-more-micro).
 
-An open valve is white, a closed one is gray, and any other one is yellow. None of the colors says that a state is safe. `settings={"back_colors": (33, 18, 24)}` changes them, in the same order as the texts. `look="left"` puts the actuator at the left side.
+### `recipe_button`
 
-## Several objects in one spot
+Write several tags at once.
 
-`stack` places objects in one spot, one above the other. `visible=` says when each of them shows:
+```python
+with row():
+    recipe_button("Cola", values={"Speed": 100, "Heat": True})  # fixed values
+    # The operator sets My_Speed. At the press, the button copies it to Speed.
+    recipe_button("My drink", values_from={"Speed": "My_Speed"})
+    numeric_entry("My speed", tag="My_Speed", limits=(0, 200))
+```
+
+![The buttons Cola and My drink, and a field with 120](images/object-recipe-button.svg)
+
+The button copies any value, so set `limits=` on the entry.
+
+### `recipe_table_button`
+
+Open a table of recipes, from which the operator loads one.
+
+```python
+DRINKS = {
+    "Cola": {"Speed": 100, "Heat": True, "Temp": 82.5},
+    "Water": {"Speed": 140, "Heat": False, "Temp": 4.0},
+}
+recipe_table_button("Drinks", sheet="Drinks", recipes=DRINKS)
+```
+
+![A button with the text Drinks](images/object-recipe-table-button.svg)
+
+The operator presses the number of a row, opens the menu with the three lines, and presses Write and then OK. The table is a recipe sheet of C-more, and `sheet=` is its name.
+
+**Run `pycmore add-screens` before each import of a sheet.** For a CM5, it refuses in these two cases. In an import by hand, C-more 9.03 shows no message:
+
+- **Old values.** If your project has a sheet with the same name, C-more keeps the old one.
+- **A wrong tag.** If your project has another tag `Speed`, the sheet writes to that one.
+
+With `edit=True`, anyone at the panel can change the table. [A password for the screen](screens.md#a-password-for-a-screen) limits that. The next transfer of the project overwrites the changes.
+
+**Test each recipe with your PLC.** On a CM5-T4W, one recipe was loaded from a table. Everything else was tried only in C-more's simulators, without a PLC.
+
+## Machine and panel
+
+### `valve`
+
+Show the two limit switches of a valve.
+
+```python
+with row():
+    valve("V1", opened="V1_Open", closed="V1_Closed")
+    valve("V2", opened="V2_Open", closed="V2_Closed")
+    valve("V3", opened="V3_Open", closed="V3_Closed")
+    # A valve with one limit switch is a lamp.
+    lamp("V5", tag="V5_Open", on="OPEN", off="NOT OPEN")
+```
+
+![Valves that say OPEN in white, CLOSED in gray and MOVING in yellow, and a lamp that says OPEN](images/object-valve.svg)
+
+**MOVING can also mean a fault of the switches.** C-more shows it if both are off, and also if both are on. To see the fault, put a second valve on top that shows only while `V4_Open` is on:
+
+```python
+v4 = {"opened": "V4_Open", "closed": "V4_Closed"}
+fault = {
+    "texts": ("OPEN", "CLOSED", "FAULT"),
+    "back_colors": (15, 8, 17),  # white, gray, red
+}
+
+with stack():
+    valve("V4", **v4, visible="V4_Open", settings=fault)
+    valve("V4", **v4)
+```
+
+![A red valve that says FAULT](images/object-valve-fault.svg)
+
+None of the colors says that a state is safe. This was tried in C-more's simulator, not on a panel.
+
+### `clock`
+
+The time and the date of the panel.
+
+```python
+with row():
+    clock("Time")
+    clock("Time", look="analog")
+```
+
+![A clock with digits and a round clock](images/object-clock.svg)
+
+### `brightness`
+
+The brightness of the screen.
+
+```python
+brightness("Brightness")
+```
+
+![A number between two arrows](images/object-brightness.svg)
+
+### `volume`
+
+The volume of the panel.
+
+```python
+volume("Volume")
+```
+
+![Ten bars above three buttons](images/object-volume.svg)
+
+### `language_button`
+
+Change the language of the panel. Only texts that [have a translation](files.md#translate-a-project) change.
+
+```python
+with row():
+    language_button("English", language=1)
+    language_button("Deutsch", language=2)
+```
+
+![The buttons English and Deutsch](images/object-language-button.svg)
+
+### `system_button`
+
+Turn the screen off, for example to clean it.
+
+```python
+system_button("Screen off", action="screen_off")
+```
+
+![A button with the text Screen off](images/object-system-button.svg)
+
+### `qr`
+
+A QR code. The preview shows no real code, so scan it on the panel.
+
+```python
+qr("https://example.com/manual", label="Manual")
+```
+
+![A square with three corners of a QR code and the text of the code](images/object-qr.svg)
+
+## Several objects in one place
+
+### `visible=`
+
+Show an object only while a bit is on, or while a comparison is true. Every object accepts it.
+
+```python
+text("Call service", visible="P1_Fault")
+text("Too fast", visible=when("Speed", ">", 1500))
+```
+
+For "and" and "or", let the PLC calculate a bit. C-more's help warns that `visible=` slows down a screen, so use it only where the operator needs it.
+
+### `stack`
+
+Put objects on top of each other. **The first one is on top**, so write the most important one first.
 
 ```python
 from pycmore import Device
@@ -312,25 +592,20 @@ hmi.save_preview("preview", values={"Pump1_Fault": True, "Pump1_Manual": False, 
 
 ![A lamp that says FAULT, a Stop button and the text Call service](images/stacks.svg)
 
-The picture shows a fault while the pump runs. `values=` leaves out each object whose `visible=` is false. A value is the number in the tag, so 725 shows as 72.5 on a number with `decimals=1`. `Decimal("72.5")` is the same.
+`values=` shows a fault while the pump runs. Without it, the preview shows only the last object of each stack.
 
-The first object lies on top. So the lamps read like `if`, `elif` and `else`: FAULT if there is a fault, else MANUAL in manual, else RUN or STOP. Write the most important object first, and the one without a `visible=` last. Outside a stack it is the other way round: with `at=` and `on_top=True`, a later object lies above an earlier one.
+- **Here the operator has no Stop while `Pump1_Run` is off.** If you need one, place it beside the stack, without `visible=`.
+- **Never cover a Stop.** pycmore warns if something can lie above a button with `role="stop"`. It does not warn about a Start with a `visible=` of its own, so hide the Start while the pump runs, as here.
+- **Start the pump on the rising edge of the bit.** A bit that stays on then does not start it again.
+- In C-more, the objects lie on each other. Select one by its [name](translations.md#names-in-c-more) in the list at the top of the Property List.
 
-Stop shows while the pump runs, and Start shows while it stands still. The text shows that `visible=` also works without a stack.
+Two stacks were tried on a CM5-T4W, without a PLC. When the bit changed during a press, the press did not go on to the button that appeared there. Try yours before you use it.
 
-All objects of a stack get the size of the largest one. In C-more, they lie in one place. The list at the top of the Property List selects one by its [name](screens-import.md#names-in-c-more), such as `IL_Pump1_Fault`. Without `values=`, the preview draws only the last object of a stack, with a blue dotted outline. Point at the object in a browser to read how many objects the stack has. The editor of C-more shows the first one, because it draws them all.
+### `Popup`
 
-Two stacks were tried on a CM5-T4W. In the first one, a button was hidden by its own bit during the press, and the bit went off at the release. In the second one, a Start and a Stop button took turns, as here. When the pump's bit changed during a press, the press did not go on to the button that appeared there. No PLC was connected. So try yours before you use it, and let your PLC act on the rising edge of a button's bit. Then a bit that stays on does not start the pump again.
+Open a window over a screen while a bit is on.
 
-Here the operator has no Stop while `Pump1_Run` is off. If you need one that always shows, place it beside the stack, without `visible=`.
-
-If another object can lie above a button with `role="stop"`, pycmore gives a warning with the names of both. That is so in a stack, and also outside one. There is no warning if the two never show at the same time, if the upper one does the same as the Stop, or if the upper one is a button with `role="start"` and a `visible=` of its own. The Stop shows only while that Start is hidden, so hide the Start while the pump runs. There is also no warning if the screen has the same Stop a second time, always visible and with nothing above it. A fault lamp above a Stop gets the warning, also if your PLC never has a fault while the pump runs. pycmore does not know that.
-
-The help of C-more warns that `visible=` slows down the update of a screen. So use it where the operator needs it, and not for every object.
-
-## A window over a screen
-
-`Popup` makes a window that opens over a screen while a bit is on:
+**While the window is open, no button of the screen below works, not even Stop.** So put a Stop into the window too, with `role="stop"`:
 
 ```python
 from pycmore import Device, Tag, TagDataType
@@ -352,8 +627,8 @@ with Panel(PANEL_7IN, tags=tags) as hmi:
         with row():
             lamp("Pump 1", tag="Pump1_Run", on="RUN", off="STOP")
             button("Stop", tag="Pump1_Stop", role="stop")
-            screen_button("Details", to="Pump 1")
-    with Popup(101, "Pump 1", tag="Show_Pump1"):
+            screen_button("Details", to="Pump 1")  # turns Show_Pump1 on
+    with Popup(101, "Pump 1", tag="Show_Pump1"):  # Close turns it off
         with row():
             numeric_entry("Speed, rpm", tag="Pump1_Speed", limits=(0, 1800))
             numeric_display("Hours", tag="Pump1_Hours")
@@ -366,75 +641,71 @@ hmi.save_preview("preview")
 
 ![A window with the title Pump 1, a Close button, two numbers, Start and Stop, over a paler screen](images/popup.svg)
 
-**While the window is open, no button of the screen below works, not even Stop.** So this window has a Stop of its own. Without it, pycmore gives a warning. pycmore knows a Stop only by `role="stop"`, so pass that to each Stop. `button`, `picture_button`, `recipe_button` and `switch` accept it. A Stop in the window does not count if another object can cover it. [Several objects in one spot](#several-objects-in-one-spot) says when an object counts. If the operator needs the screen beside the window, pass `modal=False`. Then place the window with `at=` where it covers no Stop.
+- To keep the screen beside the window working, pass `modal=False`, and place the window with `at=` where it covers no Stop.
+- **Never put a question before a Stop.** For a question such as "Start pump 1?", `close="No"` changes the text of the Close button.
+- If only the PLC turns the bit on, name the screens, as in `over=["Pumps", "Tanks"]`.
+- **The window has no password.** Pass [`password=`](screens.md#a-password-for-a-screen) to each screen that opens it. The start screen has none either, so do not open the window from there.
 
-- A `screen_button` to the title of the popup turns the bit on. So does a `button` with `action="set_on"`, and so can your PLC.
-- The Close button in the title bar turns the bit off. `close="No"` gives it another text, for example in a window that asks "Start pump 1?". Never put a question before a Stop. The operator must be able to stop the pump with one press.
-- The window opens over each screen that has a button for its bit. If only the PLC turns the bit on, name the screens, as in `over=["Pumps", "Tanks"]`.
-- The window is as large as its objects need. `width=`, `height=` or `at=` changes that.
-- The window opens without a password. To protect it, pass [`password=`](screens.md#a-password-for-a-screen) to each `Screen` that opens it. The start screen opens without a password too, so open the window from another screen.
+These windows were tried in C-more's simulator, not on a panel.
 
-In C-more, the contents of the window are a screen of your project, here with the number 101. The screen below has an object `PW_101`, which C-more calls a Popup Window Frame. That object is hidden in the editor, because it would cover the screen. The Object Layer List shows it.
+## The roles
 
-These windows were tried only in C-more's simulator, and not on a panel.
+`role=` says what a color means. The colors should match the lights on the machine. If they do not, change them in [your theme](screens-look.md#your-own-look).
+
+| Role | On a machine | A state of PackML | Color in the default theme |
+|---|---|---|---|
+| `success` | running, OK, guard closed | Execute | green |
+| `info` | the operator has to do something | Held | blue |
+| `warning` | close to a limit | Suspended | yellow |
+| `danger` | fault | Aborted | red |
+| `light` | on, and nothing to do | Stopped, Complete | white |
+| `primary` | the main button of a screen, such as Reset | | dark blue |
+| `secondary` | any other button | | gray |
+| `start`, `stop` | the buttons that start and stop something | | green, red |
+
+```python
+from pycmore import Tag, TagDataType
+from pycmore.screens import PANEL_4IN, Panel, Screen, lamp, row
+
+bits = [Tag("On", TagDataType.DISCRETE), Tag("Off", TagDataType.DISCRETE)]
+
+with Panel(PANEL_4IN, tags=bits) as hmi:
+    with Screen(1, "Roles"), row():
+        for role in ("success", "info", "warning", "danger", "light"):
+            lamp(role, tag="On", role=role, width=68)
+        lamp("off", tag="Off", width=68)
+
+hmi.save_preview("preview", values={"On": 1})
+```
+
+![Five lamps that are on, in green, blue, yellow, red and white, and a gray lamp that is off](images/roles.svg)
+
+Lamps, texts and shapes use the first five. A `button` accepts all nine and always has the color of its role, except with `lamp=`.
 
 ## Other settings
 
-`settings=` sets what no other argument decides. Three settings are arguments too, on the objects that have them: `look=`, `press_delay=` and `label=`. `font=` sets the font of an object that shows text. On a `row` or another block, it is the font for each object inside. A separate label, such as the one above a number, keeps its own font. With `font="grow"`, the text is [as large as it fits](screens-look.md#as-large-as-it-fits).
-
-`press_delay=2` is the same as `settings={"press_delay": 2}`. If you pass both, the error names both. `None` in `settings=` is C-more's own default, which can differ from what you get without the setting.
+`font=` changes the font of an object with a text. `settings=` changes what has no argument of its own:
 
 ```python
-from pycmore import Device
-from pycmore.screens import PANEL_7IN, Font, Panel, Screen, button, row, switch, text
-
-plc = Device("click")
-tags = [plc.tag("Light", "C1"), plc.tag("Reset", "C2")]
-
-with Panel(PANEL_7IN, tags=tags) as hmi:
-    with Screen(1, "Settings"):
-        text("Hall 3", height=40, font=Font("Verdana", 24))
-        with row():
-            switch("Light", tag="Light", look="lever_up", settings={"sound": "beep"})
-            button("Reset", tag="Reset", press_delay=2)
+text("Hall 3", height=40, font=Font("Verdana", 24))
+switch("Light", tag="Light", settings={"sound": "beep"})
+button("Reset", tag="P1_Reset", look="round")  # on a C-more Micro an ellipse
 ```
 
-`look=` changes how C-more draws an object, and never what a press does. The operator must press Reset for 2 seconds before the button reacts. C-more has the times 0.5 to 10 seconds, in steps of 0.5.
-
-With `look="round"`, a button or a lamp is a circle as large as the shorter side of the object. A C-more Micro draws an ellipse instead. The text has less room than in a rectangle.
-
-Without `width=` and `height=`, pycmore chooses the smallest circle that shows the whole text. C-more breaks the text at its spaces, so "Valve open" has two lines. The object is at least as high as a rectangle, and it is wide enough for its label. The buttons of a round `selector` all have the same circle. If you pass only `width=` or only `height=`, the other side has the size that this circle needs. If your size is too small for the text, a warning names one that is enough. In a title bar, the warning asks for a shorter text or a rectangle, because the bar has a fixed height.
-
-On a C-more Micro, a round object starts with the size of a rectangle. It becomes larger only if the text has too little room in the ellipse.
-
-[Screen settings API](../reference/api/screen-settings.md) lists the settings of each object, their values and what C-more calls them. A value from a list is a word in small letters, such as `"lever_up"`. C-more's number for it is an error. If you mistype a setting or a word, the error suggests the right one. An editor that uses Pyright also suggests the settings and the words while you type, if you write the dict in the call. It does not mark a wrong one.
+The [screen settings](../reference/api/screen-settings.md) list what each object has, its values and what C-more calls them. If you mistype one, the error suggests the right one. `font="grow"` makes a text [as large as it fits](screens-look.md#as-large-as-it-fits).
 
 ## Objects without a function
 
-pycmore has no function for these objects of the EA9 editor. Another function does the job, or you add the object in C-more after the import:
-
 | Object in the EA9 editor | What you can do |
 |---|---|
-| Step Switch | A `button` and a `text_display`, as below. |
-| Triggered Text | `text_display` with `on=` and `off=`. |
-| Bitmap Text | A `picture` from a PNG file. |
-| Triangle | `box(look="triangle")`. It can point up, down, left or right. On a C-more Micro, it can only point up. |
-| Frame | A `box`, or a `group` with a label. |
+| Step Switch | Use a `button`, let the PLC count the steps, and show them with a `text_display`. |
+| Triggered Text | Use `text_display` with `on=` and `off=`. |
+| Bitmap Text | Use a `picture` from a PNG file. |
+| Triangle | Use `box(look="triangle")`. |
+| Frame | Use a `box`, or a `group` with a label. |
 | Key Button | `numeric_entry` and `text_entry` open a keypad of C-more. |
-| Volume Control or Increment/Decrement Hour in another style | `volume` always shows the bars, and `system_button` always one button for the hour. Add another style in C-more. |
-| PID Faceplate Bar Meter, PID Faceplate Trend Graph | C-more 9.03 removes them when it converts the file. Use a `bar` for each number, and a `trend` for the graph. |
+| PID Faceplate Bar Meter, PID Faceplate Trend Graph | C-more 9.03 removes them in a conversion. Use a `bar` for each number, and a `trend`. |
 
-A Step Switch goes one step on at every press, whichever step the operator presses. It remembers its own position and does not read the tags. Use a button instead, and let the PLC do the steps:
+pycmore cannot make the objects that only C-more 9.03 has, such as the Pipe and the Polyline. Add them in C-more after the import.
 
-```python
-from pycmore.screens import PANEL_7IN, Panel, Screen, button, row, text_display
-
-with Panel(PANEL_7IN) as hmi:
-    with Screen(1, "Fan"), row():
-        button("Next speed", tag="Fan_Next")
-        text_display("Fan", tag="Fan_Speed", states={1: "Low", 2: "Medium", 3: "High"})
-```
-
-C-more 9.03 also has objects and settings that the EA9 editor does not have, such as the Pipe and the Polyline. No `.eap9` file can have them, so pycmore cannot write them.
-
-**Put what you add by hand on a screen of its own, if you can.** If you change your code later, you delete the old screens in C-more and import the new ones. Everything that you added to an old screen is then gone.
+**Put what you add by hand on a screen of its own, if you can.** If you import your screens again, you delete the old ones, and what you added there is gone.

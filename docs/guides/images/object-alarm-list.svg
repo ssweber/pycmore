@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="272" viewBox="0 0 800 272" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>AlarmMessage2 AL</title>
+<rect x="16" y="16" width="768" height="240" fill="#e7e3e7"/>
+<rect x="16" y="16" width="768" height="1" fill="#737173"/>
+<rect x="16" y="16" width="1" height="240" fill="#737173"/>
+<rect x="783" y="16" width="1" height="240" fill="#737173"/>
+<rect x="16" y="246" width="768" height="2" fill="#dbd7db"/>
+<rect x="16" y="248" width="768" height="2" fill="#cac6ca"/>
+<rect x="16" y="250" width="768" height="2" fill="#b8b5b8"/>
+<rect x="16" y="252" width="768" height="2" fill="#adaaad"/>
+<rect x="16" y="254" width="768" height="2" fill="#9a979a"/>
+<rect x="17" y="216" width="127" height="39" fill="#c6c3c6"/>
+<rect x="17.5" y="216.5" width="126" height="38" fill="none" stroke="#808080"/>
+<path d="M-7 0L0 -7L7 0M-7 7L0 0L7 7" transform="translate(48 235)" fill="none" stroke="#000000" stroke-width="2"/>
+<text x="90.5" y="240.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#000000" textLength="58.3" lengthAdjust="spacingAndGlyphs">Page Up</text>
+<rect x="144" y="216" width="127" height="39" fill="#c6c3c6"/>
+<rect x="144.5" y="216.5" width="126" height="38" fill="none" stroke="#808080"/>
+<path d="M-7 -7L0 0L7 -7M-7 0L0 7L7 0" transform="translate(166 235)" fill="none" stroke="#000000" stroke-width="2"/>
+<text x="218" y="240.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#000000" textLength="77.45" lengthAdjust="spacingAndGlyphs">Page Down</text>
+<rect x="271" y="216" width="127" height="39" fill="#c6c3c6"/>
+<rect x="271.5" y="216.5" width="126" height="38" fill="none" stroke="#808080"/>
+<path d="M-7 3L0 -4L7 3" transform="translate(306 235)" fill="none" stroke="#000000" stroke-width="2"/>
+<text x="345" y="240.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#000000" textLength="51.62" lengthAdjust="spacingAndGlyphs">Line Up</text>
+<rect x="398" y="216" width="127" height="39" fill="#c6c3c6"/>
+<rect x="398.5" y="216.5" width="126" height="38" fill="none" stroke="#808080"/>
+<path d="M-7 -3L0 4L7 -3" transform="translate(423 235)" fill="none" stroke="#000000" stroke-width="2"/>
+<text x="471.5" y="240.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#000000" textLength="70.78" lengthAdjust="spacingAndGlyphs">Line Down</text>
+<rect x="525" y="216" width="127" height="39" fill="#c6c3c6"/>
+<rect x="525.5" y="216.5" width="126" height="38" fill="none" stroke="#808080"/>
+<path d="M-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M0 -1V4M0 -4V-3" transform="translate(566 235)" fill="none" stroke="#000000" stroke-width="2"/>
+<text x="598.5" y="240.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#000000" textLength="38.3" lengthAdjust="spacingAndGlyphs">Detail</text>
+<rect x="652" y="216" width="127" height="39" fill="#c6c3c6"/>
+<rect x="652.5" y="216.5" width="126" height="38" fill="none" stroke="#808080"/>
+<path d="M-7 0L-2 5L7 -5" transform="translate(686 235)" fill="none" stroke="#000000" stroke-width="2"/>
+<text x="725.5" y="240.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#000000" textLength="52.44" lengthAdjust="spacingAndGlyphs">Confirm</text>
+<rect x="17" y="17" width="766" height="21" fill="#424142"/>
+<rect x="17.5" y="17.5" width="765" height="20" fill="none" stroke="#212021"/>
+<text x="400" y="32.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#ffffff" textLength="107.39" lengthAdjust="spacingAndGlyphs">Alarm Summary</text>
+<rect x="17" y="38" width="766" height="21" fill="#424142"/>
+<rect x="17.5" y="38.5" width="11" height="20" fill="none" stroke="#212021"/>
+<rect x="29.5" y="38.5" width="19" height="20" fill="none" stroke="#212021"/>
+<rect x="49.5" y="38.5" width="589" height="20" fill="none" stroke="#212021"/>
+<text x="344" y="53.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#ffffff" textLength="60.8" lengthAdjust="spacingAndGlyphs">Message</text>
+<rect x="639.5" y="38.5" width="143" height="20" fill="none" stroke="#212021"/>
+<text x="711" y="53.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#ffffff" textLength="61.62" lengthAdjust="spacingAndGlyphs">Activated</text>
+<rect x="17" y="59" width="766" height="21" fill="#f7f300"/>
+<rect x="17.5" y="59.5" width="11" height="20" fill="none" stroke="#212021"/>
+<rect x="29.5" y="59.5" width="19" height="20" fill="none" stroke="#212021"/>
+<rect x="49.5" y="59.5" width="589" height="20" fill="none" stroke="#212021"/>
+<text x="52" y="74.9" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#000000" textLength="74.11" lengthAdjust="spacingAndGlyphs">Message-2</text>
+<rect x="639.5" y="59.5" width="143" height="20" fill="none" stroke="#212021"/>
+<text x="711" y="74.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#000000" textLength="132.38" lengthAdjust="spacingAndGlyphs">22-Dec-26 14:05:36</text>
+<rect x="17" y="80" width="766" height="21" fill="#c60000"/>
+<rect x="17.5" y="80.5" width="11" height="20" fill="none" stroke="#212021"/>
+<rect x="29.5" y="80.5" width="19" height="20" fill="none" stroke="#212021"/>
+<rect x="49.5" y="80.5" width="589" height="20" fill="none" stroke="#212021"/>
+<text x="52" y="95.9" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#ffffff" textLength="74.11" lengthAdjust="spacingAndGlyphs">Message-1</text>
+<rect x="639.5" y="80.5" width="143" height="20" fill="none" stroke="#212021"/>
+<text x="711" y="95.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#ffffff" textLength="132.38" lengthAdjust="spacingAndGlyphs">22-Dec-26 14:05:36</text>
+<rect x="17.5" y="59.5" width="765" height="20" fill="none" stroke="#0000f7"/>
+</g>
+</svg>

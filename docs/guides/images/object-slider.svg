@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="352" height="192" viewBox="0 0 352 192" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>Slider SL_Fan_Speed</title>
+<rect x="16" y="16" width="320" height="160" fill="#d6d3d6"/>
+<rect x="18" y="34" width="316" height="1" fill="#000000"/>
+<rect x="17" y="35" width="318" height="1" fill="#ffffff"/>
+<rect x="17" y="36" width="318" height="139" fill="#d6d3d6"/>
+<rect x="17" y="36" width="318" height="1" fill="#6b696b"/>
+<rect x="17" y="36" width="1" height="139" fill="#6b696b"/>
+<rect x="334" y="36" width="1" height="139" fill="#6b696b"/>
+<rect x="17" y="165" width="318" height="2" fill="#cbc8cb"/>
+<rect x="17" y="167" width="318" height="2" fill="#bbb8bb"/>
+<rect x="17" y="169" width="318" height="2" fill="#aba8ab"/>
+<rect x="17" y="171" width="318" height="2" fill="#a09ea0"/>
+<rect x="17" y="173" width="318" height="2" fill="#8e8c8e"/>
+<rect x="16.5" y="16.5" width="319" height="159" fill="none" stroke="#6b696b"/>
+<rect x="16" y="175" width="320" height="1" fill="#8e8c8e"/>
+<text x="176" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="47.45" lengthAdjust="spacingAndGlyphs">Fan, %</text>
+<g class="digits">
+<rect x="154" y="140" width="44" height="30" fill="#ffffff"/>
+<text x="176" y="162.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="38.86" lengthAdjust="spacingAndGlyphs">   60</text>
+<rect x="154.5" y="140.5" width="43" height="29" fill="none" stroke="#000000"/>
+</g>
+<rect x="30" y="93" width="292" height="20" fill="#000000"/>
+<rect x="30.5" y="93.5" width="291" height="19" fill="none" stroke="#808080"/>
+<text x="30.5" y="75.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="6.67" lengthAdjust="spacingAndGlyphs">0</text>
+<text x="88" y="75.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">20</text>
+<text x="146" y="75.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">40</text>
+<text x="205" y="75.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">60</text>
+<text x="263" y="75.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">80</text>
+<text x="321.5" y="75.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">100</text>
+<rect x="30" y="78" width="1" height="8" fill="#212021"/>
+<rect x="59" y="82" width="1" height="4" fill="#212021"/>
+<rect x="88" y="78" width="1" height="8" fill="#212021"/>
+<rect x="117" y="82" width="1" height="4" fill="#212021"/>
+<rect x="146" y="78" width="1" height="8" fill="#212021"/>
+<rect x="176" y="82" width="1" height="4" fill="#212021"/>
+<rect x="205" y="78" width="1" height="8" fill="#212021"/>
+<rect x="234" y="82" width="1" height="4" fill="#212021"/>
+<rect x="263" y="78" width="1" height="8" fill="#212021"/>
+<rect x="292" y="82" width="1" height="4" fill="#212021"/>
+<rect x="321" y="78" width="1" height="8" fill="#212021"/>
+<rect x="195" y="90" width="20" height="26" fill="#404040"/>
+<rect x="195.5" y="90.5" width="19" height="25" fill="none" stroke="#808080"/>
+</g>
+</svg>

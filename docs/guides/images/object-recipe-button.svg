@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="584" height="128" viewBox="0 0 584 128" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>Recipe RC_Cola. A press writes 100 to Speed, True to Heat.</title>
+<rect x="16" y="24" width="160" height="80" fill="#c6c3c6"/>
+<rect x="16" y="24" width="160" height="1" fill="#636163"/>
+<rect x="16" y="24" width="1" height="80" fill="#636163"/>
+<rect x="175" y="24" width="1" height="80" fill="#636163"/>
+<rect x="16" y="94" width="160" height="2" fill="#bcb9bc"/>
+<rect x="16" y="96" width="160" height="2" fill="#adaaad"/>
+<rect x="16" y="98" width="160" height="2" fill="#9e9c9e"/>
+<rect x="16" y="100" width="160" height="2" fill="#949294"/>
+<rect x="16" y="102" width="160" height="2" fill="#848284"/>
+<text x="96" y="71.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="43.3" lengthAdjust="spacingAndGlyphs">Cola</text>
+</g>
+<g><title>Recipe RC_My_drink. A press writes the value of My_Speed to Speed.</title>
+<rect x="192" y="24" width="160" height="80" fill="#c6c3c6"/>
+<rect x="192" y="24" width="160" height="1" fill="#636163"/>
+<rect x="192" y="24" width="1" height="80" fill="#636163"/>
+<rect x="351" y="24" width="1" height="80" fill="#636163"/>
+<rect x="192" y="94" width="160" height="2" fill="#bcb9bc"/>
+<rect x="192" y="96" width="160" height="2" fill="#adaaad"/>
+<rect x="192" y="98" width="160" height="2" fill="#9e9c9e"/>
+<rect x="192" y="100" width="160" height="2" fill="#949294"/>
+<rect x="192" y="102" width="160" height="2" fill="#848284"/>
+<text x="272" y="71.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="82.16" lengthAdjust="spacingAndGlyphs">My drink</text>
+</g>
+<g><title>NumericEntry NE_My_Speed</title>
+<rect x="368" y="16" width="200" height="96" fill="#d6d3d6"/>
+<rect x="370" y="34" width="196" height="1" fill="#000000"/>
+<rect x="369" y="35" width="198" height="1" fill="#ffffff"/>
+<rect x="369" y="36" width="198" height="75" fill="#ffffff"/>
+<rect x="369" y="36" width="198" height="1" fill="#7f7f7f"/>
+<rect x="369" y="36" width="1" height="75" fill="#7f7f7f"/>
+<rect x="566" y="36" width="1" height="75" fill="#7f7f7f"/>
+<rect x="369" y="101" width="198" height="2" fill="#f2f2f2"/>
+<rect x="369" y="103" width="198" height="2" fill="#dfdfdf"/>
+<rect x="369" y="105" width="198" height="2" fill="#cccccc"/>
+<rect x="369" y="107" width="198" height="2" fill="#bfbfbf"/>
+<rect x="369" y="109" width="198" height="2" fill="#aaaaaa"/>
+<rect x="368.5" y="16.5" width="199" height="95" fill="none" stroke="#6b696b"/>
+<rect x="368" y="111" width="200" height="1" fill="#8e8c8e"/>
+<text x="468" y="83.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="62.22" lengthAdjust="spacingAndGlyphs">  120</text>
+<text x="468" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="64.95" lengthAdjust="spacingAndGlyphs">My speed</text>
+</g>
+</svg>

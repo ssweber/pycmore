@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="536" height="352" viewBox="0 0 536 352" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>BarMeter BM_Level</title>
+<rect x="16" y="16" width="168" height="320" fill="#d6d3d6"/>
+<rect x="18" y="34" width="164" height="1" fill="#000000"/>
+<rect x="17" y="35" width="166" height="1" fill="#ffffff"/>
+<rect x="17" y="36" width="166" height="299" fill="#d6d3d6"/>
+<rect x="17" y="36" width="166" height="1" fill="#6b696b"/>
+<rect x="17" y="36" width="1" height="299" fill="#6b696b"/>
+<rect x="182" y="36" width="1" height="299" fill="#6b696b"/>
+<rect x="17" y="325" width="166" height="2" fill="#cbc8cb"/>
+<rect x="17" y="327" width="166" height="2" fill="#bbb8bb"/>
+<rect x="17" y="329" width="166" height="2" fill="#aba8ab"/>
+<rect x="17" y="331" width="166" height="2" fill="#a09ea0"/>
+<rect x="17" y="333" width="166" height="2" fill="#8e8c8e"/>
+<rect x="16.5" y="16.5" width="167" height="319" fill="none" stroke="#6b696b"/>
+<rect x="16" y="335" width="168" height="1" fill="#8e8c8e"/>
+<text x="100" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="57.45" lengthAdjust="spacingAndGlyphs">Level, %</text>
+<g class="digits">
+<rect x="72" y="300" width="55" height="30" fill="#e7e3e7"/>
+<text x="99.5" y="322.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="49.97" lengthAdjust="spacingAndGlyphs">  50.5</text>
+<rect x="72.5" y="300.5" width="54" height="29" fill="none" stroke="#000000"/>
+</g>
+<rect x="65" y="49" width="113" height="243" fill="#e7e3e7"/>
+<rect x="65.5" y="49.5" width="112" height="242" fill="none" stroke="#808080"/>
+<text x="37.5" y="295.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="16.67" lengthAdjust="spacingAndGlyphs">0.0</text>
+<text x="38" y="247.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="23.34" lengthAdjust="spacingAndGlyphs">20.0</text>
+<text x="38" y="198.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="23.34" lengthAdjust="spacingAndGlyphs">40.0</text>
+<text x="38" y="150.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="23.34" lengthAdjust="spacingAndGlyphs">60.0</text>
+<text x="38" y="101.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="23.34" lengthAdjust="spacingAndGlyphs">80.0</text>
+<text x="38.5" y="53.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="30.02" lengthAdjust="spacingAndGlyphs">100.0</text>
+<rect x="54" y="291" width="8" height="1" fill="#212021"/>
+<rect x="58" y="267" width="4" height="1" fill="#212021"/>
+<rect x="54" y="243" width="8" height="1" fill="#212021"/>
+<rect x="58" y="218" width="4" height="1" fill="#212021"/>
+<rect x="54" y="194" width="8" height="1" fill="#212021"/>
+<rect x="58" y="170" width="4" height="1" fill="#212021"/>
+<rect x="54" y="146" width="8" height="1" fill="#212021"/>
+<rect x="58" y="122" width="4" height="1" fill="#212021"/>
+<rect x="54" y="97" width="8" height="1" fill="#212021"/>
+<rect x="58" y="73" width="4" height="1" fill="#212021"/>
+<rect x="54" y="49" width="8" height="1" fill="#212021"/>
+<rect x="65" y="169" width="113" height="123" fill="#000000"/>
+</g>
+<g><title>BarMeter BM_Speed</title>
+<rect x="200" y="96" width="320" height="160" fill="#d6d3d6"/>
+<rect x="202" y="114" width="316" height="1" fill="#000000"/>
+<rect x="201" y="115" width="318" height="1" fill="#ffffff"/>
+<rect x="201" y="116" width="318" height="139" fill="#d6d3d6"/>
+<rect x="201" y="116" width="318" height="1" fill="#6b696b"/>
+<rect x="201" y="116" width="1" height="139" fill="#6b696b"/>
+<rect x="518" y="116" width="1" height="139" fill="#6b696b"/>
+<rect x="201" y="245" width="318" height="2" fill="#cbc8cb"/>
+<rect x="201" y="247" width="318" height="2" fill="#bbb8bb"/>
+<rect x="201" y="249" width="318" height="2" fill="#aba8ab"/>
+<rect x="201" y="251" width="318" height="2" fill="#a09ea0"/>
+<rect x="201" y="253" width="318" height="2" fill="#8e8c8e"/>
+<rect x="200.5" y="96.5" width="319" height="159" fill="none" stroke="#6b696b"/>
+<rect x="200" y="255" width="320" height="1" fill="#8e8c8e"/>
+<text x="360" y="110.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.42" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
+<g class="digits">
+<rect x="335" y="220" width="50" height="30" fill="#e7e3e7"/>
+<text x="360" y="242.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="44.42" lengthAdjust="spacingAndGlyphs">  850</text>
+<rect x="335.5" y="220.5" width="49" height="29" fill="none" stroke="#000000"/>
+</g>
+<rect x="230" y="146" width="260" height="74" fill="#e7e3e7"/>
+<rect x="230.5" y="146.5" width="259" height="73" fill="none" stroke="#808080"/>
+<text x="230.5" y="132.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="6.67" lengthAdjust="spacingAndGlyphs">0</text>
+<text x="273.5" y="132.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">300</text>
+<text x="316.5" y="132.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">600</text>
+<text x="359.5" y="132.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">900</text>
+<text x="402.5" y="132.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="26.69" lengthAdjust="spacingAndGlyphs">1200</text>
+<text x="445.5" y="132.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="26.69" lengthAdjust="spacingAndGlyphs">1500</text>
+<text x="488.5" y="132.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="26.69" lengthAdjust="spacingAndGlyphs">1800</text>
+<rect x="230" y="135" width="1" height="8" fill="#212021"/>
+<rect x="252" y="139" width="1" height="4" fill="#212021"/>
+<rect x="273" y="135" width="1" height="8" fill="#212021"/>
+<rect x="295" y="139" width="1" height="4" fill="#212021"/>
+<rect x="316" y="135" width="1" height="8" fill="#212021"/>
+<rect x="338" y="139" width="1" height="4" fill="#212021"/>
+<rect x="360" y="135" width="1" height="8" fill="#212021"/>
+<rect x="381" y="139" width="1" height="4" fill="#212021"/>
+<rect x="403" y="135" width="1" height="8" fill="#212021"/>
+<rect x="424" y="139" width="1" height="4" fill="#212021"/>
+<rect x="446" y="135" width="1" height="8" fill="#212021"/>
+<rect x="467" y="139" width="1" height="4" fill="#212021"/>
+<rect x="489" y="135" width="1" height="8" fill="#212021"/>
+<rect x="230" y="146" width="122" height="74" fill="#000000"/>
+</g>
+</svg>

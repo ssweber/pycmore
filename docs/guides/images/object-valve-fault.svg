@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="136" viewBox="0 0 192 136" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>ValveIndicator VA_V4_Open_2</title>
+<rect x="16" y="16" width="160" height="104" fill="#d6d3d6"/>
+<rect x="18" y="34" width="156" height="1" fill="#000000"/>
+<rect x="17" y="35" width="158" height="1" fill="#ffffff"/>
+<rect x="17" y="36" width="158" height="83" fill="#c6c3c6"/>
+<rect x="17" y="36" width="158" height="1" fill="#636163"/>
+<rect x="17" y="36" width="1" height="83" fill="#636163"/>
+<rect x="174" y="36" width="1" height="83" fill="#636163"/>
+<rect x="17" y="109" width="158" height="2" fill="#bcb9bc"/>
+<rect x="17" y="111" width="158" height="2" fill="#adaaad"/>
+<rect x="17" y="113" width="158" height="2" fill="#9e9c9e"/>
+<rect x="17" y="115" width="158" height="2" fill="#949294"/>
+<rect x="17" y="117" width="158" height="2" fill="#848284"/>
+<rect x="16.5" y="16.5" width="159" height="103" fill="none" stroke="#6b696b"/>
+<rect x="16" y="119" width="160" height="1" fill="#8e8c8e"/>
+<text x="96" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="18.33" lengthAdjust="spacingAndGlyphs">V4</text>
+<rect x="18" y="39" width="156" height="70" fill="#d6d3d6"/>
+<polygon points="90.9,76.2 101.1,76.2 101.1,96.9 90.9,96.9" fill="#f7f300" stroke="#000000" stroke-width="1"/>
+<polygon points="73.0,80.8 119.0,113.5 119.0,80.8 73.0,113.5" fill="#f7f300" stroke="#000000" stroke-width="1"/>
+<polygon points="79.6,67.5 112.4,67.5 112.4,76.2 79.6,76.2" fill="#f7f300" stroke="#000000" stroke-width="1"/>
+<text x="96" y="57.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="81.06" lengthAdjust="spacingAndGlyphs">MOVING</text>
+</g>
+<g><title>ValveIndicator VA_V4_Open. Shown while V4_Open == 1.</title>
+<rect x="16" y="16" width="160" height="104" fill="#d6d3d6"/>
+<rect x="18" y="34" width="156" height="1" fill="#000000"/>
+<rect x="17" y="35" width="158" height="1" fill="#ffffff"/>
+<rect x="17" y="36" width="158" height="83" fill="#c6c3c6"/>
+<rect x="17" y="36" width="158" height="1" fill="#636163"/>
+<rect x="17" y="36" width="1" height="83" fill="#636163"/>
+<rect x="174" y="36" width="1" height="83" fill="#636163"/>
+<rect x="17" y="109" width="158" height="2" fill="#bcb9bc"/>
+<rect x="17" y="111" width="158" height="2" fill="#adaaad"/>
+<rect x="17" y="113" width="158" height="2" fill="#9e9c9e"/>
+<rect x="17" y="115" width="158" height="2" fill="#949294"/>
+<rect x="17" y="117" width="158" height="2" fill="#848284"/>
+<rect x="16.5" y="16.5" width="159" height="103" fill="none" stroke="#6b696b"/>
+<rect x="16" y="119" width="160" height="1" fill="#8e8c8e"/>
+<text x="96" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="18.33" lengthAdjust="spacingAndGlyphs">V4</text>
+<rect x="18" y="39" width="156" height="70" fill="#d6d3d6"/>
+<polygon points="90.9,76.2 101.1,76.2 101.1,96.9 90.9,96.9" fill="#c60000" stroke="#000000" stroke-width="1"/>
+<polygon points="73.0,80.8 119.0,113.5 119.0,80.8 73.0,113.5" fill="#c60000" stroke="#000000" stroke-width="1"/>
+<polygon points="79.6,67.5 112.4,67.5 112.4,76.2 79.6,76.2" fill="#c60000" stroke="#000000" stroke-width="1"/>
+<text x="96" y="57.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="62.89" lengthAdjust="spacingAndGlyphs">FAULT</text>
+</g>
+</svg>

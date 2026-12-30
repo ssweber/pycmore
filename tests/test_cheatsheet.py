@@ -218,8 +218,8 @@ A CM5 or an EA9 panel shows the messages and the alarms of your project.
     test_messages_and_alarms
 
 Open a copy of the project file, because C-more can save by itself.
-    docs/limits.md: it seemed to save one open project by itself, twice
-    docs/limits.md: **Auto Save of EA9 can write the change into your `.eap9` file before that, with no question.**
+    docs/guides/recovery.md: It seemed to save one open project by itself, twice
+    docs/guides/recovery.md: With Auto Save at 5 minutes, it wrote a push into the `.eap9` file 5 minutes later.
 If it has another file name, run `pycmore pull plant --force` once.
     tests/test_cli.py: def test_pull_replaces_a_workspace_of_another_project_only_with_force
     docs/guides/screens-import.md: If the copy has another file name than the last one, run `pycmore pull plant --force` once
@@ -228,7 +228,7 @@ Run `pycmore add-screens pump.eap9 plant` and `pycmore push plant`.
 They add the tags that your project lacks.
     tests/test_cli_add_screens_live.py: def test_an_import_does_what_add_screens_said
 Save the project.
-    docs/limits.md: pycmore never saves your project.
+    docs/guides/recovery.md: pycmore never saves your project.
 Only for a CM5, run `pycmore convert-screens pump.eap9`.
     test_the_commands_exist
     docs/research/ea9-architecture.md: C-more refuses an `.eap9` there

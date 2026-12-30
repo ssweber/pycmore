@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="312" height="232" viewBox="0 0 312 232" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>AnalogMeter AM_Pressure</title>
+<rect x="16" y="16" width="280" height="200" fill="#d6d3d6"/>
+<rect x="18" y="34" width="276" height="1" fill="#000000"/>
+<rect x="17" y="35" width="278" height="1" fill="#ffffff"/>
+<rect x="17" y="36" width="278" height="179" fill="#d6d3d6"/>
+<rect x="17" y="36" width="278" height="1" fill="#6b696b"/>
+<rect x="17" y="36" width="1" height="179" fill="#6b696b"/>
+<rect x="294" y="36" width="1" height="179" fill="#6b696b"/>
+<rect x="17" y="205" width="278" height="2" fill="#cbc8cb"/>
+<rect x="17" y="207" width="278" height="2" fill="#bbb8bb"/>
+<rect x="17" y="209" width="278" height="2" fill="#aba8ab"/>
+<rect x="17" y="211" width="278" height="2" fill="#a09ea0"/>
+<rect x="17" y="213" width="278" height="2" fill="#8e8c8e"/>
+<rect x="16.5" y="16.5" width="279" height="199" fill="none" stroke="#6b696b"/>
+<rect x="16" y="215" width="280" height="1" fill="#8e8c8e"/>
+<text x="156" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="59.95" lengthAdjust="spacingAndGlyphs">Pressure</text>
+<polygon points="45.5,200.0 45.9,190.4 47.1,180.8 49.2,171.4 52.1,162.2 55.8,153.3 60.3,144.7 65.4,136.6 71.3,128.9 77.8,121.8 84.9,115.3 92.6,109.4 100.7,104.3 109.3,99.8 118.2,96.1 127.4,93.2 136.8,91.1 146.4,89.9 156.0,89.5 165.6,89.9 175.2,91.1 184.6,93.2 193.8,96.1 202.7,99.8 211.3,104.3 219.4,109.4 227.1,115.3 234.2,121.8 240.7,128.9 246.6,136.6 251.7,144.7 256.2,153.3 259.9,162.2 262.8,171.4 264.9,180.8 266.1,190.4 266.5,200.0 255.4,200.0 255.0,191.3 253.8,182.7 252.0,174.3 249.4,166.0 246.0,158.0 242.0,150.3 237.4,143.0 232.1,136.1 226.3,129.7 219.9,123.9 213.0,118.6 205.7,114.0 198.0,110.0 190.0,106.6 181.7,104.0 173.3,102.2 164.7,101.0 156.0,100.6 147.3,101.0 138.7,102.2 130.3,104.0 122.0,106.6 114.0,110.0 106.3,114.0 99.0,118.6 92.1,123.9 85.7,129.7 79.9,136.1 74.6,143.0 70.0,150.3 66.0,158.0 62.6,166.0 60.0,174.3 58.2,182.7 57.0,191.3 56.6,200.0" fill="#848284"/>
+<polygon points="234.2,121.8 240.7,128.9 246.6,136.6 251.7,144.7 256.2,153.3 259.9,162.2 262.8,171.4 264.9,180.8 266.1,190.4 266.5,200.0 255.4,200.0 255.0,191.3 253.8,182.7 252.0,174.3 249.4,166.0 246.0,158.0 242.0,150.3 237.4,143.0 232.1,136.1 226.3,129.7" fill="#f7f300"/>
+<polygon points="261.1,165.8 263.5,174.2 265.2,182.7 266.2,191.3 266.5,200.0 255.4,200.0 255.0,192.2 254.1,184.5 252.6,176.8 250.5,169.3" fill="#c60000"/>
+<line x1="56.6" y1="200.0" x2="38.0" y2="200.0" stroke="#212021"/>
+<line x1="64.2" y1="162.0" x2="53.9" y2="157.7" stroke="#212021"/>
+<line x1="85.7" y1="129.7" x2="72.6" y2="116.6" stroke="#212021"/>
+<line x1="118.0" y1="108.2" x2="113.7" y2="97.9" stroke="#212021"/>
+<line x1="156.0" y1="100.6" x2="156.0" y2="82.0" stroke="#212021"/>
+<line x1="194.0" y1="108.2" x2="198.3" y2="97.9" stroke="#212021"/>
+<line x1="226.3" y1="129.7" x2="239.4" y2="116.6" stroke="#212021"/>
+<line x1="247.8" y1="162.0" x2="258.1" y2="157.7" stroke="#212021"/>
+<line x1="255.4" y1="200.0" x2="274.0" y2="200.0" stroke="#212021"/>
+<text x="34.5" y="204.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="6.67" lengthAdjust="spacingAndGlyphs">0</text>
+<text x="68" y="116.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="13.34" lengthAdjust="spacingAndGlyphs">50</text>
+<text x="155.5" y="79.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">100</text>
+<text x="246.5" y="116.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">150</text>
+<text x="284.5" y="204.32" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="12" fill="#212021" textLength="20.02" lengthAdjust="spacingAndGlyphs">200</text>
+<polygon points="245.5,145.1 154.4,197.5 157.6,202.5" fill="#212021"/>
+<circle cx="156.0" cy="200.0" r="7.46" fill="#212021"/>
+<g class="digits">
+<rect x="131" y="158" width="50" height="30" fill="#f7f300"/>
+<text x="156" y="180.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="44.42" lengthAdjust="spacingAndGlyphs">  165</text>
+<rect x="131.5" y="158.5" width="49" height="29" fill="none" stroke="#000000"/>
+</g>
+</g>
+</svg>

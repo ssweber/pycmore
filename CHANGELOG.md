@@ -2,7 +2,9 @@
 
 <!-- Entries follow the CHANGELOG rule in the bob plugin's `writing` skill. -->
 
-## Unreleased
+## 0.3.0 - 2026-12-30
+
+You can now say which groups can open a screen, with `password="Managers"`, and choose between two Material themes. If you have scripts from 0.2.0, change `panel`, `screen` and `popup` in them to `Panel`, `Screen` and `Popup` when you upgrade. The guides are much shorter, and [Objects and roles](https://pyrung.com/pycmore/guides/screens-objects/) shows a picture of almost every object with the code that makes it.
 
 ### Breaking changes
 

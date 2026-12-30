@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="129" viewBox="0 0 800 129" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>Rectangle BX</title>
+<rect x="16.5" y="16.5" width="119" height="79" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
+</g>
+<g><title>Rectangle BX_P1_Run</title>
+<polygon points="192,16.5 192,16.5 231.5,95.5 152.5,95.5" stroke-linejoin="round" fill="#94c394" stroke="#848284" stroke-width="1"/>
+</g>
+<g><title>Circle CI_P1_Fault</title>
+<ellipse cx="288" cy="56" rx="39.5" ry="39.5" fill="#c60000" stroke="#848284" stroke-width="1"/>
+</g>
+<g><title>Line LN</title>
+<line x1="16.5" y1="112.5" x2="783.5" y2="112.5" stroke="#848284" stroke-width="2"/>
+</g>
+</svg>

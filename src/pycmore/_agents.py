@@ -157,7 +157,7 @@ stop after `pycmore diff .` and show them the result. Run `undo` only if they wa
 _ASKS = f"""\
 Neither command saves the project. Tell the user to look at the change in C-more and to save there.
 
-- If the user has imported a Language Edit file, read [Language Edit can crash C-more]({DOCS}/limits/#language-edit-can-crash-c-more)
+- If the user has imported a Language Edit file, read [Language Edit can crash C-more]({DOCS}/guides/translations/#language-edit-can-crash-c-more)
   before `push` or `undo`. After some of these imports, C-more can crash, and the user loses unsaved work.
 """
 _ENABLES = """\

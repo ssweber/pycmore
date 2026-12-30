@@ -41,6 +41,8 @@ EXPECTED_AUTHORED_SOURCES = {
     PurePosixPath("guides/screens-import.md"),
     PurePosixPath("guides/screens-micro.md"),
     PurePosixPath("guides/screens-old-project.md"),
+    PurePosixPath("guides/translations.md"),
+    PurePosixPath("guides/recovery.md"),
     PurePosixPath("guides/cheatsheet.md"),
     PurePosixPath("guides/examples.md"),
     PurePosixPath("limits.md"),

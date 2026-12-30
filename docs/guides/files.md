@@ -82,7 +82,7 @@ The All layout holds every trigger and action.
 - Triggers: `TagTrigger`, `ScheduleTrigger`, `ScreenTrigger` and `TagCombinationTrigger`.
 - Actions: `AlarmAction`, `TagAction`, `TagCopyAction`, `SoundAction`, `ScreenCaptureAction`, `MailAction`, `FTPAction`, `BacklightAction`, `ScreenChangeAction`, `MessageBoxAction` and `MathAction`.
 
-The [event notes](../formats/events.md#all-layout) say which values C-more accepted for each one, and which ones nobody has confirmed.
+The [event notes](../formats/events.md#all-layout) say which values C-more accepted for each one, and which ones nobody has confirmed. C-more refused every FTP action in our tests, so `write_events_all_xls` refuses an `FTPAction` unless you pass `check_limits=False`.
 
 ## Messages
 
@@ -140,13 +140,13 @@ write_language_xls("language.xls", [changed[key] for key in texts])
 
 Several texts can have the same screen, object and property, such as those of the buttons of a selector. The fourth part of the key is then the index of the text, counted from 0: `LanguageKey("Pumps", "SE_Speed", "OnTextArray", 1)`. The names of these properties end with `Array`. [Objects with several texts](../formats/language.md#objects-with-several-texts) lists them.
 
-Import the file before you close the project. If you closed it, export Language Edit again first. Otherwise C-more can stop with "Failed to open document." [Known limits](../limits.md#export-language-edit-just-before-an-import) says when.
+Import the file before you close the project. If you closed it, export Language Edit again first. Otherwise C-more can stop with "Failed to open document."
 
 Start from an export. The import replaces all nine texts of each row in the file, and an empty cell empties that text. `set_language_text` keeps the other eight languages. It accepts messages and events too.
 
-**An import that changes language 1 of an object's `OffText`, of an `OffTextArray` (selector), of a `TextArray` (valve) or of the `Text` of a box can make C-more 9.03 crash.** After such an import, save the project with Save Project As, close C-more, start it again and open the saved project. Until then, do not run `pycmore push`, and do not open the Tag Name Database or the Message Database. [Language Edit can crash C-more](../limits.md#language-edit-can-crash-c-more) has the details.
+**An import that changes language 1 of an object's `OffText`, of an `OffTextArray` (selector), of a `TextArray` (valve) or of the `Text` of a box can make C-more 9.03 crash.** After such an import, save the project with Save Project As, close C-more, start it again and open the saved project. Until then, do not run `pycmore push`, and do not open the Tag Name Database or the Message Database. [Language Edit can crash C-more](translations.md#language-edit-can-crash-c-more) has the details.
 
-If pycmore wrote the screens of the project, `pycmore check-languages` finds a translation that is too long for its object. [Translations](screens-import.md#translations) has the steps.
+If pycmore wrote the screens of the project, `pycmore check-languages` finds a translation that is too long for its object. [Translations](translations.md) has the steps.
 
 ## Limits
 

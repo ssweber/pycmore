@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="448" height="128" viewBox="0 0 448 128" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>NumericEntry NE_Speed</title>
+<rect x="16" y="16" width="200" height="96" fill="#d6d3d6"/>
+<rect x="18" y="34" width="196" height="1" fill="#000000"/>
+<rect x="17" y="35" width="198" height="1" fill="#ffffff"/>
+<rect x="17" y="36" width="198" height="75" fill="#ffffff"/>
+<rect x="17" y="36" width="198" height="1" fill="#7f7f7f"/>
+<rect x="17" y="36" width="1" height="75" fill="#7f7f7f"/>
+<rect x="214" y="36" width="1" height="75" fill="#7f7f7f"/>
+<rect x="17" y="101" width="198" height="2" fill="#f2f2f2"/>
+<rect x="17" y="103" width="198" height="2" fill="#dfdfdf"/>
+<rect x="17" y="105" width="198" height="2" fill="#cccccc"/>
+<rect x="17" y="107" width="198" height="2" fill="#bfbfbf"/>
+<rect x="17" y="109" width="198" height="2" fill="#aaaaaa"/>
+<rect x="16.5" y="16.5" width="199" height="95" fill="none" stroke="#6b696b"/>
+<rect x="16" y="111" width="200" height="1" fill="#8e8c8e"/>
+<text x="116" y="83.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="62.22" lengthAdjust="spacingAndGlyphs">  850</text>
+<text x="116" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.42" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
+</g>
+<g><title>NumericEntry NE_Level</title>
+<rect x="232" y="16" width="200" height="96" fill="#d6d3d6"/>
+<rect x="234" y="34" width="196" height="1" fill="#000000"/>
+<rect x="233" y="35" width="198" height="1" fill="#ffffff"/>
+<rect x="233" y="36" width="198" height="75" fill="#ffffff"/>
+<rect x="233" y="36" width="198" height="1" fill="#7f7f7f"/>
+<rect x="233" y="36" width="1" height="75" fill="#7f7f7f"/>
+<rect x="430" y="36" width="1" height="75" fill="#7f7f7f"/>
+<rect x="233" y="101" width="198" height="2" fill="#f2f2f2"/>
+<rect x="233" y="103" width="198" height="2" fill="#dfdfdf"/>
+<rect x="233" y="105" width="198" height="2" fill="#cccccc"/>
+<rect x="233" y="107" width="198" height="2" fill="#bfbfbf"/>
+<rect x="233" y="109" width="198" height="2" fill="#aaaaaa"/>
+<rect x="232.5" y="16.5" width="199" height="95" fill="none" stroke="#6b696b"/>
+<rect x="232" y="111" width="200" height="1" fill="#8e8c8e"/>
+<text x="332" y="83.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="69.98" lengthAdjust="spacingAndGlyphs">  50.5</text>
+<text x="332" y="30.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="57.45" lengthAdjust="spacingAndGlyphs">Level, %</text>
+</g>
+</svg>

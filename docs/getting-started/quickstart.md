@@ -106,7 +106,7 @@ Save the project in C-more to keep the changes.
 
 You see C-more's Tag Name Database open and close. pycmore does that so that C-more asks you to save the project.
 
-Check the new tag and the new event in C-more, then save the project there. Changed your mind? `pycmore undo plant` takes the push back out. If it refuses, see [Undo a push](../limits.md#undo-a-push).
+Check the new tag and the new event in C-more, then save the project there. Changed your mind? `pycmore undo plant` takes the push back out. If it refuses, see [Undo a push](../guides/recovery.md).
 
 Removing a line from a file deletes nothing in the project. To delete a record or rename a tag, do it in C-more, then run `pull` again.
 

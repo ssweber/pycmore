@@ -1,6 +1,6 @@
 """Live tests of the ways back to the project from before a push.
 
-docs/limits.md, "Undo a push", describes these ways to a user. The tests open copies of
+docs/guides/recovery.md describes these ways to a user. The tests open copies of
 fixture.cmpv in EA-PGM 9.03 on the runner's hidden desktop, and push the candidates of
 `test_cli_live.py`, which add and update tags, messages and events. Then they go back and
 compare every table of `EA_.mdb` and C-more's exports with those of a copy that was never
@@ -160,7 +160,7 @@ def prompts(s: cr.Session, step: str) -> set[str]:
 
 
 def replace_file(database: Path, backup: Path) -> None:
-    """Copy *backup* over *database* with the PowerShell cmdlet that docs/limits.md names."""
+    """Copy *backup* over *database* with the PowerShell cmdlet that docs/guides/recovery.md names."""
     subprocess.run(
         [
             "powershell",

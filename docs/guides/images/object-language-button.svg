@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="368" height="112" viewBox="0 0 368 112" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>SetLanguage LG_English</title>
+<rect x="16" y="16" width="160" height="80" fill="#c6c3c6"/>
+<rect x="16" y="16" width="160" height="1" fill="#636163"/>
+<rect x="16" y="16" width="1" height="80" fill="#636163"/>
+<rect x="175" y="16" width="1" height="80" fill="#636163"/>
+<rect x="16" y="86" width="160" height="2" fill="#bcb9bc"/>
+<rect x="16" y="88" width="160" height="2" fill="#adaaad"/>
+<rect x="16" y="90" width="160" height="2" fill="#9e9c9e"/>
+<rect x="16" y="92" width="160" height="2" fill="#949294"/>
+<rect x="16" y="94" width="160" height="2" fill="#848284"/>
+<text x="96" y="63.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="72.14" lengthAdjust="spacingAndGlyphs">English</text>
+</g>
+<g><title>SetLanguage LG_Deutsch</title>
+<rect x="192" y="16" width="160" height="80" fill="#c6c3c6"/>
+<rect x="192" y="16" width="160" height="1" fill="#636163"/>
+<rect x="192" y="16" width="1" height="80" fill="#636163"/>
+<rect x="351" y="16" width="1" height="80" fill="#636163"/>
+<rect x="192" y="86" width="160" height="2" fill="#bcb9bc"/>
+<rect x="192" y="88" width="160" height="2" fill="#adaaad"/>
+<rect x="192" y="90" width="160" height="2" fill="#9e9c9e"/>
+<rect x="192" y="92" width="160" height="2" fill="#949294"/>
+<rect x="192" y="94" width="160" height="2" fill="#848284"/>
+<text x="272" y="63.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="78.83" lengthAdjust="spacingAndGlyphs">Deutsch</text>
+</g>
+</svg>

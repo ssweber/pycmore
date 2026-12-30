@@ -55,7 +55,7 @@
 <rect x="369" y="169" width="198" height="2" fill="#9a979a"/>
 <rect x="368.5" y="76.5" width="199" height="95" fill="none" stroke="#6b696b"/>
 <rect x="368" y="171" width="200" height="1" fill="#8e8c8e"/>
-<text x="468" y="143.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="77.81" lengthAdjust="spacingAndGlyphs">12345</text>
+<text x="468" y="143.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="62.22" lengthAdjust="spacingAndGlyphs">  850</text>
 <text x="468" y="90.9" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#212021" textLength="77.42" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
 </g>
 </svg>
