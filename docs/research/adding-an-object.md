@@ -2,7 +2,7 @@
 
 This page takes you from the name of an EA9 object type to a merged Python function. Issue #108 has the list of the types, with a box for each. Follow the steps in this order.
 
-[AGENTS.md](../../AGENTS.md) has the rules of the runner. The steps for the code are in the docstring of `src/pycmore/ea9/kinds/__init__.py`.
+[AGENTS.md](../../AGENTS.md) and [devtools/AGENTS.md](../../devtools/AGENTS.md) have the rules of the runner. The steps for the code are in the docstring of `src/pycmore/ea9/kinds/__init__.py`.
 
 ## 1. Decide if the type needs a function
 

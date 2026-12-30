@@ -34,7 +34,8 @@ made and what they returned.
 
 ## Correctness contract (put in every builder and reviewer brief)
 
-- AGENTS.md is the contract, including its runner rules.
+- AGENTS.md is the contract, including its runner rules. `src/pycmore/live/AGENTS.md` and
+  `devtools/AGENTS.md` are part of it.
 - What pycmore writes must match what C-more writes. Test it against a C-more-written fixture.
   A reader and its writer agree, so a write followed by a read gives back what was written.
 - A format is done only when it meets docs/prd.md, "Done, per format": a field-mapping test
@@ -45,6 +46,9 @@ made and what they returned.
   field-mapping test, and check that `result.json`'s candidate hash matches a file the branch's
   code generates.
 - A bug fix comes with a regression test that fails on the base and passes on the branch.
+- A value is checked once, where it becomes typed, in the right layer. A review asks whether a
+  check is in the right layer, not only whether it works.
+- Never merge an outside pull request without Sam's OK.
 - Prose follows the Writing section of AGENTS.md. Do not tell the history of a change in docs
   or comments, and do not use marketing words.
 

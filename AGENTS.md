@@ -1,12 +1,12 @@
 # pycmore Agent Guidance
 
-`pycmore` reads and writes the files that AutomationDirect C-more Programming Software (CM5, v9.03) imports and exports: the tag name database, the Event Manager database, the message database and Language Edit. pyrung will consume it. GitHub issues track current work. See [docs/prd.md](docs/prd.md) for the original design.
+`pycmore` writes the screens of CM5, EA9 and C-more Micro panels from Python. It also changes the tags, messages and alarms of an open project, and reads and writes the files that AutomationDirect C-more Programming Software (CM5, v9.03) imports and exports: the tag name database, the Event Manager database, the message database and Language Edit. pyrung will consume it. GitHub issues track current work. See [docs/prd.md](docs/prd.md) for the original design.
 
 ## Commands
 
 - **Install**: `uv sync --all-extras --dev`
 - **All (install + lint + test)**: `make`
-- **Test**: `make test` (`uv run pytest`). Tests marked `cmore` drive C-more. They run only with `PYCMORE_LIVE=1` set, on a machine with C-more 9.03 installed. `tests/test_micro_live.py`, `tests/test_micro_project_live.py`, `tests/test_micro_move_live.py`, `tests/test_micro_tables_live.py`, `tests/test_simulator_micro_live.py`, `tests/test_simulator_micro_overlaps_live.py`, `tests/test_simulator_micro_labels_live.py`, `tests/test_simulator_micro_drawings_live.py` and `tests/test_simulator_micro_pictures_live.py` also need C-more Micro 4.51. The test marked `ea9` reads the DLLs of the installed EA9 editor 6.80 and takes about 40 seconds. It runs only with `PYCMORE_EA9=1` set. Run it after a change to `devtools/ea9_*`. Three of its helper processes crash each time, and Windows logs that.
+- **Test**: `make test` (`uv run pytest`). Tests marked `cmore` drive C-more. They run only with `PYCMORE_LIVE=1` set, on a machine with C-more 9.03 installed. `tests/test_micro*_live.py`, `tests/test_simulator_micro*_live.py` and `tests/test_cli_micro_live.py` also need C-more Micro 4.51. So do the C-more Micro cases of `tests/test_cli_add_screens_programs_live.py`, `tests/test_cli_programs_live.py`, `tests/test_domore_live.py`, `tests/test_ea9_devices_live.py`, `tests/test_ea9_panels_live.py`, `tests/test_ea9_stack_live.py`, `tests/test_first_tag_live.py`, `tests/test_plcs_live.py` and `tests/test_productivity_live.py`. The test marked `ea9` reads the DLLs of the installed EA9 editor 6.80 and takes about 40 seconds. It runs only with `PYCMORE_EA9=1` set. Run it after a change to `devtools/ea9_*`. Three of its helper processes crash each time, and Windows logs that.
 - **Lint**: `make lint` (`ruff check --fix`, `ruff format`, `ty check`). It edits files.
 - **Docs**: `make docs-check` builds the site in strict mode and checks it. `make docs-serve` shows it on your computer. `tests/test_docs.py` runs the commands and the Python examples of the docs.
 - **Multi-branch work**: the bob plugin's `/bob` skill. This repo's settings for it are in `.claude/bob/`.
@@ -52,6 +52,7 @@
 - Never edit a fixture to fit the code. `.gitattributes` keeps fixture bytes as C-more wrote them.
 - A name in `__all__` is public.
 - src layout; Python 3.11+; ruff line length 100.
+- In the screen code, prefer plain Python, such as loops, functions and `with`, to a new class or a layout engine. Add an argument or a small function only for something common.
 
 ## The runner
 
@@ -61,17 +62,10 @@
 - It saves only with Save Project As. A probe on 2026-12-17 found that Save Project also copies the project, as it was before the save, to `Documents\AutomationDirect\C-moreCM5\Backup\<name>.cmbk`, outside `--out`, so Save Project is not in the allowlist. Save Project As left no `.cmbk` there after the pipeline runs.
 - Every `WM_COMMAND` goes through an allowlist in `devtools/cmore_desktop.py`: `ALLOWED_COMMANDS` for EA-PGM 9.03, `EA9_COMMANDS` for EA-PGM 6.80, or `MICRO_COMMANDS` for EA1-PGM. `EA9_COMMANDS` has the ids of `ALLOWED_COMMANDS` without Simulation, and adds Delete Screen. `MICRO_COPY_COMMANDS` has the command Simulation too, for an EA1-PGM that runs from a temporary copy. `ALLOWED_COMMANDS` and the lists for EA1-PGM are apart because an id can mean another command in EA1-PGM. Add a command to `MICRO_COMMANDS` only after you have looked it up in the menus of EA1-PGM.
 - It never presses a control that is disabled or hidden (MSAA state), and reads every press back. Win32 `BM_GETCHECK` is wrong for WinForms controls; use MSAA.
-- It checks results by exporting and diffing files, not by reading the screen.
 - Any dialog it does not expect stops the run and dumps every window (JSON + PNG).
-- One step may take `STEP_TIMEOUT` seconds, which `devtools/cmore_runner.py` sets and explains. `cmore_runner.Settings()` has this limit. A live test that calls `convert_ea9` passes `timeout=cr.STEP_TIMEOUT`.
 - It runs three programs, each in one file version: EA-PGM 9.03 for CM5 projects, EA-PGM 6.80 for EA9 projects (`.eap9`), and EA1-PGM 4.51 for C-more Micro projects (`.mgp`). `EDITORS` in `devtools/cmore_desktop.py` lists them. It refuses any other version. Sam approved 6.80 on 2026-12-21 and EA1-PGM on 2026-12-22, on copies of the installed samples. The runner records the version, the git SHA, the import options and the hashes of the base project and the candidate in `result.json`.
-- At most two runs of the runner at a time. Sam approved the second one on 2026-12-22. Each run takes a slot of the C-more lock, `cmore1.lock` or `cmore2.lock` in `../pycmore-wt/.bob/`. If no slot is free, work on something else; do not wait in a loop. These rules hold for the lock:
-  - A run of EA1-PGM tries the last slot, `cmore2.lock`, first. Two runs of EA1-PGM may go on at the same time.
-  - A run that opens two EA-PGMs, uses the clipboard, or fails if another EA-PGM starts takes both slots: `CmoreLock(..., alone=True)`.
-  - `cmore.lock` exists while a slot is taken, because older branches know only that file. They refuse to start while it exists. If older code holds it, or a script made it by hand, no other run starts.
-  - If a run was killed, its slot file stays. A later run that needs the slot deletes the file, takes the slot and prints a line about it. It does so only if the file names a pid, no process with that pid runs, and no process that the run started still runs. `devtools/ended_runs.py` checks this. It cannot see a process if the one that started it has ended too. Do not delete a slot file by hand unless the message of the lock tells you to.
-  - The empty files `cmore.start` and `cmore.slots` stay in the folder. They do not mean that C-more runs.
-  - The trial of 2026-12-22 compared the pictures, the exported rows, the results and the screen files of runs in pairs with those of single runs, for EA-PGM 9.03 and EA1-PGM. All 75 paired runs were equal, but in an earlier round one of 23 stopped at a scroll without effect, whose cause is unknown. "What two EA-PGMs share" in [spike/tempfolder/NOTES.md](spike/tempfolder/NOTES.md) lists what the trial did not cover, such as EA-PGM 6.80, the clipboard, `push` and the import of screens. Both runs share the clipboard and C-more's settings in the registry. Of those settings, the trial saw a run change only the last folder of each import and export.
+- At most two runs of the runner at a time. Sam approved the second one on 2026-12-22. Each run takes a slot of the C-more lock, `cmore1.lock` or `cmore2.lock` in `../pycmore-wt/.bob/`. If no slot is free, work on something else; do not wait in a loop.
+  - Do not delete a slot file by hand unless the message of the lock tells you to.
 - It may run while Sam has C-more open. Sam ruled so on 2026-12-18. Nothing that the runner does may change, remove or lock a file of an EA-PGM that it did not start, and it ends only processes that it started. No message or document may tell a reader to end an EA-PGM without naming the pid of one that the runner started. `visible_probe.py` still refuses while another EA-PGM runs, because it uses Sam's screen. It takes both slots of the lock, so no other run starts beside it.
 - Each session gives its EA-PGM a new temp folder (`TEMP` and `TMP`), so its working folder, `CMv9 (<hwnd>)` for 9.03, `EA9 (<hwnd>)` for 6.80 and `C-more micro (<hwnd>)` for EA1-PGM, is not next to the one that holds Sam's open project. The session sends no command until that folder has appeared there, and deletes the temp folder after EA-PGM has ended. A run that is killed leaves its folder `pycmore-ea-...`. Each session of the runner writes its pid into the file `pycmore-run.txt` in the folder. A later session deletes a folder with that file once the run has ended and no process uses the folder. It leaves every other folder alone. Code that needs the working folder looks in `desktop.temp_folder`, never in `%TEMP%`. `tests/test_isolation_live.py` checks only the working folders. Two EA-PGMs still share other things, such as settings and the clipboard, and no test checks those. [spike/tempfolder/NOTES.md](spike/tempfolder/NOTES.md), "What two EA-PGMs share", lists them.
 - The hidden desktops of the runner, the tests and the probes share one Desktop Window Manager (`dwm.exe`) with Sam's screen. On 2026-12-22, probes and test runs made thousands of hidden desktops. `dwm.exe` then used two cores and stopped answering for some minutes, and C-more hung at its start. Later that day, `dwm.exe` still answered slowly for up to a minute after each start of C-more. That the desktops caused it is likely, but nobody has proved it. So a test or a probe must not make a desktop for each case. Make one desktop and use it again, as `shared_desktop` in `tests/test_hidden.py` does. Each `cmore_session` makes one desktop, so do as many steps as you can in one session. Do not run tests that make desktops while the runner has C-more open.
@@ -86,7 +80,6 @@
   - In the Simulate window, press only Start. Never press "Delete Data in all Simulator virtual folders", because it can delete more than the folder `Default`. Change no setting, such as Enable Sound.
   - The simulator may write into `Documents\AutomationDirect\C-moreCM5\Simulation\Default`. The user allowed a run to delete the files in it. Keep its folders. Check the resolved path before each delete, follow no link out of it, and change nothing beside or above it.
   - Simulate only projects with internal tags. `simulate` exports the tags of the open project and checks them before it starts the simulator.
-  - `simulate` in `devtools/cmore_simulator.py` does this for a test. `tests/test_simulator_live.py` runs many tests in one session, for a CM5-T4W only, on the project that `tests/simulator_project.py` writes. What the simulator shows is no proof for a panel, so say "in C-more's simulator" in a docstring.
   - `EA-Run.exe` is the simulator. It runs in the job of the session and on the hidden desktop. Send its windows only posted mouse messages. Check the effect of each press in the test.
 - The runner may start the simulator of C-more Micro 4.51, but only from a temporary copy of the program folder. On 2026-12-23 the user answered "Sure" to this question: "May I make a temporary copy of the C-more Micro 4.51 program folder, and run its editor and simulator hidden from that copy, using only test projects that pycmore makes?" The installed simulator writes `EA_.csv` and window settings into the user's `VirtualStore` folder, next to the backups of their projects. From a copy, it writes into the copy. These rules hold, besides those for EA1-PGM below:
   - `copied_program` in `devtools/micro_copy.py` makes the copy in the temp folder and deletes it after the run. It leaves out the folder `Project`. If a program of the copy still runs, the copy stays, and a later run deletes it. It deletes only a folder with the name and the marker file of such a copy. Copy nothing from `VirtualStore`.
@@ -94,9 +87,8 @@
   - Simulate only projects that pycmore made, with internal tags. `simulate` saves the open project and checks its tags before it starts the simulator.
   - Only `EA3_T4CL.exe` and `EA3_T6CL.exe` are approved. Test what pycmore decides, and not how C-more behaves by itself. Press only on the EA3-T4CL. On the EA3-T6CL, check only places, sizes and texts.
   - If `micro_state.guard` reports a changed file, stop. Restore nothing, and tell the user what changed.
-  - `simulate(..., program=T4CL)` does this for a test. `tests/test_simulator_micro_live.py` runs the project of `tests/simulator_micro_project.py` in this simulator. Then it moves the project to a CM5-T4W and runs the same tests in the simulator of 9.03. `tests/test_simulator_micro_dials_live.py` does both for `bar` and `gauge`, and `tests/test_simulator_micro_overlaps_live.py` for objects that lie on each other.
 - Take pictures only with `PrintWindow`, as `Desktop.screenshot` does. Never copy pixels from the screen or from the device context of a window. On 2026-12-23, such a copy of a hidden window held a part of the user's own screen.
-- `other_ea_pgm` in `result.json` says whether another EA-PGM or EA1-PGM ran at the start or the end of a session. It can be Sam's or that of the second run. The value does not say which.
+- [devtools/AGENTS.md](devtools/AGENTS.md) has the rest: the lock, the time limit of a step, how the runner checks results and how a test runs a simulator. Read it before you run the runner or change `devtools/`, `_hidden.py` or `_session.py`.
 
 ### EA1-PGM
 
@@ -125,99 +117,15 @@ The runner's rules above still hold for `devtools/`.
 
 `status`, `list`, `get`, `pull` and `diff` also read a project that is open in EA9 6.80 or C-more Micro 4.51, and change nothing there. `push` and `undo` also work on a project that is open in C-more Micro 4.51, for tags and messages. Sam approved both on 2026-12-25. `push` and `undo` also work on a project that is open in EA9 6.80, for tags, messages and events. Sam approved this on 2026-12-26, knowing that Auto Save of EA9 can write a push into the project file without asking.
 
-In EA9, the rules below hold, with these differences:
-
-- A color is a number of the palette. `push` refuses a color that is not in it.
-- An alarm has only the texts `Text1` to `Text9`.
-- OK in the Tag Name Database makes EA9 ask to save. Auto Save of EA9 may then write the change into the `.eap9` without asking. The output says so. After a write that `push` or `undo` could not check, the output says first not to save, then to copy the `.eap9` file, and names the backup of `EA_.mdb` as the way back. No output says that closing without saving takes a write back.
-
-In C-more Micro, the rules below hold, with these differences:
-
-- The command for the Tag Name Database is 40397.
-- `push` writes no events, and refuses a workspace that has some.
-- The rows differ from those of EA1-PGM's import in four things. An empty text is not null. `push` writes the text size of a changed message and keeps its back color, and the import does the opposite. The import can leave out some TagIDs, and `push` does not.
-- After the write and the comparison, `push` and `undo` open File > Project Option (40438) and press OK there. Without that OK, C-more Micro closes the project without asking to save. With it, C-more Micro asks. Sam approved this on 2026-12-25, after Sam read that Auto Save of C-more Micro may then write the change into the `.mgp` without asking. The output says so. Before that OK, they compare the settings that Project Option shows with those that it showed when it appeared. If one differs, or if another window of C-more appeared that is not a tooltip, they press nothing and exit with 4. After a write that they could not check, the output says first to copy the `.mgp` file, and names the backup of `EA_.mdb` as the way back. No output says that closing without saving takes a write back, because Auto Save may have saved it. If the write added or changed nothing, if a check failed, or after Ctrl+C before this step, they do not open the dialog. If the step fails, the exit code is 4 and the output says that C-more Micro may not ask. After a failed check, the output says first not to save.
-
-`push` keeps these rules:
-
-- It works on one EA-PGM 9.03, EA-PGM 6.80 or EA1-PGM 4.51 (file version) that shows its main window on the user's desktop. If several of these programs are open, it chooses the one that the workspace came from. If there is none, or more than one and neither `--hwnd` nor `--pid` picks one, it refuses and lists them. If only another program is open, it refuses too. A program with no main window there, such as the runner's, does not count. If an EA-PGM with a window there does not answer, `push` refuses, unless `--hwnd` or `--pid` picks another one.
-- It refuses while C-more is busy: a window of EA-PGM other than the main window, a disabled main window, an `EA_.ldb` file, or a process that holds `EA_.mdb` open. An EA-PGM that does not answer counts as busy. It checks before it reads the project, again before the write, and again before the OK step.
-- It refuses if the project changed since the pull. The write's transaction reads the tables again first, and rolls back if any row changed since `push` read them.
-- It refuses if a `pull` replaced the files of the workspace since `push` read them. It checks this once, before the write. If a `pull` replaces them after that check, `push` leaves the files and `.pycmore/base.json` as the `pull` wrote them, and warns.
-- It checks every record that it adds or changes before it writes. If one of them is not valid, it writes nothing.
-- Before it changes a data type, it presses OK in the Tag Name Database, so that C-more counts the uses of the tags again. Then it reads the project again, and refuses if the project uses the tag. C-more does not count when the user imports a screen, so an older count can be too low.
-- It copies `EA_.mdb` before the write, to the workspace or to `--backup-dir`. The backup never goes into C-more's working folder.
-- It adds and updates records in one transaction, by key, with the rows that C-more's own import writes. It never deletes. Only `undo` does.
-- It writes only events with a tag trigger and one Alarm action.
-- It reads every changed record back and compares it with the input.
-- Any failure after the write, or a write whose result it cannot tell, ends with exit 4 and names the backup. Any error before the write says that nothing was written, and leaves `.pycmore` as it was except for the backup.
-- It sends one `WM_COMMAND`, the Tag Name Database (40396), and in C-more Micro also Project Option (40438). It presses only the OK button of a dialog that appeared after the command. It checks the button through MSAA first, presses it through MSAA's default action, and never sets the foreground window. Any window that it does not expect stops it.
-- It never saves the project. Sam saves in C-more.
-
-`undo` takes the last push back out of the open project. On 2026-12-18 Sam approved that it deletes records, and that an agent may run it without a confirmation, as with `push`. It keeps these rules:
-
-- It deletes only records that the last push added, and never changes `tags.csv`, `messages.json` or `events.json`.
-- It writes only if the backup of the push plus the rows in `.pycmore/last_push.json` gives every row of every table of the open project. Only `Tag.Ref`, C-more's count of the uses of a tag, may differ. A change on a screen does not count. Otherwise it refuses and changes no record.
-- Before it deletes a tag or changes a data type back, it presses OK in the Tag Name Database, so that C-more counts the uses again. It refuses if the count shows a use besides those of the push.
-- It keeps the other rules of `push`: a backup first, never while C-more is busy, one transaction, a comparison after the write, only the OK button of the dialogs that `push` opens, and never a save.
-
-`pull` and `restore` never destroy a record that only the workspace files hold, also with `--force`. If a record would be lost, or a file cannot be read, they first copy the three files to `.pycmore/edits/<UTC time>`. They keep the last 20 of those copies. They never touch `.pycmore/backups`, the copies of `EA_.mdb`. `restore` does not need C-more.
-
-`screenshot --screen` and `screenshot --all` switch between the screens of the open project. They keep these rules:
-
-- While C-more does not answer messages, they send it nothing that changes it. They wait up to a time limit, then stop and say that C-more did not answer in time.
-- A read has three results: a value, `WindowGone` if the window does not exist, and `NoAnswer` if C-more does not answer. Keep them apart. Never treat a silence as a closed window, an empty list or another screen, and never treat a closed window as a silence.
-- Each step has a time limit of its own (`step_timeout` of `ScreenTimes` in `_screens.py`). A silence does not extend it, and the time that other steps took does not shorten it. Never report a limit of pycmore as something that C-more did not do. The docstring of `ScreenTimes` names how long a run can take. If you add a step or change the limit, change that docstring and the limit in `tests/test_cli_screens.py` too.
-- They refuse while C-more is busy. They use the check that `push` uses, but a tooltip does not count. They also refuse while C-more's window, or a screen window inside it, is minimized. They check that C-more is not busy again before each message that they send.
-- To change what C-more shows, they send EA-PGM only these messages:
-  - `WM_MDIACTIVATE` to the `MDIClient`, for a screen window in it.
-  - `LVM_ENSUREVISIBLE` to the Screen List.
-  - A posted double-click to the Screen List.
-  - `WM_CLOSE` to a screen window that appeared after pycmore double-clicked its item.
-- They post the double-click only on an item that MSAA lists, only inside the client area of the Screen List, and only where the list's own hit test finds that item. They read the item's name again just before the post.
-- After each step, the main window's title must name the expected screen within a time limit. If it does not, or if C-more shows a dialog, they stop, go back to the first screen and say which pictures they saved.
-- C-more remembers the last 12 screens that it showed, also closed ones. To show another, it closes the window of the one that it showed longest ago. So if 12 screens are open (`MAX_WINDOWS`) and they must open one, they refuse and send nothing. Otherwise they switch to each open window before the first open, again before the memory is full, and at the end. If a window of the start is gone or shows another screen after an open, they stop and say so.
-- Before each open, they compare the open windows with those of the start. If the user opened or closed one, they open nothing more, go back, leave the user's window open and exit with 3.
-- A message that they sent counts as pending until they see its effect. On the way back, also after Ctrl+C, they wait for the effect up to the time limit. If the limit ends, or if the user presses Ctrl+C again, they say what C-more may still do and what stays open.
-- They save a picture only if the canvas is in the window of the expected screen and has stopped changing.
-- They leave C-more with the same active screen and the same screens open, in the same order. They never set the foreground window, move the mouse or change the project.
-
-`add-screens` compares the tags of an `.eap9` or `.mgp` file with the project that is open in C-more 9.03, in the EA9 editor or in C-more Micro, before Sam imports its screens. It keeps these rules:
-
-- It sends no message that changes C-more, writes nothing to the project and never saves. It reads `EA_.mdb`, and it takes a picture of the open screen to measure the panel.
-- It writes only `tags.csv` and `messages.json`, and only records that neither the project nor these files have. `push` writes them into the project. If one record would go wrong, it lists every problem and writes nothing.
-- It replaces both files or none, and only if they did not change since the command read them. `add-nicknames` does the same for `tags.csv`.
-- What an import does in each program is data in `Editor` (`live/_editors.py`): `compares_counts`, `renames_sheets`, `keeps_links`.
-- It refuses if the project changed since the pull.
-- It says that the import can start only if a run of that program showed that such tags end up on the right tags of the project. It refuses what goes wrong and what no run covers, such as a name that the project has twice in different case.
-- It compares the address by its cells (`Cells`), not by its text, because the import does so.
-- It adds a tag only if `push` would write it, and asks `_check_tags` in `live/_project.py`, the check of `push`. If only such tags are in the way, it names two ways: add them in C-more and pull, or import the file without `add-screens`.
-- `_find_plc` in `live/_add_screens.py` decides which PLC of the project a PLC of the file is. No other function does, and the rule is the same for every kind of PLC. The PLC of the project must have the name, the number and the driver that the file has. The name can differ if the file has only one PLC, the project has only one of the same `family` (`tags.py`), `Device` can make it, and no other PLC of the project has the name. A name in another case is refused.
-- It compares each part of the address that both sides have: the IP address, the PLC port, the serial port of the panel and the station (`DeviceRow.address_parts`). It refuses if one differs. The file can have the PLC port 502, the serial port 1 and the station 1 also if nobody typed them (`NEW_ADDRESS`). If the project has another value there, or if only the file has an address, `add-screens` prints a note. But if another PLC of the project has the address of the file, it refuses and names both.
-- `plan_file` in `ea9/_devices.py` puts the address that the code says into the file, also if the project of `workspace=` has another one. Otherwise `add-screens` could not compare it. The import keeps the address of the project.
-- `tests/test_add_screens_plcs.py` compares the rule with a model of the import, for random projects and files. It also carries out each choice there. A choice must end with a right file or with another refusal.
-- It offers only choices that the user can carry out in that case. A choice never leads back to the same conflict. The table `FIXES` in `live/_add_screens.py` has the text of each choice. Only the choice that keeps the project's tag copies values from that tag. `test_each_choice_can_be_carried_out` does what the text of each choice says, and checks which fields of the tag change. `docs/research/screen-import-tags.md` has the runs, and `spike/eap9/tag_conflicts.py` and `spike/eap9/import_values.py` make them.
-- `read_source` in `ea9/_source.py` reads the file. For an `.eap9` file, it does not load the dataclasses of the object types.
+`undo` takes the last push back out of the open project. On 2026-12-18 Sam approved that it deletes records, and that an agent may run it without a confirmation, as with `push`.
 
 `convert-screens` makes a `.cmpv` file from an `.eap9` file that pycmore wrote. Sam approved that it starts its own C-more 9.03 on a hidden desktop to convert. It keeps these rules:
 
 - It never touches the C-more that Sam has open. It reads only the titles of its windows. If a title has the file name of the `.cmpv` file, it refuses.
 - It ends only the C-more that it started, also after an error or Ctrl+C. If the command itself is killed, Windows ends that C-more.
 - That C-more opens a copy of the `.eap9` file and saves only with Save Project As, into a temp folder. Any window that pycmore does not expect stops the conversion.
-- Either the complete `.cmpv` file is at the target and the command exits with 0, or the target is as it was and the message says what to do. It replaces a file only with `--force`.
-- `CONVERT_REFUSED` and `CONVERT_ADVICE` in `cli.py` give the exit code for each code of `ConversionError`, and the text that names an option where `convert_ea9` names a Python argument.
 
-`check-languages` compares a Language Edit file with an `.eap9` file. `check_languages` in `ea9/translations.py` does the same for a panel. It keeps these rules:
-
-- It reads the two files, writes nothing and uses no C-more and no database, so it works on every computer.
-- `StyledObject.flaws_in` alone decides whether C-more shows a translation whole. It is also what the warnings of a panel use. The most characters that an import accepts come from `text_limit` in `language.py`, which the writers use too. A flaw that the object has without the file is no problem of the file.
-- `_CHARACTERS` in `ea9/_fonts.py` says which characters each font has. `devtools/font_characters.py` compares it with the font files of C-more.
-- `StyledObject.language_path` is the only place that says which field a Key3 of Language Edit names.
-- `tests/test_ea9_translations_live.py` compares the messages with the picture of C-more's simulator.
-
-`pycmore.live` reaches `EA_.mdb` through Jet 4.0 in the 32-bit Windows PowerShell, so the package needs no Python dependency for it. The `.xls` writers stay pure Python.
-
-`tests/test_cli.py` tests the command with fakes of EA-PGM and of `EA_.mdb` (`tests/live_fakes.py`). `tests/test_jet_worker.py` tests the Jet worker on a scratch `.mdb` on Windows. `tests/test_win32_reads.py` tests the reads of `Win32System` on invisible windows of its own process, on Windows. `tests/test_cli_live.py` is marked `cmore`. It runs the command on the runner's hidden desktop against copies of `fixture.cmpv` and `base_T7W.cmpv`. Then it compares the rows of the device, tag, message and event tables of `EA_.mdb` after a push with those after C-more's own import of the same records. For `fixture.cmpv` it compares C-more's exports too. `tests/test_cli_ea9_live.py` makes the same comparison of rows in the EA9 editor 6.80, with a project that the test makes. `tests/test_cli_add_screens.py` tests `add-screens` with the fakes, and `tests/test_cli_add_screens_live.py` compares what it says with what C-more's import does. `tests/test_cli_convert.py` tests `convert-screens` with a fake of the hidden C-more, and `tests/test_ea9_cmpv_live.py` runs it with C-more.
+[src/pycmore/live/AGENTS.md](src/pycmore/live/AGENTS.md) has the rules that each command keeps. Read it before you change `src/pycmore/cli.py` or `src/pycmore/live/`.
 
 ## Round trips
 

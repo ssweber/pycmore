@@ -79,7 +79,7 @@ The exit code is 0 if the script compared every object. It is 1 in these cases:
 
 The exit code is 2 if the sheet is not valid or C-more is in use.
 
-The run takes the runner's lock and keeps the rules of the runner in `AGENTS.md`. Besides what the
+The run takes the runner's lock and keeps the rules of the runner in `AGENTS.md` and `devtools/AGENTS.md`. Besides what the
 runner sends, it switches screens as `pycmore screenshot --all` does. It selects each object in the
 Property List and scrolls that list with messages of the mouse wheel. Before each of these
 messages, it checks that C-more shows only its main window. Edit Mode of the list stays off.
