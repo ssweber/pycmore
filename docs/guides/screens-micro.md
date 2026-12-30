@@ -7,7 +7,11 @@ from pycmore import Device
 from pycmore.screens import PANEL_EA3_4IN, Panel, Screen, button, lamp, row, write_micro
 
 plc = Device("click")
-tags = [plc.tag("Pump1_Run", "Y1"), plc.tag("Pump1_Start", "C1"), plc.tag("Pump1_Stop", "C101")]
+tags = [
+    plc.tag("Pump1_Run", "Y1"),
+    plc.tag("Pump1_Start", "C1"),
+    plc.tag("Pump1_Stop", "C101"),
+]
 
 # PANEL_EA3_6IN is the 6 inch panel. In portrait, write PANEL_EA3_4IN.portrait.
 with Panel(PANEL_EA3_4IN, tags=tags) as hmi:

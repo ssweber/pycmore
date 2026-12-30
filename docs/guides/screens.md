@@ -49,8 +49,10 @@ with Panel(PANEL_7IN, tags=tags) as hmi:
             lamp("Jogging", tag="Jog")
             numeric_display("Speed, rpm", tag="Speed")
 
-hmi.save_preview("preview", values={"Speed": 850})  # a sample value for the picture
-write_ea9("conveyor.eap9", hmi, workspace="plant")  # replaces an old file without asking
+# 850 is a sample value for the picture.
+hmi.save_preview("preview", values={"Speed": 850})
+# This replaces an old conveyor.eap9 without asking.
+write_ea9("conveyor.eap9", hmi, workspace="plant")
 ```
 
 Run it with `uv run conveyor.py`, and open `preview/index.html` in your browser:
