@@ -8,6 +8,8 @@
 
 - `panel`, `screen` and `popup` of `pycmore.screens` are now `Panel`, `Screen` and `Popup`. Change these names in your scripts, in the import and in each `with`, as in `with Panel(PANEL_7IN) as hmi, Screen(1, "Pumps"):`. The arguments and the finished screens are the same as in 0.2.0.
   - The files `cmore-cheatsheet.md` and `AGENTS.pycmore.md` in your folder still have the old names. `pycmore pull` writes them again. So does `pycmore write-script`, if you give the script a new file name. Do not use `--force`, because it replaces the script that you have.
+- `Message` now raises `ValueError` for a number below 1, because C-more 9.03 does not import message 0. 0.2.0 accepted it. Number your messages from 1. If a `messages.json` or an `.xls` file has such a message, pycmore refuses the whole file until you take it out. `pycmore pull` writes the files of your folder without it, and says so.
+- `move_screens` now raises `MoveError` for a message 0. With `allow_loss=True`, `messages` of the result leaves out each message that C-more refuses. 0.2.0 kept these messages in the result.
 
 ## 0.2.0 - 2026-12-29
 
