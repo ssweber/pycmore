@@ -82,6 +82,10 @@ vcs = "git"
 style = "pep440"
 bump = true
 
+# The notes for agents beside the code are not part of the package.
+[tool.hatch.build]
+exclude = ["AGENTS.md", "CLAUDE.md"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/pycmore"]
 
