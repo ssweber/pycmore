@@ -28,6 +28,7 @@ from ..live._editors import MICRO_LIMITS
 from ..tags import Tag, TagDataType
 from ._fonts import Font, FontName, cell, koyo_font
 from ._object import StyledObject, get_field, with_fields
+from ._passwords import NO_PASSWORD, PasswordGroups
 from ._records import ObjectRecord, Property
 from ._schema import LABEL, Alignment, Choice, Each, FillEffect, Frame, Justify, listed
 from ._values import cut, shown, word_list
@@ -1073,12 +1074,16 @@ def title_problem(title: str) -> str | None:
     return f"In C-more Micro, a screen needs a title of 1 to {MAX_TITLE} characters."
 
 
-def page_settings(color: int) -> bytes:
-    """Return the `settings` of a screen with the background *color*.
+BLANK_COLOR = 15
+"""The background color of a blank screen: white, in both editors."""
 
-    The other bytes are those of the blank screen that EA1-PGM made.
+
+def page_settings(color: int, password: PasswordGroups = NO_PASSWORD) -> bytes:
+    """Return the `settings` of a screen with the background *color* and the groups of *password*.
+
+    The other bytes are those of the blank screen that EA1-PGM made. The blank screen of the EA9 editor has the same bytes.
     """
-    return bytes((0, color, 0, 0, 5, 0, 0, 0, 0, 0, 0))
+    return bytes((password, color, 0, 0, 5, 0, 0, 0, 0, 0, 0))
 
 
 def background(settings: bytes | None) -> int | None:

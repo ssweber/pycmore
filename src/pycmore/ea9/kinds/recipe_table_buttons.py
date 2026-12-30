@@ -183,7 +183,7 @@ class CallRecipe(StyledObject):
 
     `access` says what an operator can do with the table. Without it, C-more only shows the table.
 
-    `write_ea9` refuses every `password`, because pycmore cannot set the password group yet. It also
+    `write_ea9` refuses every `password`, because pycmore cannot set the password group of an object yet. It also
     refuses an interlock in `extra`, because C-more drops it.
     """
 
@@ -392,7 +392,7 @@ def recipe_table_button(
     and presses Write and then OK. A press on a value selects only that value, and Write stays gray.
 
     With *edit*, the operator can also change the values and save them on the panel.
-    Anyone at the panel can do so, because pycmore cannot set a password yet. The saved values are
+    Anyone who can open the screen can do so. ``password=`` of `Screen` limits who that is. The saved values are
     then not in your code, and the next transfer of the project overwrites them.
 
     The table opens with up to 10 recipes and 5 tags in view. For more, pass ``sheet_rows`` and

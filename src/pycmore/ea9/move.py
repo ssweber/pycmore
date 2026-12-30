@@ -16,6 +16,7 @@ from ._drawings import check_settings
 from ._fonts import EA9_FONTS, LAST_SIZE, Font, FontName
 from ._micro import (
     _DATATYPE,
+    BLANK_COLOR,
     _other_target,
     background,
     data_type_property,
@@ -25,7 +26,7 @@ from ._micro import (
 from ._micro_messages import MicroMessage
 from ._object import Caption, ProjectContents, StyledObject, get_field, held, with_fields
 from ._panels import CM5_PANELS, EA9_PANELS, RHMI_SIZES, PanelSize
-from ._protections import has_password
+from ._passwords import PasswordGroups
 from ._records import Property
 from ._rect import Rect
 from ._schema import LANGUAGES, FontRef, Frame
@@ -101,6 +102,9 @@ def move_screens(
 
     `messages` of the result has the messages of *project* that C-more 9.03 accepts. A message with a number
     below 1 or above 999, or with a text of more than 200 characters, is lost.
+
+    A screen keeps the password groups that can open it. The passwords of the groups stay in the old project. Set them
+    in C-more after the import.
 
     `losses` of the result lists what differs from *project*. A `Loss` with `note` is a changed look, or
     something to set or check in C-more. Any other `Loss` is a lost object or function. `move_screens` returns
@@ -284,12 +288,10 @@ class _Mover:
         self.losses += [replace(loss, note=True) for loss in found if loss.kind == "Group"]
         if any(loss.kind == "Controls" for loss in found):
             lose("The Tab Index of its objects does not move.", note=True)
-        blank = page_settings(15)
+        blank = page_settings(BLANK_COLOR)
         settings = screen.settings or blank
         if number := int.from_bytes(settings[2:4], "little"):
             lose(f"Screen {number} is its background screen. The objects of that one do not show.")
-        if has_password(settings):
-            lose("It has a password, and the new screen has none. Set it again after the import.")
         # Byte 1 is the page color, and byte 5 counts the numeric entries.
         if any(settings[n] != blank[n] for n in (4, *range(6, len(blank)))):
             lose("It has a setting that pycmore cannot read. It may be a password.")
@@ -315,7 +317,14 @@ class _Mover:
         content = Caption(_BLANK, text_color=0, back_color=color, font=Font(FontName.ARIAL, 10))
         whole = Rect(0, 0, self.panel.width, self.panel.height)
         page = StaticText(_free_name(_PAGE_NAME, taken), whole, frame=Frame.NONE, content=content)
-        return replace(screen, objects=(page, *objects), head=None, settings=None, panel=self.panel)
+        groups = PasswordGroups.of(settings)
+        return replace(
+            screen,
+            objects=(page, *objects),
+            head=None,
+            settings=page_settings(BLANK_COLOR, groups) if groups else None,
+            panel=self.panel,
+        )
 
     def _note_small_texts(self, objects: Iterable[ScreenObject], lose: Callable) -> None:
         """Add a note if the smaller panel gives *objects* of one screen a font below `READABLE`."""

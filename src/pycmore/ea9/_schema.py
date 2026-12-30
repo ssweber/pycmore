@@ -191,8 +191,9 @@ DELAYED_PASSWORD = (
 )
 """Why the password of a button with a press delay has no effect."""
 NO_PASSWORD_GROUP = (
-    "pycmore cannot set the password group yet, and nobody knows whether a panel asks for a "
-    "password without a group. Leave it out, and set the password in C-more after the import."
+    "pycmore cannot set the password group of an object yet, and nobody knows whether a panel asks for a "
+    "password without a group. Leave it out. Pass password= to Screen, or set the password of the object in "
+    "C-more after the import."
 )
 """Why `write_ea9` refuses a password."""
 # Only the types that use NO_INTERLOCK were tested in C-more 9.03. No one has tested an interlock of

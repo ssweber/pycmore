@@ -41,6 +41,7 @@ from pycmore.ea9._panels import (
     PANEL_EA9_10IN,
     PanelSize,
 )
+from pycmore.ea9._passwords import PasswordGroups
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import (
@@ -823,7 +824,6 @@ def test_a_screen_for_another_panel_than_the_project_is_refused(
 @pytest.mark.parametrize(
     ("position", "text"),
     [
-        (0, "It has a password"),
         (2, "Screen 2 is its background screen"),
         (4, "It may be a password"),
         (9, "It may be a password"),
@@ -835,6 +835,20 @@ def test_a_setting_of_the_screen_that_cannot_move_is_a_loss(position: int, text:
     _, [loss] = _moved(settings=bytes(settings))
     assert (loss.kind, loss.name, loss.note) == ("Screen", "One", False)
     assert text in loss.reason
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Jet runs only on Windows")
+def test_a_screen_keeps_its_password_groups(tmp_path: Path) -> None:
+    old = _project(_button())
+    groups = PasswordGroups.MANAGERS | PasswordGroups.GENERAL
+    first, second = old.screens
+    # The page color goes into a text of the new screen, and not into its settings.
+    locked = replace(first, settings=page_settings(80, groups))
+    new = move_screens(replace(old, screens=(locked, second)), PANEL_7IN)
+    assert not [loss for loss in new.losses if not loss.note]
+    write_ea9(tmp_path / "new.eap9", new.screens, new.tags)
+    saved = read_ea9(tmp_path / "new.eap9").screens
+    assert [each.settings for each in saved] == [page_settings(15, groups), page_settings(15)]
 
 
 def test_the_count_of_entries_is_no_loss() -> None:

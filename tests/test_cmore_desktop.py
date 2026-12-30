@@ -1834,6 +1834,22 @@ def test_win32_crashes_keeps_only_ea_pgm_with_the_pid(monkeypatch: pytest.Monkey
     assert desktop.crashes(_CRASH.pid, since) == [_CRASH]
 
 
+def test_without_boxes_reads_no_password(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    classes = {1: "TEdit", 2: "Edit", 3: "WindowsForms10.EDIT.app.0", 4: "Button"}
+    base = _hidden.Win32Desktop
+    monkeypatch.setattr(base, "_class_name", lambda self, hwnd: classes[hwnd])
+    monkeypatch.setattr(base, "_read_text", lambda self, hwnd: "text")
+    monkeypatch.setattr(base, "screenshot", lambda self, hwnd, path: True)
+    desktop = object.__new__(cd.Win32Desktop)
+    with pytest.raises(ZeroDivisionError), desktop.without_boxes():
+        assert [desktop._read_text(hwnd) for hwnd in classes] == ["", "", "", "text"]
+        assert not desktop.screenshot(1, tmp_path / "picture.png")
+        raise ZeroDivisionError
+    # The end of the block counts after an error too.
+    assert desktop._read_text(1) == "text"
+    assert desktop.screenshot(1, tmp_path / "picture.png")
+
+
 # ---------------------------------------------------------------- live
 
 

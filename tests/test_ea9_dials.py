@@ -1183,7 +1183,7 @@ def test_an_interlock_in_extra_is_refused(cls: Any) -> None:
 
 @pytest.mark.parametrize("function", [partial(up_down, step=1), thumbwheel])
 def test_a_password_is_refused(function: Any) -> None:
-    with pytest.raises(LayoutError, match="pycmore cannot set the password group yet"):
+    with pytest.raises(LayoutError, match="pycmore cannot set the password group of an object yet"):
         built(lambda: function("S", tag="S", settings={"password": True}))
 
 

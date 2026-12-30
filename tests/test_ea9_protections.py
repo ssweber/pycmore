@@ -25,6 +25,7 @@ from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._devices import ProjectDevices
 from pycmore.ea9._micro import page_settings
 from pycmore.ea9._object import get_field
+from pycmore.ea9._passwords import PasswordGroups
 from pycmore.ea9._protections import protecting, protection_of, protection_warnings, protections
 from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
@@ -32,6 +33,7 @@ from pycmore.ea9._schema import ButtonAction
 from pycmore.ea9._script import made_script
 from pycmore.ea9._values import first_text
 from pycmore.ea9._warned import flaw_of, short_text
+from pycmore.ea9.kinds.popup_windows import ShowPopupWindow
 from pycmore.ea9.micro import ScreenProject, read_micro, write_micro
 from pycmore.ea9.objects import (
     ActiveScreenSaver,
@@ -51,6 +53,7 @@ from pycmore.screens import (
     PANEL_EA3_4IN,
     LayoutWarning,
     Panel,
+    Popup,
     Screen,
     button,
     grid,
@@ -381,8 +384,78 @@ def test_the_text_says_what_helps(micro: bool) -> None:
     advice = " ".join(" ".join(lines).split())
     program = "C-more Micro" if micro else "C-more"
     assert advice.count(f"Set each password again in {program} after the import.") == 1
+    assert 'Pass password="Managers" to Screen to keep it.' in advice
     assert "pycmore writes no interlock." in advice
     assert ("pass press_delay=" in advice) == (not micro)
+
+
+@pytest.mark.parametrize(
+    ("groups", "advice"),
+    [
+        ((1, 1), 'Pass password="Managers" to each Screen to keep them.'),
+        ((3, 3), 'Pass password=["Managers", "Engineers"] to each Screen to keep them.'),
+        ((1, 128), "Pass password= with its old groups to each Screen to keep them."),
+    ],
+)
+def test_the_advice_for_several_screens(groups: tuple[int, int], advice: str) -> None:
+    new = [objects.Screen(1, "One"), objects.Screen(2, "Two")]
+    old = [
+        replace(each, settings=page_settings(15, PasswordGroups(n)))
+        for each, n in zip(new, groups, strict=True)
+    ]
+    target = ProjectDevices("old", True, {}, file=Path("old.mgp"), screens=tuple(old))
+    (found,) = protection_warnings(new, target, micro=True)
+    assert flaw_of(found.text).advice[0] == advice
+
+
+def _with_windows(**main: Any) -> tuple[objects.Screen, ...]:
+    """Return a screen, a window over it, and a window over that window. *main* is for the screen."""
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1, "Main", **main):
+            screen_button("Setup", to="Setup")
+        with Popup(2, "Setup", tag="Show_Setup"):
+            screen_button("More", to="More")
+        with Popup(3, "More", tag="Show_More"):
+            text("Here")
+    return hmi.screens
+
+
+@pytest.mark.filterwarnings("ignore::pycmore.screens.LayoutWarning")
+@pytest.mark.parametrize("number", [2, 3])
+def test_a_window_needs_the_password_on_the_screens_that_open_it(number: int) -> None:
+    """In C-more 9.03, a window opens without a password, also if its screen has a group."""
+    new = _with_windows()
+    settings = page_settings(15, PasswordGroups.MANAGERS)
+    old = tuple(replace(each, settings=settings) if each.number == number else each for each in new)
+    target = ProjectDevices("old", True, {}, file=Path("old.eap9"), screens=old)
+    (found,) = protection_warnings(new, target, micro=False)
+    assert flaw_of(found.text).kind == "access"
+    assert flaw_of(found.text).advice == (
+        "C-more 9.03 opens a window without a password.",
+        'Pass password="Managers" to each Screen that opens the window.',
+        "The start screen opens without one too, so open the window from another screen.",
+    )
+    kept = _with_windows(password="Managers")
+    assert [*protection_warnings(kept, target, micro=False)] == []
+    # Another screen without a password opens the window too.
+    window = ShowPopupWindow("PW", Rect(0, 0, 90, 90), tag="A", screen=number)
+    other = objects.Screen(9, "Other", (window,), panel=PANEL_7IN)
+    assert len([*protection_warnings((*kept, other), target, micro=False)]) == 1
+
+
+def test_two_windows_that_open_each_other_have_no_password() -> None:
+    new = [
+        objects.Screen(
+            n, title, (ShowPopupWindow("PW", Rect(0, 0, 90, 90), tag="A", screen=3 - n),)
+        )
+        for n, title in ((1, "One"), (2, "Two"))
+    ]
+    old = [replace(new[0], settings=page_settings(15, PasswordGroups.GENERAL)), new[1]]
+    target = ProjectDevices("old", True, {}, file=Path("old.eap9"), screens=tuple(old))
+    assert len([*protection_warnings(new, target, micro=False)]) == 1
+    # Each screen that opens them has a password.
+    new = [replace(each, settings=page_settings(15, PasswordGroups.GENERAL)) for each in new]
+    assert not [*protection_warnings(new, target, micro=False)]
 
 
 @pytest.mark.parametrize("same_label", [False, True])
@@ -442,9 +515,16 @@ def test_write_micro_warns_and_writes_the_same_file(tmp_path: Path) -> None:
         button("Go", tag="A", action="set_on")
     found = _caught(lambda: write_micro(tmp_path / "new.mgp", hmi, workspace=old))
     assert found == [
-        '"Settings" has a password in old.mgp. The new screen has none. Set each password again in C-more '
-        "Micro after the import. Until then, anyone at the panel can use what it protected."
+        '"Settings" has a password in old.mgp. The new screen has none. Pass password="Managers" to Screen to '
+        "keep it. Without a password, anyone at the panel can open the screen."
     ]
+    # The script can choose other groups.
+    with (
+        Panel(PANEL_EA3_4IN, tags=TAGS) as hmi,
+        Screen(102, "Settings", password=["Engineers", "General"]),
+    ):
+        button("Go", tag="A", action="set_on")
+    assert _caught(lambda: write_micro(tmp_path / "kept.mgp", hmi, workspace=old)) == []
     with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi, Screen(103, "Service"):
         button("Go", tag="A", action="set_on")
     assert _caught(lambda: write_micro(tmp_path / "other.mgp", hmi, workspace=old)) == []
@@ -475,7 +555,7 @@ def test_a_password_that_the_editor_saved(
             with Screen(number, title):
                 text("Hello")
     found = _caught(lambda: write(tmp_path / f"new{file.suffix}", hmi, workspace=old))
-    assert [each.partition(" Set ")[0] for each in found] == [
+    assert [each.partition(" Pass ")[0] for each in found] == [
         f'"Settings" has a password in {old.name}. The new screen has none.'
     ]
 
@@ -573,12 +653,16 @@ def _noted(script: str) -> list[str]:
 
 
 @windows
-def test_a_run_of_the_script_names_the_screens_of_its_note(tmp_path: Path) -> None:
-    project = read_micro(_old_micro(tmp_path / "old.mgp"))
-    assert _run(project, tmp_path / "new.py") == (
-        ['screen 102 "Settings": a password of the screen'],
-        1,
-    )
+@pytest.mark.parametrize("name", ["old.mgp", "old.eap9"])
+def test_the_new_file_of_a_script_has_the_password_groups(tmp_path: Path, name: str) -> None:
+    """An editor saved the old project. Neither the script nor its run names a loss."""
+    old, micro = tmp_path / name, name.endswith("mgp")
+    copyfile(MICRO_PASSWORD if micro else EA9_PASSWORD, old)
+    read = read_micro if micro else read_ea9
+    assert _run(read(old), tmp_path / "new.py") == ([], 0)
+    (new,) = [each for each in tmp_path.glob(f"*{old.suffix}") if each != old]
+    found = {each.title: PasswordGroups.of(each.settings).names for each in read(new).screens}
+    assert found == {"Settings": ["Managers"], "Main": []}
 
 
 @windows
@@ -591,32 +675,23 @@ def test_a_run_of_the_script_names_the_screens_that_got_another_title(tmp_path: 
         for each in made.screens
     ]
     write_micro(old, pages, made.tags.values())
-    script = _script(read_micro(old), tmp_path / "new.py")
+    path = tmp_path / "new.py"
+    script = _script(read_micro(old), path)
     assert _noted(script) == [
-        'screen 101 "MIXER 3": a password of the screen',
-        'screen 102 "HEATER": a password of the screen',
-        'screen 103 "SERVICE": a password of the screen',
         'screen 104 "RECIPE": maybe a password of the screen',
         'screen 105 "NOTES": maybe a password of the screen',
     ]
+    assert script.count('password="Managers"') == 3
+    # A user can take the argument out, and the run then names the three screens too.
+    path.write_text(re.sub(r',\s+password="Managers"', "", script), encoding="utf-8")
     # The run says what the comment about workspace= promises.
     said_of_run = " ".join(script.partition("# workspace= names")[2].replace("#", " ").split())
     assert "Only with the old project file does a run name the protections" in said_of_run
-    sure, unsure = _caught(lambda: runpy.run_path(str(tmp_path / "new.py")))
+    sure, unsure = _caught(lambda: runpy.run_path(str(path)))
     assert sure.startswith(
         '"SCR1" (now "MIXER 3"), "HEATER" and "SERVICE" have a password in old.mgp. '
     )
     assert unsure.startswith('"RECIPE" and "NOTES" may have a password in old.mgp. ')
-
-
-@windows
-def test_a_run_of_an_ea9_script_names_the_screen_of_its_note(tmp_path: Path) -> None:
-    old = tmp_path / "old.eap9"
-    copyfile(EA9_PASSWORD, old)
-    assert _run(read_ea9(old), tmp_path / "new.py") == (
-        ['screen 1 "Settings": a password of the screen'],
-        1,
-    )
 
 
 @windows

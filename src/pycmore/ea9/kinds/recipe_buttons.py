@@ -112,7 +112,7 @@ class Recipe(StyledObject):
     The help of C-more says that the recipe also loads when `load_tag` comes on, while
     `use_load_tag` is on and the screen with the object is active.
 
-    `write_ea9` refuses every `password`, because pycmore cannot set the password group yet. It also
+    `write_ea9` refuses every `password`, because pycmore cannot set the password group of an object yet. It also
     refuses these settings in `extra`: an interlock, because C-more drops it, and the setting for the values
     of a recipe sheet.
     """

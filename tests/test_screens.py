@@ -78,7 +78,7 @@ def test_the_module_and_its_docs_name_no_enum() -> None:
 @pytest.mark.parametrize("name", screens.__all__)
 def test_every_name_has_a_docstring_without_private_modules(name: str) -> None:
     value = getattr(screens, name)
-    if not callable(value) or name in ("ActionName", "FrameName"):
+    if not callable(value) or name in ("ActionName", "FrameName", "PasswordGroup"):
         return  # A constant and a `Literal` have their docstring in the source only.
     doc = value.__doc__
     assert doc, name
@@ -111,8 +111,8 @@ def test_a_panel_shows_only_what_a_user_may_use() -> None:
     ("block", "arguments"),
     [
         (Panel, "size theme tags gap padding font"),
-        (Screen, "number title back next title_bar gap padding theme font"),
-        (Popup, "number title tag over modal close at width height gap padding font"),
+        (Screen, "number title back next title_bar gap padding theme font password"),
+        (Popup, "number title tag over modal close at width height gap padding font password"),
     ],
 )
 def test_the_help_of_a_block_shows_its_arguments(block: Any, arguments: str) -> None:

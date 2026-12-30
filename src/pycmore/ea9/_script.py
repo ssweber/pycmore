@@ -92,8 +92,9 @@ from ._panels import (
     PANEL_EA3_6IN,
     PanelSize,
 )
+from ._passwords import NO_PASSWORD, NO_WINDOW_PASSWORD, NOT_FROM_START, PasswordGroups
 from ._program import PROGRAMS, Program
-from ._protections import has_password, protecting, protection_of, protections, unknown_settings
+from ._protections import protecting, protection_of, protections, unknown_settings
 from ._records import Property
 from ._rect import Rect
 from ._rows import (
@@ -765,10 +766,14 @@ class Page:
     in_window: bool = False
     #: The code of the theme of the screen, or "" if it has that of the panel.
     theme: str = ""
+    #: The password groups that can open the screen.
+    groups: PasswordGroups = NO_PASSWORD
 
     def code(self, body: str = "") -> str:
-        theme = [f"theme={self.theme}"] if self.theme else []
-        head = call("Screen", [str(self.number), code(self.title), *named(self.options), *theme])
+        more = [f"theme={self.theme}"] if self.theme else []
+        if self.groups:
+            more.append(self.groups.argument)
+        head = call("Screen", [str(self.number), code(self.title), *named(self.options), *more])
         said = [comment(each) for each in dict.fromkeys(self.said)]
         return with_block(head, [*said, body])
 
@@ -1503,17 +1508,15 @@ class _Writer:
             said.append(
                 f"Screen {number} was the background of the old screen. Its objects are not on this one."
             )
-        micro, what = self.project.panel.micro, ""
+        page.groups = PasswordGroups.of(screen.settings)
+        micro = self.project.panel.micro
         if unknown_settings(screen.settings, micro=micro):
             said.append(
                 "The old screen had a setting that pycmore cannot read. It may be a password. The new one has none."
             )
-            what = "maybe a password of the screen"
-        if has_password(screen.settings):
-            said.append("The old screen had a password. The new one has none.")
-            what = "a password of the screen"
-        if what:
-            self.protected.append(f"screen {page.number} {code(page.title)}: {what}")
+            self.protected.append(
+                f"screen {page.number} {code(page.title)}: maybe a password of the screen"
+            )
         if not blank_head(screen.head, micro=micro):
             said.append(
                 "The old screen had bytes that pycmore cannot read. They are not in the new one."
@@ -2172,6 +2175,20 @@ class _Writer:
             )
         if any("password" in each.casefold() for each in self.protected):
             say(self.target.passwords)
+        if any(page.groups for page in self.pages):
+            say(
+                "password= names the groups that can open a screen, as in the old project. The passwords are not in this "
+                "script, because they belong to a project. Check them in the project that you import the screens into."
+            )
+        if windows := [page for page in self.pages if page.in_window and page.groups]:
+            say(
+                f"The old project opened these screens as windows. {NO_WINDOW_PASSWORD} So pass password= to each "
+                f"Screen that opens such a window. {NOT_FROM_START} The windows:",
+                [
+                    f"screen {page.number} {code(page.title)}: {page.groups.argument}"
+                    for page in windows
+                ],
+            )
         texts = self.project.messages
         if self.messages is not None and (refused := len(texts) - len(self.messages)):
             say(

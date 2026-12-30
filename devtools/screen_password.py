@@ -46,6 +46,7 @@ GROUPS += ("Shift 1 Operators", "Shift 2 Operators", "Shift 3 Operators", "Gener
 CASES: dict[str, tuple[str, ...] | None] = {
     "untouched": None,
     "one_group": GROUPS[:1],
+    **{f"group_{n}": (name,) for n, name in enumerate(GROUPS[1:-1], 2)},
     "last_group": GROUPS[-1:],
     "all_groups": GROUPS,
     "off_again": None,

@@ -53,7 +53,7 @@ from ._draw import Canvas, FontFlaw, TextFlaw, size_flaws, text_lines
 from ._drawings import look_again
 from ._fonts import Font, FontName, font_problem, panel_fonts
 from ._grow import Said, with_grown_fonts
-from ._micro import nearest_frame, page_settings, refusals, title_problem
+from ._micro import BLANK_COLOR, nearest_frame, page_settings, refusals, title_problem
 from ._object import Caption, ProjectContents, StyledObject, with_fields
 from ._overlaps import PASSES_PRESS, STOPS_PRESS
 from ._panels import (
@@ -75,6 +75,14 @@ from ._panels import (
     PANEL_EA9_RHMI,
     PANEL_RHMI,
     PanelSize,
+)
+from ._passwords import (
+    NO_PASSWORD,
+    NO_WINDOW_PASSWORD,
+    NOT_FROM_START,
+    PasswordGroup,
+    PasswordGroups,
+    password_groups,
 )
 from ._rect import NO_PLACE, Rect
 from ._schema import FRAME, LAST_SCREEN, ActionName, Alignment, ButtonAction, FrameName
@@ -159,6 +167,7 @@ __all__ = [
     "LayoutWarning",
     "Panel",
     "PanelSize",
+    "PasswordGroup",
     "Popup",
     "Screen",
     "Style",
@@ -506,7 +515,10 @@ class Panel(_blocks.PanelBlock):
                 page += ["<h2>All screens</h2>", *general]
             for screen, picture in zip(screens, pictures.values(), strict=True):
                 title = f"{screen.number} {one_line(screen.title)}".strip()
-                page += [f"<h2>{escape(title)}</h2>", picture, *self._warned(screen.number)]
+                page.append(f"<h2>{escape(title)}</h2>")
+                if groups := PasswordGroups.of(screen.settings):
+                    page.append(f"<p>Password groups: {', '.join(groups.names)}</p>")
+                page += [picture, *self._warned(screen.number)]
             index.write_text("\n".join(page), encoding="utf-8", newline="\n")
         for name, picture in pictures.items():
             (folder / name).write_text(picture, encoding="utf-8", newline="\n")
@@ -735,6 +747,7 @@ class _Page(_blocks.ScreenBlock):
         problems: Sequence[str] = (),
         theme: Theme | None = None,
         font: Font | Literal["grow"] | None = None,
+        password: PasswordGroups = NO_PASSWORD,
     ) -> None:
         problems, flaws = [*problems], []
         size = _blocks.open_size()
@@ -807,11 +820,12 @@ class _Page(_blocks.ScreenBlock):
             behind: list[StyledObject] = [
                 _area(_PAGE_NAME, Rect(0, 0, size.width, size.height), "page", look)
             ]
-            settings = None
+            # Without settings, the screen gets those of the blank screen in the base project.
+            settings = page_settings(BLANK_COLOR, password) if password else None
             areas = [Rect(0, 0, size.width, TITLE_HEIGHT)] if title_bar else []
             if size.micro:
                 # EA1-PGM warns about objects that overlap, and every object would overlap the page.
-                behind, settings = [], page_settings(look.page.back)
+                behind, settings = [], page_settings(look.page.back, password)
                 if title_bar:
                     areas = _uncovered(areas[0], built.placed)
             for n, area in enumerate(areas):
@@ -884,6 +898,11 @@ class Screen(_Page):
     - A screen has one title for all languages.
     - A title that no screen has is an error when the `Panel` block closes. `write_ea9` checks a number.
 
+    *password* names the password groups that can open the screen, such as ``password="Managers"`` or
+    ``password=["Managers", "Engineers"]``. The groups are Managers, Engineers, Supervisors, Maintenance, Shift 1
+    Operators, Shift 2 Operators, Shift 3 Operators and General. Capitals do not matter. pycmore does not write the
+    passwords of the groups, because they belong to the project. Set them in C-more.
+
     If the screen has a problem, the `Panel` block raises `LayoutError` when it closes. If something on
     it only does not fit, the `LayoutWarning` of the block has a line about it.
     """
@@ -900,8 +919,23 @@ class Screen(_Page):
         padding: int | tuple[int, int] | None = None,
         theme: Theme | None = None,
         font: Font | Literal["grow"] | None = None,
+        password: PasswordGroup | Sequence[PasswordGroup] | None = None,
     ) -> None:
-        super().__init__(number, title, back, next, title_bar, gap, padding, theme=theme, font=font)
+        problems: list[str] = []
+        groups = password_groups(password, problems)
+        super().__init__(
+            number,
+            title,
+            back,
+            next,
+            title_bar,
+            gap,
+            padding,
+            problems=problems,
+            theme=theme,
+            font=font,
+            password=groups,
+        )
 
 
 def pages(
@@ -915,6 +949,7 @@ def pages(
     gap: int | None = None,
     padding: int | tuple[int, int] | None = None,
     font: Font | Literal["grow"] | None = None,
+    password: PasswordGroup | Sequence[PasswordGroup] | None = None,
 ) -> Iterator[list[_Item]]:
     """Put *items* on several screens, with *per_screen* of them on each:
 
@@ -931,12 +966,12 @@ def pages(
     On the screen that *next* names, ``back="Pumps"`` leads to the last screen, here 12.
     A single screen has the title "Pumps". Without items there is no screen.
 
-    The body of the loop is like that of a `Screen` block, and *gap*, *padding* and *font* are those of `Screen`.
-    With ``font="grow"``, each screen finds its own sizes.
+    The body of the loop is like that of a `Screen` block, and *gap*, *padding*, *font* and *password* are those of
+    `Screen`. With ``font="grow"``, each screen finds its own sizes. Each screen has the groups of *password*.
     Do not leave the loop with ``break``, ``return`` or an exception.
 
     Raises:
-        LayoutError: *title*, *items*, *per_screen*, *start* or *font* is not allowed.
+        LayoutError: *title*, *items*, *per_screen*, *start*, *font* or *password* is not allowed.
     """
     source = _blocks.call_source(1, "pages")
     problems: list[str] = []
@@ -949,12 +984,13 @@ def pages(
             problems.append(wrong(name, value, "Use a whole number of 1 or more."))
     if problem := font_problem(font, micro=_blocks.is_micro()):
         problems.append(problem)
+    groups = password_groups(password, problems)
     if problems:
         raise LayoutError([f"pages() at {source}: {problem}" for problem in problems])
     rest = list(items)
     parts = [rest[n : n + per_screen] for n in range(0, len(rest), per_screen)]
     call = _blocks.Loop("pages", source)
-    return _page_loop(call, title, parts, start, back, next, gap, padding, font)
+    return _page_loop(call, title, parts, start, back, next, gap, padding, font, groups)
 
 
 def _page_loop(
@@ -967,6 +1003,7 @@ def _page_loop(
     gap: int | None,
     padding: int | tuple[int, int] | None,
     font: Font | Literal["grow"] | None,
+    password: PasswordGroups,
 ) -> Iterator[list[_Item]]:
     """Open a screen for each of *parts*. This is a generator, so nothing here runs without a loop."""
     call.begin()
@@ -986,6 +1023,7 @@ def _page_loop(
             padding=padding,
             also="" if number > start else title,
             font=font,
+            password=password,
         )
         block._name = "pages"  # `_blocks` then finds the body of the screen in the loop.
         with block:
@@ -1028,6 +1066,9 @@ class Popup(_Page):
     edge of the title bar. *gap*, *padding* and *font* are those of `Screen`. The button that closes the
     window keeps the font of the theme.
 
+    A window opens without a password, so *password* accepts only None. Pass ``password=`` to each `Screen` that opens
+    the window. The start screen opens without one too, so open the window from another screen.
+
     In C-more, the contents are a screen of the project, with the number *number*. In C-more's simulator:
 
     - The window that opened last lies on top. A keypad opens over it.
@@ -1053,10 +1094,17 @@ class Popup(_Page):
         gap: int | None = None,
         padding: int | tuple[int, int] | None = None,
         font: Font | Literal["grow"] | None = None,
+        password: None = None,
     ) -> None:
         problems: list[str] = []
         context, source = panel_context(), _blocks.call_source(1, "Popup")
         theme = context.theme
+        if password is not None:
+            # The value is left out, because it can be a password.
+            problems.append(
+                f"password= has no effect on a Popup. {NO_WINDOW_PASSWORD} Pass password= to each Screen that opens "
+                f"the window. {NOT_FROM_START}"
+            )
         if type(modal) is not bool:
             problems.append(wrong("modal", modal, "Pass True or False."))
         if isinstance(tag, Tag) and (problem := context.tags.add(tag, f"Popup() at {source}")):

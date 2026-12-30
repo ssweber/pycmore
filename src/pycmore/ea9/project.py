@@ -321,8 +321,8 @@ def write_ea9(
 
     This function also refuses what a screen cannot have, such as two objects with the same name, or an
     object whose tag has the wrong data type. It refuses the setting `password`. Nobody knows whether a
-    panel asks for a password without a password group, which pycmore cannot set. Set the password in
-    C-more after the import.
+    panel asks for a password without a password group, which pycmore cannot set for an object. Pass
+    ``password=`` to `Screen`, or set the password of the object in C-more after the import.
 
     You get a warning if you made objects without a `Panel` block, or read them from an old project, and they lie on
     each other and can show at the same time. There is none about a shape or a `picture` below other objects, unless

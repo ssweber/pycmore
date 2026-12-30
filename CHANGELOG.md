@@ -15,11 +15,13 @@
 ### Added
 
 - `MATERIAL_LIGHT` and `MATERIAL_DARK` are two flat themes with the colors of Material Design. Pass one to `Panel`, or write `theme = "material_light"` into `pycmore.toml`. [The themes](https://pyrung.com/pycmore/guides/screens-look/#the-themes) shows both.
+- `Screen` and `pages` accept `password=`, which names the password groups that can open a screen, such as `password="Managers"` or `password=["Managers", "Engineers"]`. pycmore does not write the passwords of the groups, so set them in C-more. A `Popup` and the first screen of a panel open without a password. [Guide](https://pyrung.com/pycmore/guides/screens/#a-password-for-a-screen)
 
 ### Changed
 
 - The text of a plain button is now black in `PLANT_LIGHT`, and white on a lighter gray in `PLANT_DARK`. In 0.2.0 the text was gray, so the button looked disabled. `PLANT_LIGHT_PLAIN_BUTTONS` changes like `PLANT_LIGHT`, and the labels of `PLANT_DARK` are brighter. Your screens change the next time that you run your script. To keep the old text of `PLANT_LIGHT`, pass `replace(PLANT_LIGHT, secondary=Colors(4, 12))` as the theme, or write `secondary = { text = 4, back = 12 }` into `pycmore.toml`.
 - A theme with `frame="none"` no longer gives a warning on a C-more Micro. A button still gets a thin edge there.
+- `pycmore write-script` and `move_screens` now keep the password groups of an old screen. In 0.2.0, the new screens had no password, and `move_screens` raised `MoveError` for such a screen.
 
 ### Fixed
 

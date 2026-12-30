@@ -233,6 +233,10 @@ MICRO_PANEL_MANAGER = 40404
 # From the File menu of EA1-PGM 4.51. `push` and `undo` press its OK, so that EA1-PGM asks to save.
 MICRO_PROJECT_OPTION = 40438
 
+# From the Setup menu of EA1-PGM 4.51. ``micro_passwords`` types a made-up password into it, in a project that the run
+# made, to see whether the simulator asks for it. OK changes the project only in the memory of EA1-PGM.
+MICRO_CONFIGURE_PASSWORD = 40406
+
 # The commands for EA1-PGM. The ids are in the menus of EA1-PGM.exe 4.51. Other ids of
 # ALLOWED_COMMANDS mean something else there: 40397 is its Tag Name Database, and 40396 is its Tag
 # Cross Reference.
@@ -252,6 +256,7 @@ MICRO_COMMANDS = {
     MICRO_PANEL_MANAGER: "Panel Manager",
     MICRO_PROJECT_OPTION: "Project Option",
     SCREEN_OPTION: "Screen Option",
+    MICRO_CONFIGURE_PASSWORD: "Configure Password",
 }
 
 # From File > Import of EA1-PGM 4.51. `tests/test_cli_micro_live.py` compares the rows of
@@ -1424,6 +1429,29 @@ class Win32Desktop(_hidden.Win32Desktop, Desktop):
 
     # The program of each process in the job.
     _programs: dict[int, str] = {}
+    # Whether `without_boxes` is active.
+    _hides_boxes = False
+
+    @contextmanager
+    def without_boxes(self) -> Generator[None]:
+        """Read no text of a box that a user can type into, and take no picture, during the ``with`` block.
+
+        For a dialog that shows a password. A dump of its windows then has no password either.
+        """
+        self._hides_boxes = True
+        try:
+            yield
+        finally:
+            self._hides_boxes = False
+
+    def _read_text(self, hwnd: int) -> str | None:
+        # The class is Edit, or TEdit in EA1-PGM.
+        if self._hides_boxes and "edit" in self._class_name(hwnd).casefold():
+            return ""
+        return super()._read_text(hwnd)
+
+    def screenshot(self, hwnd: int, path: Path) -> bool:
+        return not self._hides_boxes and super().screenshot(hwnd, path)
 
     def cmore_processes(self) -> list[int]:
         names = self._process_names()

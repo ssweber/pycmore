@@ -958,28 +958,59 @@ second half of the number in our reading, but no run has a background screen abo
 The help of EA1-PGM 4.51 describes a password only for a screen, in Screen Option (topic CMM131). The settings of
 the types that pycmore writes have no password and no interlock.
 
-On December 29, 2026, `devtools/screen_password.py` set the password option of a screen in EA1-PGM 4.51, and in the EA9
-editor 6.80, which has the same option and the same groups (topic CM384 of its help). In both, byte 0 was the only byte
-of the settings that changed, and it had these values:
+`devtools/screen_password.py` set the password option of a screen in EA1-PGM 4.51 on December 29 and 30, 2026. Byte 0
+was the only byte of the settings that changed, and it had these values:
 
 | Password option | Byte 0 |
 | --- | --- |
-| Managers, the first group | 0x01 |
-| General, the last group | 0x80 |
+| Managers | 0x01 |
+| Engineers | 0x02 |
+| Supervisors | 0x04 |
+| Maintenance | 0x08 |
+| Shift 1 Operators | 0x10 |
+| Shift 2 Operators | 0x20 |
+| Shift 3 Operators | 0x40 |
+| General | 0x80 |
 | All eight groups | 0xFF |
 | Off, also after it was on | 0x00 |
 | On, without a group | 0x00 |
 
-The dialog lists the groups in the order Managers, Engineers, Supervisors, Maintenance, Shift 1 to 3 Operators, General.
-We assume that the bits of the other groups follow that order. pycmore needs only whether the byte is 0. The passwords
-of the groups are not in the screens. The help says that they are a setting of the whole project, under Setup >
-Configure Password (topic CMM029). pycmore does not read or write them.
+The table has the groups in the order of the dialog. The EA9 editor 6.80 has the same option and the same groups (topic
+CM384 of its help). Other runs on December 30 set each group there and found the same values. C-more 9.03 showed the
+same groups after it converted and imported the screens.
 
-`write_script`, `write_ea9`, `write_micro` and `move_screens` say that a screen has a password if byte 0 is not 0. For
-any other byte that they do not know, they say that it may be one.
+The passwords of the groups are not in the screens. The help says that they are a setting of the whole project, under
+Setup > Configure Password (topic CMM029). pycmore does not read or write them. The help also says that a user can
+rename a group there, with up to 20 characters. No run has renamed one.
 
-`read_micro` keeps the bytes in `Screen.settings` and reports none of them. `write_micro` writes them again. `move_screens` reports a background
-screen, and every byte other than 1 and 5 that differs from a blank screen, as a loss.
+On December 30, 2026, the simulator of an EA3-T4CL ran a project whose screens `write_micro` had written with
+``password=``. `tests/test_simulator_micro_password_live.py` repeats the first five of these steps and the last one. The
+runs typed only 1234, a made-up password, for the group Managers. No panel has shown these results.
+
+| Step | Result |
+| --- | --- |
+| Import the screens into another project, with "Screen Data" | Byte 0 stays, and the password that the other project had for Managers opens the screen |
+| Press a `screen_button` for a screen with a password | A keypad asks for the password, and the first screen stays |
+| Type the password of Managers, for a screen with the groups Managers and Engineers | The screen opens |
+| Go back and press the button again | The keypad asks again |
+| Type the password of Managers, for a screen with only the group General | "Invalid password!", and the screen stays closed |
+| Press ENT without a number, for a group whose password no run had set | "Invalid password!", and the screen stays closed |
+| Choose the screen in the Screen List of the simulator | The keypad asks too |
+| Start the simulator, and the start screen has the group Managers | The start screen shows without a password. When a button opens it later, the keypad asks. |
+
+EA1-PGM refuses an empty password with "Please enter a number." In a project of `write_micro`, it accepts the passwords
+of the other groups without a change. So each group probably has a password there, which comes from the blank project of
+EA1-PGM. No run has read one. A group without a password is not possible in the dialog.
+
+One point is open: whether the keypad asks if the PLC changes the screen.
+
+`write_script` writes the groups of byte 0 as ``password=``, and `move_screens` keeps the byte. `write_ea9` and
+`write_micro` warn if a screen of the ``workspace=`` project has groups and the new screen has none. For any other byte
+that they do not know, `write_script`, `write_ea9` and `write_micro` say that it may be a password.
+
+`read_micro` keeps the bytes in `Screen.settings` and reports none of them. `write_micro` writes them again.
+`move_screens` reports a background screen as a loss, and also every byte other than 0, 1 and 5 that differs from a
+blank screen.
 
 ### What C-more 9.03 did
 

@@ -58,7 +58,7 @@ CM5, EA9, MICRO = screens.PANEL_7IN, screens.PANEL_EA9_7IN, screens.PANEL_EA3_4I
 # The names of pycmore.screens that the sheet leaves out. Each is for an old project, for the
 # translations or for a type annotation, or a message is about it.
 LEFT_OUT = set(
-    "ActionName FrameName LanguageProblem MicroMessage PanelSize ScreenProject Theme "
+    "ActionName FrameName LanguageProblem MicroMessage PanelSize PasswordGroup ScreenProject Theme "
     "check_languages read_ea9 read_micro write_script".split()
 )
 
@@ -280,10 +280,13 @@ Type them under Setup > Alarm Control Setup.
     docs/research/micro-screens.md: The project has 16 alarms, which Setup > Alarm Control Setup shows.
 **Recipe tables.** An import into C-more 9.03 keeps an old table with the same name.
     docs/research/ea9-architecture.md: sheet with that name, C-more keeps it, shows no message
-**Passwords.** pycmore writes none.
+**Passwords.** `password="Managers"` locks a `Screen`, but not the start screen or a `Popup`.
+    tests/test_ea9_passwords.py: def test_the_file_has_the_groups
+    tests/test_simulator_micro_password_live.py: def test_the_simulator_asks_for_the_password_of_a_group_after_an_import
+    tests/test_simulator_micro_password_live.py: The start screen shows without a password.
     test_a_password
-Set them in C-more after each import.
-    test_a_password
+Set the group's password in C-more.
+    docs/research/micro-screens.md: The passwords of the groups are not in the screens.
 **Stop.** pycmore knows a Stop only by `role="stop"`.
     test_a_covered_stop
 Then it warns if something can cover it.
@@ -910,7 +913,9 @@ def test_the_page_of_the_preview() -> None:
 
 def test_a_password() -> None:
     call = "button('A', tag='A', action='set_on', settings={'password': True})"
-    with pytest.raises(LayoutError, match="set the password in C-more after the import"):
+    with pytest.raises(
+        LayoutError, match="set the password of the object in C-more after the import"
+    ):
         built(call)
 
 

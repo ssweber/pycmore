@@ -304,7 +304,7 @@ class RadioButton(_Buttons):
     - a button with no text in `on_texts` or `off_texts`, because C-more then shows "Off #2"
     - more texts than buttons
     - a tag that is not there
-    - every `password`, because pycmore cannot set the password group yet
+    - every `password`, because pycmore cannot set the password group of an object yet
     - the sound `"sound_library"`, because pycmore cannot check its name
     - an interlock in `extra`, because C-more drops it
     """
@@ -472,7 +472,7 @@ class TriStateSwitch(_Buttons):
     - a button with no text in `texts`, because C-more then shows "Button #2"
     - a tag that is not there or not Discrete
     - a round `object_style`, because C-more has none
-    - every `password`, because pycmore cannot set the password group yet
+    - every `password`, because pycmore cannot set the password group of an object yet
     - the sound `"sound_library"`, because pycmore cannot check its name
     - an interlock in `extra`, because C-more drops it
     """
