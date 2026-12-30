@@ -171,10 +171,15 @@ DUPLICATE_SCREEN = 40340
 # last two programs. They change a project only in the memory of the program until Save Project As.
 RENAME_SCREEN = 40218
 DELETE_SCREEN = 40219
-# From the Screen menu in the resources of EA-PGM.exe 6.80 and of EA1-PGM.exe 4.51. ``screen_password.py`` sets the
-# password option of a screen in a copy of a project in --out. OK changes the project only in the memory of the program
-# until Save Project As.
+# From the Screen menu in the resources of EA-PGM.exe 9.03 and 6.80, and of EA1-PGM.exe 4.51. ``screen_password.py``
+# sets the password option of a screen in a copy of a project in --out, and ``password_groups.py`` reads it. OK changes
+# the project only in the memory of the program until Save Project As.
 SCREEN_OPTION = 40223
+# From the Setup menu in the resources of EA-PGM.exe 9.03 and 6.80, and of EA1-PGM.exe 4.51. The dialog has the names and
+# the passwords of the password groups. ``password_groups.py`` and ``micro_passwords.py`` open it only in a project that
+# the run made, or in a copy of a blank fixture. They rename a group, or set a made-up password. A test then enters that
+# password in the simulator. OK changes the project only in the memory of the program until Save Project As.
+CONFIGURE_PASSWORD = 40406
 # Language Edit's Import and Export are only in the File menu. UIA and MSAA do not see that
 # menu, and the string table does not name these ids. They come from a live run in December
 # 2026 that opened both dialogs with them.
@@ -197,6 +202,8 @@ ALLOWED_COMMANDS = {
     LANGUAGE: "Language",
     DUPLICATE_SCREEN: "Duplicate Screen",
     RENAME_SCREEN: "Rename Screen",
+    SCREEN_OPTION: "Screen Option",
+    CONFIGURE_PASSWORD: "Configure Password",
     LANGUAGE_IMPORT: "Language Edit Import",
     LANGUAGE_EXPORT: "Language Edit Export",
     SIMULATION: "Simulation",
@@ -208,7 +215,6 @@ ALLOWED_COMMANDS = {
 # runs on December 24, 2026.
 EA9_COMMANDS = {id_: name for id_, name in ALLOWED_COMMANDS.items() if id_ != SIMULATION} | {
     DELETE_SCREEN: "Delete Screen",
-    SCREEN_OPTION: "Screen Option",
 }
 
 # From File > Export of EA1-PGM 4.51. In the runs of December 2026, these exports changed no file
@@ -233,10 +239,6 @@ MICRO_PANEL_MANAGER = 40404
 # From the File menu of EA1-PGM 4.51. `push` and `undo` press its OK, so that EA1-PGM asks to save.
 MICRO_PROJECT_OPTION = 40438
 
-# From the Setup menu of EA1-PGM 4.51. ``micro_passwords`` types a made-up password into it, in a project that the run
-# made, to see whether the simulator asks for it. OK changes the project only in the memory of EA1-PGM.
-MICRO_CONFIGURE_PASSWORD = 40406
-
 # The commands for EA1-PGM. The ids are in the menus of EA1-PGM.exe 4.51. Other ids of
 # ALLOWED_COMMANDS mean something else there: 40397 is its Tag Name Database, and 40396 is its Tag
 # Cross Reference.
@@ -256,7 +258,7 @@ MICRO_COMMANDS = {
     MICRO_PANEL_MANAGER: "Panel Manager",
     MICRO_PROJECT_OPTION: "Project Option",
     SCREEN_OPTION: "Screen Option",
-    MICRO_CONFIGURE_PASSWORD: "Configure Password",
+    CONFIGURE_PASSWORD: "Configure Password",
 }
 
 # From File > Import of EA1-PGM 4.51. `tests/test_cli_micro_live.py` compares the rows of

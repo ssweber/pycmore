@@ -981,7 +981,7 @@ same groups after it converted and imported the screens.
 
 The passwords of the groups are not in the screens. The help says that they are a setting of the whole project, under
 Setup > Configure Password (topic CMM029). pycmore does not read or write them. The help also says that a user can
-rename a group there, with up to 20 characters. No run has renamed one.
+rename a group there, with up to 20 characters. No run has renamed one in EA1-PGM.
 
 On December 30, 2026, the simulator of an EA3-T4CL ran a project whose screens `write_micro` had written with
 ``password=``. `tests/test_simulator_micro_password_live.py` repeats the first five of these steps and the last one. The

@@ -22,7 +22,7 @@ def set_password(s: cr.Session, group: int) -> None:
     """Give the group with the number *group*, from 1 to 8 in the order of the dialog, the password `PASSWORD`."""
     assert isinstance(s.desktop, cd.Win32Desktop)
     with s.desktop.without_boxes():
-        s.command(cd.MICRO_CONFIGURE_PASSWORD)
+        s.command(cd.CONFIGURE_PASSWORD)
         window = s.settle("passwords", (), target=lambda w: w.title == TITLE and w.enabled)
         if not s.desktop.set_text(_box(s.desktop, window, group), PASSWORD):
             raise cr.RunnerError(f"The box of the group {group} did not accept a password.")

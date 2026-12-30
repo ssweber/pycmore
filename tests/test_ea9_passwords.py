@@ -27,6 +27,7 @@ from pycmore.screens import (
     text,
 )
 
+EA9_FILE = Path(__file__).parent / "fixtures" / "ea9" / "v6.80" / "password_groups.eap9"
 NAMES = get_args(PasswordGroup)
 PANELS = [pytest.param(PANEL_EA3_4IN, id="micro"), pytest.param(PANEL_7IN, id="ea9")]
 
@@ -124,6 +125,14 @@ def test_the_file_has_the_groups(size: Any, tmp_path: Path) -> None:
     found = {each.title: each.settings for each in parse_project(file.read_bytes(), form).screens}
     assert PasswordGroups.of(found["Main"]).names == []
     assert PasswordGroups.of(found["Settings"]).names == ["Managers", "Shift 1 Operators"]
+
+
+def test_the_groups_are_those_that_the_ea9_editor_set() -> None:
+    """In the file of the editor, the title of a screen is the group that its dialog set for that screen."""
+    screens = parse_project(EA9_FILE.read_bytes()).screens
+    found = {each.title: PasswordGroups.of(each.settings).names for each in screens}
+    one = {name: [name] for name in NAMES}
+    assert found == {**one, "All groups": [*NAMES], "Popup": ["Engineers"]}
 
 
 def test_the_names_are_those_of_the_groups() -> None:

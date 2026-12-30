@@ -242,16 +242,16 @@ with Panel(PANEL_7IN, tags=pump_tags) as hmi:
 `password=` of `Screen` names the group of people that can open the screen:
 
 ```python
-with Panel(PANEL_7IN, tags=pump_tags) as hmi:
-    with Screen(1, "Pumps"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Menu"):
         screen_button("Settings", to="Settings")
-    with Screen(2, "Settings", back="Pumps", password="Managers"):
-        button("Reset", tag="Pump1_Run", action="set_off")
+    with Screen(2, "Settings", back="Menu", password="Managers"):
+        numeric_entry("Setpoint, mm", tag="Setpoint", limits=(0, 2000))
 ```
 
 For several groups, pass a list, as in `password=["Managers", "Engineers"]`. The password of each of them then opens the screen. `pages` accepts `password=` too, for all its screens. The groups are Managers, Engineers, Supervisors, Maintenance, Shift 1 Operators, Shift 2 Operators, Shift 3 Operators and General.
 
-**pycmore never writes a password.** It writes only which groups can open the screen. Each group has one password for the whole project, and the import keeps those of your project. A new project already has one for each group, and in C-more 9.03 it is the same for all of them. So set your own in C-more, under Setup > Configure Password.
+**pycmore never writes a password.** It writes only which groups can open the screen. Each group has one password for the whole project, and the import keeps those of your project. In a blank project of C-more 9.03, each group already has a password, and it is the same for all of them. We do not know this for the EA9 editor. So set your own passwords under Setup > Configure Password.
 
 If your project has other names for the groups, `password=` still accepts only the names above. Each one stands for a place in that list. So `"General"` is the eighth group of your project, whatever its name is there.
 
