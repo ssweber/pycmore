@@ -26,8 +26,8 @@ tags = [
 - In a new project, `ip="192.0.2.10"` sets the address of the CLICK. An import into your project keeps the address that the project has, and `add-screens` refuses the file if yours is another one.
 - The import adds every tag of the file to your project, also a tag that no screen uses. So pass only the nicknames that the panel needs. [CLICK nicknames](nicknames.md#choose-the-nicknames) shows how to choose them.
 - pycmore checks each tag before it writes the file. A name that is not in `tags` is an error. If a tag has the same name except for capitals, spaces, `_` or two swapped letters, the error suggests that tag. A number tag for a lamp is an error too.
-- Two different tags with one name are an error, also in two `Panel` blocks whose screens go into one file. A button on an address that C-more can only read, such as X001, is an error too.
-- If two names on your screens have the same address, you get a warning.
+- Two different tags with one name are an error, also in two `Panel` blocks whose screens go into one file.
+- A button on an address that C-more can only read, such as X001, is an error. If two names on your screens have the same address, you get a warning. **For a DirectLOGIC, a Modbus device, a MicroLogix and a Siemens S7, pycmore checks neither.** Check these addresses yourself.
 - `write_ea9(..., tags=...)` gives the same screens other addresses, for example for a second machine. Pass every tag of `Panel(tags=...)` that a screen uses, with the same data type. A `Tag` that you passed only to an object keeps its address, unless `tags` has one with its name.
 
 ## A Productivity

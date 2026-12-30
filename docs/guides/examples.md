@@ -2,7 +2,9 @@
 
 Copy an example, and change its function until it fits your machine. pycmore has no `pump()` or `tank()`, because every plant has its own.
 
-[Objects and roles](screens-objects.md) explains the functions that the examples call, and [Screens from Python](screens.md) how to place the objects. Each example runs on its own and saves a preview. To get a file that C-more can convert, import `write_ea9` from `pycmore.screens` and add `write_ea9("plant.eap9", hmi)` at the end. [Into your project](screens-import.md) has the next steps.
+[Objects and roles](screens-objects.md) explains the functions that the examples call, and [Screens from Python](screens.md) how to place the objects. Each example runs on its own and saves a preview. Its PLC addresses are only examples, so replace them with those of your machine.
+
+To put the screens into your project, import `write_ea9` from `pycmore.screens` and add `write_ea9("new.eap9", hmi, workspace="plant")` at the end. `plant` is the folder that `pycmore pull plant` makes from your project. **Do not leave out `workspace=`.** Without it, a button can end up on the wrong PLC. [Into your project](screens-import.md) has all the steps.
 
 The names and addresses are made up, and no two examples use the same address. The examples are for a CM5 panel with 7 inch in landscape. If something does not fit on another CM5 panel, you get a warning or an error. [C-more Micro](screens-micro.md) lists what those panels can show.
 

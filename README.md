@@ -45,7 +45,7 @@ write_ea9("tank.eap9", hmi)
 
 Run the script, and open `preview/index.html` in your browser. When you like the screen, `pycmore convert-screens tank.eap9` makes a file that C-more 9.03 imports. [Your first screen](https://pyrung.com/pycmore/getting-started/first-screen/) goes from the install to the imported screen, and [Into your project](https://pyrung.com/pycmore/guides/screens-import/) up to the running panel.
 
-You stay in charge: pycmore never saves your project and never transfers one to a panel. You check the changes in C-more, and save when you're happy.
+You stay in charge: pycmore never saves your project and never transfers one to a panel. You check the changes in C-more, and save when you're happy. But [C-more may save a change by itself](https://pyrung.com/pycmore/limits/#ea9-may-save-a-push-by-itself), so work on a copy of your project.
 
 Documentation: https://pyrung.com/pycmore/
 
