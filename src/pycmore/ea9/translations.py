@@ -470,9 +470,9 @@ def check_languages(
 ) -> list[LanguageProblem]:
     """Return what is wrong with the translations in a Language Edit file, the most important first.
 
-    Call it before you import the file into C-more. *screens* is the panel, and *texts* the path of the
-    `.xls` file or the rows that `read_language_xls` returned. The function needs no C-more and changes
-    nothing.
+    Call it before you import the file into C-more. *screens* is the panel or a list of finished screens,
+    such as ``[*hmi.screens, *other.screens]``. *texts* is the path of the `.xls` file or the rows that
+    `read_language_xls` returned. The function needs no C-more and changes nothing.
 
         for problem in check_languages(hmi, "texts.xls"):
             print(problem)
@@ -486,12 +486,12 @@ def check_languages(
 
     Raises:
         LayoutError: The block of the panel is still open.
-        ValueError: The file is not a Language Edit file, or the screens are for a C-more Micro, which has
-            no Language Edit.
+        TypeError: An item of *screens* is not a finished screen.
+        ValueError: Two screens have the same number, the file is not a Language Edit file, or the
+            screens are for a C-more Micro, which has no Language Edit.
     """
     # `build` reads `pycmore.toml`. `pycmore check-languages` does not need it.
-    from .build import Panel
+    from .build import screens_by_number
 
-    if isinstance(screens, Panel):
-        screens = screens._all_screens("check_languages")
-    return list(language_report(screens, texts).problems)
+    pages = screens_by_number(screens, "check_languages")
+    return list(language_report(pages.values(), texts).problems)

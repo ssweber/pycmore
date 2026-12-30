@@ -17,7 +17,7 @@ from itertools import combinations, count, pairwise
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, TypeVar
 
-from .._common import screen_file_name
+from .._common import screen_file_name, unique_records
 from ..tags import Tag, TagDataType, _unique_tags, projects_of
 from . import _blocks, _layout, objects
 from ._blocks import LayoutError, LayoutWarning, column, grid, row, spacer, title_bar
@@ -577,6 +577,20 @@ class Panel(_blocks.PanelBlock):
         if problems:
             raise ValueError("\n".join(dict.fromkeys(problems)))
         return found
+
+
+def screens_by_number(
+    screens: Panel | Iterable[objects.Screen], caller: str
+) -> dict[int, objects.Screen]:
+    """Return the finished screens of one panel or of several, in the order given."""
+    expected = "one hmi, or a list of screens such as [*hmi.screens, *other.screens]"
+    if isinstance(screens, Panel):
+        screens = screens._all_screens(caller)
+    elif isinstance(screens, str | bytes) or not isinstance(screens, Iterable):
+        raise TypeError(f"Expected {expected}, got {screens!r}.")
+    return unique_records(
+        screens, objects.Screen, lambda screen: screen.number, "number", expected=expected
+    )
 
 
 _GENERATOR = '<meta name="generator" content="pycmore save_preview">'

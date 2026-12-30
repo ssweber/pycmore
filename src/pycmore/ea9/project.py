@@ -37,7 +37,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .._addresses import address_cells
-from .._common import unique_records
 from ..live._jet import JetDatabase, JetError
 from ..live._project import (
     _QUERIES,
@@ -192,21 +191,16 @@ def panel_contents(
             would use the tag of another PLC than the one that it got.
     """
     # `pycmore convert-screens` imports this module. It never needs `build`, which reads `pycmore.toml`.
-    from .build import Panel
+    from .build import Panel, screens_by_number
 
-    whole = isinstance(screens, Panel)
     if isinstance(screens, Panel):
         found = screens._tags_with(tags)
-        screens = screens._all_screens("write_micro" if micro else "write_ea9")
     else:
         found = _unique_tags(() if tags is None else tags)
-    expected = "one hmi, or a list of screens such as [*hmi.screens, *other.screens]"
-    pages = unique_records(
-        screens, Screen, lambda screen: screen.number, "number", expected=expected
-    )
+    pages = screens_by_number(screens, "write_micro" if micro else "write_ea9")
     check_panels(pages.values(), micro=micro)
     # With the Panel block itself, the user replaces its tags on purpose, and may do so for another machine.
-    drawn = () if whole else pages.values()
+    drawn = () if isinstance(screens, Panel) else pages.values()
     source = one_project(drawn, found.values(), alarms, target)
     if problems := [*machine_problems(drawn, found, alarm_uses(alarms), target)]:
         raise ValueError("\n".join(problems))
