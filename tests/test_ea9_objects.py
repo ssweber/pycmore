@@ -856,6 +856,12 @@ def test_each_state_looks_different_from_the_others_and_from_a_lamp_that_is_off(
 
 
 @pytest.mark.parametrize("theme", THEMES)
+def test_an_empty_bar_shows_on_the_page(theme: Theme) -> None:
+    # C-more draws no edge around the empty part of a bar, and a theme can have no frame.
+    assert theme.reading.back != theme.page.back
+
+
+@pytest.mark.parametrize("theme", THEMES)
 def test_light_is_white_and_info_is_another_blue_than_primary(theme: Theme) -> None:
     assert _rgb(theme.light.back) == (255, 255, 255)
     # A `light` in a `text_display` is lighter than a state without a role.

@@ -22,7 +22,7 @@
 <rect x="278" y="76" width="245" height="186" fill="#d6d3d6"/>
 <rect x="279" y="96" width="243" height="1" fill="#000000"/>
 <rect x="278" y="97" width="245" height="1" fill="#ffffff"/>
-<rect x="278" y="98" width="245" height="164" fill="#d6d3d6"/>
+<rect x="278" y="98" width="245" height="164" fill="#e7e3e7"/>
 <text x="400.5" y="190.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#212021" textLength="70.02" lengthAdjust="spacingAndGlyphs"> 1250</text>
 <text x="400.5" y="91.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#525152" textLength="77.42" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
 </g>
