@@ -347,7 +347,7 @@ In your code, some arguments are what the operator reads, and others are the num
 - **It shows 505 or 5.05 instead of 50.5.** `decimals=` is missing or different. Pass `decimals=1` to each object of the tag.
 - **A recipe, a trend or `visible=` is wrong by a factor of 10.** It uses the number in the PLC. Write 505 or `Decimal("50.5")`.
 - **It shows `####` or `1e+04`.** The number is longer than `digits=`. Pass more digits, or leave `digits=` out.
-- **It is the value of something else.** Look at the PLC and the address of the tag in the Tag Name Database. If there is a second tag such as `Speed(1)`, read [After the import](screens-import.md#after-the-import).
+- **It is the value of something else.** Look at the PLC and the address of the tag in the Tag Name Database. If there is a second tag such as `Speed(1)`, read [Before you transfer](screens-import.md#before-you-transfer).
 - **It never changes.** Look in the Tag Name Database whether the tag is an internal one. An import without the tick at Tag Name Database makes such tags. Start again with a copy from before the import, and tick it.
 - **It shows 12345 in the preview.** The preview has no PLC. Pass the values, as in `save_preview("preview", values={"Speed": 850})`.
 
@@ -596,7 +596,7 @@ hmi.save_preview("preview", values={"Pump1_Fault": True, "Pump1_Manual": False, 
 - **Here the operator has no Stop while `Pump1_Run` is off.** If you need one, place it beside the stack, without `visible=`.
 - **Never cover a Stop.** pycmore warns if something can lie above a button with `role="stop"`. It does not warn about a Start with a `visible=` of its own, so hide the Start while the pump runs, as here.
 - **Start the pump on the rising edge of the bit.** A bit that stays on then does not start it again.
-- In C-more, the objects lie on each other. Select one by its [name](screens-import.md#names-in-c-more) in the list at the top of the Property List.
+- In C-more, the objects lie on each other. Select one by its [name](translations.md#names-in-c-more) in the list at the top of the Property List.
 
 Two stacks were tried on a CM5-T4W, without a PLC. When the bit changed during a press, the press did not go on to the button that appeared there. Try yours before you use it.
 

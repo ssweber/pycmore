@@ -174,7 +174,7 @@ write_micro("fill.mgp", hmi)
 
 - Each word with `green_` also exists with `blue_`, `red_`, `white_` and `yellow_`.
 - A drawing has no text besides its label, so `on=`, `off=` and `role=` are errors.
-- The preview shows the drawings only if C-more Micro 4.51 is on your computer. If pycmore does not find it, [name its folder](screens-import.md#where-c-more-is-installed).
+- The preview shows the drawings only if C-more Micro 4.51 is on your computer. If pycmore does not find it, [name its folder](command-details.md#where-c-more-is-installed).
 - The same call works for a CM5 panel, but only on a computer with C-more Micro.
 - The drawings belong to AutomationDirect. Think of that before you give a preview or an `.eap9` file with one to somebody.
 

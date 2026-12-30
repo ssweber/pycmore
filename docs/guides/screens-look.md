@@ -178,7 +178,7 @@ hmi.save_preview("grow", values=values)
 - `row(font="grow")` finds one size for a row, and `button("Start", tag="Start", font="grow")` one for that button.
 - It changes only the font. To give a text more room, make its object larger, for example with `grow=1`.
 - The longest text and the longest number decide. If a number is always shorter, pass `limits=`, such as `limits=(0, 1800)`.
-- **It does not know your translations.** Check them with [`pycmore check-languages`](screens-import.md#translations).
+- **It does not know your translations.** Check them with [`pycmore check-languages`](translations.md).
 - The title bar, an `alarm_list`, a `screen_list` and a round `switch` keep their fonts.
 
 ### One object or one row
