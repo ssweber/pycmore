@@ -48,6 +48,8 @@ def _message(number: int, text: str = "x", column: int = 1) -> Message:
 
 
 MESSAGE_CASES = [
+    pytest.param(_message(1), _message(0), id="zero"),
+    pytest.param(_message(1), _message(-1), id="negative"),
     pytest.param(_message(999), _message(1000), id="number"),
     pytest.param(_message(5, "a" * 200), _message(5, "a" * 201), id="String1"),
     pytest.param(_message(5, "a" * 200, 2), _message(5, "a" * 201, 2), id="String2"),

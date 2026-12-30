@@ -1640,6 +1640,16 @@ def test_diff_says_that_the_project_changed_also_beside_an_invalid_record(run: R
     assert places == sorted(places)
 
 
+@pytest.mark.parametrize("number", [0, -1])
+def test_push_refuses_message_numbers_below_one(run: Run, number: int) -> None:
+    run("pull", str(run.workspace))
+    run.edit(messages=[Message(number, ["Filling"])])
+    code, result = run("push", str(run.workspace))
+    assert (code, result["error"]["code"]) == (EXIT_REFUSED, "invalid")
+    assert result["error"]["details"] == [f"Message {number}: C-more numbers messages from 1."]
+    assert run.db.writes == []
+
+
 def test_push_names_the_field_and_the_range_of_a_message_that_cmore_refuses(run: Run) -> None:
     run("pull", str(run.workspace))
     run.edit(messages=[Message(40, ("a",), text_size=0)])

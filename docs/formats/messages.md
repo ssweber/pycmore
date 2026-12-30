@@ -119,6 +119,8 @@ messages of the file:
 - A message number above 999: "MsgID is already exists in the Message Database or Data range
   Error."
 
+C-more 9.03 also refused message 0 with the same MsgID error.
+
 Another test imported messages into a CM5-T7W project only. C-more refused these:
 
 - A text size below 1 or above 500: "TextSize Data Range Error."

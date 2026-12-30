@@ -86,6 +86,8 @@ The [event notes](../formats/events.md#all-layout) say which values C-more accep
 
 ## Messages
 
+C-more 9.03 numbers messages from 1 to 999. If the tag can be 0, use `text_display("Step", tag="Step", states={0: "Filling", 1: "Tank full"})` to show a text for 0.
+
 ```python
 from pycmore import Message, write_messages_xls
 

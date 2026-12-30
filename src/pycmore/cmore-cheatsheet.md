@@ -127,7 +127,7 @@ The first argument is the label above the object, or the text on a button. `""` 
 | `text_display("Guard", tag="Guard", on="Open", off="Closed")` | a text for a bit | yes |
 | `text_display("Recipe", tag="Recipe_Name")` | show the text in a tag | yes |
 | `text_entry("Batch", tag="Batch_Name")` | enter a text | yes |
-| `text_lookup("Step", tag="Step")` | show the message with the number in the tag | yes |
+| `text_lookup("Step", tag="Step")` | messages start at 1. For 0, use `text_display` above | yes |
 | `alarm_list()`, `alarm_list(history=True)` | the active or past alarms | no, use `MicroAlarm` |
 | `recipe_button("Cola", values={"Speed": 100, "Heat": True})` | write several tags | yes |
 | `recipe_button("Cola", values_from={"Speed": "Cola_Speed"})` | copy several tags | yes |

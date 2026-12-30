@@ -29,6 +29,7 @@ from pycmore.ea9._micro import (
     micro_defaults,
     page_settings,
 )
+from pycmore.ea9._micro_messages import MicroMessage
 from pycmore.ea9._object import ProjectContents, StyledObject, Unread, get_field, with_fields
 from pycmore.ea9._panels import (
     EA9_PANELS,
@@ -1007,6 +1008,17 @@ def test_a_field_that_cannot_move_and_is_no_look_is_a_loss() -> None:
     moved, [loss] = _moved(_lacks(_button(), "action", 9))
     assert moved == []
     assert (loss.setting, loss.value, loss.note) == ("action", 9, False)
+
+
+def test_move_refuses_message_zero() -> None:
+    one = MicroMessage(1, "Full")
+    old = replace(_project(tags=()), messages={0: MicroMessage(0, "Filling"), 1: one})
+    with pytest.raises(MoveError) as caught:
+        move_screens(old, PANEL_7IN)
+    assert [(loss.kind, loss.name) for loss in caught.value.losses] == [("Message", "0")]
+    moved = move_screens(old, PANEL_7IN, allow_loss=True)
+    assert moved.messages == {1: one}
+    assert caught.value.losses[0] in moved.losses
 
 
 def test_the_losses_of_the_project() -> None:

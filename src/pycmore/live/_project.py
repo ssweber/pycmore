@@ -1145,7 +1145,7 @@ def _check_messages(project: Project, messages: dict[int, Message], problems: li
             except (TypeError, ValueError) as err:
                 problems.append(str(err).removesuffix(OPT_OUT).rstrip())
             problems += _color_problems(owner, message, editor)
-        if number < 1:
+        elif number < 1:
             problems.append(f"{owner}: C-more numbers messages from 1.")
         if reason := project.skipped["messages"].get(str(number)):
             problems.append(f"{owner}: pycmore cannot change it, because {reason}.")

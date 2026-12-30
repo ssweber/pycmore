@@ -157,6 +157,8 @@ _REPEATS = range(11)
 
 def _check_limits(message: Message) -> None:
     owner = f"Message {message.number}"
+    if message.number < 1:
+        raise ValueError(f"{owner}: C-more numbers messages from 1. " + OPT_OUT)
     if message.number > MAX_NUMBER:
         raise ValueError(
             f"{owner}: number is {message.number}. C-more refuses a MsgID above {MAX_NUMBER}. "
@@ -226,7 +228,7 @@ def format_messages_xls(
     cells, as in C-more's export. C-more's Import, Message Database reads the file with "My
     file contains a Header Row" on.
 
-    The function raises for a value that C-more refused to import: a number above 999, a text longer
+    The function raises for a value that C-more refused to import: a number outside 1 to 999, a text longer
     than 200 characters in any language, a `text_size` outside 1 to 500, and a `sound_repeat` outside
     0 to 10. It does not count embedded values, because C-more counts the text after it expands
     them. Pass *check_limits* False to write such a message anyway. The Numeric digit limits

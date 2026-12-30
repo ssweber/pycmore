@@ -160,7 +160,7 @@ def move_screens(
     losses = (*errors, *(loss for loss in mover.losses if loss.note))
     screens = of_project(screens, source)
     return ScreenProject(
-        panel, screens, new_tags, losses, messages=project.messages, alarms=project.alarms
+        panel, screens, new_tags, losses, messages=mover.messages, alarms=project.alarms
     )
 
 
@@ -188,7 +188,7 @@ def _about_plc(plc: Device) -> str:
 
 def _on_cm5(message: MicroMessage) -> bool:
     """Return whether the Message Database of C-more 9.03 accepts the number and the text of *message*."""
-    return 0 <= message.number <= MAX_NUMBER and len(without_embedded(message.text)) <= MAX_TEXT
+    return 1 <= message.number <= MAX_NUMBER and len(without_embedded(message.text)) <= MAX_TEXT
 
 
 class _Mover:
@@ -204,6 +204,7 @@ class _Mover:
         if fit == "keep":
             self.across = self.down = self.factor
         self.contents = ProjectContents(tags, {screen.number for screen in old.screens})
+        self.messages: dict[int, MicroMessage] = {}
         self.losses: list[Loss] = []
         # Why an object with this tag would do something else.
         self.changed: dict[str, str] = {}
@@ -217,15 +218,18 @@ class _Mover:
         lose, old, tags = self._loser(None), self.old.tags, self.contents.tags
         if messages := self.old.messages:
             reason = (
-                f"write_ea9 writes no messages. The old project has {len(messages)}. They are in `messages` of "
-                "the result. Add them to the Message Database in C-more, or a text_lookup shows an error text."
+                f"write_ea9 writes no messages. The old project has {len(messages)}. The ones C-more accepts are in "
+                "`messages` of the result. Add them to the Message Database in C-more, or a text_lookup "
+                "shows an error text."
             )
             lose("Messages", None, reason, note=True)
             # `losses` of the old project says what a C-more Micro refuses, and a CM5 allows more.
             for message in messages.values():
-                if not _on_cm5(message):
+                if _on_cm5(message):
+                    self.messages[message.number] = message
+                else:
                     reason = (
-                        f"C-more 9.03 imports only numbers up to {MAX_NUMBER} and texts of up to {MAX_TEXT} "
+                        f"C-more 9.03 imports only numbers from 1 to {MAX_NUMBER} and texts of up to {MAX_TEXT} "
                         "characters."
                     )
                     lose("Message", str(message.number), reason)
