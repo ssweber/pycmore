@@ -40,6 +40,7 @@ from ._common import (
     check_characters,
     check_int,
     check_length,
+    collection,
     unique_records,
 )
 from ._common import texts as to_texts
@@ -294,7 +295,7 @@ def format_language_xls(
     False to write such a row anyway.
 
     Raises:
-        TypeError: An item is not a `LanguageRow`.
+        TypeError: *rows* is a single row, a path or another value that is not a collection. Or an item is not a `LanguageRow`.
         ValueError: Two rows share a key, the Language1 of a screen object's row is empty and
             neither `was_empty` nor *allow_empty_object_text* is true, a text is past a limit
             that *check_limits* checks, a text has a control character, or the rows do not fit in an `.xls` file (cell length, row
@@ -445,8 +446,8 @@ def set_language_text(
     keeps its text. Pass "" to empty a language's text.
 
     Raises:
-        TypeError: The records are not all `Message`, all `Event` or all `LanguageRow`
-            objects, or a text is not a string.
+        TypeError: *records* is a single record, a path or another value that is not a collection. Or the
+            records are not all `Message`, all `Event` or all `LanguageRow` objects, or a text is not a string.
         ValueError: *language* is not 1 to 9, two records share an identity, *texts*
             names a record that *records* does not hold, or it names an event with no
             Alarm action.
@@ -455,7 +456,8 @@ def set_language_text(
     if not 1 <= language <= LANGUAGE_COUNT:
         raise ValueError(f"language is {language}. Pass 1 to {LANGUAGE_COUNT}.")
     if not isinstance(records, Mapping):
-        records = list(records)
+        expected = "a list of Message, Event or LanguageRow records"
+        records = list(collection(records, Message, expected=expected))
     items = list(records.values()) if isinstance(records, Mapping) else records
     if not items:
         by_key: dict[Any, Any] = {}

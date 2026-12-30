@@ -34,6 +34,7 @@ from ._common import (
     check_int,
     check_length,
     check_str,
+    collection,
     shown,
     to_enum,
     unique_records,
@@ -746,11 +747,11 @@ def _unique_tags(tags: Mapping[str, Tag] | Iterable[Tag]) -> dict[str, Tag]:
     """Return *tags* by name.
 
     Raises:
-        TypeError: An item is not a `Tag`.
+        TypeError: *tags* is a single tag, a path or another value that is not a collection. Or an item is not a `Tag`.
         ValueError: Two tags have one name.
     """
     if not isinstance(tags, Mapping):
-        tags = list(tags)
+        tags = list(collection(tags, Tag))
         first: dict[str, Tag] = {}
         for tag in tags:
             if not isinstance(tag, Tag):
@@ -911,7 +912,7 @@ def format_tags_csv(tags: Mapping[str, Tag] | Iterable[Tag], *, check_limits: bo
     tags of PLCs from two old projects. You can add tags that you made yourself to those of one project.
 
     Raises:
-        TypeError: An item is not a `Tag`.
+        TypeError: *tags* is a single tag, a path or another value that is not a collection. Or an item is not a `Tag`.
         ValueError: Two tags share a name, a tag has a control character or one that cp1252 does not
             have, a text cell holds a line break, or a tag is past a limit that *check_limits*
             checks. The message names the tag.

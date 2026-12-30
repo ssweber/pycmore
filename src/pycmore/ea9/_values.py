@@ -8,7 +8,7 @@ from enum import Enum, IntEnum
 from typing import Any
 
 from .. import _common
-from .._common import character_problem, word_list
+from .._common import character_problem, cut, word_list
 from ..tags import Tag
 
 __all__ = [
@@ -56,11 +56,6 @@ def one_line(text: object) -> str:
 def first_text(value: Any) -> str:
     """Return the text of a field in the first language, or "" if it has none."""
     return (value[0] if isinstance(value, tuple) else value) or ""
-
-
-def cut(text: str, most: int = 40) -> str:
-    """Return *text*, or only its first *most* characters if it would fill an error message."""
-    return text if len(text) <= most else text[:most] + "..."
 
 
 def plain(value: Any) -> Any:

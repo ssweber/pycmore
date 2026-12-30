@@ -90,10 +90,14 @@ def _stop(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _write(content: Any, tags: Any = None, **more: Any) -> None:
-    """Pass the parts to a writer. Raise `ValueError` if it refuses them."""
+    """Pass the parts to a writer. Raise `ValueError` if it refuses them.
+
+    A writer needs a screen, so an empty *content* becomes a blank one.
+    """
     writer, name = (write_micro, "a.mgp") if more else (write_ea9, "a.eap9")
+    blank = ea9_objects.Screen(1, "Blank", panel=PANEL_EA3_4IN if more else PANEL_7IN)
     with pytest.raises(_Planned):
-        writer(Path(name), content, tags, **more)
+        writer(Path(name), content or [blank], tags, **more)
 
 
 def _refused(content: Any, tags: Any = None, **more: Any) -> None:

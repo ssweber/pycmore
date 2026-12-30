@@ -30,6 +30,7 @@ FILL = "*" * FILL_WIDTH
 BLACK = Color.from_cmore(-16777216)
 GREY = Color.from_cmore(-3750970)
 
+C = TypeVar("C")
 R = TypeVar("R")
 K = TypeVar("K", bound=Hashable)
 
@@ -138,6 +139,11 @@ def shown(value: object) -> str:
         return "<a number with over 4300 digits>"
 
 
+def cut(text: str, most: int = 40) -> str:
+    """Return *text*, or only its first *most* characters if it would fill an error message."""
+    return text if len(text) <= most else text[:most] + "..."
+
+
 #: No address of a PLC has more characters. Python cannot read a number of more than 4300 digits.
 _LONGEST_ADDRESS = 64
 
@@ -194,6 +200,23 @@ def to_enum(owner: str, name: str, value: object, kind: type[E]) -> E:
         ) from None
 
 
+def collection(records: C, kind: type, *, expected: str = "") -> C:
+    """Return *records*, or raise `TypeError` if it is a single thing, such as one *kind* or a path.
+
+    *expected* says in the error what to pass. Without it, the error names *kind*.
+    """
+    try:
+        # A class with only `__getitem__` is not an `Iterable`, but Python can loop over it.
+        iter(records)  # ty: ignore[no-matching-overload]
+        single = isinstance(records, str | bytes)
+    except TypeError:
+        single = True
+    if single:
+        wanted = expected or f"a list of {kind.__name__} records"
+        raise TypeError(f"Expected {wanted}, got {cut(shown(records), 80)}.")
+    return records
+
+
 def unique_records(
     records: Mapping[Any, R] | Iterable[R],
     kind: type[R],
@@ -209,11 +232,13 @@ def unique_records(
     "number". *expected* says in them what to pass. Without it, they name *kind*.
 
     Raises:
-        TypeError: An item is not a *kind*.
+        TypeError: *records* is a single record, a path or another value that is not a collection. Or an item is
+            not a *kind*.
         ValueError: Two records share an identity, or a mapping's key is not its record's
             identity.
     """
     pairs: list[tuple[object, object]]
+    records = collection(records, kind, expected=expected)
     if isinstance(records, Mapping):
         pairs = list(records.items())
     else:
@@ -221,7 +246,9 @@ def unique_records(
     result: dict[K, R] = {}
     for given, record in pairs:
         if not isinstance(record, kind):
-            raise TypeError(f"Expected {expected or f'a {kind.__name__}'}, got {record!r}.")
+            article = "an" if kind.__name__[0] in "AEIOU" else "a"
+            wanted = expected or f"{article} {kind.__name__}"
+            raise TypeError(f"Expected {wanted}, got {cut(shown(record), 80)}.")
         key = identity(record)
         if given is not _NO_KEY and given != key:
             raise ValueError(

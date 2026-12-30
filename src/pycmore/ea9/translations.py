@@ -486,7 +486,7 @@ def check_languages(
 
     Raises:
         LayoutError: The block of the panel is still open.
-        TypeError: An item of *screens* is not a finished screen.
+        TypeError: *screens* is not a panel or a list of finished screens.
         ValueError: Two screens have the same number, the file is not a Language Edit file, or the
             screens are for a C-more Micro, which has no Language Edit.
     """

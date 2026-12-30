@@ -258,7 +258,7 @@ def test_a_bad_alarm_writes_no_file(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("alarms", [FULL, "Fault", ["Fault"], {1: FULL}, [FULL, None]], ids=repr)
 def test_alarms_of_a_wrong_kind(alarms: Any) -> None:
-    with pytest.raises(TypeError, match="Pass a "):
+    with pytest.raises(TypeError, match="Pass a |Expected a list of MicroAlarm records, got "):
         all_alarms(alarms)
 
 

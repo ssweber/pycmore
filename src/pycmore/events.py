@@ -1109,7 +1109,7 @@ def format_events_xls(
     False to write such a file, for example to probe C-more.
 
     Raises:
-        TypeError: An item is not an `Event`.
+        TypeError: *events* is a single event, a path or another value that is not a collection. Or an item is not an `Event`.
         ValueError: Two events share a number, a value is past a limit, a text has a control character, an event has a
             trigger other than a `TagTrigger` or actions other than one `AlarmAction`,
             or the rows do not fit in an `.xls` file (cell length, row count, file size).
@@ -1613,7 +1613,7 @@ def format_events_all_xls(
     layout, the All import accepted event 1000 and a name of 60 characters.
 
     Raises:
-        TypeError: An item is not an `Event`.
+        TypeError: *events* is a single event, a path or another value that is not a collection. Or an item is not an `Event`.
         ValueError: Two events share a number, a value is past a limit, a text has a control character, or the rows do
             not fit in an `.xls` file (cell length, row count, file size).
     """
