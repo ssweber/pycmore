@@ -694,7 +694,8 @@ def _small_fonts(theme: Theme, file: ThemeFile) -> list[Flaw]:
 def _frame_warning(theme: Theme, file: ThemeFile) -> list[Flaw]:
     """Return a warning if a C-more Micro does not have the frame of *theme*.
 
-    A theme without a frame gives none, although a button then gets the frame ``simple``. `MATERIAL_LIGHT` is such a theme.
+    There is no warning for the frame ``none``, although a button then gets ``simple``. `MATERIAL_LIGHT` has that frame,
+    and its user did not choose it.
     """
     frame = FRAME.held(theme.frame)
     near = nearest_frame(frame)

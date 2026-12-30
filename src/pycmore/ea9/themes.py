@@ -446,8 +446,8 @@ MATERIAL_LIGHT = Theme(
     secondary=Colors(106, 15),
     start=Colors(15, 35),
     stop=Colors(15, 18),
-    panel=Colors(2, 13),
-    border=10,
+    panel=Colors(5, 13),
+    border=8,
     frame="none",
     # With the indigo of the title bar, the button of the open screen would look like the main button.
     current=Colors(0, 111),
@@ -470,8 +470,8 @@ MATERIAL_DARK = Theme(
     secondary=Colors(15, 4),
     start=Colors(0, 86),
     stop=Colors(15, 70),
-    panel=Colors(14, 1),
-    border=5,
+    panel=Colors(12, 1),
+    border=6,
     frame="none",
     # The title bar has the color of an entry, so it cannot mark a button.
     current=Colors(0, 111),

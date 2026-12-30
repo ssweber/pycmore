@@ -250,7 +250,6 @@ def test_a_number_needs_the_width_that_c_more_showed(
 
 
 @pytest.mark.parametrize(("frame", "font", "shown", "entered"), WHOLE_MICRO)
-@pytest.mark.filterwarnings("ignore:The frame of the theme is 'none'")
 def test_a_number_needs_the_width_that_ea1_pgm_showed(
     frame: int, font: Font, shown: int, entered: int
 ) -> None:
