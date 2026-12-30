@@ -7,9 +7,11 @@ and the simulator of an EA3-T4CL showed what each value does.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import struct
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Literal, NamedTuple, get_args
@@ -31,14 +33,15 @@ Led = Literal["F1", "F2", "F3", "F4", "F5"]
 """The function key whose LED blinks, in the order of the numbers in the file."""
 
 MAX_ALARMS = 16
-MAX_TEXT = 255
-"""The most characters of a text in the file, which has one byte for the length."""
-_SAVED = 129
-"""How many characters of a text with 200 EA1-PGM 4.51 kept when it saved the project."""
+MAX_TEXT = 128
+"""How many characters of a text EA1-PGM 4.51 saves right. It saved a longer text with a character that nobody typed."""
 _ROOM = {(480, 272): 53, (272, 480): 34, (320, 240): 53, (240, 320): 40}
 """How many characters of a text the simulator of EA1-PGM 4.51 shows, by the width and the height of the panel."""
 TYPES = (TagDataType.DISCRETE, TagDataType.UNSIGNED_INT_16, TagDataType.BCD_INT_16)
 """The only data types that the Alarm Control Setup of EA1-PGM offers."""
+
+SYSTEM_TAGS = ("SYS DISABLE SYSTEM SCREEN", "SYS GO TO SETUP MENU")
+"""The system tags of a C-more Micro. Its Alarm Control Setup offers them for an alarm too."""
 
 _COLORS: tuple[Backlight, ...] = get_args(Backlight)
 _LEDS: tuple[Led, ...] = get_args(Led)
@@ -61,10 +64,10 @@ class MicroAlarm:
 
     `text` blinks at the top of every screen, and covers what is there. It has only printable ASCII characters. In
     the simulator, a panel in landscape shows the first 53 of them, an EA3-T4CL in portrait 34, and an EA3-T6CL in
-    portrait 40. `write_micro` warns you if the operator sees only a part. It writes up to 255 characters, but a
-    save in EA1-PGM keeps only the first 129. No panel shows the rest, so only the text in the file is lost. On an
-    EA3-T4CL in landscape, a text of more than 30 characters has small letters. The help of EA1-PGM names a limit of
-    21 characters, and nobody has tested a longer text on a panel. With ``""``, the alarm shows no text.
+    portrait 40. `write_micro` warns you if the operator sees only a part. It refuses more than 128 characters,
+    because EA1-PGM then adds a wrong one when it saves the project. On an EA3-T4CL in landscape, a text of more than
+    30 characters has small letters. The help of EA1-PGM names a limit of 21 characters, and nobody has tested a
+    longer text on a panel. With ``""``, the alarm shows no text.
 
     `condition` is a comparison of `when`, such as ``when("Tank_Level", ">=", 90)``. For a Discrete tag, write
     ``when("Pump_Fault", "==", 1)`` for on and ``when("Door_Closed", "==", 0)`` for off. The tag is of the
@@ -196,8 +199,13 @@ def _compared(condition: object, tags: Mapping[str, Tag]) -> _Compared | str:
     if not isinstance(word, str) or word not in COMPARISONS:
         known = ", ".join(COMPARISONS)
         return f"its condition is {condition!r}. The comparison must be one of {known}."
+    if name in SYSTEM_TAGS and name not in tags:
+        return (
+            f"its tag {name!r} is a system tag. pycmore writes no alarm with one. Change it under Setup > Alarm Control "
+            "Setup in C-more Micro."
+        )
     if (tag := tags.get(name)) is None:
-        return f"its tag is {name!r}. There is no tag with that name in tags.{_similar(name, tags, TYPES)}"
+        return f"its tag is {name!r}. There is no tag with that name in the project.{_similar(name, tags, TYPES)}"
     if tag.data_type not in TYPES:
         return (
             f"its tag {name!r} is of the type {tag.data_type}. An alarm of a C-more Micro accepts only a tag of the "
@@ -225,31 +233,51 @@ def _compared(condition: object, tags: Mapping[str, Tag]) -> _Compared | str:
     return _Compared(name, COMPARISONS[word], int(value), meant)
 
 
-def alarm_problems(alarms: Sequence[MicroAlarm], tags: Mapping[str, Tag]) -> Iterator[str]:
-    """Yield a problem for each value that an alarm of C-more Micro cannot have. *tags* are those of the project."""
+def meaning(alarm: MicroAlarm, tags: Mapping[str, Tag]) -> tuple[Any, ...]:
+    """Return what the file has for *alarm*: its text, its comparison, and its actions.
+
+    Two conditions such as ``when("Fault", "==", 0)`` and ``when("Fault", "!=", 1)`` give the same record.
+    """
+    compared = _compared(alarm.condition, tags)
+    # pycmore cannot compare a condition that is not valid, or one with a system tag. So only its own text equals it.
+    said = repr(alarm.condition) if isinstance(compared, str) else compared[:3]
+    return repr(alarm.text), said, repr(alarm.backlight), repr(alarm.beep), repr(alarm.led)
+
+
+def alarm_problems(
+    alarms: Sequence[MicroAlarm], tags: Mapping[str, Tag], unchecked: Container[int] = ()
+) -> Iterator[str]:
+    """Yield a problem for each value that an alarm of C-more Micro cannot have. *tags* are those of the project.
+
+    *unchecked* has the places in *alarms*, from 0, of those whose values this function does not check.
+    """
     if len(alarms) > MAX_ALARMS:
         yield (
             f"There are {len(alarms)} alarms. A C-more Micro has at most {MAX_ALARMS}. Remove "
             f"{len(alarms) - MAX_ALARMS}, or let the PLC combine some."
         )
     for number, alarm in enumerate(alarms, 1):
+        if number - 1 in unchecked:
+            continue
         for problem in problems_of(alarm, tags):
             yield f"{_called(number, alarm)}: {problem}"
 
 
-def cut_texts(alarms: Sequence[MicroAlarm], panel: PanelSize | None) -> Iterator[str]:
-    """Yield a warning for each of *alarms* whose text is longer than *panel* shows."""
+def cut_texts(
+    alarms: Sequence[MicroAlarm], panel: PanelSize | None, unchecked: Container[int] = ()
+) -> Iterator[str]:
+    """Yield a warning for each of *alarms* whose text is longer than *panel* shows.
+
+    *unchecked* has the places in *alarms*, from 0, of those that get no warning.
+    """
     room = None if panel is None else _ROOM.get((panel.width, panel.height))
     for number, alarm in enumerate(alarms, 1):
+        if number - 1 in unchecked:
+            continue
         if room is not None and isinstance(alarm.text, str) and len(alarm.text) > room:
-            saved = (
-                f"A save in C-more Micro keeps only the first {_SAVED}. "
-                if len(alarm.text) > _SAVED
-                else ""
-            )
             text = (
                 f"{_called(number, alarm)}: its text has {len(alarm.text)} characters. The operator sees only the "
-                f"first {room}: {shown(alarm.text[:room])}. {saved}Shorten it."
+                f"first {room}: {shown(alarm.text[:room])}. Shorten it."
             )
             short = f"{_called(number, alarm)}: the operator sees {room} of the {len(alarm.text)} characters of its text"
             yield Flaw(text, kind="text", short=short, advice=("Shorten the text.",))
@@ -261,7 +289,7 @@ def problems_of(alarm: MicroAlarm, tags: Mapping[str, Tag]) -> Iterator[str]:
     if not isinstance(text, str):
         yield f'its text is {shown(text)}. Pass a string, or "" for an alarm without a text.'
     elif len(text) > MAX_TEXT:
-        yield f"its text has {len(text)} characters. The file has room for {MAX_TEXT}."
+        yield f"its text has {len(text)} characters. C-more Micro saves only {MAX_TEXT} of them right. Shorten it."
     elif found := _PRINTABLE.sub("", text):
         yield f"its text has {shown(found[0])}. An alarm can have only the printable ASCII characters."
     if isinstance(found := _compared(alarm.condition, tags), str):
@@ -345,6 +373,8 @@ class _Record(NamedTuple):
     color: int
     blink: int
     text: str
+    data: bytes
+    """The bytes of the record in the file."""
 
 
 def _parse(section: bytes, at: int) -> list[_Record | None] | None:
@@ -357,13 +387,12 @@ def _parse(section: bytes, at: int) -> list[_Record | None] | None:
         if at + _HEAD.size > len(section):
             return None
         *head, size = _HEAD.unpack_from(section, at)
-        at += _HEAD.size
-        text = section[at : at + size].decode("cp1252", "replace")
-        at += size
+        data = section[at : at + _HEAD.size + size]
+        at += _HEAD.size + size
         if not (any(head) or size):
             found.append(None)
             continue
-        record = _Record(*head, text)
+        record = _Record(*head, data[_HEAD.size :].decode("cp1252", "replace"), data)
         if (
             record.kind not in (0, _NUMBER)
             or record.state not in (0, _ON)
@@ -378,13 +407,12 @@ def _parse(section: bytes, at: int) -> list[_Record | None] | None:
     return found if at == len(section) else None
 
 
-def read_alarms(
-    section: bytes, blank: bytes, names: Mapping[int, str], tags: Mapping[str, Tag]
-) -> ReadAlarms | None:
-    """Return the alarms in *section*, the second one of a file, or None if pycmore cannot read them.
+def _find(
+    section: bytes, blank: bytes, names: Mapping[int, str]
+) -> tuple[int, list[_Record | None]] | None:
+    """Return the place in *section* where the 16 records start, and the records, or None if pycmore cannot read them.
 
-    *blank* is that section of a blank project. *names* has the name of each tag by its TagID, and *tags* those
-    that pycmore can hold.
+    The arguments are those of `read_alarms`.
 
     What is before the alarms can have another length than in a blank project, such as after the user gave
     a language another name. So this function looks for each place from which 16 records end exactly with the
@@ -406,8 +434,22 @@ def read_alarms(
         starts = [usual]
     if len(starts) != 1:
         return None
+    return starts[0], places[starts[0]]
+
+
+def read_alarms(
+    section: bytes, blank: bytes, names: Mapping[int, str], tags: Mapping[str, Tag]
+) -> ReadAlarms | None:
+    """Return the alarms in *section*, the second one of a file, or None if pycmore cannot read them.
+
+    *blank* is that section of a blank project. *names* has the name of each tag by its TagID, and *tags* those
+    that pycmore can hold.
+    """
+    if (found := _find(section, blank, names)) is None:
+        return None
+    start, records = found
     alarms, losses = [], []
-    for row, record in enumerate(places[starts[0]], 1):
+    for row, record in enumerate(records, 1):
         if record is None:
             continue
         if (name := names.get(record.tag)) is None:
@@ -428,7 +470,95 @@ def read_alarms(
         for problem in problems_of(alarm, tags):
             reason = f"write_micro refuses this alarm: {problem}"
             losses.append(LostAlarm(len(alarms), None, None, reason))
-    return ReadAlarms(tuple(alarms), losses, starts[0])
+    return ReadAlarms(tuple(alarms), losses, start)
+
+
+class OldAlarms(NamedTuple):
+    """The alarms of a file that gets other ones."""
+
+    #: The place in the section where the records start.
+    start: int
+    #: The rows of the Alarm Control Setup that have an alarm, from 0.
+    rows: list[int]
+    #: Each alarm with its record.
+    alarms: list[tuple[MicroAlarm, _Record]]
+    #: Why pycmore cannot replace the alarms without losing one.
+    problems: list[str]
+
+    @property
+    def fingerprint(self) -> str:
+        """A hash of the alarms with the names of their tags. It changes if somebody changes an alarm."""
+        parts = [(alarm.condition.tag, record.data.hex()) for alarm, record in self.alarms]
+        return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def old_alarms(section: bytes, blank: bytes, names: Mapping[int, str]) -> OldAlarms:
+    """Return the alarms in *section*, the second one of a file. The arguments are those of `read_alarms`."""
+    if (found := _find(section, blank, names)) is None:
+        problem = "pycmore cannot read the alarms of this project, so it does not replace them."
+        return OldAlarms(0, [], [], [problem])
+    start, records = found
+    old = OldAlarms(start, [], [], [])
+    for row, record in enumerate(records):
+        if record is None:
+            continue
+        old.rows.append(row)
+        if (name := names.get(record.tag)) is None:
+            old.problems.append(
+                f"pycmore cannot find the tag of the alarm {shown(record.text)} in the project. Choose a tag for it "
+                "in the Alarm Control Setup of C-more Micro, or delete it there. Then save the project."
+            )
+        else:
+            old.alarms.append((_alarm(record, name), record))
+    return old
+
+
+def replaced_alarms(
+    section: bytes,
+    old: OldAlarms,
+    alarms: Sequence[MicroAlarm],
+    names: Mapping[int, str],
+    tags: Mapping[str, Tag],
+    panel: PanelSize | None,
+) -> tuple[bytes, list[str]]:
+    """Return *section*, the second one of a file, with *alarms* instead of *old*, and what the user should know.
+
+    *names* and *tags* are those of `read_alarms`. An alarm with the `meaning` of one in the file keeps the bytes of its
+    record.
+    So it keeps the values of an action that is off, and pycmore does not refuse it. If the file has as many alarms as
+    *alarms*, the rows that were empty stay empty.
+
+    The notes name each value of an action that is off that is not in the new section, and each new text that is
+    too long for *panel*.
+
+    Raises:
+        ValueError: *old* has problems, or one of *alarms* that is not in the file is not valid. Each line of the
+            message names one problem.
+    """
+    left = [(meaning(alarm, tags), record) for alarm, record in old.alarms]
+    kept: dict[int, _Record] = {}
+    for place, alarm in enumerate(alarms):
+        wanted = meaning(alarm, tags)
+        same = next((n for n, (each, _) in enumerate(left) if each == wanted), None)
+        if same is not None:
+            kept[place] = left.pop(same)[1]
+    if problems := [*old.problems, *alarm_problems(alarms, tags, kept)]:
+        raise ValueError("\n".join(problems))
+    rows = old.rows if len(old.rows) == len(alarms) else [*range(len(alarms))]
+    numbers = {name: number for number, name in names.items()}
+    written = [bytes(_HEAD.size)] * MAX_ALARMS
+    for place, (row, alarm) in enumerate(zip(rows, alarms, strict=True)):
+        written[row] = kept[place].data if place in kept else _record(alarm, tags, numbers)
+    notes = [
+        f"{_called(number, alarm)} of the old alarms: {setting} is {shown(value)}. {reason} The file no longer has "
+        "this value."
+        for number, (alarm, record) in enumerate(old.alarms, 1)
+        if any(record is each for _, each in left)
+        for setting, value, reason in _unused(record)
+        if value
+    ]
+    notes += cut_texts(alarms, panel, kept)
+    return section[: old.start] + b"".join(written), notes
 
 
 def _unused(record: _Record) -> Iterator[tuple[str, object, str]]:

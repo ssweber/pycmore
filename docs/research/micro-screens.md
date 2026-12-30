@@ -663,8 +663,9 @@ These facts come from the simulator on the same day, that of an EA3-T4CL if noth
   key blinked in red. Nobody has listened for the beep.
 
 The help of EA1-PGM names a limit of 21 characters for the text. On December 27, 2026, the dialog accepted 53 and
-ignored the rest. EA1-PGM opened a project with longer texts, and saved the first 129 characters of one with 200. The
-simulators showed this much of a text:
+ignored the rest. EA1-PGM opens a project with longer texts. On December 30, 2026, it saved texts of up to 128
+characters as they were. Of texts with 129, 130, 200 and 255 characters, it saved the first 129 and then a character with
+the code 7, which nobody had typed. The other alarms stayed right. The simulators showed this much of a text:
 
 | Panel | Letters of 16 x 32 pixels | Letters 8 pixels wide | Letters 6 pixels wide | The most |
 | --- | --- | --- | --- | --- |
@@ -679,6 +680,75 @@ shows only a part. No panel has shown a text of more than 21 characters.
 An import of a project does not bring its alarms along. EA1-PGM imported one with two alarms on the same day,
 with Screen Data, Tag Name Database and Message Database ticked. The dialog has no tick for alarms. A project without
 alarms got none, and a project with one alarm kept that one.
+
+### New alarms in a saved project
+
+`AlarmFile.with_alarms` in `_alarm_file.py` returns the bytes of an `.mgp` file with other alarms. In the file, only the 16
+records change, and with them the lengths and offsets in the header and the checksum. `write_micro_alarms` writes these
+bytes over the file. It works like this:
+
+- An alarm that equals one in the file keeps the bytes of its record. So it also keeps a text with `°`, which pycmore
+  does not write, and the values of an action that is off.
+- It refuses to replace the alarms if it cannot read them all, or if one of them has a TagID that no tag has.
+- It checks each new or changed alarm as `write_micro` does. It also refuses an alarm that has a tag from another
+  project, or a `Tag`, if the tag with this name has another type or address in the file.
+- It warns about each value of an action that is off that the file loses, such as the F4 of an alarm whose LED Blink is
+  off.
+- It refuses while a C-more Micro shows a window on the desktop of the user, because the next save there would write the
+  old alarms again. "The file of an open project" below has the runs. It looks at the start and just before the write.
+- If the number of alarms stays the same, each stays in its row. Otherwise they fill the first rows.
+
+`tests/test_micro_alarms.py` takes the 16 alarms out of `alarms.mgp` and puts them back. The result is the file that
+EA1-PGM saved, byte for byte.
+
+These facts come from runs of `spike/micro/alarm_file.py` in EA1-PGM 4.51 on December 30, 2026. The project had three
+screens, two messages and three alarms, and EA1-PGM had saved it. `tests/test_micro_alarms_live.py` repeats the first
+one:
+
+- EA1-PGM opened the file with 16 alarms, with one, with none and with a longer text. It showed them in the Alarm Control
+  Setup and saved them. Compared with a save without new alarms, only the records of the alarms differed. The
+  screens were equal byte for byte, and so were the rows of all tables. The same held for the alarm of the installed
+  sample "Example1", which version 4.40 had saved.
+- `Tag.Ref` can stay as it is. EA1-PGM did not change it when it opened and saved the file. OK in the Tag Name Database
+  then counted the alarms right. EA1-PGM refused to delete a tag that only an alarm used, also while its `Ref` was 0:
+  "BCD WORD is associated with an object. Unable to delete."
+- If no tag has the TagID of an alarm, EA1-PGM opens the project without a message. The dialog shows the alarm with the
+  tag `[]`. EA1-PGM keeps the record as it is, also after Ok in that dialog.
+- An empty row between two alarms stays, also after Ok in the dialog.
+- The dialog offers two system tags besides those of the user: `SYS DISABLE SYSTEM SCREEN` and `SYS GO TO SETUP MENU`.
+  `write_micro` and `write_micro_alarms` refuse a new or changed alarm with a system tag.
+- Bytes 53 to 59 of the second section are a date and a time: the year in two bytes, then the month, the day, the hour, the
+  minute and the second. Ok in the Alarm Control Setup sets them, and a save alone does not. `write_micro` and
+  `write_micro_alarms` leave them as they are. Nobody knows what reads them.
+
+### The file of an open project
+
+These facts come from runs of the same script on the same day. EA1-PGM had opened the project with File > Open Project.
+
+- The title of the window has the name of the file, and not its folder. No text of a control in the main window had the
+  folder, and neither did a file in the working folder.
+- EA1-PGM does not keep the file open. Another program can replace it.
+- The current folder of the process was the folder of the project after Open Project and Save Project As. An export into
+  another folder changed it to that one. So it is only a hint.
+- While the project was open, no registry value of EA1-PGM had its path. The key has a list of recent files. Perhaps
+  EA1-PGM writes the list when the user closes the program. No run checked that, because the runner ends EA1-PGM.
+- Nobody has tested a project that Windows opened after a double-click on the file.
+- Nothing outside EA1-PGM showed that the alarms had changed. After Ok in the Alarm Control Setup, the title and the
+  database stayed the same, and the button Save Project was enabled before and after.
+- The database in the working folder and the files `Scr1.tmp` and so on have the tables and the screens of the file. If
+  they differ from those of an `.mgp` file, that file is another one, or the project has changes that are not saved. If
+  they are equal, the alarms can still differ. No run changed a screen to see when EA1-PGM writes its `.tmp` file.
+
+This happened when another program replaced the file of the open project, with other alarms:
+
+| What came next | The file then has |
+| --- | --- |
+| The user closed the project without a change | the alarms from outside. EA1-PGM asked nothing. |
+| Save Project As under the same name | the alarms of the open project. EA1-PGM asked only whether to replace the file. |
+| Auto Save | the alarms of the open project. EA1-PGM said nothing. |
+
+So a save removes the change without a warning. With Backup Save on, the folder of the backups then had the file from
+outside as `auto.bak`. The runner may not send Save Project, so nobody has tested that command.
 
 ## Conditions on a Discrete tag
 

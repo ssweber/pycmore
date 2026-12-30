@@ -332,6 +332,8 @@ CHECKED = {
 }
 NO_WAY = {
     "check_languages.screens": "It reads the texts of the screens, and writes no file.",
+    "write_micro_alarms.alarms": "It writes no tag. test_the_alarms_of_another_project in "
+    "tests/test_micro_alarm_file.py tests that it refuses a tag that is another one in the file.",
     "set_language_text.records": "They are messages, events and rows of Language Edit.",
     "set_language_text.texts": "They are the texts of a language.",
     "ScreenProject.messages": "They have no tag.",

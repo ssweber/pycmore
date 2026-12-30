@@ -146,6 +146,8 @@ class ProjectDevices:
     messages: Mapping[int, MicroMessage] = field(default_factory=dict)
     #: The screens, if it is the project file of ``workspace=``. They have no pictures.
     screens: tuple[Screen, ...] = field(default=(), compare=False, repr=False)
+    #: `OldAlarms.fingerprint` of the alarms, if `read_micro` read the project.
+    alarms: str = field(default="", compare=False, repr=False)
 
     @property
     def key(self) -> object:

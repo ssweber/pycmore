@@ -5,12 +5,14 @@ what the file holds and what EA1-PGM did with files that Python wrote. All runs 
 desktop, on copies of the samples that EA1-PGM installs. Only the color panels of the EA3 series
 matter for pycmore. The samples for other panels are evidence for the file format.
 
-These scripts made the files and the runs. The first two are in this folder, and the others are in
+These scripts made the files and the runs. The first three are in this folder, and the others are in
 `devtools/`:
 
 - `change.py` moves a button and reverses a text, also with a wrong checksum. It also compares two
   projects.
 - `add_objects.py` adds a push button on a new CLICK tag, and a text.
+- `alarm_file.py` asks EA1-PGM about a file with other alarms, and about the file of an open project.
+  [docs/research/micro-screens.md](../../docs/research/micro-screens.md#new-alarms-in-a-saved-project) has the answers.
 - `micro_new_project.py` makes a blank project in EA1-PGM.
 - `micro_import_screens.py` imports the screens of one project into a copy of another.
 - `micro_run_screens.py` runs the live tests of `pycmore.ea9.micro.write_micro`, and skips those that have

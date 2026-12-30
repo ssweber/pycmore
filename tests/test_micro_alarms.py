@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from pycmore import Tag, TagDataType
+from pycmore.ea9._alarm_file import read_alarm_file
 from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._micro_alarms import (
     _HEAD,
@@ -43,8 +44,11 @@ from pycmore.screens import (
 )
 from pycmore.tags import CLICK_PROTOCOL, Device
 
+from . import micro_fields as fields
 from .ea9_reports import whole_texts
 
+FIXTURES = Path(__file__).parent / "fixtures" / "cmore-micro" / "v4.51"
+SAVED = FIXTURES / "alarms.mgp"  # EA1-PGM made its 16 alarms.
 windows = pytest.mark.skipif(sys.platform != "win32", reason="The tags need Jet.")
 T = TagDataType
 TAGS = {
@@ -165,7 +169,7 @@ def test_a_text_that_the_panel_cuts_off_gets_a_warning(
 ) -> None:
     with Panel(size, tags=TAGS) as hmi, Screen(1, "Main"):
         numeric_display("Level", tag=WORD)
-    for length in (22, room, room + 1, 129, 130, 255):
+    for length in (22, room, room + 1, 128):
         whole = ("The pump in the cellar has a fault. " * 8)[:length]
         with warnings.catch_warnings(record=True) as given:
             warnings.simplefilter("always")
@@ -175,14 +179,13 @@ def test_a_text_that_the_panel_cuts_off_gets_a_warning(
         assert len(said) == (length > room), said
         if said:
             assert f"The operator sees only the first {room}: {whole[:room]!r}." in said[0]
-            assert ("A save in C-more Micro keeps only the first 129." in said[0]) == (length > 129)
 
 
 # What is wrong
 
 NONE: Any = None
 BAD: list[tuple[Callable[[], Any], str]] = [
-    (lambda: replace(FULL, text="x" * 256), "its text has 256 characters"),
+    (lambda: replace(FULL, text="x" * 129), "its text has 129 characters"),
     (lambda: replace(FULL, text="90 °C"), "printable ASCII"),
     (lambda: replace(FULL, text="a\nb"), "printable ASCII"),
     (lambda: replace(FULL, text=NONE), "Pass a string"),
@@ -420,3 +423,104 @@ def test_move_screens_says_that_the_alarms_need_another_step(tmp_path: Path) -> 
     assert "write_events_all_xls, and add a SoundAction()" in loss.reason
     none = move_screens(read_micro(_write(tmp_path / "q.mgp", [])), PANEL_7IN)
     assert "Alarms" not in [loss.kind for loss in none.losses]
+
+
+# Replacing the alarms of a file
+
+
+def _with_new_alarms(path: Path, alarms: Any) -> bytes:
+    """Return the bytes of the file at *path* with *alarms* instead of its own."""
+    return read_alarm_file(path).with_alarms(alarms)[0]
+
+
+def _replaced(source: Path, target: Path, alarms: Any) -> Path:
+    target.write_bytes(_with_new_alarms(source, alarms))
+    return target
+
+
+@windows
+@pytest.mark.parametrize("path", sorted(FIXTURES.glob("*.mgp")), ids=lambda path: path.stem)
+def test_the_same_alarms_give_the_same_file(path: Path) -> None:
+    assert _with_new_alarms(path, read_micro(path).alarms) == path.read_bytes()
+
+
+@windows
+def test_new_alarms_give_the_bytes_that_ea1_pgm_wrote(tmp_path: Path) -> None:
+    none = _replaced(SAVED, tmp_path / "none.mgp", [])
+    assert read_micro(none).alarms == ()
+    assert _with_new_alarms(none, fields.ALARMS["alarms"]) == SAVED.read_bytes()
+
+
+OLD = fields.ALARMS["alarms"]
+SETS = {
+    "a longer text": (replace(OLD[0], text="Pump 1 has a fault. " * 6), *OLD[1:]),
+    "a shorter text": (*OLD[:7], replace(OLD[7], text="F"), *OLD[8:]),
+    "fewer": OLD[3:9],
+    "another order": OLD[::-1],
+    "one": (MicroAlarm("Late", when("LATE WORD", ">", 7), "blue"),),
+    "none": (),
+}
+
+
+@windows
+@pytest.mark.parametrize("alarms", SETS.values(), ids=SETS)
+def test_only_the_alarms_of_the_file_change(tmp_path: Path, alarms: Any) -> None:
+    path = _replaced(SAVED, tmp_path / "p.mgp", alarms)
+    old, new = (parse_container(each.read_bytes(), MICRO) for each in (SAVED, path))
+    assert new.screens == old.screens
+    assert [
+        n for n, (a, b) in enumerate(zip(old.sections, new.sections, strict=True)) if a != b
+    ] == [1]
+    size = len(HEAD)
+    assert (new.sections[1] or b"")[:size] == (old.sections[1] or b"")[:size]
+    before, after = read_micro(SAVED), read_micro(path)
+    assert after.alarms == alarms and after.losses == ()
+    assert after.tags == before.tags
+
+
+@windows
+def test_an_alarm_that_did_not_change_keeps_its_bytes_and_its_row(tmp_path: Path) -> None:
+    empty = bytes(_HEAD.size)
+    # write_micro refuses the first one and would leave out the LED of the third one.
+    records = [_record(text=b"90 \xb0C"), empty, _record(text=b"Old", led=3), empty]
+    path = _with_section(_write(tmp_path / "p.mgp", []), HEAD + b"".join(records) + empty * 12)
+    first, second = read_micro(path).alarms
+
+    def section(alarms: Any) -> bytes:
+        return parse_container(_with_new_alarms(path, alarms), MICRO).sections[1] or b""
+
+    changed = [_record(text=b"New"), empty, records[2], empty]
+    assert section([MicroAlarm("New", ON), second]) == HEAD + b"".join(changed) + empty * 12
+    added = [records[0], records[2], _record(text=b"New")]
+    assert section([first, second, MicroAlarm("New", ON)]) == HEAD + b"".join(added) + empty * 13
+    with pytest.raises(ValueError, match="Alarm 1 .* printable ASCII"):
+        section([replace(first, text="95 \xb0C"), second])
+
+
+@windows
+def test_a_replacement_that_is_not_right_is_refused() -> None:
+    alarm = MicroAlarm("A", when("FAULT BIT", "==", 1))
+    assert _with_new_alarms(SAVED, [replace(alarm, text="x" * 128)])
+    for alarms, problem in (
+        ([replace(alarm, text="x" * 129)], "Alarm 1 .* has 129 characters. .* only 128"),
+        ([alarm] * 17, "at most 16. Remove 1"),
+        ([replace(alarm, condition=when("FAULT", "==", 1))], "There is no tag with that name"),
+        ([alarm, replace(alarm, led="F6")], "Alarm 2 'A': led is 'F6'"),
+    ):
+        with pytest.raises(ValueError, match=problem):
+            _with_new_alarms(SAVED, alarms)
+
+
+@windows
+@pytest.mark.parametrize(
+    ("record", "problem"),
+    [
+        (_record(text=b"Lost", number=99), "cannot find the tag of the alarm 'Lost'"),
+        (_record(actions=16), "cannot read the alarms of this project"),
+    ],
+)
+def test_an_alarm_of_the_file_is_never_lost(tmp_path: Path, record: bytes, problem: str) -> None:
+    path = _write(tmp_path / "p.mgp", [])
+    _with_section(path, HEAD + record + bytes(15 * _HEAD.size))
+    with pytest.raises(ValueError, match=problem):
+        _with_new_alarms(path, [])

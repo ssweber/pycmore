@@ -236,7 +236,7 @@ For a new CM5 or EA9 panel, first make a project for your panel type in C-more. 
 
 - **A screen number that is taken.** The new screen gets another number. In the EA9 editor and in C-more Micro, your buttons then open the old screen. Use free numbers, such as 101. An import only adds screens, so first delete those of the last import.
 - **Message Database.** Never tick it in C-more Micro. If a number is taken, your message gets another one without a warning. `add-screens` and `push` bring the messages.
-- **Alarms of a C-more Micro.** An import leaves them behind. Type them under Setup > Alarm Control Setup.
+- **Alarms of a C-more Micro.** An import leaves them behind. Close C-more Micro and use `write_micro_alarms`.
 - **Recipe tables.** An import into C-more 9.03 keeps an old table with the same name.
 - **Passwords.** `password="Managers"` locks a `Screen`, but not the start screen or a `Popup`. Set the group's password in C-more.
 - **Stop.** pycmore knows a Stop only by `role="stop"`. Then it warns if something can cover it. No button below an open `Popup` works without `modal=False`, so put a Stop into the window.

@@ -181,6 +181,25 @@ def test_the_child_windows_of_a_silent_window_are_listed_without_a_wait(silent: 
     assert {silent.list, silent.label} <= {c.hwnd for c in found}
 
 
+def test_titles_does_not_take_a_failure_for_no_window(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    system = Win32System()
+    assert system.titles(os.getpid()) == []  # The windows of the test are not visible.
+    monkeypatch.setattr(system.user32, "EnumWindows", lambda callback, value: 0)
+    with pytest.raises(OSError):
+        system.titles(os.getpid())
+
+
+def test_the_session_of_a_process() -> None:
+    system = Win32System()
+    assert system.in_this_session(os.getpid())
+    # Windows denies the answer for the process System, unless the test runs as an administrator.
+    assert not system.in_this_session(4) or system._session(os.getpid()) == 0  # noqa: SLF001
+    with pytest.raises(OSError):
+        system.in_this_session(0xFFFFFFF0)
+
+
 def test_a_call_that_does_not_return_counts_as_no_answer(host: Host) -> None:
     """PrintWindow and MSAA have no timeout. The window can go silent after the check."""
     system = Win32System()

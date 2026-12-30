@@ -883,14 +883,24 @@ def _partial_path(path: Path) -> Path:
     return path.with_name(f"{path.name}.{os.getpid()}.tmp")
 
 
-def _replace_file(path: Path, data: bytes, *, overwrite: bool = True) -> None:
+def _replace_file(
+    path: Path,
+    data: bytes,
+    *,
+    overwrite: bool = True,
+    last_check: Callable[[], object] | None = None,
+) -> None:
     """Write *data* to a new file next to *path*, and then give it the name *path*.
+
+    Call *last_check* just before that. If it raises, a file that is already at *path* stays as it is.
 
     Raise FileExistsError if there is a file at *path* and *overwrite* is False.
     """
     partial = _partial_path(path)
     try:
         partial.write_bytes(data)
+        if last_check is not None:
+            last_check()
         if overwrite:
             os.replace(partial, path)
         elif path.exists():

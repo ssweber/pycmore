@@ -17,7 +17,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ._editors import CM5, EDITORS, Dialog, Editor, closest_editor
+from ._editors import CM5, EDITORS, Dialog, Editor, closest_editor, program_name
 from ._screenshot import crop, is_blank, png, screen_area
 from ._win32 import (
     ROLE_PUSHBUTTON,
@@ -186,6 +186,27 @@ def pids_with_project(system: System, name: str) -> list[int]:
         pid
         for pid in system.ea_pgm_processes()
         if any(cls.startswith("Afx:") and title.match(text) for cls, text in system.titles(pid))
+    ]
+
+
+def pids_shown(system: System, editor: Editor) -> list[int]:
+    """Return the pid of each *editor* that a person can have open, with or without a project.
+
+    That is one that shows a window on this desktop, and each one of another Windows session, such as that of another
+    user. pycmore sees no window of another session. This function sends no message, so it also finds a program that
+    does not answer.
+
+    A program of this session without a visible window does not count, because that of the runner is on a hidden
+    desktop. pycmore cannot tell it from a program that has just started and shows no window yet.
+
+    Raises:
+        OSError: Windows does not say which programs run, in which session one is, or which windows there are.
+    """
+    return [
+        pid
+        for pid, name in system.programs().items()
+        if name == program_name(editor.exe)
+        and (not system.in_this_session(pid) or system.titles(pid))
     ]
 
 
