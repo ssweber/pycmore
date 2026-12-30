@@ -8,9 +8,7 @@
 4. `push` writes the changes into the open project.
 5. You check them in C-more and save the project there.
 
-The [quickstart](../getting-started/quickstart.md) does this once from start to end. If you installed pycmore with `uv add`, write `uv run pycmore` for `pycmore`. [Command details](command-details.md) has every option, rule and exit code.
-
-Most commands also work on a project that is open in the EA9 editor or in C-more Micro. You can push tags, messages and alarms in EA9, and tags and messages in C-more Micro. See [EA9 and C-more Micro](#ea9-and-c-more-micro).
+The [quickstart](../getting-started/quickstart.md) does this once from start to end. Most commands also work in [the EA9 editor and in C-more Micro](#ea9-and-c-more-micro). If you installed pycmore with `uv add`, write `uv run pycmore` for `pycmore`.
 
 ## Commands
 
@@ -31,42 +29,28 @@ Most commands also work on a project that is open in the EA9 editor or in C-more
 | `pycmore check-languages FILE.eap9 TEXTS.xls` | Check the translations in a Language Edit file before you import it. See [Check translations](#check-translations). |
 | `pycmore write-script OLD.eap9 NEW.py` | Write a Python script that makes the screens of an old project of the EA9 editor or of C-more Micro. See [Start from an old project](screens-old-project.md). |
 
-Inside a workspace, you can leave out `DIR`: after `cd plant`, run `pycmore push`. This works for `pull`, `diff`, `push`, `undo` and `add-screens`. `restore` and `add-nicknames` need the folder, such as `pycmore restore .`.
+- Inside a workspace, you can leave out `DIR`: after `cd plant`, run `pycmore push`. Only `restore` and `add-nicknames` need it, as in `pycmore restore .`.
+- `--dry-run` shows what `push`, `undo`, `add-nicknames` or `add-screens` would do, and writes nothing.
+- A workspace belongs to one project. After Save Project As with a new name, run `pycmore pull --force` once.
+- If two C-more windows are open, pycmore can ask you to pick one with `--pid`.
 
-A workspace belongs to one project. If you have another one open, `pull`, `diff` and `push` stop and name both. `undo` stops if the last push from the folder went to another project. pycmore compares only the names of the project files, so after Save Project As with a new name, run `pycmore pull --force` once.
-
-`--dry-run` shows what `push`, `undo`, `add-nicknames` or `add-screens` would do, and writes nothing. `--json` prints one JSON object, for a script or an AI agent. `pycmore push --help` lists the options of a command.
-
-If two C-more windows are open and pycmore cannot tell which one you mean, it lists them with the name of the program and stops. Pick one with `--pid` or `--hwnd`.
+[Command details](command-details.md) has every option, rule and exit code.
 
 ## EA9 and C-more Micro
 
-pycmore works on the project that you have open in one of these programs:
+The commands and the workspace files are the same in all three programs:
 
-| Program | Version | Projects |
-|---|---|---|
-| C-more Programming Software for CM5 | 9.03 | `.cmpv` |
-| C-more EA9 Programming Software | 6.80 | `.eap9` |
-| C-more Micro Programming Software | 4.51 | `.mgp` |
-
-The commands and the workspace files are the same for all three. A command that does not work in the open program stops and says so:
-
-| Command | C-more 9.03 | EA9 | C-more Micro |
+| Command | C-more 9.03 (`.cmpv`) | EA9 editor 6.80 (`.eap9`) | C-more Micro 4.51 (`.mgp`) |
 |---|---|---|---|
 | `status`, `list`, `get`, `pull`, `diff` | yes | yes | yes |
 | `push`, `undo` | yes | yes | tags and messages |
 | `add-screens` | yes | yes | yes, with an `.mgp` file |
 | `screenshot` | yes | no | no |
 
-**EA9 and C-more Micro can save a push by itself.** After a `push` or an `undo`, both programs ask to save when you close the project. If Auto Save is on, they also write the change into your project file without asking. You find Auto Save in EA9 under File > Auto Save and Backup, and in C-more Micro in Project Option. See [EA9](../limits.md#ea9-may-save-a-push-by-itself) and [C-more Micro](../limits.md#c-more-micro-may-save-a-push-by-itself).
-
-EA9 and C-more Micro have a palette of 128 colors. `push` refuses another color, and names the closest one. The other limits of EA9 are those of C-more 9.03.
-
-C-more Micro has tighter limits than C-more 9.03. For example, tag names are in capitals, and message numbers end at 255. `push` refuses a record that is past them, and says why. [The rules for C-more Micro](command-details.md#the-rules-for-c-more-micro) lists the limits.
-
-`pull` does not get the alarms of a C-more Micro project. C-more Micro writes them only into the saved `.mgp` file, and `pull` says so. `push` refuses a workspace with events in `events.json`.
-
-A workspace belongs to one program. If you pulled it from an EA9 project, `pull` and `diff` refuse to use it for a project in another program.
+- **EA9 and C-more Micro can save a push by themselves**, without asking. Work on a copy of the project, or [turn Auto Save off](recovery.md#c-more-can-save-by-itself) first.
+- **Alarms of a C-more Micro** are not in the workspace. Change them in Setup > Alarm Control Setup.
+- **Colors:** both have a palette of 128 colors. `push` refuses another one and names the closest.
+- **C-more Micro has tighter limits.** For example, tag names are in capitals, and message numbers end at 255. [The rules for C-more Micro](command-details.md#the-rules-for-c-more-micro) lists them.
 
 ## The workspace
 
@@ -82,11 +66,14 @@ plant/
   .pycmore/
 ```
 
-Edit the first three files, and leave `.pycmore` alone. pycmore keeps its records and its backups there. The next four files are for [an AI agent](#work-with-an-ai-agent), and `cmore-cheatsheet.md` is also for you. Use one folder for each project.
+Edit the first three files, and leave `.pycmore` alone. pycmore keeps its records and its backups there. The other files are for [an AI agent](#work-with-an-ai-agent). Use one folder for each project.
 
-`tags.csv` has the format of C-more's own tag export, so you can also open it in a spreadsheet. [Tags](../formats/tags.md#columns) describes the columns. Save it in Windows-1252, as it was. If you have a Modbus device, import the file into the spreadsheet with the column `Address` as text. If you just open it, the spreadsheet removes the zeros at the start of an address such as `00012`. Then it is another address.
+`tags.csv` has the format of C-more's own tag export. [Tags](../formats/tags.md#columns) describes the columns. If you open it in a spreadsheet, watch two things:
 
-`messages.json` and `events.json` hold one JSON object for each record, in the order of the project:
+- Save it in Windows-1252, as it was.
+- **If you have a Modbus device**, import the file with the column `Address` as text. Otherwise the spreadsheet turns `00012` into `12`, which is another address.
+
+`messages.json` and `events.json` hold one JSON object for each record:
 
 ```json
 {
@@ -104,7 +91,7 @@ Edit the first three files, and leave `.pycmore` alone. pycmore keeps its record
 }
 ```
 
-- A key that you leave out takes pycmore's default. The keys are the fields of [`Message`](../reference/api/messages.md), and of [`Event`, `TagTrigger` and `AlarmAction`](../reference/api/events.md).
+- The keys are the fields of [`Message`](../reference/api/messages.md), and of [`Event`, `TagTrigger` and `AlarmAction`](../reference/api/events.md). A key that you leave out takes pycmore's default.
 - `texts` holds one text for each of C-more's nine languages, language 1 first.
 - The `state` of a trigger is `"ON"` or `"OFF"` for a Discrete tag. For a number it is `"Outside"` or `"Range"`, which means inside the range.
 - The `data_type` of a trigger must match the tag. [This table](command-details.md#the-data-type-of-a-trigger) lists them.
@@ -113,14 +100,11 @@ pycmore works on events whose trigger is one tag and whose only action is an Ala
 
 ## Work with an AI agent
 
-`pull` writes `AGENTS.pycmore.md`, a guide for an AI agent that opens the folder. It says which files to edit, what each command does, and that an agent pushes only if you asked for it. The guide fits the program that you pulled from. Beside it, `pull` writes `cmore-cheatsheet.md`, the [cheat sheet](cheatsheet.md) for writing screens. The guide tells the agent to read it first.
+`pull` writes `AGENTS.pycmore.md`, a guide for an AI agent that opens the folder. It says which files to edit, what each command does, and that an agent pushes only if you asked for it. The [cheat sheet](cheatsheet.md) beside it is for writing screens. `write-script` writes both next to the script.
 
-- pycmore writes both files again at each pull. Put your own notes for the agent in `AGENTS.md`.
-- If there is no `AGENTS.md` or no `CLAUDE.md`, `pull` writes a short one that names the guide.
-- In an `AGENTS.md` or a `CLAUDE.md` that exists, pycmore changes only its own line. That is a line with only `<!-- pycmore:guidance -->`, or the whole line that an older pycmore wrote. If you add text to that line, pycmore leaves it as it is. If your file does not name the guide, `pull` tells you. To get the link, add a line with only that marker, and pull again.
-- If you have a `cmore-cheatsheet.md` of your own in the folder, pycmore leaves it as it is and tells you.
-- `write-script` writes both files next to the script. It creates no `AGENTS.md` and no `CLAUDE.md`, because they would also count for the other projects below that folder.
-- With `--no-agents`, `pull` and `write-script` write and change none of these files.
+- **Put your own notes in `AGENTS.md`.** pycmore writes the guide again at each pull.
+- If you have an `AGENTS.md` or a `CLAUDE.md` already, pycmore adds no link to the guide. To get one, add a line with only `<!-- pycmore:guidance -->`, and pull again.
+- With `--no-agents`, `pull` and `write-script` write none of these files.
 
 ## Look at the changes
 
@@ -154,49 +138,54 @@ C-more's Tag Name Database opened and closed with OK.
 Save the project in C-more to keep the changes.
 ```
 
-`push` checks your changes first. If one of them is not valid, it lists every problem and writes nothing. It makes a backup of the project's database before it writes.
+`push` checks your changes first. If one of them is not valid, it lists every problem and writes nothing.
 
-You see C-more's Tag Name Database open and close. pycmore does that so that C-more 9.03 and EA9 ask you to save the project. In C-more Micro, Project Option opens and closes too. The OK in Project Option makes C-more Micro ask. Do not use C-more until the command ends. Auto Save of [EA9](../limits.md#ea9-may-save-a-push-by-itself) and of [C-more Micro](../limits.md#c-more-micro-may-save-a-push-by-itself) may then save the push without you. You can go on editing and push again without a pull.
+- **Do not use C-more until the command ends.** Its Tag Name Database opens and closes by itself, and in C-more Micro also Project Option. C-more then asks you to save when you close the project.
+- **`push` never deletes.** To delete a record or rename a tag, do it in C-more, then run `pull` again.
+- **`push` enables each event that it adds or updates.** `diff` shows a note if an event is disabled in C-more.
+- **After an import of Language Edit**, C-more [can crash](translations.md#language-edit-can-crash-c-more) during a push. Read that first if the file changed `Language1`.
 
-`push` adds and updates. Removing a line from a file deletes nothing in the project. To delete a record or rename a tag, do it in C-more, then run `pull` again.
-
-If you imported a Language Edit file that changes an object's OffText, read [Language Edit can crash C-more](../limits.md#language-edit-can-crash-c-more) before you push.
+You can go on editing and push again without a pull.
 
 ## Take a push back
 
 ```bash
+# Take the last push back out of the open project. Then save the project in C-more.
 pycmore undo plant
 ```
 
-`undo` takes the last push back out of the open project, before or after you saved it. Your files keep the edits, so you can correct them and push again. Your work on screens stays. Save the project in C-more afterwards.
+`undo` works before and after a save. Your files keep the edits, so you can correct them and push again. Your work on screens stays.
 
-`undo` refuses if somebody changed a tag, a message or an event in C-more since the push, or if an object uses a tag that the push added. [When `undo` refuses](../limits.md#when-undo-refuses) says what to do then.
+`undo` refuses if somebody changed a record in C-more since the push, or if an object uses a tag that the push added. [When `undo` refuses](recovery.md#when-undo-refuses) says what to do then.
 
 ## If the project changed since the pull
 
 `push` refuses if someone changed a tag, a message or an event in C-more after the pull. To go on:
 
-1. Run `pycmore pull plant --force`. It first backs up the edits that only your files hold.
-2. Make your edits again and push.
+```bash
+# Back up the edits that only your files hold, and get the project again.
+pycmore pull plant --force
+```
+
+Then make your edits again and push.
 
 ## Get your edits back
 
-`pull` replaces the three files. If that would lose an edit, it copies them to `.pycmore/edits` first and prints the folder. To put the newest copy back:
+If a `pull` would lose an edit, it copies the three files to `.pycmore/edits` first and prints the folder.
 
 ```bash
+# Put the newest copy back. "pycmore restore plant list" shows the older ones.
 pycmore restore plant
+
+# Look at the changes before you push. The files hold old values.
 pycmore diff plant
 ```
 
-Look at `diff` before you push. The files hold old values, and a push would undo what somebody changed in C-more since then. `pycmore restore plant list` shows the older copies. [Backups of your edits](command-details.md#backups-of-your-edits) has the details.
+**A push would undo what somebody changed in C-more since then.** [Backups of your edits](command-details.md#backups-of-your-edits) has the details.
 
 ## Check screens before an import
 
-**This is early work.** [Screens from Python](screens.md) shows how to write an `.eap9` file, or an `.mgp` file for C-more Micro. The Python module for it, `pycmore.screens`, can still change.
-
-When you import screens, C-more imports their tags too. If your project has a tag with the same name and another address, C-more adds a second tag without a message, and the imported screens use the second one. `add-screens` finds such tags before you import.
-
-Pull first. When you write the `.eap9` file in Python, pass the workspace: `write_ea9("station.eap9", hmi, workspace="plant")`. The file then has the PLCs of your project, so the import adds no second PLC and can find your tags. Then run `add-screens`:
+An import of screens brings their tags too. If your project has a tag with the same name and another address, C-more adds a second tag without a message, and the screens use that one. `add-screens` finds such tags before you import, and adds the missing ones to `tags.csv`:
 
 ```text
 > pycmore add-screens station.eap9 plant
@@ -218,11 +207,9 @@ Next:
   5. Tick Screen Data and Tag Name Database, and nothing else. Select all screens and press OK.
 ```
 
-It adds the tags that the project lacks to `tags.csv`. It changes nothing in C-more. When you run it again after the push, it says that you can import.
+It changes nothing in C-more. When you run it again after the push, it says that you can import. [Into your project](screens-import.md) has all the steps, also for the EA9 editor and C-more Micro.
 
-For a project in the EA9 editor or in C-more Micro, the command is the same. The steps at the end are those of your program. Both import the file as it is, so you do not need `convert-screens`. For C-more Micro, write the file with `write_micro("station.mgp", hmi, workspace="plant")`. If you pass `messages` to `write_micro`, `add-screens` compares them too, and adds the missing ones to `messages.json`.
-
-If a tag would go wrong, `add-screens` writes nothing and lists every problem:
+If a tag would go wrong, `add-screens` writes nothing, lists every problem and says what you can do:
 
 ```text
 1 tag of station.eap9 would go wrong in an import, so pycmore wrote nothing.
@@ -232,13 +219,11 @@ If a tag would go wrong, `add-screens` writes nothing and lists every problem:
       C-more would add the tag Valve Open(1) and use that one.
 ```
 
-Below the list, it says what you can do. [What `add-screens` checks](command-details.md#what-add-screens-checks) has every rule.
+[What `add-screens` checks](command-details.md#what-add-screens-checks) has every rule.
 
 ## Convert screens
 
-**This is early work**, as `add-screens` is. Converted screens have run on one panel, a CM5-T4W.
-
-`convert-screens` makes a `.cmpv` file from an `.eap9` file that pycmore wrote. You can import the `.cmpv` file into your project:
+`convert-screens` makes a `.cmpv` file for C-more 9.03 from an `.eap9` file that pycmore wrote:
 
 ```text
 > pycmore convert-screens station.eap9
@@ -254,13 +239,15 @@ If the number of a screen is taken, C-more gives the screen another free number.
 The screens and tags that your project has already stay as they are.
 ```
 
-The command starts a C-more of its own on a desktop that you cannot see, and ends it afterwards. You can keep working in the C-more that you have open. When C-more 9.03 starts, it can connect to the panel whose address it saved last. That holds for this hidden C-more too. pycmore transfers nothing to a panel. If `station.cmpv` exists already, add `--force` to replace it. pycmore finds C-more 9.03 where it is installed, and you can [name the folder](screens-import.md#where-c-more-is-installed). [What `convert-screens` does](command-details.md#what-convert-screens-does) has the details.
+- The command starts a C-more of its own that you cannot see, and ends it afterwards. You can keep working in yours.
+- **When C-more 9.03 starts, it can connect to the panel whose address it saved last.** That holds for this hidden C-more too. pycmore transfers nothing to a panel.
+- If `station.cmpv` exists already, add `--force` to replace it.
+
+[What `convert-screens` does](command-details.md#what-convert-screens-does) has the details, and says what to do if pycmore does not find C-more.
 
 ## Check translations
 
-**This is early work**, as `add-screens` is.
-
-`check-languages` compares a file of C-more's Language Edit with an `.eap9` file that pycmore wrote. Run it after somebody has translated the texts, and before you import them. [Translations](screens-import.md#translations) has all the steps.
+`check-languages` compares a file of C-more's Language Edit with an `.eap9` file that pycmore wrote. Run it before you import the texts. [Translations](translations.md) has all the steps.
 
 ```bash
 pycmore check-languages station.eap9 texts.xls
