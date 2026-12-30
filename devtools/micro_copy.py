@@ -1,7 +1,9 @@
-"""Run EA1-PGM and its simulator from a temporary copy of the program folder of C-more Micro.
+"""Run EA1-PGM or EA-PGM 6.80, and its simulator, from a temporary copy of its program folder.
 
-The simulator writes files next to itself. For the installed program, Windows puts them into the user's
-``VirtualStore`` folder, next to the backups of the user's projects. From a copy, they land in the copy.
+The simulator of C-more Micro writes files next to itself. For the installed program, Windows puts them into
+the user's ``VirtualStore`` folder, next to the backups of the user's projects. From a copy, they land in the
+copy. Windows would do the same with what the simulator of EA-PGM 6.80 writes into its program folder. No run
+has shown whether it writes there.
 """
 
 from __future__ import annotations
@@ -18,17 +20,22 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
-from cmore_desktop import CmoreLock
+from cmore_desktop import EA9, MICRO, CmoreLock, Editor
 from ended_runs import is_plain
-from micro_state import PROGRAM
 
 from pycmore.live._hidden import DesktopError, _remove_temp_folder
 
-LEFT_OUT = "Project"  # The only folder where EA1-PGM suggests to save a project.
-_PREFIX = "pycmore-micro-"
-_NAME = re.compile(rf"{_PREFIX}[0-9a-f]{{16}}")
+# The only folder where EA1-PGM suggests to save a project. In EA-PGM 6.80, it has the samples.
+LEFT_OUT = "Project"
 _MARKER = "pycmore-copy.txt"
-_MARKER_TEXT = "pycmore made this folder for one run of C-more Micro, and deletes it.\n"
+# The start of the name of a copy, and the text of its marker file.
+_COPIES = {
+    editor.key: (
+        f"pycmore-{editor.key}-",
+        f"pycmore made this folder for one run of {editor.product}, and deletes it.\n",
+    )
+    for editor in (MICRO, EA9)
+}
 _REMOVE_TIMEOUT = 30.0
 _CREATE_NEW = 1
 
@@ -36,10 +43,15 @@ _CREATE_NEW = 1
 def _is_copy(folder: Path) -> bool:
     """Return whether `copied_program` made *folder*. Its name and its marker file say so."""
     marker = folder / _MARKER
-    if not (_NAME.fullmatch(folder.name) and is_plain(folder, stat.S_IFDIR)):
+    texts = [
+        text
+        for prefix, text in _COPIES.values()
+        if re.fullmatch(rf"{prefix}[0-9a-f]{{16}}", folder.name)
+    ]
+    if not (texts and is_plain(folder, stat.S_IFDIR)):
         return False
     try:
-        return is_plain(marker, stat.S_IFREG) and marker.read_bytes() == _MARKER_TEXT.encode()
+        return is_plain(marker, stat.S_IFREG) and marker.read_bytes() == texts[0].encode()
     except OSError:  # Another run deletes the copy at this moment.
         return False
 
@@ -72,7 +84,8 @@ def _runs(folder: Path) -> bool:
 
     Windows then lets nobody write to the file.
     """
-    for program in [*folder.glob("*/EA1-PGM.exe"), *folder.glob("*/Simulator/*.exe")]:
+    programs = ("*/EA1-PGM.exe", "*/Simulator/*.exe", "*/EA-PGM.exe", "*/EA-Run.exe")
+    for program in [path for pattern in programs for path in folder.glob(pattern)]:
         try:
             os.chmod(program, stat.S_IWRITE | stat.S_IREAD)
             with program.open("r+b"):
@@ -94,7 +107,7 @@ def _remove(folder: Path) -> None:
         if time.monotonic() >= end:
             raise DesktopError(
                 f"A program of the temporary copy {folder} still runs, so the runner kept the copy. A "
-                "later run of the simulator of C-more Micro deletes it after that program has ended."
+                "later run that makes such a copy deletes it after that program has ended."
             )
         time.sleep(0.2)
     try:
@@ -112,37 +125,44 @@ def remove_old_copies() -> None:
 
     The copy of a run that still goes on stays.
     """
-    for folder in Path(tempfile.gettempdir()).resolve().glob(f"{_PREFIX}*"):
+    root = Path(tempfile.gettempdir()).resolve()
+    for folder in [path for prefix, _ in _COPIES.values() for path in root.glob(f"{prefix}*")]:
         if _is_copy(folder) and not _runs(folder):
             _remove(folder)
 
 
 @contextmanager
-def copied_program(held: CmoreLock, program: Path = PROGRAM) -> Generator[Path]:
-    """Copy the folder *program* and return the path of ``EA1-PGM.exe`` in the copy.
+def copied_program(
+    held: CmoreLock, program: Path | None = None, editor: Editor = MICRO
+) -> Generator[Path]:
+    """Copy the program folder of *editor*, `MICRO` or `EA9`, and return the path of its program in the copy.
 
-    *held* is the C-more lock of this run, taken for EA1-PGM. The copies of earlier runs are deleted first.
+    *held* is the C-more lock of this run, for `MICRO` one that is taken for EA1-PGM. *program* is the folder to
+    copy, if it is not the installed one. The copies of earlier runs are deleted first.
     The folder ``Project`` of the new copy is empty.
 
     The copy is deleted after the ``with`` block. If a program of the copy still runs then, the copy stays
     and DesktopError says so. If the block raised an exception, that one comes out, with a note.
     """
-    if not (held.held and held.allows_micro):
-        raise ValueError("copied_program: it needs a CmoreLock with micro=True that is acquired.")
+    if not held.held or (editor == MICRO and not held.allows_micro):
+        kind = " with micro=True" if editor == MICRO else ""
+        raise ValueError(f"copied_program: it needs a CmoreLock{kind} that is acquired.")
+    program = editor.exe.parent if program is None else program
+    prefix, marker = _COPIES[editor.key]
     remove_old_copies()
-    folder = Path(tempfile.gettempdir()).resolve() / f"{_PREFIX}{secrets.token_hex(8)}"
+    folder = Path(tempfile.gettempdir()).resolve() / f"{prefix}{secrets.token_hex(8)}"
     folder.mkdir(mode=0o700)
     try:
         # Without the marker file, no other run takes the folder for a copy.
         with _in_use(folder):
-            (folder / _MARKER).write_bytes(_MARKER_TEXT.encode())
+            (folder / _MARKER).write_bytes(marker.encode())
             copy = folder / program.name
 
             def left_out(source: str, names: list[str]) -> list[str]:
                 return names if Path(source) == program / LEFT_OUT else []
 
             shutil.copytree(program, copy, ignore=left_out)
-            yield copy / "EA1-PGM.exe"
+            yield copy / editor.exe_name
     except BaseException as error:
         try:
             _remove(folder)

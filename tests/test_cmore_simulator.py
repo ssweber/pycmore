@@ -33,6 +33,14 @@ PANEL, CONTROL, OTHER = 1, 2, 3
 TAGS = [Tag("Count", TagDataType.SIGNED_INT_16), Tag("Run", TagDataType.DISCRETE)]
 
 
+@pytest.fixture(autouse=True)
+def _no_real_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep each test from the real lock, the real program folders and a real C-more."""
+    monkeypatch.setattr(cd, "default_lock_path", lambda: tmp_path / "cmore.lock")
+    for module, name in ((cd, "cmore_session"), (cs.micro_copy, "copied_program")):
+        monkeypatch.setattr(module, name, lambda *_, **__: pytest.fail("C-more started"))
+
+
 def screens() -> Any:
     with Panel(PANEL_4IN, PLANT_LIGHT, tags=TAGS) as hmi:
         with Screen(7, "Second"), row():
@@ -277,7 +285,11 @@ def test_a_project_with_a_tag_of_a_plc_does_not_start(tmp_path: Path) -> None:
 
 
 def test_only_an_approved_simulator_starts(tmp_path: Path) -> None:
-    for program in (replace(cs.CM5, editor=cd.MICRO), replace(cs.CM5, editor=cd.EA9)):
+    for program in (
+        replace(cs.CM5, editor=cd.MICRO),
+        replace(cs.CM5, editor=cd.EA9, command=cd.MICRO_SIMULATION),
+        replace(cs.CM5, command=cd.MICRO_SIMULATION),
+    ):
         with pytest.raises(cd.ForbiddenCommandError):
             with cs.simulate(
                 lambda _: pytest.fail("C-more started"), (), TAGS, tmp_path, program=program
@@ -285,8 +297,11 @@ def test_only_an_approved_simulator_starts(tmp_path: Path) -> None:
                 pass
 
 
-def test_the_simulator_of_c_more_micro_runs_from_a_copy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "program", [T4CL, replace(T4CL, editor=cd.EA9, command=cd.SIMULATION)], ids=["micro", "ea9"]
+)
+def test_the_simulators_of_micro_and_ea9_run_from_a_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, program: cs.Program
 ) -> None:
     steps: list[str] = []
 
@@ -300,22 +315,26 @@ def test_the_simulator_of_c_more_micro_runs_from_a_copy(
 
     @contextmanager
     def session(owner: str, **options: Any) -> Generator[tuple[Any, int]]:
-        assert options["exe"] == tmp_path / "EA1-PGM.exe"
-        assert options["editor"] == cd.MICRO and options["held"].allows_micro
+        assert options["exe"] == tmp_path / program.editor.exe_name
+        assert options["editor"] == program.editor
+        assert options["held"].allows_micro == (program.editor == cd.MICRO)
         with step("session"):
             yield object.__new__(OwnerDesktop), 1
 
-    monkeypatch.setattr(cd, "default_lock_path", lambda: tmp_path / "cmore.lock")
-    monkeypatch.setattr(cs.micro_state, "guard", lambda _: step("guard"))
-    copied = tmp_path / "EA1-PGM.exe"
-    monkeypatch.setattr(cs.micro_copy, "copied_program", lambda _: step("copy", copied))
+    guarded, other = cs.micro_state, cs.ea9_state
+    if program.editor == cd.EA9:
+        guarded, other = other, guarded
+    monkeypatch.setattr(guarded, "guard", lambda _: step("guard"))
+    monkeypatch.setattr(other, "guard", lambda _: pytest.fail("the guard of another program"))
+    copied = tmp_path / program.editor.exe_name
+    monkeypatch.setattr(cs.micro_copy, "copied_program", lambda _, editor: step("copy", copied))
     monkeypatch.setattr(cd, "cmore_session", session)
     monkeypatch.setattr(cs.cr, "Session", lambda *_: SimpleNamespace(start=lambda: None))
     monkeypatch.setattr(
         cs, "_tags_of", lambda *_: [Tag("P", TagDataType.DISCRETE, "C1", Device("click", "D"))]
     )
     with pytest.raises(ValueError, match="Not internal"):
-        with cs.simulate(lambda _: None, (), TAGS, tmp_path, program=T4CL):
+        with cs.simulate(lambda _: None, (), TAGS, tmp_path, program=program):
             pass
     # The guard looks at the user's folders last, after the copy is gone.
     assert steps == ["guard", "copy", "session", "end session", "end copy", "end guard"]

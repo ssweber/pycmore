@@ -30,6 +30,7 @@ from unittest.mock import patch
 
 import cmore_desktop as cd
 import cmore_runner as cr
+import ea9_state
 import micro_copy
 import micro_state
 from simulator_programs import CM5, Color, Point, Program
@@ -450,18 +451,20 @@ def start(session: cr.Session, desktop: SimulatorDesktop, program: Program) -> t
 
 @contextmanager
 def _editor(program: Program) -> Generator[tuple[cd.Desktop, int]]:
-    """Start the editor of *program* on a hidden desktop, EA1-PGM from a copy of its folder."""
-    owner, factory = "simulator", SimulatorDesktop
-    if program.editor != cd.MICRO:
-        with cd.cmore_session(owner, editor=program.editor, desktop_factory=factory) as started:
+    """Start the editor of *program* on a hidden desktop. EA1-PGM and EA-PGM 6.80 run from a copy of their
+    folder."""
+    owner, factory, editor = "simulator", SimulatorDesktop, program.editor
+    if editor == cd.CM5:
+        with cd.cmore_session(owner, editor=editor, desktop_factory=factory) as started:
             yield started
         return
+    micro = editor == cd.MICRO
     with (
-        cd.CmoreLock(cd.default_lock_path(), owner, micro=True) as lock,
-        micro_state.guard({}),
-        micro_copy.copied_program(lock) as exe,
+        cd.CmoreLock(cd.default_lock_path(), owner, micro=micro) as lock,
+        micro_state.guard({}) if micro else ea9_state.guard({}),
+        micro_copy.copied_program(lock, editor=editor) as exe,
         cd.cmore_session(
-            owner, exe=exe, editor=cd.MICRO, desktop_factory=factory, held=lock
+            owner, exe=exe, editor=editor, desktop_factory=factory, held=lock
         ) as started,
     ):
         yield started
@@ -495,8 +498,8 @@ def simulate(
     `Simulator.shown` can name a wrong screen, because it counts the rows of the Screen List. *tags* are
     the tags of the project. *out* is a folder for the pictures.
     """
-    # The user approved only some simulators, and that of C-more Micro only from a copy.
-    cd.check_command(program.command, program.editor, copied=program.editor == cd.MICRO)
+    # Those of C-more Micro and of EA-PGM 6.80 run only from a copy.
+    cd.check_command(program.command, program.editor, copied=program.editor != cd.CM5)
     _check_tags(tags)
     with (
         patch.dict(os.environ, program.environment),

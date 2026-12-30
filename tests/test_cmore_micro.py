@@ -423,6 +423,60 @@ def test_the_installed_program_may_not_start_a_simulator(copy: Path, tmp_path: P
         fake.check_processes()
 
 
+def _launched_ea9(exe: Path, temp: Path) -> FakeDesktop:
+    fake = FakeDesktop(version=(6, 80, 0, 0))
+    fake.launch(exe, temp, cd.EA9)
+    return fake
+
+
+def test_the_ea9_editor_simulates_only_from_a_copy(copy: Path, tmp_path: Path) -> None:
+    folder = tmp_path / "C-more_EA9_V6"
+    fake = _launched_ea9(folder / "EA-PGM.exe", tmp_path)
+    assert fake.command(1, cd.SIMULATION) == "Simulation"
+    fake.children = {77: "EA-Run.exe"}
+    fake.programs = {77: folder / "EA-Run.exe"}
+    fake.check_processes()
+    (tmp_path / "other").mkdir()
+    installed = _launched_ea9(cd.EA9.exe, tmp_path / "other")
+    with pytest.raises(cd.ForbiddenCommandError, match="EA9_COMMANDS"):
+        installed.command(1, cd.SIMULATION)
+    installed.children = {77: "msedgewebview2.exe"}
+    installed.check_processes()  # The editor itself may start processes, as before.
+
+
+@pytest.mark.parametrize("name", ["EA-Run.exe", "EA9-Recovery.exe"])
+def test_a_copy_of_the_ea9_editor_may_start_only_its_own_simulator(
+    copy: Path, tmp_path: Path, name: str
+) -> None:
+    folder = tmp_path / "C-more_EA9_V6"
+    fake = _launched_ea9(folder / "EA-PGM.exe", tmp_path)
+    fake.children = {77: name}
+    fake.programs = {77: (cd.EA9.exe.parent if name == "EA-Run.exe" else folder) / name}
+    with pytest.raises(cd.ExtraProcessError, match=f"EA-PGM.exe started {name}"):
+        fake.check_processes()
+
+
+def test_a_copy_of_the_ea9_editor_goes_away(copy: Path, tmp_path: Path) -> None:
+    program = tmp_path / "installed" / "C-more_EA9_V6"
+    for name in ("EA-PGM.exe", "EA-Run.exe", "Project/Sample.eap9"):
+        (program / name).parent.mkdir(parents=True, exist_ok=True)
+        (program / name).write_bytes(b"x")
+    old = tmp_path / "pycmore-ea9-0123456789abcdef"
+    (old / "C-more_EA9_V6").mkdir(parents=True)
+    (old / micro_copy._MARKER).write_bytes(micro_copy._COPIES["ea9"][1].encode())  # noqa: SLF001
+    lock = cd.CmoreLock(tmp_path / "lock" / "cmore.lock", "test")
+    with pytest.raises(ValueError, match="acquired"):
+        with micro_copy.copied_program(lock, program, cd.EA9):
+            pass
+    with lock, micro_copy.copied_program(lock, program, cd.EA9) as exe:
+        assert not old.exists()
+        assert exe.name == "EA-PGM.exe" and cd.is_copy(exe, cd.EA9)
+        assert (exe.parent / "EA-Run.exe").exists()
+        assert not list((exe.parent / "Project").iterdir())
+    assert not list(tmp_path.glob("pycmore-ea9-*"))
+    assert (program / "Project" / "Sample.eap9").exists()
+
+
 @pytest.fixture
 def program(copy: Path, tmp_path: Path) -> Path:
     """A small program folder. `copied_program` puts its copies into *tmp_path*."""
@@ -453,7 +507,7 @@ def _old_copy(tmp_path: Path, name: str = "pycmore-micro-0123456789abcdef") -> P
     folder = tmp_path / name
     (folder / "C-more micro" / "Simulator").mkdir(parents=True)
     (folder / "C-more micro" / "EA1-PGM.exe").write_bytes(b"x")
-    (folder / micro_copy._MARKER).write_bytes(micro_copy._MARKER_TEXT.encode())  # noqa: SLF001
+    (folder / micro_copy._MARKER).write_bytes(micro_copy._COPIES["micro"][1].encode())  # noqa: SLF001
     return folder
 
 
@@ -542,7 +596,7 @@ def test_the_copy_leaves_out_the_projects_and_goes_away(
 ) -> None:
     with pytest.raises(KeyError), micro_copy.copied_program(lock, program) as exe:
         folder = exe.parent
-        assert cd.is_micro_copy(exe, cd.MICRO)
+        assert cd.is_copy(exe, cd.MICRO)
         found = {
             path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()
         }
