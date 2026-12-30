@@ -54,9 +54,12 @@ def screen_files(s: cr.Session) -> set[str]:
     return {path.name for path in working_files(s, "Scr*.kescr")}
 
 
-def import_screens(s: cr.Session, source: Path, tags: bool) -> list[str]:
-    """Import every screen of *source* and return their names as the dialog lists them.
+def import_screens(
+    s: cr.Session, source: Path, tags: bool, *, leave_out: str | None = None
+) -> list[str]:
+    """Import every screen of *source* but *leave_out*, and return their names as the dialog lists them.
 
+    *leave_out* is such a name, for example ``"0001 - Main"``.
     This also works in the EA9 editor, with an `.eap9` file.
     """
     s.command(cd.IMPORT_PROJECT_DATA)
@@ -74,7 +77,13 @@ def import_screens(s: cr.Session, source: Path, tags: bool) -> list[str]:
     listed = s.desktop.list_box(handles()[SCREENS].hwnd)
     if listed is None or not listed[0]:
         raise cr.RunnerError("The dialog lists no screens.")
-    s.desktop.press(handles()[SELECT_ALL].hwnd)
+    names = [name for name in listed[0] if name != leave_out]
+    if leave_out is None:
+        s.desktop.press(handles()[SELECT_ALL].hwnd)
+    elif names == listed[0]:
+        raise cr.RunnerError(f"The dialog does not list {leave_out!r}. It lists {names}.")
+    elif not all(s.desktop.select_in_list(handles()[SCREENS].hwnd, name) for name in names):
+        raise cr.RunnerError("The dialog did not select every screen.")
     time.sleep(0.5)
     if not handles()[OK].enabled:
         raise cr.RunnerError("OK stays disabled after the script selected the screens.")
@@ -89,7 +98,7 @@ def import_screens(s: cr.Session, source: Path, tags: bool) -> list[str]:
         finished=lambda m: m.enabled,
         background=lambda w: w.hwnd == window.hwnd,
     )
-    return listed[0]
+    return names
 
 
 def main() -> None:

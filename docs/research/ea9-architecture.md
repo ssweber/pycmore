@@ -844,6 +844,70 @@ In the simulator:
 
 No one has tried these windows on a panel.
 
+## Password groups of a screen
+
+Screen > Screen Option > Password lists eight groups. An operator needs the password of one of the checked groups to
+open the screen. On December 30, 2026, hidden runs tested this in the EA9 editor 6.80, in C-more 9.03 and in the
+simulator of C-more 9.03 for a CM5-T4W. No one has tried it on a panel, and no run has started the simulator of the EA9
+editor.
+
+The first byte of `Screen.settings` has a bit for each group. The table in
+[The settings of a screen](micro-screens.md#the-settings-of-a-screen) lists the bits.
+`tests/fixtures/ea9/v6.80/password_groups.eap9` is a file that the EA9 editor saved after a run had set each group in the
+dialog. `devtools/password_groups.py` makes it.
+
+**A screen keeps its groups.** `tests/test_password_groups_live.py` tests this with two files that `write_ea9` wrote. The
+screens of the first file have ``password=``. The second file comes from a script that `pycmore write-script` made from
+the fixture.
+
+- After an import into another EA9 project, Screen Option of the EA9 editor shows the groups of each screen. For the
+  second file, the bytes in the saved project are also those of the fixture.
+- `pycmore convert-screens` converts the files, and C-more 9.03 imports them into two CM5 projects. Screen Option of
+  C-more 9.03 then shows the same groups for each screen. It lists the same eight groups in the same order. The test
+  reads them in the dialog, and not in the files of C-more 9.03.
+- The simulator of C-more 9.03 ran the CM5 project with the first file. The table below says what it did.
+
+**The names and the passwords belong to the project.** Setup > Configure Password has both.
+
+- A user can give a group another name. Screen Option then shows that name.
+- An import keeps the names of the project that gets the screens, in both programs. In C-more 9.03, it also keeps that
+  project's passwords. The runs did not compare the passwords in the EA9 editor. A screen keeps its bits. So a screen
+  for the eighth group is for the eighth group of the project that imports it, whatever its name is there.
+- The help of the EA9 editor (topic CM084) says that a name can have up to 20 characters, and that the password of a group
+  can also be the value of a tag. No test checks this.
+
+Single runs on December 30, 2026 showed these facts. No test repeats them.
+
+- In a blank project of C-more 9.03, each group already has a password, the same one for all groups. So anyone who knows
+  it can open every protected screen until the user sets other passwords. No run looked at this in the EA9 editor.
+- C-more 9.03 refuses an empty password ("Please enter a number"). So a group without a password does not exist there.
+- The simulator of C-more 9.03 has a Screen List of its own, beside the panel. A choice there asks for the password too.
+- In an `.eap9` file, a new name or a new password changes the sections 1 and 6. Section 6 is the Jet database, which
+  changes with every save, and none of its tables is about passwords. The names are in section 1, and so probably are
+  the passwords. `write_ea9` copies both from its base project, and pycmore reads neither.
+
+**What the simulator of C-more 9.03 does:**
+
+| What the operator does | What the panel does |
+| --- | --- |
+| Presses a `screen_button` or a button of a `screen_list` to a screen with groups | It asks for a password and stays on the old screen |
+| Enters the password of one of the groups | It shows the screen |
+| Enters a wrong password, none, or that of another group | The keypad stays open, and so does the old screen |
+| Goes from one screen with groups to another | It asks again, also for the same group |
+| Goes to a screen without a group | It asks for nothing |
+| Starts the panel, and the start screen has a group | It shows the start screen **without a password** |
+| Then presses a `screen_button` to the start screen, on another screen | It asks, and stays on the other screen |
+| Opens a `Popup` whose screen has a group | It opens the window **without a password** |
+
+Two kinds of screens did not get their group from ``password=``. The start screen is one of the CM5 project, so the test
+set its group in Screen Option. `Popup` refuses ``password=``, so the test gave the windows the settings of a protected
+screen.
+
+The last row holds for a modal and a modeless window, and for a `screen_button` and a `button` that turns the bit on. The
+contents of the window are a screen, so Screen Option accepts the groups, and the conversion and the import keep them.
+They have no effect. To protect a window, protect each screen that opens it. The start screen shows without a password, so
+do not open the window from there.
+
 ## Recipe buttons
 
 On 2026-12-22, a script opened the dialog of a `Recipe` in C-more 9.03 and read its table. The recipe had

@@ -58,6 +58,15 @@ class Program:
 
 
 _DIGITS = {str(n): (99 + 41 * ((n - 1) % 3), 127 - 40 * ((n - 1) // 3)) for n in range(1, 10)}
+# The keypad for the password of a screen of a CM5-T4W. It opens in the middle of the panel.
+_CM5_PASSWORD = {
+    f"password {n}": (164 + 38 * ((n - 1) % 3), 183 - 36 * ((n - 1) // 3)) for n in range(1, 10)
+}
+_CM5_PASSWORD |= {
+    "password title": (150, 30),
+    "password ENT": (299, 219),
+    "password ESC": (299, 111),
+}
 CM5 = Program(
     editor=cd.CM5,
     command=cd.SIMULATION,
@@ -101,7 +110,8 @@ CM5 = Program(
         "alarms Activated": (430, 97),  # The name of the column.
         "past Activated": (260, 97),
         "alarms Confirm": (437, 248),
-    },
+    }
+    | _CM5_PASSWORD,
     alarm_height=18,
 )
 # The keypad for a text of an EA3-T4CL. It fills the panel.
@@ -114,11 +124,11 @@ _LETTERS |= {
     for n, key in enumerate(("CAP", " ", "ESC", "BS", "CLR", "ENT"))
 }
 # The keypad for the password of a screen of an EA3-T4CL. It opens in the middle of the panel.
-_PASSWORD = {
+_MICRO_PASSWORD = {
     f"password {key}": (135 + 52 * (n % 3), 178 - 52 * (n // 3))
     for n, key in enumerate("123456789")
 }
-_PASSWORD |= {"password 0": (187, 230), "password ENT": (317, 230), "password ESC": (317, 75)}
+_MICRO_PASSWORD |= {"password 0": (187, 230), "password ENT": (317, 230), "password ESC": (317, 75)}
 T4CL = Program(
     editor=cd.MICRO,
     command=cd.MICRO_SIMULATION,
@@ -149,7 +159,7 @@ T4CL = Program(
     | {"Cancel": (214, 75), "Clear": (214, 180), "Enter": (214, 231)},
     quick_keys=False,  # It lost digits.
     clear="Clear",
-    points=_LETTERS | _PASSWORD,
+    points=_LETTERS | _MICRO_PASSWORD,
     alarm_height=0,
     color_bits=0xF8,
 )
