@@ -199,12 +199,14 @@ def unique_records(
     kind: type[R],
     identity: Callable[[R], K],
     noun: str,
+    *,
+    expected: str = "",
 ) -> dict[K, R]:
     """Return *records* keyed by *identity*, in the order given.
 
     *records* is a mapping or any iterable of *kind* records. A mapping's key must be the
     identity of its record. *noun* names the identity in the error messages, for example
-    "number".
+    "number". *expected* says in them what to pass. Without it, they name *kind*.
 
     Raises:
         TypeError: An item is not a *kind*.
@@ -219,7 +221,7 @@ def unique_records(
     result: dict[K, R] = {}
     for given, record in pairs:
         if not isinstance(record, kind):
-            raise TypeError(f"Expected a {kind.__name__}, got {record!r}.")
+            raise TypeError(f"Expected {expected or f'a {kind.__name__}'}, got {record!r}.")
         key = identity(record)
         if given is not _NO_KEY and given != key:
             raise ValueError(

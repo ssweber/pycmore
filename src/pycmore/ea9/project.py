@@ -200,7 +200,10 @@ def panel_contents(
         screens = screens._all_screens("write_micro" if micro else "write_ea9")
     else:
         found = _unique_tags(() if tags is None else tags)
-    pages = unique_records(screens, Screen, lambda screen: screen.number, "number")
+    expected = "the hmi of a Panel block, or screens such as those of hmi.screens"
+    pages = unique_records(
+        screens, Screen, lambda screen: screen.number, "number", expected=expected
+    )
     check_panels(pages.values(), micro=micro)
     # With the Panel block itself, the user replaces its tags on purpose, and may do so for another machine.
     drawn = () if whole else pages.values()
@@ -236,12 +239,12 @@ def check_panels(screens: Iterable[Screen], *, micro: bool) -> None:
         if is_micro and not micro:
             raise ValueError(
                 "write_ea9 cannot write the screens of a C-more Micro. Use write_micro, or pass another "
-                "size to panel, such as PANEL_4IN."
+                "size to Panel, such as PANEL_4IN."
             )
         if micro and not is_micro:
             raise ValueError(
                 "write_micro writes only the screens of a C-more Micro. Pass PANEL_EA3_4IN or "
-                "PANEL_EA3_6IN to panel, or use write_ea9 for these screens."
+                "PANEL_EA3_6IN to Panel, or use write_ea9 for these screens."
             )
         if micro and (width, height) not in WRITTEN_TYPES:
             raise ValueError(
@@ -339,8 +342,8 @@ def write_ea9(
     not write. If it raises, it writes no file, and the old file stays as it was.
 
     Raises:
-        TypeError: *path* is not a path, an item of *screens* is not a finished screen, or an item of *tags* is not a
-            `Tag`.
+        TypeError: *path* is not a path, an item of *screens* is not a screen from `hmi.screens` or from a reader, or an item
+            of *tags* is not a `Tag`.
         ValueError: The project is not valid. Each line of the message names one problem, with
             its screen and object, its tag or its PLC. Or *workspace* is no `.eap9` file and no folder
             that this version of `pycmore pull` wrote for a CM5 or an EA9 project.

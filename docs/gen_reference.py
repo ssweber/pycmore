@@ -173,7 +173,7 @@ PAGES: tuple[ReferencePage, ...] = (
 def _screen_pages() -> tuple[ReferencePage, ReferencePage]:
     """Return the page of the names in ``pycmore.screens``, and the page of the settings."""
     module = import_module(SCREENS)
-    # The blocks that hold a page come first, and then the functions.
+    # `Panel`, `Screen` and `Popup` come first, then the functions, and then the other names.
     blocks = ("Panel", "Screen", "Popup")
     others = sorted({*module.__all__} - {*blocks}, key=module.__all__.index)
     names = (*blocks, *sorted(others, key=str.islower, reverse=True))
@@ -538,7 +538,7 @@ def _write_index(output_dir: Path) -> Path:
         "[Files from Python](../guides/files.md) and "
         "[Screens from Python](../guides/screens.md) show how they work together.",
         "",
-        "In 0.1, only the names in `pycmore.__all__` are stable. If a release renames or "
+        "Only the names in `pycmore.__all__` are stable. If a release renames or "
         "removes one, the changelog lists it under Breaking changes. `pycmore.screens` can still "
         "change in any release.",
         "",

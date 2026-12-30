@@ -320,3 +320,31 @@ def test_the_settings_page_does_not_need_an_import_before_it() -> None:
         "assert '## Settings of switch' in found['_settings_tables']()"
     )
     subprocess.run([sys.executable, "-c", code], check=True, cwd=DOCS.parent)
+
+
+def test_an_error_about_the_panel_or_the_screens_names_what_to_write(tmp_path: Path) -> None:
+    small, large = screens.PANEL_EA3_4IN, screens.PANEL_7IN
+    for size, write, name, said in (
+        (small, screens.write_ea9, "a.eap9", "another size to Panel, such as PANEL_4IN"),
+        (large, screens.write_micro, "a.mgp", "Pass PANEL_EA3_4IN or PANEL_EA3_6IN to Panel"),
+    ):
+        with screens.Panel(size) as hmi, screens.Screen(1, "Main"):
+            pass
+        with pytest.raises(ValueError, match=said):
+            write(tmp_path / name, hmi)
+        with pytest.raises(
+            TypeError, match="Expected the hmi of a Panel block, or screens such as"
+        ):
+            write(tmp_path / name, [screens.Screen(1)])  # ty: ignore[invalid-argument-type]
+
+
+def test_an_error_names_the_block_that_a_call_is_inside() -> None:
+    with pytest.raises(screens.LayoutError, match=r"It is inside Popup\(\) at"):
+        with screens.Panel(screens.PANEL_7IN), screens.Popup(2, "Pump", tag="Show"):
+            with screens.Screen(3):
+                pass
+    with pytest.raises(screens.LayoutError, match=r"It is inside pages\(\) at"):
+        with screens.Panel(screens.PANEL_7IN):
+            for _ in screens.pages("Pumps", [1], per_screen=1, start=5):
+                with screens.Screen(3):
+                    pass

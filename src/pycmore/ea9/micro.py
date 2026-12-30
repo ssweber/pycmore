@@ -869,7 +869,7 @@ def write_micro(
     without the `hmi`, and then *tags* needs all tags.
 
     The project is for the panel in the `panel` field of the screens, and all of them must have the same one.
-    Screens from a `Panel` block and from `read_micro` have it. If you make a finished screen yourself, pass it.
+    Screens from a `Panel` block and from `read_micro` have it.
 
     The project has each PLC that your tags have. Make the tags of a PLC with `Device.tag`,
     `Device.read_nicknames` or `Device.read_tags`. Without a tag of a PLC, the project has the CLICK `DEV001` on
@@ -953,8 +953,8 @@ def write_micro(
     file, and the old file stays as it was.
 
     Raises:
-        TypeError: *path* is not a path, an item of *screens* is not a finished screen, an item of *tags* is not a `Tag`, an
-            item of *messages* is not a `MicroMessage`, or an item of *alarms* is not a `MicroAlarm`.
+        TypeError: *path* is not a path, an item of *screens* is not a screen from `hmi.screens` or from a reader, an item
+            of *tags* is not a `Tag`, an item of *messages* is not a `MicroMessage`, or an item of *alarms* is not a `MicroAlarm`.
         ValueError: A screen has no panel, the screens are for different panels or
             for a panel that pycmore does not write for, or the project is not valid. Each line of the
             message names one problem, with its screen and object, its tag or its PLC. Or *workspace* is no `.mgp`

@@ -208,7 +208,7 @@ if not TYPE_CHECKING:
     # A type checker accepts every import from a module that has `__getattr__`, so it must not see this one.
 
     def __getattr__(name: str) -> object:
-        """Raise an error that says how to write a block that has a capital."""
+        """Raise an ImportError that names the class for `panel`, `screen` or `popup`."""
         if block := {"panel": "Panel", "popup": "Popup", "screen": "Screen"}.get(name):
             raise ImportError(
                 f"pycmore.screens has no {name}. Write {block} instead. Three blocks have a capital: "

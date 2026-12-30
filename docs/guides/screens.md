@@ -19,7 +19,7 @@ You need Windows, Python 3.11 or later and C-more 9.03. For a C-more Micro, you 
 
 ## Install
 
-Install pycmore 0.2 or later with [uv](https://docs.astral.sh/uv/getting-started/installation/):
+Install pycmore 0.3 or later with [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```bash
 uv init --bare --python 3.13 plant-hmi
@@ -217,7 +217,7 @@ hmi.save_preview("preview/4 inch")
 
 If a screen has several rows, also pass their number, as in `grid(4, 3)` for 12 objects on each screen. Otherwise a last screen with 2 objects has one high row, and the objects are in the middle of the screen.
 
-`to=`, `back=` and `next=` accept the title of a screen or its number. `to="Pumps"` finds the first of the screens that `pages` makes. `back="Pumps"` finds the last one if the `next=` of those `pages` leads to the screen with that `back=`. A screen still has a number, because C-more and your PLC know it by that number, and it should not change when you add a screen. A title finds only the screens of the same `Panel` block, and becomes a number when the block closes. So if you leave out the screen that it names, do not give its number to another screen. If you write the screens of two `panel` blocks for the same panel into one file, use the number between them. `write_ea9` refuses a button to a screen that is not in the file.
+`to=`, `back=` and `next=` accept the title of a screen or its number. `to="Pumps"` finds the first of the screens that `pages` makes. `back="Pumps"` finds the last one if the `next=` of those `pages` leads to the screen with that `back=`. A screen still has a number, because C-more and your PLC know it by that number, and it should not change when you add a screen. A title finds only the screens of the same `Panel` block, and becomes a number when the block closes. So if you leave out the screen that it names, do not give its number to another screen. If you write the screens of two `Panel` blocks for the same panel into one file, use the number between them. `write_ea9` refuses a button to a screen that is not in the file.
 
 `role=` says what an object is for, such as `"start"`, `"stop"` or `"danger"`. [The roles](screens-objects.md#the-roles) lists them. The theme of the panel gives each role its colors. To change them on every screen, pass another theme, such as `Panel(PANEL_7IN, PLANT_DARK, tags=tags)`. [Your own look](screens-look.md#your-own-look) shows how to make one.
 

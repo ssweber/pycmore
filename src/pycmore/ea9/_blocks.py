@@ -99,6 +99,8 @@ class _Open:
     theme: Any = None
     #: What the caller passed as ``font=`` for the objects in the block.
     font: Font | Literal["grow"] | None = None
+    #: The name of the call that opened the block, if it is not *kind*: `Popup` or `pages` for a screen.
+    called: str = ""
     #: The calls in this block that no `with` statement has used.
     unopened: list[_Block] = field(default_factory=list)
     #: The blocks that a `with` statement opened in this one: the screens of a panel, or the
@@ -231,7 +233,9 @@ def in_title_bar() -> bool:
 def _inside() -> str:
     """Return a sentence with the innermost open block, or "" if there is none."""
     stack = _STACK.get()
-    return f" It is inside {stack[-1].kind}() at {stack[-1].source}." if stack else ""
+    if not stack:
+        return ""
+    return f" It is inside {stack[-1].called or stack[-1].kind}() at {stack[-1].source}."
 
 
 def _innermost(call: str, source: Source, *objects: Leaf) -> _Open:
@@ -564,6 +568,7 @@ class ScreenBlock(_Block):
                 known_as=self.known_as,
                 theme=self.theme,
                 font=self.font,
+                called=self._name,
                 frame=body,
             )
         )

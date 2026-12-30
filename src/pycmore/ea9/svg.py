@@ -458,12 +458,12 @@ def to_svg(
       is an assumption.
 
     Raises:
-        TypeError: *screen* is not a `Screen`, or *size* is not a `PanelSize`.
+        TypeError: *screen* is not a screen from `hmi.screens` or from a reader, or *size* is not a `PanelSize`.
         ValueError: *state* is not ``off`` or ``on``, or a side of *size* is not at least 1. Or a lamp has a
             drawing of C-more Micro, and `pycmore.toml` sets a folder without that program.
     """
     if not isinstance(screen, Screen):
-        raise TypeError(f"Pass a Screen, not {type(screen).__name__}.")
+        raise TypeError(f"Pass a screen such as hmi.screens[0], not {screen!r}.")
     if not isinstance(size, PanelSize):
         raise TypeError(f"Pass size as a PanelSize, not {type(size).__name__}.")
     if not all(type(side) is int and side >= 1 for side in (size.width, size.height)):
