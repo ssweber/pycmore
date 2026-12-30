@@ -544,6 +544,26 @@ def test_an_open_panel() -> None:
             check_languages(hmi, {})
 
 
+def test_a_screen_block_is_not_a_finished_screen() -> None:
+    with Panel(PANEL_7IN) as hmi:
+        main = Screen(1, "Main")
+        with main:
+            text("One")
+    for screens in ([main], [*hmi.screens, main], main):
+        with pytest.raises(TypeError, match="Expected one hmi, or a list of screens such as"):
+            check_languages(screens, "languages.xls")  # ty: ignore[invalid-argument-type]
+
+
+def test_the_finished_screens_give_the_same_problems_as_the_panel() -> None:
+    hmi, rows = build(), in_german(start="Los")
+    assert check_languages(iter(hmi.screens), rows) == check_languages(hmi, rows)
+
+
+def test_two_screens_with_the_same_number() -> None:
+    with pytest.raises(ValueError, match="Two Screen records have the number 1"):
+        check_languages([*build().screens, *build().screens], {})
+
+
 def test_nothing_changes(tmp_path: Path) -> None:
     hmi, path = build(), tmp_path / "texts.xls"
     before = hmi.screens
