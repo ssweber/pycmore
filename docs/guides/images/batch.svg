@@ -63,7 +63,7 @@
 <rect x="136" y="296" width="119" height="2" fill="#9e9c9e"/>
 <rect x="136" y="298" width="119" height="2" fill="#949294"/>
 <rect x="136" y="300" width="119" height="2" fill="#848284"/>
-<text x="195.5" y="262.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="49.95" lengthAdjust="spacingAndGlyphs">Hand</text>
+<text x="195.5" y="262.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="49.95" lengthAdjust="spacingAndGlyphs">Hand</text>
 <rect x="255" y="209" width="119" height="93" fill="#c6c3c6"/>
 <rect x="255" y="209" width="119" height="1" fill="#636163"/>
 <rect x="255" y="209" width="1" height="93" fill="#636163"/>
@@ -73,7 +73,7 @@
 <rect x="255" y="296" width="119" height="2" fill="#9e9c9e"/>
 <rect x="255" y="298" width="119" height="2" fill="#949294"/>
 <rect x="255" y="300" width="119" height="2" fill="#848284"/>
-<text x="314.5" y="262.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="45.5" lengthAdjust="spacingAndGlyphs">Auto</text>
+<text x="314.5" y="262.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="45.5" lengthAdjust="spacingAndGlyphs">Auto</text>
 </g>
 <g><title>IndicatorLight IL_Pump_Run</title>
 <rect x="392" y="206" width="160" height="80" fill="#d6d3d6"/>
@@ -140,7 +140,7 @@
 <rect x="136" y="428" width="119" height="2" fill="#9e9c9e"/>
 <rect x="136" y="430" width="119" height="2" fill="#949294"/>
 <rect x="136" y="432" width="119" height="2" fill="#848284"/>
-<text x="195.5" y="394.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="49.95" lengthAdjust="spacingAndGlyphs">Hand</text>
+<text x="195.5" y="394.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="49.95" lengthAdjust="spacingAndGlyphs">Hand</text>
 <rect x="255" y="341" width="119" height="93" fill="#c6c3c6"/>
 <rect x="255" y="341" width="119" height="1" fill="#636163"/>
 <rect x="255" y="341" width="1" height="93" fill="#636163"/>
@@ -150,7 +150,7 @@
 <rect x="255" y="428" width="119" height="2" fill="#9e9c9e"/>
 <rect x="255" y="430" width="119" height="2" fill="#949294"/>
 <rect x="255" y="432" width="119" height="2" fill="#848284"/>
-<text x="314.5" y="394.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="45.5" lengthAdjust="spacingAndGlyphs">Auto</text>
+<text x="314.5" y="394.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="45.5" lengthAdjust="spacingAndGlyphs">Auto</text>
 </g>
 <g><title>IndicatorLight IL_Mixer_Run</title>
 <rect x="392" y="338" width="160" height="80" fill="#d6d3d6"/>

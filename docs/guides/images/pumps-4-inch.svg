@@ -20,7 +20,7 @@
 <rect x="280" y="54" width="64" height="2" fill="#9e9c9e"/>
 <rect x="280" y="56" width="64" height="2" fill="#949294"/>
 <rect x="280" y="58" width="64" height="2" fill="#848284"/>
-<text x="312" y="35.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="39.12" lengthAdjust="spacingAndGlyphs">Menu</text>
+<text x="312" y="35.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#000000" textLength="39.12" lengthAdjust="spacingAndGlyphs">Menu</text>
 </g>
 <g><title>ChangeScreen SB_Back</title>
 <rect x="348" y="0" width="64" height="60" fill="#c6c3c6"/>
@@ -32,7 +32,7 @@
 <rect x="348" y="54" width="64" height="2" fill="#9e9c9e"/>
 <rect x="348" y="56" width="64" height="2" fill="#949294"/>
 <rect x="348" y="58" width="64" height="2" fill="#848284"/>
-<text x="380" y="35.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="35.81" lengthAdjust="spacingAndGlyphs">Back</text>
+<text x="380" y="35.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#000000" textLength="35.81" lengthAdjust="spacingAndGlyphs">Back</text>
 </g>
 <g><title>ChangeScreen SB_Next</title>
 <rect x="416" y="0" width="64" height="60" fill="#c6c3c6"/>
@@ -44,7 +44,7 @@
 <rect x="416" y="54" width="64" height="2" fill="#9e9c9e"/>
 <rect x="416" y="56" width="64" height="2" fill="#949294"/>
 <rect x="416" y="58" width="64" height="2" fill="#848284"/>
-<text x="448" y="35.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#424142" textLength="32.47" lengthAdjust="spacingAndGlyphs">Next</text>
+<text x="448" y="35.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#000000" textLength="32.47" lengthAdjust="spacingAndGlyphs">Next</text>
 </g>
 <g><title>IndicatorLight IL_Pump5_Run</title>
 <rect x="8" y="68" width="110" height="60" fill="#d6d3d6"/>

@@ -20,7 +20,7 @@
 <rect x="712" y="54" width="88" height="2" fill="#9e9c9e"/>
 <rect x="712" y="56" width="88" height="2" fill="#949294"/>
 <rect x="712" y="58" width="88" height="2" fill="#848284"/>
-<text x="756" y="37.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="43.31" lengthAdjust="spacingAndGlyphs">Next</text>
+<text x="756" y="37.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="43.31" lengthAdjust="spacingAndGlyphs">Next</text>
 </g>
 <g><title>IndicatorLight IL_Start_PB</title>
 <rect x="16" y="95" width="160" height="80" fill="#d6d3d6"/>

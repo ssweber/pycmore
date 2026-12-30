@@ -20,7 +20,7 @@
 <rect x="712" y="54" width="88" height="2" fill="#9e9c9e"/>
 <rect x="712" y="56" width="88" height="2" fill="#949294"/>
 <rect x="712" y="58" width="88" height="2" fill="#848284"/>
-<text x="756" y="37.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="47.77" lengthAdjust="spacingAndGlyphs">Back</text>
+<text x="756" y="37.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="47.77" lengthAdjust="spacingAndGlyphs">Back</text>
 </g>
 <g><title>AdjustContrast BR_Brightness</title>
 <rect x="16" y="76" width="160" height="136" fill="#d6d3d6"/>
@@ -131,7 +131,7 @@
 <rect x="448" y="178" width="160" height="2" fill="#9e9c9e"/>
 <rect x="448" y="180" width="160" height="2" fill="#949294"/>
 <rect x="448" y="182" width="160" height="2" fill="#848284"/>
-<text x="528" y="151.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="97.7" lengthAdjust="spacingAndGlyphs">Screen off</text>
+<text x="528" y="151.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="97.7" lengthAdjust="spacingAndGlyphs">Screen off</text>
 </g>
 <g><title>DigitalClock CK_Time</title>
 <rect x="16" y="228" width="240" height="96" fill="#d6d3d6"/>
@@ -161,7 +161,7 @@
 <rect x="272" y="310" width="160" height="2" fill="#9e9c9e"/>
 <rect x="272" y="312" width="160" height="2" fill="#949294"/>
 <rect x="272" y="314" width="160" height="2" fill="#848284"/>
-<text x="352" y="283.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="63.84" lengthAdjust="spacingAndGlyphs">Hour +</text>
+<text x="352" y="283.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="63.84" lengthAdjust="spacingAndGlyphs">Hour +</text>
 </g>
 <g><title>IncDecHour SY_Hour_2</title>
 <rect x="448" y="236" width="160" height="80" fill="#c6c3c6"/>
@@ -173,7 +173,7 @@
 <rect x="448" y="310" width="160" height="2" fill="#9e9c9e"/>
 <rect x="448" y="312" width="160" height="2" fill="#949294"/>
 <rect x="448" y="314" width="160" height="2" fill="#848284"/>
-<text x="528" y="283.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="58.83" lengthAdjust="spacingAndGlyphs">Hour -</text>
+<text x="528" y="283.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="58.83" lengthAdjust="spacingAndGlyphs">Hour -</text>
 </g>
 <g><title>SetLanguage LG_English</title>
 <rect x="16" y="340" width="160" height="80" fill="#c6c3c6"/>
@@ -185,7 +185,7 @@
 <rect x="16" y="414" width="160" height="2" fill="#9e9c9e"/>
 <rect x="16" y="416" width="160" height="2" fill="#949294"/>
 <rect x="16" y="418" width="160" height="2" fill="#848284"/>
-<text x="96" y="387.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="72.14" lengthAdjust="spacingAndGlyphs">English</text>
+<text x="96" y="387.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="72.14" lengthAdjust="spacingAndGlyphs">English</text>
 </g>
 <g><title>SetLanguage LG_Deutsch</title>
 <rect x="192" y="340" width="160" height="80" fill="#c6c3c6"/>
@@ -197,6 +197,6 @@
 <rect x="192" y="414" width="160" height="2" fill="#9e9c9e"/>
 <rect x="192" y="416" width="160" height="2" fill="#949294"/>
 <rect x="192" y="418" width="160" height="2" fill="#848284"/>
-<text x="272" y="387.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#424142" textLength="78.83" lengthAdjust="spacingAndGlyphs">Deutsch</text>
+<text x="272" y="387.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="78.83" lengthAdjust="spacingAndGlyphs">Deutsch</text>
 </g>
 </svg>

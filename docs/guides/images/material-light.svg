@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480" xml:space="preserve">
+<rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
+<g><title>StaticText ST_Page</title>
+<rect x="0" y="0" width="800" height="480" fill="#d6d3d6"/>
+</g>
+<g><title>StaticText ST_TitleBar</title>
+<rect x="0" y="0" width="800" height="60" fill="#313094"/>
+</g>
+<g><title>StaticText ST_Title</title>
+<rect x="16" y="0" width="784" height="60" fill="#313094"/>
+<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="86.08" lengthAdjust="spacingAndGlyphs">Mixer 1</text>
+</g>
+<g><title>IndicatorLight IL_Run</title>
+<rect x="16" y="76" width="246" height="186" fill="#d6d3d6"/>
+<rect x="17" y="96" width="244" height="1" fill="#000000"/>
+<rect x="16" y="97" width="246" height="1" fill="#ffffff"/>
+<rect x="16" y="98" width="246" height="164" fill="#63c363"/>
+<text x="139" y="187.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="29.98" lengthAdjust="spacingAndGlyphs">ON</text>
+<text x="139" y="91.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#525152" textLength="55.8" lengthAdjust="spacingAndGlyphs">Running</text>
+</g>
+<g><title>NumericDisplay ND_Speed</title>
+<rect x="278" y="76" width="245" height="186" fill="#d6d3d6"/>
+<rect x="279" y="96" width="243" height="1" fill="#000000"/>
+<rect x="278" y="97" width="245" height="1" fill="#ffffff"/>
+<rect x="278" y="98" width="245" height="164" fill="#d6d3d6"/>
+<text x="400.5" y="190.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#212021" textLength="70.02" lengthAdjust="spacingAndGlyphs"> 1250</text>
+<text x="400.5" y="91.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#525152" textLength="77.42" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
+</g>
+<g><title>NumericEntry NE_Speed_SP</title>
+<rect x="539" y="76" width="245" height="186" fill="#d6d3d6"/>
+<rect x="540" y="96" width="243" height="1" fill="#000000"/>
+<rect x="539" y="97" width="245" height="1" fill="#ffffff"/>
+<rect x="539" y="98" width="245" height="164" fill="#ffffff"/>
+<text x="661.5" y="190.08" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#212021" textLength="70.02" lengthAdjust="spacingAndGlyphs"> 1300</text>
+<text x="661.5" y="91.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#525152" textLength="93.22" lengthAdjust="spacingAndGlyphs">Set point, rpm</text>
+</g>
+<g><title>PushButton PB_Start</title>
+<rect x="16" y="278" width="180" height="186" fill="#316131"/>
+<text x="106" y="378.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="45.53" lengthAdjust="spacingAndGlyphs">Start</text>
+</g>
+<g><title>PushButton PB_Stop</title>
+<rect x="212" y="278" width="180" height="186" fill="#940000"/>
+<text x="302" y="378.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="44.39" lengthAdjust="spacingAndGlyphs">Stop</text>
+</g>
+<g><title>PushButton PB_Reset</title>
+<rect x="408" y="278" width="180" height="186" fill="#313094"/>
+<text x="498" y="378.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="54.42" lengthAdjust="spacingAndGlyphs">Reset</text>
+</g>
+<g><title>PushButton PB_Jog</title>
+<rect x="604" y="278" width="180" height="186" fill="#ffffff"/>
+<text x="694" y="378.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#313094" textLength="35.52" lengthAdjust="spacingAndGlyphs">Jog</text>
+</g>
+</svg>
