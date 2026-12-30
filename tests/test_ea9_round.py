@@ -26,6 +26,7 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Frame
 from pycmore.ea9.build import (
     CLASSIC,
+    MATERIAL_LIGHT,
     PLANT_DARK,
     PLANT_LIGHT,
     Panel,
@@ -336,7 +337,7 @@ def test_four_lines_need_the_height_that_c_more_showed(frame: str, cut: int, who
 
 # The standard size
 
-THEMES = {"light": PLANT_LIGHT, "dark": PLANT_DARK, "classic": CLASSIC}
+THEMES = {"light": PLANT_LIGHT, "dark": PLANT_DARK, "classic": CLASSIC, "material": MATERIAL_LIGHT}
 WORDS = ("Go", "START", "Unconfirmed", "Stop\nnow", "Open the inlet valve", "Motorschutzschalter")
 
 

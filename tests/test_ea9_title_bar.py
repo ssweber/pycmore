@@ -15,6 +15,8 @@ from pycmore.ea9 import objects, project
 from pycmore.ea9._rect import Rect
 from pycmore.ea9.build import (
     CLASSIC,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
     PANEL_4IN,
     PANEL_7IN,
     PANEL_EA3_4IN,
@@ -163,7 +165,9 @@ def test_without_buttons_the_title_has_the_whole_width(size: PanelSize) -> None:
 
 
 @pytest.mark.parametrize(
-    "theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC], ids=["light", "dark", "classic"]
+    "theme",
+    [PLANT_LIGHT, PLANT_DARK, CLASSIC, MATERIAL_LIGHT, MATERIAL_DARK],
+    ids=["light", "dark", "classic", "material", "material dark"],
 )
 @pytest.mark.parametrize("size", PANELS, ids=IDS)
 def test_back_is_a_plain_screen_button(size: PanelSize, theme: Any) -> None:

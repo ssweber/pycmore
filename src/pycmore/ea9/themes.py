@@ -428,7 +428,8 @@ CLASSIC = Theme(
 )
 """A theme with a gray page and the frame ``raised``."""
 
-# The palette has no color for the light blue of Material Design. Its indigo is color 106, and its light indigo 111.
+# Color 106 of the palette looks like the indigo of Material Design, and color 111 like its light indigo. `reading` is not
+# the color of `page` or `panel`, because C-more draws no edge around the empty part of a bar.
 MATERIAL_LIGHT = Theme(
     page=Colors(2, 13),
     title=Colors(15, 106),
@@ -445,8 +446,8 @@ MATERIAL_LIGHT = Theme(
     secondary=Colors(106, 15),
     start=Colors(15, 35),
     stop=Colors(15, 18),
-    panel=Colors(2, 14),
-    border=11,
+    panel=Colors(2, 13),
+    border=10,
     frame="none",
     # With the indigo of the title bar, the button of the open screen would look like the main button.
     current=Colors(0, 111),
@@ -469,10 +470,10 @@ MATERIAL_DARK = Theme(
     secondary=Colors(15, 4),
     start=Colors(0, 86),
     stop=Colors(15, 70),
-    panel=Colors(14, 2),
+    panel=Colors(14, 1),
     border=5,
     frame="none",
     # The title bar has the color of an entry, so it cannot mark a button.
     current=Colors(0, 111),
 )
-"""`MATERIAL_LIGHT` with a dark page and white texts."""
+"""A flat theme with a black page, and dark gray buttons with white texts. It goes with `MATERIAL_LIGHT`."""

@@ -146,7 +146,7 @@ def screen_button(
 
     *role* is ``current`` or a role of a `button`, except ``start`` and ``stop``. Without *role*, a button
     whose *to* is its own screen gets ``current``. Any other button gets ``secondary``. ``current`` has the
-    colors of the title bar, unless the theme sets its own. `PLANT_DARK` does.
+    colors of the title bar, unless the theme sets its own.
     If each screen has the same row of buttons, the row therefore shows which screen is open.
     """
     call = Call("screen_button", text, common)

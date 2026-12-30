@@ -34,7 +34,14 @@ from pycmore.ea9.build import (
     up_down,
 )
 from pycmore.ea9.objects import PushButton
-from pycmore.ea9.themes import CLASSIC, PLANT_DARK, PLANT_LIGHT, Theme
+from pycmore.ea9.themes import (
+    CLASSIC,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
+    PLANT_DARK,
+    PLANT_LIGHT,
+    Theme,
+)
 from pycmore.tags import Tag, TagDataType
 
 from .ea9_reports import report
@@ -142,11 +149,8 @@ def test_the_frame_of_a_theme_gives_one_warning_for_a_micro(name: FrameName) -> 
     assert light.frame is FRAMES[near]
     assert press.frame is FRAMES["simple" if name == "none" else near]
     said = f"The frame of the theme is {name!r}. "
-    if name == "none":
-        said += "On a C-more Micro, a button cannot have that frame, so it gets 'simple'."
-    else:
-        said += f"A C-more Micro does not have it, so the objects get the nearest one, {near!r}."
-    assert warnings == ([] if name == near != "none" else [said])
+    said += f"A C-more Micro does not have it, so the objects get the nearest one, {near!r}."
+    assert warnings == ([] if name == near else [said])
 
 
 def test_a_button_of_a_micro_cannot_be_without_a_frame() -> None:
@@ -411,7 +415,7 @@ def test_the_limit_is_12_points_if_the_theme_sets_none(size: PanelSize) -> None:
 @pytest.mark.parametrize("size", [PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN])
 @pytest.mark.parametrize("frame", ["none", "simple", "raised", "double", "aqua"])
 def test_a_theme_of_pycmore_has_no_small_font(size: PanelSize, frame: FrameName) -> None:
-    for theme in (PLANT_LIGHT, PLANT_DARK, CLASSIC):
+    for theme in (PLANT_LIGHT, PLANT_DARK, CLASSIC, MATERIAL_LIGHT, MATERIAL_DARK):
         # With the limits of the user, or with the fonts of `with_fonts`, it is the same theme.
         for limits in ({}, {"smallest_label": 12, "smallest_text": 12}):
             themed = replace(theme, frame=frame, **limits)

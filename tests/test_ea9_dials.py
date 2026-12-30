@@ -26,6 +26,8 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Condition, Justify, LabelPosition
 from pycmore.ea9.build import (
     CLASSIC,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
     PLANT_DARK,
     PLANT_LIGHT,
     Panel,
@@ -1214,16 +1216,17 @@ PRESSED: list[Any] = [
 
 
 # The themes that give an object another size.
-SIZE_THEMES = [PLANT_LIGHT, CLASSIC]
+SIZE_THEMES = [PLANT_LIGHT, CLASSIC, MATERIAL_LIGHT]
 
 
-def test_the_other_themes_have_the_frame_and_the_fonts_of_plant_light() -> None:
+def test_the_other_themes_have_the_frame_and_the_fonts_of_one_of_them() -> None:
     for theme in THEMES:
         if theme not in SIZE_THEMES:
             sized = [f.name for f in fields(theme) if f.type not in ("Colors", "Colors | None")]
             assert "frame" in sized and "value_font" in sized
             sized.remove("border")  # The color of a line.
-            assert all(getattr(theme, name) == getattr(PLANT_LIGHT, name) for name in sized)
+            same = MATERIAL_LIGHT if theme is MATERIAL_DARK else PLANT_LIGHT
+            assert all(getattr(theme, name) == getattr(same, name) for name in sized)
 
 
 @pytest.mark.parametrize("theme", SIZE_THEMES)

@@ -78,7 +78,14 @@ from pycmore.ea9.objects import (
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.read import read_ea9
 from pycmore.ea9.svg import to_svg
-from pycmore.ea9.themes import BUTTONS, CLASSIC, PLANT_DARK, PLANT_LIGHT
+from pycmore.ea9.themes import (
+    BUTTONS,
+    CLASSIC,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
+    PLANT_DARK,
+    PLANT_LIGHT,
+)
 from pycmore.live._jet import JetDatabase, JetError
 from pycmore.tags import (
     CLICK_KINDS,
@@ -1276,7 +1283,7 @@ def test_an_object_and_a_group_have_one_warning_and_its_advice_removes_it(kind: 
         )
 
 
-@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC])
+@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, MATERIAL_LIGHT, MATERIAL_DARK])
 def test_a_group_is_a_frame_with_the_colors_of_the_page(theme: Any) -> None:
     with Panel(PANEL_EA3_4IN, theme) as hmi, Screen(1, "Main", title_bar=False), group("Pump 1"):
         lamp("Running", tag="BIT")

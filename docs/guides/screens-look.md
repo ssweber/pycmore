@@ -38,7 +38,7 @@ Pass the panel of your own project. C-more does not scale the screens when you i
 
 ## The themes
 
-A theme has the colors, the frame and the fonts of all objects. Without one, `Panel` uses `PLANT_LIGHT`.
+A theme has the colors, the frame and the fonts of all objects. If you pass none, `Panel` uses the one in [`pycmore.toml`](#one-look-for-a-whole-project). Without such a file, it uses `PLANT_LIGHT`.
 
 | Theme | Look |
 |---|---|
@@ -47,7 +47,7 @@ A theme has the colors, the frame and the fonts of all objects. Without one, `Pa
 | `PLANT_DARK` | a dark page with light texts |
 | `CLASSIC` | a gray page, beveled edges, and green digits on black |
 | `MATERIAL_LIGHT` | flat, with an indigo title bar and white buttons, as in Material Design |
-| `MATERIAL_DARK` | the same on a dark page |
+| `MATERIAL_DARK` | flat, with a black page and dark gray buttons |
 
 Pass the theme after the size of the panel. This example gives the second screen another theme, to show both:
 
@@ -85,8 +85,8 @@ hmi.save_preview("material", values={"Run": 1, "Speed": 1250, "Speed SP": 1300})
 
 ![The same screen on a black page, with dark gray buttons](images/material-dark.svg)
 
-- C-more has no round corners and no soft shadows, so these two themes are flat. On a C-more Micro, a button always has a thin edge.
-- C-more draws the arrows of an `up_down` in black on gray in every theme.
+- C-more cannot draw a button with a soft shadow or with slightly round corners, so these two themes are flat. On a C-more Micro, their buttons have a thin edge, because a button there cannot be without one.
+- In every theme, C-more draws the arrows of an `up_down` in black on gray. A C-more Micro draws them on white.
 
 ## Your own look
 

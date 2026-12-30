@@ -24,6 +24,7 @@ from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PanelSize
 from pycmore.ea9._schema import Frame
 from pycmore.ea9.build import (
     CLASSIC,
+    MATERIAL_LIGHT,
     PANEL_EA3_4IN,
     PLANT_DARK,
     PLANT_LIGHT,
@@ -319,7 +320,9 @@ def test_a_thumbwheel_in_hex_has_room_for_the_letters() -> None:
 
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_4IN, PANEL_EA3_4IN], ids=["7", "4", "micro"])
 @pytest.mark.parametrize(
-    "theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC], ids=["light", "dark", "classic"]
+    "theme",
+    [PLANT_LIGHT, PLANT_DARK, CLASSIC, MATERIAL_LIGHT],
+    ids=["light", "dark", "classic", "material"],
 )
 @pytest.mark.parametrize("add", NUMBERS)
 @pytest.mark.filterwarnings("ignore:.* shows 3 of the .* digits")

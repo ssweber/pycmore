@@ -18,7 +18,8 @@
 
 ### Changed
 
-- The text of a plain button is now black in `PLANT_LIGHT`, and white on a lighter gray in `PLANT_DARK`. In 0.2.0 it was gray and looked like that of a disabled button. The labels of `PLANT_DARK` are brighter too. Your screens change the next time that you run your script. To keep the old text of `PLANT_LIGHT`, pass `replace(PLANT_LIGHT, secondary=Colors(4, 12))` as the theme.
+- The text of a plain button is now black in `PLANT_LIGHT`, and white on a lighter gray in `PLANT_DARK`. In 0.2.0 the text was gray, so the button looked disabled. `PLANT_LIGHT_PLAIN_BUTTONS` changes like `PLANT_LIGHT`, and the labels of `PLANT_DARK` are brighter. Your screens change the next time that you run your script. To keep the old text of `PLANT_LIGHT`, pass `replace(PLANT_LIGHT, secondary=Colors(4, 12))` as the theme, or write `secondary = { text = 4, back = 12 }` into `pycmore.toml`.
+- A theme with `frame="none"` no longer gives a warning on a C-more Micro. A button still gets a thin edge there.
 
 ## 0.2.0 - 2026-12-29
 

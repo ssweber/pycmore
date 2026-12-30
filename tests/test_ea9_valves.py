@@ -15,6 +15,7 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Condition, Frame, LabelPosition
 from pycmore.ea9.build import (
     CLASSIC,
+    MATERIAL_LIGHT,
     PANEL_4IN,
     PANEL_7IN,
     PLANT_DARK,
@@ -199,7 +200,9 @@ def test_a_height_without_a_valve_is_refused(
 
 @pytest.mark.parametrize("size", [PANEL_4IN, PANEL_4IN.portrait, PANEL_7IN], ids=str)
 @pytest.mark.parametrize(
-    "theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC], ids=["light", "dark", "classic"]
+    "theme",
+    [PLANT_LIGHT, PLANT_DARK, CLASSIC, MATERIAL_LIGHT],
+    ids=["light", "dark", "classic", "material"],
 )
 @pytest.mark.parametrize("position", TextPosition)
 @pytest.mark.parametrize("look", ["up", "left"])

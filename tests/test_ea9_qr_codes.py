@@ -14,6 +14,8 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Condition
 from pycmore.ea9.build import (
     CLASSIC,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
     PANEL_4IN,
     PANEL_7IN,
     PLANT_DARK,
@@ -95,7 +97,7 @@ def _problem(text: Any, **more: Any) -> str:
     return problem
 
 
-@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC])
+@pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC, MATERIAL_LIGHT, MATERIAL_DARK])
 def test_a_code_is_on_white_in_every_theme(theme: Theme) -> None:
     obj = _add(theme=theme, label="Manual", at=(10, 20, 200, 224), name="N", visible="Shown")
     label = theme.label

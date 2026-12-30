@@ -64,7 +64,14 @@ from pycmore.ea9._schema import (
     tag_row,
 )
 from pycmore.ea9._values import shown
-from pycmore.ea9.build import CLASSIC, PLANT_DARK, PLANT_LIGHT, PLANT_LIGHT_PLAIN_BUTTONS, when
+from pycmore.ea9.build import (
+    CLASSIC,
+    MATERIAL_LIGHT,
+    PLANT_DARK,
+    PLANT_LIGHT,
+    PLANT_LIGHT_PLAIN_BUTTONS,
+    when,
+)
 from pycmore.ea9.kinds import CLASSES, FUNCTIONS
 from pycmore.ea9.kinds.trends import LineTrendGraph
 from pycmore.ea9.objects import NumericDisplay, Screen, Visibility
@@ -80,6 +87,7 @@ THEMES = {
     "plain": PLANT_LIGHT_PLAIN_BUTTONS.with_fonts(),
     "dark": PLANT_DARK.with_fonts(),
     "classic": CLASSIC.with_fonts(),
+    "material": MATERIAL_LIGHT.with_fonts(),
 }
 LONG = "x" * 501 + "°"  # A QR code can hold 501 letters, but no degree sign.
 SCREENS = frozenset(range(1, 100))

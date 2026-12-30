@@ -29,6 +29,7 @@ from pycmore.ea9._schema import (
     Alignment,
     ButtonAction,
     Condition,
+    Frame,
     Justify,
     LabelAlignment,
     LabelPosition,
@@ -857,8 +858,10 @@ def test_each_state_looks_different_from_the_others_and_from_a_lamp_that_is_off(
 
 @pytest.mark.parametrize("theme", THEMES)
 def test_an_empty_bar_shows_on_the_page(theme: Theme) -> None:
-    # C-more draws no edge around the empty part of a bar, and a theme can have no frame.
+    # C-more draws no edge around the empty part of a bar.
     assert theme.reading.back != theme.page.back
+    if theme.frame == Frame.NONE:
+        assert theme.reading.back != theme.panel.back
 
 
 @pytest.mark.parametrize("theme", THEMES)
