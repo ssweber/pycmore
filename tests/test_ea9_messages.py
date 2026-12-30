@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9 import project
+from pycmore.ea9 import objects, project
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import Label, Visibility, reason_for, with_fields
 from pycmore.ea9._rect import Rect
@@ -22,16 +22,16 @@ from pycmore.ea9.build import (
     PANEL_10IN,
     PLANT_LIGHT,
     LayoutError,
+    Panel,
     PanelSize,
+    Screen,
     Style,
     Theme,
     alarm_list,
     button,
     column,
     numeric_entry,
-    panel,
     row,
-    screen,
     text_lookup,
 )
 from pycmore.ea9.kinds.messages import (
@@ -54,7 +54,6 @@ from pycmore.ea9.kinds.messages import (
     SortOrder,
     YearDate,
 )
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
@@ -244,7 +243,7 @@ SHOWN = Visibility(True, "Shown", Condition.EQUAL, 1)
 
 
 def test_a_message_has_every_argument() -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         text_lookup(
             "Step",
             tag="Step number",
@@ -279,13 +278,13 @@ def test_a_message_needs_a_whole_number(kind: TagDataType, tmp_path: Path) -> No
     obj = LookupText("Text", RECT, tag="Step")
     tag = Tag("Step", kind, data_count=2 if kind == TagDataType.ASCII_STRING else 1)
     with pytest.raises(ValueError, match="Pass a tag that holds a whole number"):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [tag])
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (obj,))], [tag])
 
 
 def test_a_message_without_a_tag_is_refused(tmp_path: Path) -> None:
     obj = LookupText("Text", RECT)
     with pytest.raises(ValueError, match="tag is None. Pass a tag that holds a whole number"):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (obj,))], [])
 
 
 def _alarms(**changes: Any) -> AlarmMessage2:
@@ -320,7 +319,7 @@ _PAST = AlarmColumns(True, True, False, False, True, False, True, True)
 
 
 def _add(**arguments: Any) -> Any:
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         alarm_list(at=(10, 20, 700, 300), **arguments)
     return hmi.screens[0].objects[1]
 
@@ -444,7 +443,7 @@ def test_write_ea9_accepts_a_list_of_the_function(
     monkeypatch.setattr(project, "_system_tags", dict)
     monkeypatch.setattr(project, "_add_tags", lambda section, *_: section)
     obj = _add(history=history, settings=settings)
-    write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
+    write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (obj,))], [])
 
 
 # The lists that show different things: views, filters, columns, and parts that are off.
@@ -476,13 +475,13 @@ DRAWN = {
 def test_a_setting_has_no_effect_if_the_preview_does_not_show_it(shows: dict[str, Any]) -> None:
     theme = _alarms()
     obj = with_fields(theme, {"sort.touch_header": None} | shows)
-    screen_of = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+    screen_of = to_svg(objects.Screen(1, "Test", (obj,)), PANEL_7IN)
     rows = [text for text in _texts(obj) if text.startswith("Message-")]
     for path, value in DRAWN.items():
         changed = with_fields(obj, {path: value})
         if changed == obj:
             continue
-        seen = to_svg(Screen(1, "Test", (changed,)), PANEL_7IN) != screen_of
+        seen = to_svg(objects.Screen(1, "Test", (changed,)), PANEL_7IN) != screen_of
         # The example has no alarm that ended unconfirmed, and the order needs two rows.
         if path.startswith("inactive.") and obj.summary == 4:
             seen = True
@@ -509,11 +508,11 @@ def test_buttons_that_the_list_would_not_show_are_refused(
         _add(settings={"buttons.each": each})
     obj = replace(_add(), buttons=AlarmButtons(True, each))
     with pytest.raises(ValueError, match=f"buttons.each is .*{problem}"):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (obj,))], [])
 
 
 def _place(theme: Theme = PLANT_LIGHT, **arguments: Any) -> AlarmMessage2:
-    with panel(PANEL_7IN, theme) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN, theme) as hmi, Screen(1, "Test", title_bar=False):
         alarm_list(**arguments)
     obj = hmi.screens[0].objects[-1]
     assert isinstance(obj, AlarmMessage2)
@@ -603,7 +602,7 @@ def test_a_list_shows_the_texts_of_its_buttons_as_c_more_did(
     warned = [text for text in found if "C-more shows only the icons of its buttons" in text]
     assert len(warned) == (not shown)
     obj = replace(_place(settings=settings), rect=Rect(0, 0, width, 240))
-    picture = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+    picture = to_svg(objects.Screen(1, "Test", (obj,)), PANEL_7IN)
     assert (">Confirm</text>" in picture) is shown
     # `test_a_text_of_two_lines_that_c_more_cuts_off_is_a_warning` is about the second case.
     assert ("#ff0000" in picture) is (not shown or (width, size) in ((643, 12), (644, 12)))
@@ -616,7 +615,7 @@ def _list(
     """Return the font of the buttons of a list with *width* pixels, and the warnings about its texts."""
 
     def fill() -> None:
-        with panel(size, theme) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(size, theme) as hmi, Screen(1, "Test", title_bar=False):
             alarm_list(at=(0, 0, width, 180), **options)
         found.append(hmi.screens[0].objects[-1].buttons.font)  # ty: ignore[missing-attribute]
 
@@ -709,7 +708,7 @@ def test_a_list_beside_two_buttons_shows_the_texts_of_its_buttons(
     size: PanelSize, frame: Any
 ) -> None:
     def fill() -> None:
-        with panel(size, replace(PLANT_LIGHT, frame=frame)), screen(1, "Test"), row(grow=1):
+        with Panel(size, replace(PLANT_LIGHT, frame=frame)), Screen(1, "Test"), row(grow=1):
             alarm_list(grow=1)
             with column():
                 button("Start", tag="Start")
@@ -847,7 +846,7 @@ def test_a_list_with_no_room_for_an_alarm_is_an_error() -> None:
 
 def test_a_list_of_one_pixel_has_buttons_without_a_width() -> None:
     def fill() -> None:
-        with panel(PANEL_7IN), screen(1, "Test"), row():
+        with Panel(PANEL_7IN), Screen(1, "Test"), row():
             button("Go", tag="Bit", width=768)
             alarm_list()
 
@@ -858,7 +857,7 @@ def test_a_list_of_one_pixel_has_buttons_without_a_width() -> None:
 
 def test_a_list_that_other_objects_leave_no_room_for_is_a_warning() -> None:
     def fill() -> None:
-        with panel(PANEL_7IN), screen(1, "Test"):
+        with Panel(PANEL_7IN), Screen(1, "Test"):
             for name in "ABC":
                 numeric_entry(name, tag=name)
             alarm_list()
@@ -876,11 +875,11 @@ def test_an_order_without_each_column_is_refused(order: Any, tmp_path: Path) -> 
     with pytest.raises(
         ValueError, match="column_order is .* Pass each of these once: 'row_number', "
     ):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (obj,))], [])
 
 
 def _texts(obj: AlarmMessage2) -> list[str]:
-    svg = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+    svg = to_svg(objects.Screen(1, "Test", (obj,)), PANEL_7IN)
     assert "Not shown" not in svg
     return re.findall(r"<text[^>]*>([^<]*)</text>", svg)
 
@@ -909,7 +908,7 @@ def test_the_preview_shows_a_button_that_has_no_value() -> None:
 
 def test_the_preview_marks_columns_that_are_out_of_view() -> None:
     def svg(width: int) -> str:
-        return to_svg(Screen(1, "Test", (_place(width=width, history=True),)), PANEL_7IN)
+        return to_svg(objects.Screen(1, "Test", (_place(width=width, history=True),)), PANEL_7IN)
 
     mark = 'stroke="#808080" stroke-dasharray'
     assert mark not in svg(690)
@@ -977,7 +976,7 @@ def test_a_list_by_alarm_number_starts_with_the_lowest(order: dict[str, Any], nu
     obj = _add(settings={"sort.item": SortItem.ALARM_NUMBER, **order})
     # The theme sets an order only for a list that is sorted by time.
     assert obj.sort.order == order.get("sort.order")
-    svg = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+    svg = to_svg(objects.Screen(1, "Test", (obj,)), PANEL_7IN)
     assert re.findall(r">Message-(\d)<", svg) == list(numbers)
 
 

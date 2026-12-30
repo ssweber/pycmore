@@ -13,11 +13,11 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._schema import ButtonAction
-from pycmore.ea9.build import PANEL_4IN, panel, picture, picture_button, row, screen, when
+from pycmore.ea9.build import PANEL_4IN, Panel, Screen, picture, picture_button, row, when
 from pycmore.ea9.kinds import BitmapButton, DynamicBitmap
 from pycmore.ea9.kinds.pictures import NO_COLOR
-from pycmore.ea9.objects import Screen
 from pycmore.tags import Tag, TagDataType
 from tests.test_ea9_images_live import write_files
 from tests.test_ea9_popup_windows_live import imported
@@ -66,7 +66,7 @@ def picture_problems(obj: DynamicBitmap, values: dict[int, Any]) -> list[str]:
     return problems
 
 
-def build_buttons(folder: Path) -> Screen:
+def build_buttons(folder: Path) -> objects.Screen:
     """Return a screen where each setting of a button has a value that C-more does not leave out."""
     tile, valve, _ = write_files(folder)
     both: dict[str, Any] = {"on": valve, "off": tile}
@@ -81,7 +81,7 @@ def build_buttons(folder: Path) -> Screen:
         "locked": True,
         "sound": "beep",
     }
-    with panel(PANEL_4IN, tags=TAGS) as hmi, screen(2, "Buttons", title_bar=False):
+    with Panel(PANEL_4IN, tags=TAGS) as hmi, Screen(2, "Buttons", title_bar=False):
         with row():
             picture_button(tile, tag="One")
             picture_button(

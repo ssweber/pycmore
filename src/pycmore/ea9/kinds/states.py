@@ -161,7 +161,7 @@ class MultiStateIndicator(StyledObject):
     ROLES: ClassVar[tuple[str, ...]] = ("reading", *STATES)
     MICRO_ADVICE: ClassVar[str] = (
         "Add a StaticText for each number, with a `visibility` that compares the tag with that number. "
-        "text_display() in a `panel` block does that."
+        "text_display() in a `Panel` block does that."
     )
     DRAWN: ClassVar[frozenset[str]] = frozenset(
         {"alignment", "texts", "text_colors", "back_colors", "fonts"}

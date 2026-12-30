@@ -12,7 +12,7 @@ call them `**common`. All but the last four also work for `row`, `column`, `grid
 - `at=(x, y, width, height)`: an exact place, counted from the corner of the block around it.
 - `on_top=True`: the object may lie over others.
 - `font=`: a `Font` for the text of the object, or `"grow"` for the largest size that fits. On a block such
-  as `row`, it is for each object inside. `screen`, `popup`, `pages` and `panel` accept it too. The label
+  as `row`, it is for each object inside. `Screen`, `Popup`, `pages` and `Panel` accept it too. The label
   above an object keeps its font.
 - `visible=`: a Discrete tag, or a condition of `when`. The object shows while it is on or true.
 - `name=`: the name of the object in C-more.
@@ -30,6 +30,8 @@ Some functions also have one of these. Each works in `settings=` too, under the 
 
 A choice is always a word in quotes, such as `action="toggle"` or `settings={"sound": "beep"}`.
 """
+
+from typing import TYPE_CHECKING
 
 from .ea9._script import write_script
 from .ea9.build import (
@@ -61,6 +63,8 @@ from .ea9.build import (
     LayoutWarning,
     Panel,
     PanelSize,
+    Popup,
+    Screen,
     Style,
     Theme,
     alarm_list,
@@ -80,15 +84,12 @@ from .ea9.build import (
     numeric_display,
     numeric_entry,
     pages,
-    panel,
     picture,
     picture_button,
-    popup,
     qr,
     recipe_button,
     recipe_table_button,
     row,
-    screen,
     screen_button,
     screen_list,
     selector,
@@ -148,6 +149,8 @@ __all__: list[str] = [
     "LayoutWarning",
     "Panel",
     "PanelSize",
+    "Popup",
+    "Screen",
     "ScreenProject",
     "Style",
     "Theme",
@@ -169,8 +172,6 @@ __all__: list[str] = [
     "numeric_display",
     "numeric_entry",
     "pages",
-    "panel",
-    "popup",
     "picture",
     "picture_button",
     "qr",
@@ -179,7 +180,6 @@ __all__: list[str] = [
     "recipe_button",
     "recipe_table_button",
     "row",
-    "screen",
     "screen_button",
     "screen_list",
     "selector",
@@ -203,3 +203,16 @@ __all__: list[str] = [
     "write_micro",
     "write_script",
 ]
+
+if not TYPE_CHECKING:
+    # A type checker accepts every import from a module that has `__getattr__`, so it must not see this one.
+
+    def __getattr__(name: str) -> object:
+        """Raise an error that says how to write a block that has a capital."""
+        if block := {"panel": "Panel", "popup": "Popup", "screen": "Screen"}.get(name):
+            raise ImportError(
+                f"pycmore.screens has no {name}. Write {block} instead. Three blocks have a capital: "
+                "Panel, Screen and Popup.",
+                name=__name__,
+            )
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

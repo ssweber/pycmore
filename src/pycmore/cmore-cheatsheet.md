@@ -6,8 +6,8 @@ Screens for a CM5, an EA9 panel or a C-more Micro in Python. More: [the guide](h
 
 ```python
 from pycmore import Device, Tag
-from pycmore.screens import PANEL_7IN, button, lamp, numeric_display, numeric_entry
-from pycmore.screens import panel, row, screen, write_ea9
+from pycmore.screens import PANEL_7IN, Panel, Screen, button, lamp, numeric_display
+from pycmore.screens import numeric_entry, row, write_ea9
 
 plc = Device("click")
 tags = [
@@ -18,8 +18,8 @@ tags = [
     Tag("Batch", "Signed_int_16"),  # an internal tag of the panel
 ]
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(101, "Pump"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(101, "Pump"):
         with row():
             lamp("Pump", tag="Run", on="RUN", off="STOPPED")
             numeric_display("Speed, rpm", tag="Speed")
@@ -78,8 +78,8 @@ def tile(name):
         lamp("", tag=f"{name}_Run", horizontal="stretch")
         button("Start", tag=f"{name}_Start", role="start", grow=1)
 
-with panel(PANEL_7IN) as hmi:
-    with screen(1, "Menu", next="Pumps"):
+with Panel(PANEL_7IN) as hmi:
+    with Screen(1, "Menu", next="Pumps"):
         with row():  # from left to right
             text("Hall 3", width=200)
             spacer()  # pushes the next object to the right edge
@@ -96,11 +96,11 @@ with panel(PANEL_7IN) as hmi:
                 tile(name)
 ```
 
-- `screen`, `column` and `group` place their objects from top to bottom.
+- `Screen`, `column` and `group` place their objects from top to bottom.
 - Without `width=` and `height=`, an object has the standard size for the panel. A `bar` with `look="up"` is then 320 pixels high, a `trend` 240 and a `gauge` 200. On a 4 or 6 inch panel, they have about 172, 196 and 128.
 - `grow=1` fills the space that is left, and `grow=2` gets twice as much. `horizontal="stretch"` fills only the width, and `vertical="stretch"` only the height.
 - `to=`, `back=` and `next=` accept the title or the number of a screen.
-- `popup(201, "Pump 1", tag="Show_Pump1")` is a block like `screen`, for a window that is open while the bit is on. It has a Close button. A `screen_button` to its title turns the bit on. If only the PLC does that, pass the screen as `over=`. A C-more Micro has no `popup`.
+- `Popup(201, "Pump 1", tag="Show_Pump1")` is a block like `Screen`, for a window that is open while the bit is on. It has a Close button. A `screen_button` to its title turns the bit on. If only the PLC does that, pass the screen as `over=`. A C-more Micro has no `Popup`.
 
 ## The objects
 
@@ -173,7 +173,7 @@ Each also accepts `width=`, `height=`, `grow=`, `at=`, `visible=`, `style=`, `na
 ## Show an object only sometimes
 
 ```python
-with panel(PANEL_7IN) as hmi, screen(1, "Pump"):
+with Panel(PANEL_7IN) as hmi, Screen(1, "Pump"):
     with stack():  # in one spot, the first on top
         lamp("Pump", tag="Fault", role="danger", on="FAULT", visible="Fault")
         lamp("Pump", tag="Run", on="RUN", off="STOPPED", visible=when("Fault", "==", 0))
@@ -194,14 +194,14 @@ Many PLCs store 50.5 as 505. With `decimals=1`, an object shows it as 50.5. Its 
 from dataclasses import replace
 
 theme = replace(PLANT_LIGHT, value_font=Font("Arial", 28, bold=True), success=Colors(text=15, back=52))
-with panel(PANEL_7IN, theme) as hmi:
-    with screen(1, "Look"), row(grow=1, font="grow"):  # one size, as large as the texts fit
+with Panel(PANEL_7IN, theme) as hmi:
+    with Screen(1, "Look"), row(grow=1, font="grow"):  # one size, as large as the texts fit
         button("Start", tag="Start", grow=1)
         button("Stop", tag="Stop", role="stop", grow=1, style=Style(frame="none"))
 ```
 
 - The themes are `PLANT_LIGHT`, `PLANT_LIGHT_PLAIN_BUTTONS`, `PLANT_DARK` and `CLASSIC`.
-- `font=` is for an object with a text, or for a block such as `panel` or `row`.
+- `font=` is for an object with a text, or for a block such as `Panel` or `row`.
 - `Colors` uses the numbers 0 to 127 of [this table](https://pyrung.com/pycmore/reference/api/screen-settings/#colors).
 - A C-more Micro has only Arial and the KOYO and DSEG fonts.
 - The frames `simple`, `raised` and `double` are for every panel.
@@ -210,7 +210,7 @@ with panel(PANEL_7IN, theme) as hmi:
 
 ```python
 tags = [Tag("STEP", "Unsigned_int_16"), Tag("LEVEL", "Unsigned_int_16")]
-with panel(PANEL_EA3_4IN, tags=tags) as hmi, screen(1, "Tank"):
+with Panel(PANEL_EA3_4IN, tags=tags) as hmi, Screen(1, "Tank"):
     text_lookup("Step", tag="STEP")
 
 messages = {1: "Filling", 2: "Heating"}
@@ -239,7 +239,7 @@ For a new CM5 or EA9 panel, first make a project for your panel type in C-more. 
 - **Alarms of a C-more Micro.** An import leaves them behind. Type them under Setup > Alarm Control Setup.
 - **Recipe tables.** An import into C-more 9.03 keeps an old table with the same name.
 - **Passwords.** pycmore writes none. Set them in C-more after each import.
-- **Stop.** pycmore knows a Stop only by `role="stop"`. Then it warns if something can cover it. No button below an open `popup` works without `modal=False`, so put a Stop into the window.
+- **Stop.** pycmore knows a Stop only by `role="stop"`. Then it warns if something can cover it. No button below an open `Popup` works without `modal=False`, so put a Stop into the window.
 - **Outputs.** If a button and the PLC program both write `Y1`, the press has no lasting effect. Let the button write a bit such as `C1`.
 - **A number without a text.** `text_display` is then empty. Give each number that the PLC can write a text, also 0.
 - **A `valve`** shows MOVING if both switches are off, and also if both are on.

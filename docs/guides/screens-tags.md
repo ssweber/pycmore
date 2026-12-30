@@ -2,7 +2,7 @@
 
 This page shows how to make the tags for your screens. It starts with a CLICK, and the other PLCs follow. If you installed pycmore with `uv add`, write `uv run pycmore` for `pycmore`.
 
-Each object names its tag. Pass the tags to `panel(tags=...)`. All of them go into the file, and so does a `Tag` that you pass to an object. You can make them in three ways:
+Each object names its tag. Pass the tags to `Panel(tags=...)`. All of them go into the file, and so does a `Tag` that you pass to an object. You can make them in three ways:
 
 ```python
 from pycmore import Device, Tag, read_tags_csv
@@ -26,15 +26,15 @@ tags = [
 - In a new project, `ip="192.0.2.10"` sets the address of the CLICK. An import into your project keeps the address that the project has, and `add-screens` refuses the file if yours is another one.
 - The import adds every tag of the file to your project, also a tag that no screen uses. So pass only the nicknames that the panel needs. [CLICK nicknames](nicknames.md#choose-the-nicknames) shows how to choose them.
 - pycmore checks each tag before it writes the file. A name that is not in `tags` is an error. If a tag has the same name except for capitals, spaces, `_` or two swapped letters, the error suggests that tag. A number tag for a lamp is an error too.
-- Two different tags with one name are an error, also in two `panel` blocks whose screens go into one file. A button on an address that C-more can only read, such as X001, is an error too.
+- Two different tags with one name are an error, also in two `Panel` blocks whose screens go into one file. A button on an address that C-more can only read, such as X001, is an error too.
 - If two names on your screens have the same address, you get a warning.
-- `write_ea9(..., tags=...)` gives the same screens other addresses, for example for a second machine. Pass every tag of `panel(tags=...)` that a screen uses, with the same data type. A `Tag` that you passed only to an object keeps its address, unless `tags` has one with its name.
+- `write_ea9(..., tags=...)` gives the same screens other addresses, for example for a second machine. Pass every tag of `Panel(tags=...)` that a screen uses, with the same data type. A `Tag` that you passed only to an object keeps its address, unless `tags` has one with its name.
 
 ## A Productivity
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, lamp, numeric_display, panel, row, screen
+from pycmore.screens import PANEL_7IN, Panel, Screen, lamp, numeric_display, row
 
 pack = Device("productivity", "PACK", ip="192.0.2.11")
 tags = pack.read_tags("line_Basic.csv")
@@ -45,8 +45,8 @@ tags += [
     pack.tag("Pack_Name", "STR-000002", data_count=20),
 ]
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Packer"), row():
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Packer"), row():
         lamp("Running", tag="Pack_Run")
         numeric_display("Speed", tag="Pack_Speed", suffix=" rpm")
 ```
@@ -70,7 +70,7 @@ This section is for a BRX too, because Do-more Designer programs both. Write `"d
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, lamp, numeric_display, panel, row, screen
+from pycmore.screens import PANEL_7IN, Panel, Screen, lamp, numeric_display, row
 
 line = Device("do-more", "LINE", ip="192.0.2.12")
 tags = line.read_tags("line.csv")
@@ -81,8 +81,8 @@ tags += [
     line.tag("Operator", "SS5", data_count=20),
 ]
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Line"), row():
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Line"), row():
         lamp("Pump", tag="Pump_Run")
         lamp("Rinse done", tag="Rinse_Done")
         numeric_display("Speed", tag="Line_Speed", suffix=" rpm")
@@ -109,7 +109,7 @@ Make a `Device` with its own name for each PLC. The names are those that the PLC
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, lamp, panel, row, screen
+from pycmore.screens import PANEL_7IN, Panel, Screen, lamp, row
 
 press = Device("click", "PRESS", ip="192.0.2.10")
 oven = Device("click", "OVEN", ip="192.0.2.11")
@@ -120,8 +120,8 @@ tags = [
     mixer.tag("Mixer_Run", "Y1"),
 ]
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Line"), row():
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Line"), row():
         lamp("Press", tag="Press_Run")
         lamp("Oven", tag="Oven_Run")
         lamp("Mixer", tag="Mixer_Run")
@@ -150,12 +150,12 @@ C-more 9.03, the EA9 editor and C-more Micro imported such files on our computer
 
 ```python
 from pycmore import read_tags_csv
-from pycmore.screens import PANEL_7IN, lamp, numeric_display, panel, row, screen, write_ea9
+from pycmore.screens import PANEL_7IN, Panel, Screen, lamp, numeric_display, row, write_ea9
 
 tags = read_tags_csv("drive/tags.csv")
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(101, "Drive"), row():
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(101, "Drive"), row():
         lamp("Drive", tag="Drive_Run", on="RUNNING", off="STOPPED")
         lamp("Fault", tag="Drive_Fault", role="danger", on="FAULT", off="OK")
         numeric_display("Speed", tag="Drive_Speed", suffix=" rpm")

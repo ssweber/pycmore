@@ -30,10 +30,10 @@ from pycmore.ea9._schema import (
 from pycmore.ea9.build import (
     PANEL_7IN,
     LayoutError,
+    Panel,
+    Screen,
     alarm_list,
     button,
-    panel,
-    screen,
     screen_list,
     switch,
     thumbwheel,
@@ -76,7 +76,7 @@ def _outcome(function: str, settings: dict[str, Any], **arguments: Any) -> Any:
     values = {**_good(function), **arguments}
     first = [values.pop(name) for name in ("text", "label", "file") if name in values]
     try:
-        with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
             KINDS[function].function(*first, settings=settings, **values)
     except LayoutError as error:
         return error.problems
@@ -319,16 +319,16 @@ def test_a_function_reads_the_member_for_a_word() -> None:
 
 
 def test_an_example_with_words_of_each_kind() -> None:
-    with panel(PANEL_7IN) as hmi:
-        with screen(1, "One"):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1, "One"):
             button(
                 "Lamp test", tag="Test", action="toggle", settings={"on.back_effect": "center_1"}
             )
             switch("Mode", tag="Auto", look="lever_up")
-        with screen(2, "Two"):
+        with Screen(2, "Two"):
             screen_list(to=(1, 2), look="column")
             thumbwheel("Count", tag="N", settings={"object_style": "direct"})
-        with screen(3, "Three"):
+        with Screen(3, "Three"):
             alarm_list(
                 settings={"column_order": tuple(words(AlarmColumn)), "sort.order": "ascending"}
             )

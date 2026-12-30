@@ -204,7 +204,7 @@ If neither has pycmore, ask the user before you install anything."""
 _EA9_EXAMPLE = """\
 from pycmore import Tag, read_tags_csv
 from pycmore.screens import PANEL_7IN, button, lamp, numeric_display
-from pycmore.screens import panel, row, screen, write_ea9
+from pycmore.screens import Panel, Screen, row, write_ea9
 
 names = []  # The tags of tags.csv that your screens need, such as ["Pump Run"].
 project = read_tags_csv("tags.csv")  # A dict of the tags by their names.
@@ -212,8 +212,8 @@ tags = [project[name] for name in names]
 # These two are only for the example. They are in the memory of the panel.
 tags += [Tag("Example_Jog", "Discrete"), Tag("Example_Speed", "Signed_int_16")]
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(101, "Example"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(101, "Example"):
         with row():
             button("Jog", tag="Example_Jog")
             lamp("Jogging", tag="Example_Jog")
@@ -225,7 +225,7 @@ write_ea9("example.eap9", hmi, workspace=".")
 _MICRO_EXAMPLE = """\
 from pycmore import Tag, read_tags_csv
 from pycmore.screens import PANEL_EA3_4IN, MicroAlarm, button, numeric_display
-from pycmore.screens import panel, row, screen, when, write_micro
+from pycmore.screens import Panel, Screen, row, when, write_micro
 
 names = []  # The tags of tags.csv that your screens need, such as ["PUMP RUN"].
 project = read_tags_csv("tags.csv")  # A dict of the tags by their names.
@@ -233,8 +233,8 @@ tags = [project[name] for name in names]
 # These two are only for the example. They are in the memory of the panel.
 tags += [Tag("EXAMPLE_JOG", "Discrete"), Tag("EXAMPLE_SPEED", "Signed_int_16")]
 
-with panel(PANEL_EA3_4IN, tags=tags) as hmi:
-    with screen(101, "Example"):
+with Panel(PANEL_EA3_4IN, tags=tags) as hmi:
+    with Screen(101, "Example"):
         with row():
             button("Jog", tag="EXAMPLE_JOG")
             numeric_display("Speed, rpm", tag="EXAMPLE_SPEED")

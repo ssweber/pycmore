@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._object import Caption, ProjectContents
 from pycmore.ea9._palette import contrast
 from pycmore.ea9._rect import Rect
@@ -20,10 +21,10 @@ from pycmore.ea9.build import (
     PLANT_DARK,
     PLANT_LIGHT,
     LayoutError,
+    Panel,
+    Screen,
     Theme,
     brightness,
-    panel,
-    screen,
     system_button,
     volume,
 )
@@ -34,7 +35,6 @@ from pycmore.ea9.kinds.system_controls import (
     VolumeControl,
 )
 from pycmore.ea9.kinds.up_downs import StepOperation
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 
@@ -139,7 +139,7 @@ def test_a_volume_control_has_the_style_with_the_bars() -> None:
 
 
 def _added(fill: Any, size: Any = PANEL_7IN, theme: Theme = PLANT_LIGHT) -> Any:
-    with panel(size, theme) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(size, theme) as hmi, Screen(1, "Test", title_bar=False):
         fill()
     return hmi.screens[0].objects[-1]
 
@@ -240,7 +240,7 @@ def test_a_dark_color_behind_the_bars_is_refused(tmp_path: Path) -> None:
     obj = _added(lambda: volume("Volume"))
     dark = replace(obj, value=replace(obj.value, back_color=0))
     with pytest.raises(ValueError, match=re.escape(advice)):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (dark,))], [])
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (dark,))], [])
 
 
 @pytest.mark.parametrize("name", ["value.text_color", "value.font", "content.text"])
@@ -252,7 +252,7 @@ def test_a_setting_without_effect_on_a_volume_is_refused(name: str) -> None:
 
 def test_the_preview_shows_the_arrows() -> None:
     def picture(fill: Any) -> str:
-        return to_svg(Screen(1, "Test", (_added(fill),)), PANEL_7IN)
+        return to_svg(objects.Screen(1, "Test", (_added(fill),)), PANEL_7IN)
 
     light, loud = picture(lambda: brightness("Light")), picture(lambda: volume("Sound"))
     assert light.count("<polygon") == 2 and ">10</text>" in light and ">Light</text>" in light
@@ -264,5 +264,5 @@ def test_the_preview_shows_the_arrows() -> None:
 @pytest.mark.parametrize("side", [1, 20, 40])
 def test_the_preview_of_a_tiny_object_has_no_error(cls: type, side: int) -> None:
     obj = PLANT_LIGHT.style(cls("X", Rect(0, 0, side, side)), "reading")
-    assert "NaN" not in to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
-    assert 'width="-' not in to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+    assert "NaN" not in to_svg(objects.Screen(1, "Test", (obj,)), PANEL_7IN)
+    assert 'width="-' not in to_svg(objects.Screen(1, "Test", (obj,)), PANEL_7IN)

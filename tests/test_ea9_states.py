@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9 import project
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._overlaps import pairs_of
@@ -20,9 +21,9 @@ from pycmore.ea9.build import (
     PANEL_7IN,
     PANEL_EA3_4IN,
     LayoutError,
+    Panel,
+    Screen,
     Style,
-    panel,
-    screen,
     stack,
     text,
     text_display,
@@ -31,7 +32,7 @@ from pycmore.ea9.build import (
 from pycmore.ea9.kinds import IndicatorLight, MultiStateIndicator, OtherNumber
 from pycmore.ea9.kinds.states import StateNumber
 from pycmore.ea9.micro import read_micro, write_micro
-from pycmore.ea9.objects import Caption, Label, Screen, Visibility
+from pycmore.ea9.objects import Caption, Label, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import CLASSIC, PLANT_LIGHT, STATES
@@ -79,7 +80,7 @@ BIT = {"tag": "Bit", "on": "Guard open", "off": "Guard closed"}
 
 def shown(size: Any = PANEL_7IN, theme: Any = PLANT_LIGHT, **arguments: Any) -> Any:
     """Return the object of a call with *arguments*."""
-    with panel(size, theme, tags=TAGS) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(size, theme, tags=TAGS) as hmi, Screen(1, "Test", title_bar=False):
         text_display("Step", **arguments)
     return hmi.screens[0].objects[-1]
 
@@ -97,7 +98,7 @@ def problem(**arguments: Any) -> str:
 
 
 def texts(obj: Any, state: str = "off") -> list[str]:
-    svg = to_svg(Screen(1, "T", (obj,)), PANEL_7IN, state=state)
+    svg = to_svg(ea9_objects.Screen(1, "T", (obj,)), PANEL_7IN, state=state)
     return re.findall(r"<text[^>]*>([^<]*)</text>", svg)
 
 
@@ -193,7 +194,7 @@ def test_what_shows_for_a_number_without_a_text(word: str | None, action: OtherN
 
 def test_the_preview_shows_each_text_and_names_the_numbers() -> None:
     obj = added(states={5: "Five", 2: "Two"}, roles={2: "warning"})
-    svg = to_svg(Screen(1, "T", (obj,)), PANEL_7IN)
+    svg = to_svg(ea9_objects.Screen(1, "T", (obj,)), PANEL_7IN)
 
     assert (texts(obj), texts(obj, "on")) == (["Five", "Step"], ["Two", "Step"])
     assert "It has a text for each of these numbers: 5, 2." in svg
@@ -348,7 +349,7 @@ def test_a_cmore_micro_has_a_text_for_a_bit() -> None:
 
 def on_micro(label: str = "Step", **arguments: Any) -> list[Any]:
     """Return the objects that a call for `STEPS` with *arguments* adds on a C-more Micro."""
-    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi, Screen(1, "Test", title_bar=False):
         given: dict[str, Any] = {"tag": "Step", "states": STEPS, **arguments}
         text_display(label, **given)
     assert hmi.warnings == ()
@@ -379,7 +380,7 @@ def test_a_cmore_micro_has_a_text_for_each_number_and_one_for_the_label() -> Non
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
 def test_a_project_for_a_cmore_micro_keeps_the_texts_in_their_order(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "Test"):
+    with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi, Screen(1, "Test"):
         text_display("Step", tag="Step", states=STEPS, roles={2: "danger"})
     write_micro(tmp_path / "steps.mgp", hmi)
     names = [obj.name for obj in read_micro(tmp_path / "steps.mgp").screens[0].objects]
@@ -464,7 +465,7 @@ def test_settings_that_a_cmore_micro_has_work() -> None:
 
 
 def test_write_micro_refuses_the_object_of_a_cm5(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "Test"):
+    with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi, Screen(1, "Test"):
         text("A")
     (page,) = hmi.screens
     screens = [replace(page, objects=(*page.objects, replace(added(), name="Other")))]
@@ -476,7 +477,7 @@ def test_texts_that_do_not_fit_on_a_cmore_micro_give_one_warning() -> None:
     long = {number: f"{word} " * 12 for number, word in STEPS.items()}
 
     def fill(**place: Any) -> Any:
-        with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi, Screen(1, "Test", title_bar=False):
             text_display("Step", tag="Step", states=long, **place)
         return hmi
 
@@ -494,7 +495,7 @@ def test_texts_that_do_not_fit_on_a_cmore_micro_give_one_warning() -> None:
 
 def test_the_layout_of_a_cmore_micro_sees_one_object() -> None:
     def displays(second: tuple[int, int, int, int]) -> None:
-        with panel(PANEL_EA3_4IN, tags=TAGS), screen(1, "Test", title_bar=False):
+        with Panel(PANEL_EA3_4IN, tags=TAGS), Screen(1, "Test", title_bar=False):
             text_display("One", tag="Step", states=STEPS, at=(0, 0, 200, 80))
             text_display("Two", tag="Wide", states=STEPS, at=second)
 
@@ -505,7 +506,7 @@ def test_the_layout_of_a_cmore_micro_sees_one_object() -> None:
 
 def test_a_stack_of_a_cmore_micro_knows_when_the_display_shows() -> None:
     def fill() -> None:
-        with panel(PANEL_EA3_4IN, tags=TAGS), screen(1, "Test"), stack():
+        with Panel(PANEL_EA3_4IN, tags=TAGS), Screen(1, "Test"), stack():
             text_display("Step", tag="Step", states=STEPS, visible=when("Step", ">=", 1))
             text("Off", role="light", visible=when("Step", "<", 1))
 
@@ -518,7 +519,7 @@ def test_a_stack_of_a_cmore_micro_knows_when_the_display_shows() -> None:
 def test_the_preview_of_a_cmore_micro_shows_one_text(
     values: dict[str, Any], expected: str | None
 ) -> None:
-    svg = to_svg(Screen(1, "T", tuple(on_micro())), PANEL_EA3_4IN, values=values)
+    svg = to_svg(ea9_objects.Screen(1, "T", tuple(on_micro())), PANEL_EA3_4IN, values=values)
     found = [word for word in re.findall(r"<text[^>]*>([^<]*)</text>", svg) if word.strip()]
     assert found == ["Step", *([expected] if expected else [])]
 
@@ -531,7 +532,7 @@ def test_the_preview_of_a_state_is_the_same_on_each_panel(
     label: str, state: Any, states: dict[int, str], stacked: bool
 ) -> None:
     def picture(size: Any) -> tuple[list[str], bool]:
-        with panel(size, tags=TAGS) as hmi, screen(1, "Test", title_bar=False), stack():
+        with Panel(size, tags=TAGS) as hmi, Screen(1, "Test", title_bar=False), stack():
             if stacked:
                 text("Upper", visible="Bit")
             text_display(label, tag="Step", states=states)
@@ -543,7 +544,7 @@ def test_the_preview_of_a_state_is_the_same_on_each_panel(
 
 def test_the_preview_keeps_two_displays_in_one_place_apart() -> None:
     def shown(size: Any, state: Any, values: dict[str, Any] | None, *wide: str) -> list[str]:
-        with panel(size, tags=TAGS) as hmi, screen(1, "Test", title_bar=False), stack():
+        with Panel(size, tags=TAGS) as hmi, Screen(1, "Test", title_bar=False), stack():
             text_display("", tag="Step", states={4: "Only"})
             text_display("", tag="Wide", states=dict(enumerate(wide, 5)))
         svg = to_svg(hmi.screens[0], size, state=state, values=values)
@@ -567,7 +568,7 @@ def test_the_preview_keeps_two_displays_in_one_place_apart() -> None:
 def test_a_tag_that_arrives_late_has_one_message_about_the_display(
     tmp_path: Path, data_type: TagDataType, expected: str
 ) -> None:
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Test"):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Test"):
         text_display("Step", tag="Later", states={-1: "Back", **STEPS})
 
     with pytest.raises(ValueError, match="Later") as caught:
@@ -579,7 +580,7 @@ def test_a_tag_that_arrives_late_has_one_message_about_the_display(
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
 def test_too_many_numbers_name_the_displays_that_add_them(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Test", title_bar=False):
         for n, count in enumerate((60, 90, 70, 80)):
             place = 10 + 110 * n, 70, 100, 80
             text_display(f"D{n}", tag=f"T{n}", states=dict.fromkeys(range(count), "x"), at=place)
@@ -596,7 +597,7 @@ def test_too_many_numbers_name_the_displays_that_add_them(tmp_path: Path) -> Non
 
 def test_the_preview_of_a_cmore_micro_counts_a_display_as_one_object() -> None:
     def left_out(size: Any, *, stacked: bool) -> list[str]:
-        with panel(size, tags=TAGS) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(size, tags=TAGS) as hmi, Screen(1, "Test", title_bar=False):
             text("First")
             with stack():
                 if stacked:
@@ -612,7 +613,7 @@ def test_the_preview_of_a_cmore_micro_counts_a_display_as_one_object() -> None:
 
 @pytest.mark.parametrize("role", STATES)
 def test_a_text_accepts_each_role_of_a_state(role: str) -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         text("Held", role=role)
     obj: Any = hmi.screens[0].objects[-1]
     look, colors = obj.content, PLANT_LIGHT.colors(role)
@@ -638,7 +639,7 @@ def test_the_project_refuses_an_object_that_is_not_complete(
     make: Callable[[], Any], expected: str, tmp_path: Path
 ) -> None:
     with pytest.raises(ValueError, match=re.escape(expected)):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "Test", (make(),))], TAGS)
+        write_ea9(tmp_path / "a.eap9", [ea9_objects.Screen(1, "Test", (make(),))], TAGS)
 
 
 def test_an_empty_object_of_a_file_has_a_preview() -> None:
@@ -649,4 +650,4 @@ def test_the_project_accepts_the_object(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.setattr(project, "_system_tags", dict)
     monkeypatch.setattr(project, "_add_tags", lambda section, *_: section)
     objects = [replace(added(), name="A"), replace(shown(**BIT), name="B")]
-    write_ea9(tmp_path / "a.eap9", [Screen(1, "Test", tuple(objects))], TAGS)
+    write_ea9(tmp_path / "a.eap9", [ea9_objects.Screen(1, "Test", tuple(objects))], TAGS)

@@ -1,4 +1,4 @@
-"""Tests of `ShowPopupWindow` and `popup`.
+"""Tests of `ShowPopupWindow` and `Popup`.
 
 The table of settings has no labels for a `ShowPopupWindow`, so `FIELDS` has the editor's names of its
 properties instead.
@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9 import build
+from pycmore.ea9 import build, objects
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._object import Caption
 from pycmore.ea9._rect import Rect
@@ -27,18 +27,18 @@ from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     PLANT_DARK,
     PLANT_LIGHT,
+    Panel,
+    Popup,
+    Screen,
     alarm_list,
     box,
     button,
     lamp,
     numeric_display,
     numeric_entry,
-    panel,
     picture_button,
-    popup,
     recipe_button,
     row,
-    screen,
     screen_button,
     screen_list,
     stack,
@@ -55,7 +55,6 @@ from pycmore.ea9.kinds import (
     StaticText,
     WindowType,
 )
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
 
@@ -123,10 +122,10 @@ def test_write_ea9_refuses_a_window_that_cannot_open(
 ) -> None:
     window = ShowPopupWindow("W", RECT, **fields)
     with pytest.raises(ValueError, match=re.escape(problem)):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (window,))], [bit("Show")])
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (window,))], [bit("Show")])
 
 
-# ---------------------------------------------------------------- what popup() adds
+# ---------------------------------------------------------------- what Popup() adds
 
 
 def bit(name: str) -> Tag:
@@ -140,10 +139,10 @@ def windows(hmi: Any, number: int) -> dict[int, ShowPopupWindow]:
 
 
 def test_a_popup_has_every_argument() -> None:
-    with panel(PANEL_7IN) as hmi:
-        with screen(1, "Pumps"):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1, "Pumps"):
             pass
-        with popup(
+        with Popup(
             101,
             "Pump 1",
             tag="Show",
@@ -189,10 +188,10 @@ def test_a_popup_has_every_argument() -> None:
 
 @SIZES
 def test_a_window_is_as_large_as_its_objects_need_and_in_the_middle(size: Any) -> None:
-    with panel(size) as hmi:
-        with screen(1, "Pumps"):
+    with Panel(size) as hmi:
+        with Screen(1, "Pumps"):
             screen_button("Pump 1", to="Pump 1")
-        with popup(101, "Pump 1", tag="Show"):
+        with Popup(101, "Pump 1", tag="Show"):
             with row():
                 numeric_display("Speed", tag="Speed", width=200, height=100)
                 numeric_display("Hours", tag="Hours", width=200, height=100)
@@ -206,10 +205,10 @@ def test_a_window_is_as_large_as_its_objects_need_and_in_the_middle(size: Any) -
 
 
 def window_of(fill: Callable[[], Any], size: Any = PANEL_7IN, **options: Any) -> Rect:
-    with panel(size) as hmi:
-        with screen(1, "Pumps"):
+    with Panel(size) as hmi:
+        with Screen(1, "Pumps"):
             pass
-        with popup(101, "W", tag="Show", over=1, **options):
+        with Popup(101, "W", tag="Show", over=1, **options):
             fill()
     assert hmi.warnings == ()
     return windows(hmi, 1)[101].rect
@@ -218,9 +217,9 @@ def window_of(fill: Callable[[], Any], size: Any = PANEL_7IN, **options: Any) ->
 @SIZES
 def test_a_list_needs_a_width_of_its_own_or_of_the_window(size: Any) -> None:
     def fill(options: dict[str, Any], width: int | None = None) -> None:
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             pass
-        with popup(101, "W", tag="Show", over=1, **options):
+        with Popup(101, "W", tag="Show", over=1, **options):
             alarm_list(height=180, width=width)
 
     errors, warnings = said(lambda: fill({}), size)
@@ -238,10 +237,10 @@ def test_an_object_with_at_has_room_in_the_window() -> None:
 def test_a_long_title_and_a_long_word_on_the_button_make_the_window_wider() -> None:
     narrow = window_of(box).width
     assert window_of(box, close="Close the window").width > narrow
-    with panel(PANEL_7IN) as hmi:
-        with screen(1, "Pumps"):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1, "Pumps"):
             pass
-        with popup(101, "The first pump of the north line", tag="Show", over=1):
+        with Popup(101, "The first pump of the north line", tag="Show", over=1):
             box()
     assert hmi.warnings == ()
     assert windows(hmi, 1)[101].rect.width > narrow
@@ -253,19 +252,19 @@ def test_width_and_height_are_those_of_the_window() -> None:
 
 
 def test_the_theme_sets_the_color_of_the_line() -> None:
-    with panel(PANEL_7IN, PLANT_DARK) as hmi:
-        with screen(1, "Pumps"):
+    with Panel(PANEL_7IN, PLANT_DARK) as hmi:
+        with Screen(1, "Pumps"):
             pass
-        with popup(101, "W", tag="Show", over=1):
+        with Popup(101, "W", tag="Show", over=1):
             box()
     assert windows(hmi, 1)[101].frame_color == PLANT_DARK.title.back
 
 
 def test_a_title_bar_block_adds_to_the_bar_of_the_window() -> None:
-    with panel(PANEL_7IN) as hmi:
-        with screen(1, "Pumps"):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1, "Pumps"):
             pass
-        with popup(101, "W", tag="Show", over=1):
+        with Popup(101, "W", tag="Show", over=1):
             with title_bar():
                 lamp("Runs", tag="Run")
             box()
@@ -280,12 +279,12 @@ def test_a_title_bar_block_adds_to_the_bar_of_the_window() -> None:
 @pytest.mark.parametrize("to", ["Pump 1", 101])
 def test_a_screen_button_to_a_popup_turns_its_bit_on(to: Any) -> None:
     def plain(target: Any) -> Any:
-        with panel(PANEL_7IN) as hmi:
-            with screen(1, "Pumps"):
+        with Panel(PANEL_7IN) as hmi:
+            with Screen(1, "Pumps"):
                 screen_button("Pump 1", to=target, visible="Shown", name="Open")
-            with popup(101, "Pump 1", tag="Show", over=1):
+            with Popup(101, "Pump 1", tag="Show", over=1):
                 box()
-            with screen(2, "Other"):
+            with Screen(2, "Other"):
                 pass
         (found,) = [obj for obj in hmi.screens[0].objects if obj.name == "Open"]
         return found
@@ -310,42 +309,42 @@ def test_a_screen_button_to_a_popup_turns_its_bit_on(to: Any) -> None:
     ids=["set_on", "toggle", "switch", "recipe_button", "screen_button"],
 )
 def test_a_window_opens_over_each_screen_with_a_button_for_its_bit(opener: Any) -> None:
-    with panel(PANEL_7IN) as hmi:
-        with popup(101, "W", tag="Show"):
+    with Panel(PANEL_7IN) as hmi:
+        with Popup(101, "W", tag="Show"):
             box()
-        with screen(1, "One"):
+        with Screen(1, "One"):
             opener()
-        with screen(2, "Two"):
+        with Screen(2, "Two"):
             # None of these turns the bit on.
             button("Off", tag="Show", action="set_off")
             recipe_button("Zero", values={"Show": False})
             lamp("Open", tag="Show")
             button("Other", tag="Other", visible="Show")
-        with screen(3, "Three"):
+        with Screen(3, "Three"):
             opener()
     assert [bool(windows(hmi, number)) for number in (1, 2, 3)] == [True, False, True]
     assert hmi.warnings == ()
 
 
 def test_over_names_the_screens() -> None:
-    with panel(PANEL_7IN) as hmi:
-        with popup(101, "W", tag="Show", over=["Two", 1]):
+    with Panel(PANEL_7IN) as hmi:
+        with Popup(101, "W", tag="Show", over=["Two", 1]):
             box()
         for number, title in enumerate(("One", "Two", "Three"), 1):
-            with screen(number, title):
+            with Screen(number, title):
                 pass
     assert [bool(windows(hmi, number)) for number in (1, 2, 3)] == [True, True, False]
 
 
 def test_a_popup_from_a_popup_lies_over_the_screen_and_after_the_first() -> None:
-    with panel(PANEL_7IN) as hmi:
-        with popup(102, "Second", tag="Show_2"):
+    with Panel(PANEL_7IN) as hmi:
+        with Popup(102, "Second", tag="Show_2"):
             box()
-        with popup(103, "Third", tag="Show_3", over="Second"):
+        with Popup(103, "Third", tag="Show_3", over="Second"):
             box()
-        with popup(101, "First", tag="Show_1"):
+        with Popup(101, "First", tag="Show_1"):
             screen_button("Second", to="Second")
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             screen_button("First", to="First")
     # The window that opened last must be on top when the operator comes back to the screen.
     assert list(windows(hmi, 1)) == [101, 102, 103]
@@ -359,11 +358,11 @@ def said(fill: Callable[[], Any], size: Any = PANEL_7IN) -> tuple[list[str], lis
     """Return the errors and the warnings of a panel, each without the start that names the popup."""
 
     def build_panel() -> None:
-        with panel(size, tags=[*map(bit, BITS), Tag("Speed", TagDataType.SIGNED_INT_16)]):
+        with Panel(size, tags=[*map(bit, BITS), Tag("Speed", TagDataType.SIGNED_INT_16)]):
             fill()
 
     found = report(build_panel)
-    start = re.compile(r'^.*?Screen \d+ "[^"]*": (popup\(\) at \S+py:\d+: )?', re.DOTALL)
+    start = re.compile(r'^.*?Screen \d+ "[^"]*": (Popup\(\) at \S+py:\d+: )?', re.DOTALL)
     clean = [[start.sub("", each) for each in part] for part in found]
     return clean[0], clean[1]
 
@@ -373,9 +372,9 @@ BITS = "Show Show_2 Stop Stop_2 Reset Other Run Run_2".split()
 
 def one_popup(*args: Any, **options: Any) -> Callable[[], None]:
     def fill() -> None:
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             pass
-        with popup(*args, **options):
+        with Popup(*args, **options):
             box()
 
     return fill
@@ -439,7 +438,7 @@ def test_the_next_panel_works_after_any_error(
 
     with monkeypatch.context() as patch:
         patch.setattr(build, "add_windows", broken)
-        with pytest.raises(error, match="broken"), panel(PANEL_7IN) as hmi:
+        with pytest.raises(error, match="broken"), Panel(PANEL_7IN) as hmi:
             one_popup(101, "W", tag="Show", over=1)()
     with pytest.raises(build.LayoutError, match="an error ended it"):
         hmi.save_preview("unused")
@@ -448,10 +447,10 @@ def test_the_next_panel_works_after_any_error(
 
 def test_two_windows_over_a_screen_need_two_bits() -> None:
     def fill() -> None:
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             screen_button("One", to="One")
         for number, title in ((101, "One"), (102, "Two")):
-            with popup(number, title, tag="Show"):
+            with Popup(number, title, tag="Show"):
                 box()
 
     errors, _ = said(fill)
@@ -463,9 +462,9 @@ def test_two_windows_over_a_screen_need_two_bits() -> None:
 
 def test_two_windows_that_open_only_from_each_other_never_open() -> None:
     def fill() -> None:
-        with popup(101, "One", tag="Show"):
+        with Popup(101, "One", tag="Show"):
             screen_button("Two", to="Two")
-        with popup(102, "Two", tag="Show_2"):
+        with Popup(102, "Two", tag="Show_2"):
             screen_button("One", to="One")
 
     errors, _ = said(fill)
@@ -474,9 +473,9 @@ def test_two_windows_that_open_only_from_each_other_never_open() -> None:
 
 def test_a_screen_list_cannot_open_a_popup() -> None:
     def fill() -> None:
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             screen_list(to=["Pumps", "Pump 1"])
-        with popup(101, "Pump 1", tag="Show", over=1):
+        with Popup(101, "Pump 1", tag="Show", over=1):
             box()
 
     (error,), _ = said(fill)
@@ -486,14 +485,14 @@ def test_a_screen_list_cannot_open_a_popup() -> None:
 
 def test_a_popup_needs_a_with_statement_and_a_panel() -> None:
     def forgotten() -> None:
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             pass
-        popup(101, "W", tag="Show", over=1)
+        Popup(101, "W", tag="Show", over=1)
 
     (error,), _ = said(forgotten)
-    assert "was never opened" in error and "popup()" in error
-    with pytest.raises(build.LayoutError, match="must be called directly inside a panel"):
-        with popup(101, "W", tag="Show"):
+    assert "was never opened" in error and "Popup()" in error
+    with pytest.raises(build.LayoutError, match="must be called directly inside a Panel"):
+        with Popup(101, "W", tag="Show"):
             pass
 
 
@@ -508,9 +507,9 @@ def test_a_micro_has_no_window() -> None:
 
 def test_a_window_that_a_momentary_button_opens_closes_at_the_release() -> None:
     def fill(**options: Any) -> None:
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             button("Pump 1", tag="Show", **options)
-        with popup(101, "W", tag="Show"):
+        with Popup(101, "W", tag="Show"):
             box()
 
     errors, (warning,) = said(fill)
@@ -522,11 +521,11 @@ def test_a_window_that_a_momentary_button_opens_closes_at_the_release() -> None:
 
 def test_a_button_on_a_screen_without_the_window_gets_a_warning() -> None:
     def fill(over: Any) -> None:
-        with screen(1, "One"):
+        with Screen(1, "One"):
             pass
-        with screen(2, "Two"):
+        with Screen(2, "Two"):
             screen_button("W", to="W")
-        with popup(101, "W", tag="Show", over=over):
+        with Popup(101, "W", tag="Show", over=over):
             box()
 
     errors, (warning,) = said(lambda: fill(1))
@@ -556,9 +555,9 @@ def test_a_window_that_nothing_closes_gets_a_warning(
     closer: Any, closes: bool, modal: bool
 ) -> None:
     def fill(**options: Any) -> None:
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             screen_button("W", to="W")
-        with popup(101, "W", tag="Show", modal=modal, **options):
+        with Popup(101, "W", tag="Show", modal=modal, **options):
             closer()
 
     errors, warnings = said(lambda: fill(close=None))
@@ -579,9 +578,9 @@ def test_a_window_that_nothing_closes_gets_a_warning(
 )
 def test_a_button_beside_a_modeless_window_closes_it(at: Any, modal: bool, closes: bool) -> None:
     def fill(**options: Any) -> None:
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             button("W", tag="Show", action="toggle", at=at, **options)
-        with popup(101, "W", tag="Show", modal=modal, close=None, at=(200, 0, 400, 300)):
+        with Popup(101, "W", tag="Show", modal=modal, close=None, at=(200, 0, 400, 300)):
             box()
 
     errors, warnings = said(fill)
@@ -596,9 +595,9 @@ def test_a_button_beside_a_modeless_window_closes_it(at: Any, modal: bool, close
 def test_the_warning_names_each_screen_without_a_button_that_closes_the_window() -> None:
     def fill() -> None:
         for number, action in ((1, "set_on"), (2, "toggle"), (3, "set_on")):
-            with screen(number, f"S{number}"):
+            with Screen(number, f"S{number}"):
                 button("W", tag="Show", action=action, at=(0, 0, 160, 80))
-        with popup(101, "W", tag="Show", modal=False, close=None, at=(200, 0, 400, 300)):
+        with Popup(101, "W", tag="Show", modal=False, close=None, at=(200, 0, 400, 300)):
             box()
 
     errors, (warning,) = said(fill)
@@ -608,9 +607,9 @@ def test_the_warning_names_each_screen_without_a_button_that_closes_the_window()
 
 def test_a_momentary_button_closes_the_window_that_it_opens() -> None:
     def fill() -> None:
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             button("W", tag="Show")
-        with popup(101, "W", tag="Show", close=None):
+        with Popup(101, "W", tag="Show", close=None):
             box()
 
     errors, (warning,) = said(fill)
@@ -627,9 +626,9 @@ def test_a_window_past_the_edge_of_the_panel_gets_a_warning() -> None:
 
 def test_objects_that_are_larger_than_the_panel_get_the_usual_warning() -> None:
     def fill() -> None:
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             pass
-        with popup(101, "W", tag="Show", over=1):
+        with Popup(101, "W", tag="Show", over=1):
             for n in range(6):
                 button(f"B {n}", tag="Other")
 
@@ -645,9 +644,9 @@ def plant(inside: Callable[[], Any] = box, stop: Any = None, **options: Any) -> 
     """Return what adds a screen with a Stop at the left edge, and a popup with *inside* over it."""
 
     def fill() -> None:
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             (stop or (lambda: button("Stop", at=(10, 100, 160, 80), **STOP)))()
-        with popup(101, "W", tag="Show", over=1, **options):
+        with Popup(101, "W", tag="Show", over=1, **options):
             inside()
 
     return fill
@@ -705,7 +704,7 @@ def test_a_modal_window_over_a_stop_gets_a_warning() -> None:
     ],
 )
 def test_the_advice_about_a_stop_works(fill: Any) -> None:
-    with panel(PANEL_7IN) as hmi:
+    with Panel(PANEL_7IN) as hmi:
         fill()
     assert hmi.warnings == ()
 
@@ -732,7 +731,7 @@ def test_a_window_over_a_stop_of_each_function_gets_a_warning(function: str) -> 
 def test_the_test_of_the_stops_has_each_function_that_can_be_one() -> None:
     types = set()
     for stop in STOPS.values():
-        with panel(PANEL_7IN) as hmi, screen(1, "S"):
+        with Panel(PANEL_7IN) as hmi, Screen(1, "S"):
             stop()
         types.add(type(hmi.screens[0].objects[-1]))
     assert types == {cls for kind in KINDS.values() for cls in kind.classes if "stop" in cls.ROLES}
@@ -819,10 +818,10 @@ def test_a_button_that_another_object_can_cover_does_not_close_the_window() -> N
     closer = partial(button, "Off", tag="Show", action="set_off")
     hides = partial(lamp, "Run", tag="Run", visible="Run")
     for inside, count in ((in_a_stack(hides, closer), 1), (closer, 0)):
-        with panel(PANEL_7IN) as hmi:
-            with screen(1, "Pumps"):
+        with Panel(PANEL_7IN) as hmi:
+            with Screen(1, "Pumps"):
                 screen_button("W", to="W")
-            with popup(101, "W", tag="Show", close=None):
+            with Popup(101, "W", tag="Show", close=None):
                 inside()
         found = [
             each for each in hmi.warnings if "there is no button that the operator can" in each
@@ -840,9 +839,9 @@ def test_a_button_that_another_object_can_cover_does_not_close_the_window() -> N
 
 def test_a_cover_that_closes_the_window_too_is_no_problem() -> None:
     def fill() -> None:
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             screen_button("W", to="W")
-        with popup(101, "W", tag="Show", close=None), stack():
+        with Popup(101, "W", tag="Show", close=None), stack():
             recipe_button("Done", values={"Show": False, "Reset": True}, visible="Run")
             button("Off", tag="Show", action="set_off")
 
@@ -903,15 +902,15 @@ def test_a_copy_of_the_stop_without_the_role_does_not_count() -> None:
 @pytest.mark.parametrize("together", [True, False])
 def test_two_windows_that_one_press_opens_block_each_other(together: bool) -> None:
     def fill() -> None:
-        with screen(1, "Pumps"), row():
+        with Screen(1, "Pumps"), row():
             if together:
                 recipe_button("Both", values={"Show": True, "Show_2": True})
             else:
                 screen_button("Pump 1", to=101)
                 screen_button("Pump 2", to=102)
-        with popup(101, "Pump 1", tag="Show"):
+        with Popup(101, "Pump 1", tag="Show"):
             button("Stop 1", tag="Run", action="set_off", role="stop")
-        with popup(102, "Pump 2", tag="Show_2"):
+        with Popup(102, "Pump 2", tag="Show_2"):
             button("Stop 2", tag="Run_2", action="set_off", role="stop")
 
     errors, warnings = said(fill)
@@ -941,16 +940,16 @@ def two_popups(
         def opener() -> None:
             screen_button("Second", to="Second")
 
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             screen_button("First", to="First")
             if second_from in ("screen", "both"):
                 opener()
-        with popup(101, "First", tag="Show", modal=first_modal):
+        with Popup(101, "First", tag="Show", modal=first_modal):
             button("Stop", **STOP)
             if second_from == "popup":
                 opener()
         over: dict[str, Any] = {"over": 1} if second_from in ("PLC", "both") else {}
-        with popup(102, "Second", tag="Show_2", **over, **second):
+        with Popup(102, "Second", tag="Show_2", **over, **second):
             box()
 
     return lambda: said(fill)
@@ -979,14 +978,14 @@ def test_a_stop_below_two_other_windows_counts() -> None:
     """The second window leaves the Stop of the first one free, and the third one is modal."""
 
     def fill(third: Callable[[], Any] = box) -> None:
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             screen_button("One", to="One")
-        with popup(101, "One", tag="Show", at=(0, 0, 200, 300)):
+        with Popup(101, "One", tag="Show", at=(0, 0, 200, 300)):
             button("Stop", **STOP)
             screen_button("Two", to="Two")
-        with popup(102, "Two", tag="Show_2", modal=False, at=(250, 0, 200, 300)):
+        with Popup(102, "Two", tag="Show_2", modal=False, at=(250, 0, 200, 300)):
             screen_button("Three", to="Three")
-        with popup(103, "Three", tag="Reset", at=(500, 0, 250, 300)):
+        with Popup(103, "Three", tag="Reset", at=(500, 0, 250, 300)):
             third()
 
     errors, (warning,) = said(fill)
@@ -1000,11 +999,11 @@ def test_a_stop_below_two_other_windows_counts() -> None:
 
 def test_the_preview_shows_the_window_in_its_place(tmp_path: Path) -> None:
     def pictures(folder: str, with_popup: bool) -> list[str]:
-        with panel(PANEL_7IN) as hmi:
-            with screen(1, "Pumps"):
+        with Panel(PANEL_7IN) as hmi:
+            with Screen(1, "Pumps"):
                 button("Pump 1", tag="Show", action="set_on")
             if with_popup:
-                with popup(101, "Pump 1", tag="Show", at=(300, 40, 302, 202)):
+                with Popup(101, "Pump 1", tag="Show", at=(300, 40, 302, 202)):
                     text("In the window")
         paths = hmi.save_preview(tmp_path / folder)
         assert [path.name for path in paths] == ["1 - Pumps.svg", "101 - Pump 1.svg"][: len(paths)]
@@ -1031,10 +1030,10 @@ def test_the_preview_shows_the_window_in_its_place(tmp_path: Path) -> None:
 @SIZES
 def test_the_file_has_the_window(size: Any, tmp_path: Path) -> None:
     tags = [bit("Show")]
-    with panel(size, tags=tags) as hmi:
-        with screen(1, "Pumps"):
+    with Panel(size, tags=tags) as hmi:
+        with Screen(1, "Pumps"):
             screen_button("Pump 1", to="Pump 1")
-        with popup(101, "Pump 1", tag="Show"):
+        with Popup(101, "Pump 1", tag="Show"):
             text("Words")
     write_ea9(tmp_path / "a.eap9", hmi)
     assert all(isinstance(page.objects[0], StaticText) for page in hmi.screens)
@@ -1046,10 +1045,10 @@ def test_the_file_has_the_limits_of_a_window_as_the_tag_has_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     number = Tag("N", TagDataType.SIGNED_INT_16)
-    with panel(PANEL_7IN, tags=[bit("Show"), number]) as hmi:
-        with screen(1, "Pumps"):
+    with Panel(PANEL_7IN, tags=[bit("Show"), number]) as hmi:
+        with Screen(1, "Pumps"):
             screen_button("Pump 1", to="Pump 1")
-        with popup(101, "Pump 1", tag="Show"):
+        with Popup(101, "Pump 1", tag="Show"):
             numeric_entry("Speed, %", tag="N", limits=(0, 100), decimals=1)
     (entry,) = [obj for obj in hmi.screens[1].objects if isinstance(obj, NumericEntry)]
     assert (entry.range.minimum, entry.range.maximum) == (0, 100)
@@ -1064,14 +1063,14 @@ def test_the_file_has_the_limits_of_a_window_as_the_tag_has_them(
 def test_a_button_to_a_popup_of_another_panel_block_is_an_error(
     add: Any, path: str, tmp_path: Path
 ) -> None:
-    with panel(PANEL_7IN) as one, screen(1, "Pumps"):
+    with Panel(PANEL_7IN) as one, Screen(1, "Pumps"):
         add()
-    with panel(PANEL_7IN) as other:
-        with screen(2, "Tanks"):
+    with Panel(PANEL_7IN) as other:
+        with Screen(2, "Tanks"):
             screen_button("W", to="W")
-        with popup(101, "W", tag="Show"):
+        with Popup(101, "W", tag="Show"):
             box()
-    message = f"{path} (is|has) 101. That is the contents of a popup window.* in one panel block"
+    message = f"{path} (is|has) 101. That is the contents of a popup window.* in one Panel block"
     with pytest.raises(ValueError, match=message):
         write_ea9(tmp_path / "a.eap9", [*one.screens, *other.screens], [bit("Show")])
     assert not (tmp_path / "a.eap9").exists()

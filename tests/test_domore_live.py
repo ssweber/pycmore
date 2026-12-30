@@ -26,11 +26,11 @@ from pycmore._addresses import address_cells
 from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
+    Panel,
+    Screen,
     lamp,
     numeric_display,
-    panel,
     row,
-    screen,
     text_display,
     write_ea9,
     write_micro,
@@ -119,12 +119,12 @@ def write_screens(
 ) -> list[str]:
     """Write screens with an object for each of *tags*. Return their names."""
     micro, names = path.suffix == ".mgp", []
-    with panel(
+    with Panel(
         PANEL_EA3_4IN if micro else PANEL_7IN, tags=tags if OLD in tags else [OLD, *tags]
     ) as hmi:
         for start in range(0, len(tags), 6):
             names.append(f"{number:03} - Part {number}")
-            with screen(number, f"Part {number}"):
+            with Screen(number, f"Part {number}"):
                 for at in range(start, start + 6, 3):
                     with row():
                         for tag in tags[at : at + 3]:

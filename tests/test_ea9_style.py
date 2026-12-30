@@ -17,7 +17,9 @@ from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     Font,
     FontName,
+    Panel,
     PanelSize,
+    Screen,
     Style,
     alarm_list,
     box,
@@ -26,8 +28,6 @@ from pycmore.ea9.build import (
     group,
     lamp,
     numeric_display,
-    panel,
-    screen,
     text,
     text_display,
     text_lookup,
@@ -51,7 +51,7 @@ def built(
     hmis = []
 
     def build() -> None:
-        with panel(size, theme) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(size, theme) as hmi, Screen(1, "Test", title_bar=False):
             fill()
         hmis.append(hmi)
 
@@ -103,7 +103,7 @@ def test_a_wrong_name_is_an_error_that_helps(frame: Any, words: str) -> None:
         return
 
     def fill() -> None:
-        with panel(PANEL_7IN), screen(1, "Test"):
+        with Panel(PANEL_7IN), Screen(1, "Test"):
             button("A", tag="Bit", settings={"frame": frame})
 
     (problem,), _ = report(fill)
@@ -165,7 +165,7 @@ def test_a_button_of_a_micro_cannot_be_without_a_frame() -> None:
 
 def test_an_error_about_the_room_of_a_micro_comes_with_the_frame_that_it_shows() -> None:
     def fill() -> None:
-        with panel(PANEL_EA3_4IN), screen(1, "Test"):
+        with Panel(PANEL_EA3_4IN), Screen(1, "Test"):
             numeric_display("A", tag="Word", height=40, width=100, settings={"frame": "aqua"})
 
     (problem,), (warning,) = report(fill)
@@ -185,7 +185,7 @@ def test_an_error_about_the_room_of_a_micro_comes_with_the_frame_that_it_shows()
 def test_an_error_about_the_size_names_the_frame(add: Any) -> None:
     def problem(frame: FrameName) -> str:
         def fill() -> None:
-            with panel(PANEL_7IN, tags=TAGS), screen(1, "Test"):
+            with Panel(PANEL_7IN, tags=TAGS), Screen(1, "Test"):
                 add(Style(frame=frame))
 
         return " ".join(report(fill).errors)
@@ -329,7 +329,7 @@ def test_a_style_names_what_is_wrong() -> None:
     assert replace(FULL, frame="none").frame is Frame.NONE
 
     def fill() -> None:
-        with panel(PANEL_EA3_4IN), screen(1, "Test"):
+        with Panel(PANEL_EA3_4IN), Screen(1, "Test"):
             button("A", tag="Bit", style="simple")  # ty: ignore[invalid-argument-type]
             button("B", tag="Bit", style=Style(font=Font(FontName.VERDANA, 14)))
 
@@ -529,7 +529,7 @@ def test_an_object_that_a_caller_builds_accepts_a_name() -> None:
 
 def test_objects_with_a_small_font_share_a_warning() -> None:
     def build() -> None:
-        with panel(PANEL_7IN), screen(1, "Main", title_bar=False):
+        with Panel(PANEL_7IN), Screen(1, "Main", title_bar=False):
             for n, size in enumerate((9, 10, 8)):
                 button(f"B{n}", tag="M1", font=Font("Arial", size), at=(0, 100 * n, 90, 90))
             text("Note", font=Font("Arial", 9), at=(200, 0, 90, 90))

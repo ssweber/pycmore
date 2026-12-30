@@ -215,7 +215,7 @@ class ScreenProject:
         """Give each object and each alarm of the old project the tags that the project has now.
 
         They have only the names, so a writer could not see that a name in the file means another PLC. An object of a
-        `panel` block keeps the tags of its panel. If there are objects of two projects, all of them keep theirs.
+        `Panel` block keeps the tags of its panel. If there are objects of two projects, all of them keep theirs.
         """
         if not isinstance(self.tags, dict):
             object.__setattr__(self, "tags", _unique_tags(self.tags))
@@ -864,12 +864,12 @@ def write_micro(
 
         write_micro("conveyor.mgp", hmi, workspace="plant.mgp")
 
-    *screens* is the `hmi` of a `panel` block with `PANEL_EA3_4IN`, `PANEL_EA3_6IN` or the `portrait` of one
+    *screens* is the `hmi` of a `Panel` block with `PANEL_EA3_4IN`, `PANEL_EA3_6IN` or the `portrait` of one
     of them, and the project gets its tags too. *tags* is that of `write_ea9`. You can also pass the screens
     without the `hmi`, and then *tags* needs all tags.
 
     The project is for the panel in the `panel` field of the screens, and all of them must have the same one.
-    Screens from a `panel` block and from `read_micro` have it. If you make a `Screen` yourself, pass it.
+    Screens from a `Panel` block and from `read_micro` have it. If you make a finished screen yourself, pass it.
 
     The project has each PLC that your tags have. Make the tags of a PLC with `Device.tag`,
     `Device.read_nicknames` or `Device.read_tags`. Without a tag of a PLC, the project has the CLICK `DEV001` on
@@ -953,7 +953,7 @@ def write_micro(
     file, and the old file stays as it was.
 
     Raises:
-        TypeError: *path* is not a path, an item of *screens* is not a `Screen`, an item of *tags* is not a `Tag`, an
+        TypeError: *path* is not a path, an item of *screens* is not a finished screen, an item of *tags* is not a `Tag`, an
             item of *messages* is not a `MicroMessage`, or an item of *alarms* is not a `MicroAlarm`.
         ValueError: A screen has no panel, the screens are for different panels or
             for a panel that pycmore does not write for, or the project is not valid. Each line of the

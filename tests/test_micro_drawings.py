@@ -16,7 +16,7 @@ from typing import Any, get_args
 
 import pytest
 
-from pycmore.ea9 import _drawings
+from pycmore.ea9 import _drawings, objects
 from pycmore.ea9._drawings import Drawing, chosen_size, drawing_files, installed_drawing
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._images import PictureFile, data_address, enlarged
@@ -26,7 +26,7 @@ from pycmore.ea9._schema import Frame, LabelPosition, ObjectStyle
 from pycmore.ea9.kinds.lamps import GraphicIndicatorLight, IndicatorLight, LampLook, LampWord
 from pycmore.ea9.kinds.pictures import DynamicBitmap
 from pycmore.ea9.move import MoveError, move_screens
-from pycmore.ea9.objects import Screen, StaticText
+from pycmore.ea9.objects import StaticText
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.live._editors import EDITORS
@@ -37,15 +37,15 @@ from pycmore.screens import (
     PANEL_EA3_4IN,
     LayoutError,
     LayoutWarning,
+    Panel,
+    Popup,
+    Screen,
     button,
     lamp,
     numeric_entry,
-    panel,
     picture,
-    popup,
     read_micro,
     row,
-    screen,
     screen_button,
     stack,
     when,
@@ -110,7 +110,7 @@ def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def drawn(size: Any = PANEL_EA3_4IN, **options: Any) -> Any:
     """Return the object of a call of `lamp`."""
-    with panel(size, tags=[BIT]) as hmi, screen(1, "Fill", title_bar=False):
+    with Panel(size, tags=[BIT]) as hmi, Screen(1, "Fill", title_bar=False):
         add: Any = lamp
         add(**{"label": "Clamp", "tag": "CLAMP", "look": "lock", **options})
     return hmi.screens[0].objects[-1]
@@ -280,7 +280,7 @@ def test_a_lamp_that_is_too_small_gets_a_warning() -> None:
 
 def built(size: Any = PANEL_4IN, **options: Any) -> list[Any]:
     """Return the objects of a call of `lamp`, without the page."""
-    with panel(size, tags=[BIT]) as hmi, screen(1, "Fill", title_bar=False):
+    with Panel(size, tags=[BIT]) as hmi, Screen(1, "Fill", title_bar=False):
         add: Any = lamp
         add(**{"label": "Clamp", "tag": "CLAMP", "look": "lock", "name": "L", **options})
     return list(hmi.screens[0].objects[1:])
@@ -304,7 +304,7 @@ def test_a_cm5_gets_a_picture_and_a_text(installed: Path, tmp_path: Path) -> Non
         assert set(zip(*[iter(image.picture.pixels)] * 3, strict=True)) == {color}
         assert (image.stretch, image.keep_ratio, image.transparent) == (True, True, None)
         assert image.back_color == 15
-    write_ea9(tmp_path / "x.eap9", [Screen(1, "S", (shape, text))], [BIT])
+    write_ea9(tmp_path / "x.eap9", [objects.Screen(1, "S", (shape, text))], [BIT])
 
 
 def test_a_label_can_be_below_the_picture_or_missing(installed: Path) -> None:
@@ -323,7 +323,7 @@ def test_magenta_is_clear_in_the_picture(installed: Path) -> None:
 
 
 def test_two_lamps_of_one_tag_have_labels_with_different_names(installed: Path) -> None:
-    with panel(PANEL_7IN, tags=[BIT]) as hmi, screen(1, "Fill"):
+    with Panel(PANEL_7IN, tags=[BIT]) as hmi, Screen(1, "Fill"):
         lamp("Clamp", tag="CLAMP", look="lock")
         lamp("Clamp", tag="CLAMP", look="lock")
         lamp("Label", tag="CLAMP", name="IL_CLAMP_Label")
@@ -333,7 +333,7 @@ def test_two_lamps_of_one_tag_have_labels_with_different_names(installed: Path) 
 
 
 def test_the_preview_of_a_stack_shows_only_the_last_lamp(installed: Path) -> None:
-    with panel(PANEL_4IN, tags=[BIT]) as hmi, screen(1, "Fill", title_bar=False), stack():
+    with Panel(PANEL_4IN, tags=[BIT]) as hmi, Screen(1, "Fill", title_bar=False), stack():
         lamp("Upper", tag="CLAMP", look="lock", visible="CLAMP")
         lamp("Lower", tag="CLAMP", look="lock")
     svg = to_svg(hmi.screens[0], PANEL_4IN)
@@ -364,7 +364,7 @@ def test_a_cm5_needs_c_more_micro() -> None:
 def test_write_ea9_refuses_the_type_itself(installed: Path, tmp_path: Path) -> None:
     shape = GraphicIndicatorLight("L", Rect(0, 0, 40, 40), tag="CLAMP", object_style=Drawing.LOCK)
     with pytest.raises(ValueError, match="only a C-more Micro has this type"):
-        write_ea9(tmp_path / "x.eap9", [Screen(1, "S", (shape,), panel=PANEL_4IN)], [BIT])
+        write_ea9(tmp_path / "x.eap9", [objects.Screen(1, "S", (shape,), panel=PANEL_4IN)], [BIT])
 
 
 def moved(tmp_path: Path) -> Any:
@@ -466,7 +466,7 @@ def said(installed: Path, tmp_path: Path) -> Callable[..., list[str]]:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             try:
-                with panel(PANEL_4IN) as hmi, screen(1, "S", title_bar=False):
+                with Panel(PANEL_4IN) as hmi, Screen(1, "S", title_bar=False):
                     fill(add)
                 write_ea9(tmp_path / "x.eap9", hmi)
             except ValueError as error:
@@ -556,10 +556,10 @@ def test_a_fault_of_a_lamp_with_a_label_is_reported_once(said: Any, fill: Any) -
 
 
 def test_a_warning_about_a_window_names_the_lamp_once(installed: Path) -> None:
-    with pytest.warns(LayoutWarning) as caught, panel(PANEL_7IN):
-        with screen(1, "Fill"):
+    with pytest.warns(LayoutWarning) as caught, Panel(PANEL_7IN):
+        with Screen(1, "Fill"):
             screen_button("Pump", to=101)
-        with popup(101, "Pump", tag="Show", close=None), stack():
+        with Popup(101, "Pump", tag="Show", close=None), stack():
             lamp("Clamp", tag=BIT, look="lock", visible=BIT)
             button("Off", tag="Show", action="set_off")
     (found,) = [text for text in whole_texts(caught) if "The window has" in text]
@@ -615,7 +615,7 @@ def test_the_label_of_a_lamp_with_a_long_name_has_another_name(
     assert name in (None, shape.name)
     assert text.name.casefold() != shape.name.casefold()
     assert len(text.name) <= 40
-    write_ea9(tmp_path / "x.eap9", [Screen(1, "S", (shape, text))], [tag])
+    write_ea9(tmp_path / "x.eap9", [objects.Screen(1, "S", (shape, text))], [tag])
 
 
 @pytest.mark.parametrize(
@@ -641,7 +641,7 @@ def test_a_drawing_that_nobody_sees_gets_a_warning(
 
 
 def test_a_drawing_hides_what_is_below_it_in_a_stack(installed: Path) -> None:
-    with panel(PANEL_4IN, tags=[BIT]) as hmi, screen(1, "S", title_bar=False):
+    with Panel(PANEL_4IN, tags=[BIT]) as hmi, Screen(1, "S", title_bar=False):
         with stack():
             lamp("", tag=BIT, look="green_lamp", visible=BIT)
             lamp("", tag=BIT, look="green_lamp")
@@ -658,7 +658,7 @@ def test_pycmore_decodes_each_drawing_once(installed: Path, monkeypatch: Any) ->
     calls: list[bytes] = []
     decode = _drawings.decode_file
     monkeypatch.setattr(_drawings, "decode_file", lambda data: calls.append(data) or decode(data))
-    with panel(PANEL_7IN, tags=[BIT]), screen(1, "S"), row():
+    with Panel(PANEL_7IN, tags=[BIT]), Screen(1, "S"), row():
         for _ in range(3):
             lamp("", tag=BIT, look="lock")
     assert len(calls) == 2
@@ -681,7 +681,7 @@ class Job:
     def run(self, call: str, size: str = "PANEL_4IN") -> Any:
         """Run a Python file with one call on screen 1, and return the panel."""
         code = f"""from pycmore.screens import *
-with panel({size}) as hmi, screen(1, "S", title_bar=False):
+with Panel({size}) as hmi, Screen(1, "S", title_bar=False):
     {call}
 """
         names: dict[str, Any] = {}

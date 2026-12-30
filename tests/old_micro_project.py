@@ -17,12 +17,12 @@ from pycmore.screens import (
     Font,
     LayoutWarning,
     MicroAlarm,
+    Panel,
+    Screen,
     button,
     lamp,
     numeric_display,
     numeric_entry,
-    panel,
-    screen,
     screen_button,
     text,
     text_entry,
@@ -51,8 +51,8 @@ def screens() -> Any:
     with warnings.catch_warnings():
         # The old buttons are too small, and the numbers have fewer digits than their tags.
         warnings.simplefilter("ignore", LayoutWarning)
-        with panel(PANEL_EA3_4IN, tags=TAGS) as hmi:
-            with screen(1, "SCR1", title_bar=False):
+        with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi:
+            with Screen(1, "SCR1", title_bar=False):
                 text("MIXER 3", at=(70, 3, 180, 26), **_SMALL)
                 lamp("Mixer", tag="MIX_RUN", at=(5, 38, 71, 52))
                 button("Start", tag="MIX_START", at=(83, 36, 62, 54))
@@ -67,7 +67,7 @@ def screens() -> Any:
                 screen_button("Heater", to="HEATER", at=(6, 190, 92, 50))
                 screen_button("Service", to="SERVICE", at=(110, 188, 100, 52))
                 screen_button("Recipe", to="RECIPE", at=(219, 191, 95, 50))
-            with screen(2, "HEATER", title_bar=False):
+            with Screen(2, "HEATER", title_bar=False):
                 text("HEATER", at=(110, 4, 90, 22), **_SMALL)
                 lamp("Heater", tag="HEAT_RUN", at=(10, 40, 90, 60))
                 button("ON", tag="HEAT_A", at=(112, 42, 90, 56))
@@ -75,7 +75,7 @@ def screens() -> Any:
                 button("Fan ON", tag="FAN_START", at=(12, 118, 90, 50))
                 button("Halt", tag="FAN_STOP", at=(112, 116, 90, 55))
                 screen_button("Back", to="SCR1", at=(225, 190, 88, 50))
-            with screen(3, "SERVICE", title_bar=False):
+            with Screen(3, "SERVICE", title_bar=False):
                 text("SERVICE", at=(100, 2, 120, 24), **_SMALL)
                 numeric_display("Level", tag="LEVEL", digits=4, at=(8, 34, 90, 55))
                 numeric_display("Step", tag="STEP", digits=2, at=(108, 32, 86, 57))
@@ -85,14 +85,14 @@ def screens() -> Any:
                 button("Hand", tag="HAND", action="toggle", at=(200, 101, 84, 50))
                 button("Reset", tag="RESET", at=(8, 186, 84, 52))
                 screen_button("Main", to="SCR1", at=(228, 188, 86, 50))
-            with screen(4, "RECIPE", title_bar=False):
+            with Screen(4, "RECIPE", title_bar=False):
                 text("RECIPE", at=(100, 2, 120, 24), **_SMALL)
                 screen_button("Zurück", to="SCR1", at=(232, 2, 82, 50))
                 text_entry("Name", tag="RECIPE", at=(8, 60, 220, 56))
                 numeric_display("Step", tag="STEP", digits=2, at=(240, 60, 72, 56))
                 button("Horn off", tag="HORN_OFF", at=(12, 180, 110, 50))
                 screen_button(">>", to="NOTES", at=(230, 180, 84, 50))
-            with screen(5, "NOTES", title_bar=False):
+            with Screen(5, "NOTES", title_bar=False):
                 button("ON", tag="LIGHT_A", at=(10, 20, 100, 60))
                 button("OFF", tag="LIGHT_B", at=(120, 20, 100, 60))
                 lamp("Lid", tag="LID_SHUT", at=(10, 120, 100, 60))

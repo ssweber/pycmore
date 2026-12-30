@@ -2,6 +2,12 @@
 
 <!-- Entries follow the CHANGELOG rule in the bob plugin's `writing` skill. -->
 
+## Unreleased
+
+### Breaking changes
+
+- `panel`, `screen` and `popup` of `pycmore.screens` are now `Panel`, `Screen` and `Popup`. Change these names in your scripts, in the import and in each `with`, as in `with Panel(PANEL_7IN) as hmi, Screen(1, "Pumps"):`. The arguments and the finished screens are the same as in 0.2.0.
+
 ## 0.2.0 - 2026-12-29
 
 Write the screens of a CM5, an EA9 panel or a C-more Micro in Python, look at them in your browser, and import them into your project. pycmore can also convert the screens of existing EA9 and C-more Micro projects to Python, and the `pycmore` commands now also work in open EA9 and Micro projects. Start with [Your first screen](https://pyrung.com/pycmore/getting-started/first-screen/). If you used 0.1.0, read Breaking changes first.

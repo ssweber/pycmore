@@ -30,8 +30,8 @@ from .ea9_reports import report
 
 SCRIPT = """
 from pycmore.ea9.build import *
-with panel(size, *themes) as hmi:
-    with screen(1, "Test"):
+with Panel(size, *themes) as hmi:
+    with Screen(1, "Test"):
         button("Start", tag="Start", style=style)
 """
 WHOLE = """\
@@ -559,7 +559,7 @@ def test_the_mistakes_of_the_call_and_of_the_file_come_together(folder: Path) ->
     text = "frame = 'x'\nlabel_font = { name = 'KOYO6x8LO', size = 6 }"
     (folder / "pycmore.toml").write_text(text, encoding="utf-8")
     values: dict[str, Any] = {}
-    code = "from pycmore.ea9.build import *\npanel(PANEL_7IN, gap=-1, tags=5)"
+    code = "from pycmore.ea9.build import *\nPanel(PANEL_7IN, gap=-1, tags=5)"
     problems, _ = report(lambda: exec(compile(code, str(folder / "hmi.py"), "exec"), values))
     gap, tags, frame, font = problems
     assert "has gap=-1" in gap and "tags is not valid" in tags
@@ -603,7 +603,7 @@ def test_the_command_never_reads_the_file(folder: Path) -> None:
     done = subprocess.run(
         [sys.executable, "-c", code], cwd=folder, capture_output=True, text=True, check=False
     )
-    # Only `panel` reads the file, and it is in `pycmore.ea9.build`.
+    # Only `Panel` reads the file, and it is in `pycmore.ea9.build`.
     assert (done.stdout.strip(), done.stderr) == ("True False", "")
 
 

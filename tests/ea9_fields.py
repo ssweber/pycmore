@@ -21,6 +21,7 @@ from itertools import count
 from pathlib import Path
 from typing import Any
 
+from pycmore.ea9 import objects
 from pycmore.ea9._container import format_container, parse_container
 from pycmore.ea9._devices import plan_file
 from pycmore.ea9._ea9_defaults import ea9_defaults
@@ -44,17 +45,16 @@ from pycmore.ea9._schema import (
 )
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.recipe_table_buttons import RecipeSheet
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import _base, _build
 from pycmore.screens import (
     PANEL_4IN,
+    Panel,
+    Screen,
     circle,
     clock,
     grid,
     line,
-    panel,
     picture,
-    screen,
     system_button,
 )
 from pycmore.tags import Tag, TagDataType
@@ -94,31 +94,31 @@ def _fixed(name: str, variant: int) -> dict[str, Any]:
     return {}
 
 
-def project() -> tuple[tuple[Screen, ...], dict[str, Tag]]:
+def project() -> tuple[tuple[objects.Screen, ...], dict[str, Tag]]:
     """Return the screens and the tags. The dict is a new one for each caller, and nothing can change the screens."""
     screens, tags = _project()
     return screens, {**tags}
 
 
 @cache
-def _project() -> tuple[tuple[Screen, ...], dict[str, Tag]]:
+def _project() -> tuple[tuple[objects.Screen, ...], dict[str, Tag]]:
     tags: dict[str, Tag] = {}
     screens = tuple(
-        Screen(number, name, tuple(_objects(cls, tags)), note=f"About {name}")
+        objects.Screen(number, name, tuple(_objects(cls, tags)), note=f"About {name}")
         for number, (name, cls) in enumerate(TYPES.items(), 1)
     )
     return screens, tags
 
 
-def every_type(folder: Path) -> tuple[tuple[Screen, ...], dict[str, Tag]]:
+def every_type(folder: Path) -> tuple[tuple[objects.Screen, ...], dict[str, Tag]]:
     """Return screens with an object of each type, made by the functions of `pycmore.screens`, and their tags.
 
     They are those of `tests/simulator_project.py`, and one with the types that it lacks. *folder* gets the pictures.
     """
     pictures = simulator_project.write_pictures(folder)
     hmi = simulator_project.build_with(pictures)
-    with panel(PANEL_4IN, tags=[Tag("Other", TagDataType.DISCRETE)]) as more:
-        with screen(990, "Other types", title_bar=False), grid(3):
+    with Panel(PANEL_4IN, tags=[Tag("Other", TagDataType.DISCRETE)]) as more:
+        with Screen(990, "Other types", title_bar=False), grid(3):
             clock("Time", settings={"seconds": False})
             circle(tag="Other", role="danger")
             line()

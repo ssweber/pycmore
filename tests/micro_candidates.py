@@ -512,10 +512,10 @@ def fill() -> None:
 
 
 def built() -> tuple[Screen, ...]:
-    with build.panel(build.PANEL_EA3_4IN) as hmi:
-        with build.screen(7, "From the builder"):
+    with build.Panel(build.PANEL_EA3_4IN) as hmi:
+        with build.Screen(7, "From the builder"):
             fill()
-        with build.screen(8, "Shapes from the builder"):
+        with build.Screen(8, "Shapes from the builder"):
             with build.row():
                 with build.group("Pump 1"), build.row():
                     build.button("Start", tag="C BIT", role="start", width=130)

@@ -16,7 +16,7 @@ import pytest
 
 from pycmore import LanguageKey, LanguageRow, read_language_xls, write_language_xls
 from pycmore.cli import EXIT_OK, EXIT_REFUSED, Env, main
-from pycmore.screens import PANEL_7IN, button, check_languages, panel, row, screen, text, write_ea9
+from pycmore.screens import PANEL_7IN, Panel, Screen, button, check_languages, row, text, write_ea9
 from pycmore.tags import Tag, TagDataType
 from tests.test_ea9_translations import EXPORT, rows_of, translated
 
@@ -26,8 +26,8 @@ MESSAGES = EXPORT.parents[1] / "fixture_messages.XLS"
 
 
 def build() -> Any:
-    with panel(PANEL_7IN, tags=[Tag("Run", TagDataType.DISCRETE)]) as hmi:
-        with screen(1, "Pumps"):
+    with Panel(PANEL_7IN, tags=[Tag("Run", TagDataType.DISCRETE)]) as hmi:
+        with Screen(1, "Pumps"):
             with row():
                 button("Start", tag="Run", name="PB_Start", width=120, height=60)
                 button("Stop", tag="Run", name="PB_Stop", width=120, height=60)

@@ -34,12 +34,13 @@ from pycmore.screens import (  # noqa: E402
     PANEL_7IN,
     PANEL_EA3_4IN,
     PANEL_EA3_6IN,
-    lamp, box,
+    Panel,
+    Screen,
+    box,
+    lamp,
     numeric_display,
-    panel,
     recipe_table_button,
     row,
-    screen,
     text_display,
     text_lookup,
     write_ea9,
@@ -129,8 +130,8 @@ def make(path: Path, micro: bool, in_file: bool, number: int, title: str, size: 
     messages = None
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with panel(size, tags=tags if micro else [*tags, Tag("Q", S16)]) as hmi:
-            with screen(number, title):
+        with Panel(size, tags=tags if micro else [*tags, Tag("Q", S16)]) as hmi:
+            with Screen(number, title):
                 w, h = (90, 38) if micro else (150, 60)
                 if in_file:
                     for n, tag in enumerate(tags):
@@ -144,11 +145,11 @@ def make(path: Path, micro: bool, in_file: bool, number: int, title: str, size: 
                 else:
                     box(at=(2, 2, w, h))
             if not micro:
-                with screen(number + 1, "Recipe"), row():
+                with Screen(number + 1, "Recipe"), row():
                     values = RECIPES if in_file else {**RECIPES, "Cola": {"Q": 7}}
                     recipe_table_button("Sheet", sheet="Drinks", recipes=values)
             elif in_file:
-                with screen(number + 1, "Lookup"), row():
+                with Screen(number + 1, "Lookup"), row():
                     text_lookup("Step", tag="T10")
         if micro:
             messages = {1: "Idle", 2: "Running", 5: "New"} if in_file else {1: "Idle", 2: "Old", 9: "Nine"}

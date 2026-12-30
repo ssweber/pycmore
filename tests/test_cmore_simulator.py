@@ -19,7 +19,7 @@ import pytest
 
 from pycmore.ea9._draw import PALETTE
 from pycmore.live._hidden import _png
-from pycmore.screens import PANEL_4IN, PLANT_LIGHT, button, numeric_display, panel, row, screen
+from pycmore.screens import PANEL_4IN, PLANT_LIGHT, Panel, Screen, button, numeric_display, row
 from pycmore.tags import Device, Tag, TagDataType, write_tags_csv
 
 DEVTOOLS = Path(__file__).resolve().parents[1] / "devtools"
@@ -34,10 +34,10 @@ TAGS = [Tag("Count", TagDataType.SIGNED_INT_16), Tag("Run", TagDataType.DISCRETE
 
 
 def screens() -> Any:
-    with panel(PANEL_4IN, PLANT_LIGHT, tags=TAGS) as hmi:
-        with screen(7, "Second"), row():
+    with Panel(PANEL_4IN, PLANT_LIGHT, tags=TAGS) as hmi:
+        with Screen(7, "Second"), row():
             cs.marks("Run", 0, 1)
-        with screen(3, "First"):
+        with Screen(3, "First"):
             with row():
                 cs.marks("Count", 0, 500)
                 button("Start\nnow", tag="Run")
@@ -173,7 +173,7 @@ def test_a_value_is_the_number_whose_mark_shows(desktop: FakeSimulator, sim: cs.
 
 def test_a_mark_keeps_every_digit_of_its_number() -> None:
     tags = [Tag("Total", TagDataType.SIGNED_INT_32)]
-    with panel(PANEL_4IN, PLANT_LIGHT, tags=tags) as hmi, screen(1, "Test"), row():
+    with Panel(PANEL_4IN, PLANT_LIGHT, tags=tags) as hmi, Screen(1, "Test"), row():
         cs.marks("Total", 1234567, 1234568)
     names = [str(obj.name) for obj in hmi.screens[0].objects]
     assert names[-2:] == ["Mark Total 1234567", "Mark Total 1234568"]
@@ -193,9 +193,9 @@ def test_open_takes_a_title_or_a_number(desktop: FakeSimulator, sim: cs.Simulato
 def test_open_scrolls_a_long_screen_list_to_its_ends(tmp_path: Path) -> None:
     desktop = FakeSimulator(cs.CM5)
     rows = cs.CM5.rows
-    with panel(PANEL_4IN, PLANT_LIGHT) as hmi:
+    with Panel(PANEL_4IN, PLANT_LIGHT) as hmi:
         for number in range(1, 2 * rows + 4):
-            with screen(number, f"Screen {number}"):
+            with Screen(number, f"Screen {number}"):
                 pass
     desktop.screens = {page.number: page for page in hmi.screens}
     fake: Any = desktop

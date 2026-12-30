@@ -58,7 +58,7 @@ CM5, EA9, MICRO = screens.PANEL_7IN, screens.PANEL_EA9_7IN, screens.PANEL_EA3_4I
 # The names of pycmore.screens that the sheet leaves out. Each is for an old project, for the
 # translations or for a type annotation, or a message is about it.
 LEFT_OUT = set(
-    "ActionName FrameName LanguageProblem MicroMessage Panel PanelSize ScreenProject Theme "
+    "ActionName FrameName LanguageProblem MicroMessage PanelSize ScreenProject Theme "
     "check_languages read_ea9 read_micro write_script".split()
 )
 
@@ -125,7 +125,7 @@ Pass only the tags that the screens need.
 The import adds every one to your project.
     docs/research/screen-import-tags.md: **Tags that no object uses** are imported too.
 
-`screen`, `column` and `group` place their objects from top to bottom.
+`Screen`, `column` and `group` place their objects from top to bottom.
     test_the_blocks_that_place_from_top_to_bottom
 Without `width=` and `height=`, an object has the standard size for the panel.
     tests/test_ea9_layout.py: def test_an_object_has_its_standard_size_until_it_grows
@@ -139,7 +139,7 @@ On a 4 or 6 inch panel, they have about 172, 196 and 128.
     tests/test_ea9_sizes.py: def test_stretch_in_a_grid
 `to=`, `back=` and `next=` accept the title or the number of a screen.
     test_a_screen_has_a_title_and_a_number
-`popup(201, "Pump 1", tag="Show_Pump1")` is a block like `screen`, for a window that is open while the bit is on.
+`Popup(201, "Pump 1", tag="Show_Pump1")` is a block like `Screen`, for a window that is open while the bit is on.
     test_the_popup
     tests/test_simulator_live.py: def test_a_screen_button_in_a_window_changes_the_panel
 It has a Close button.
@@ -148,7 +148,7 @@ A `screen_button` to its title turns the bit on.
     tests/test_ea9_popup_windows.py: def test_a_screen_button_to_a_popup_turns_its_bit_on
 If only the PLC does that, pass the screen as `over=`.
     test_the_popup
-A C-more Micro has no `popup`.
+A C-more Micro has no `Popup`.
     test_the_popup
 
 The first argument is the label above the object, or the text on a button.
@@ -202,7 +202,7 @@ Its `limits=` and `zones=` are what the operator reads.
 
 The themes are `PLANT_LIGHT`, `PLANT_LIGHT_PLAIN_BUTTONS`, `PLANT_DARK` and `CLASSIC`.
     test_the_themes_and_the_font_argument
-`font=` is for an object with a text, or for a block such as `panel` or `row`.
+`font=` is for an object with a text, or for a block such as `Panel` or `row`.
     test_the_themes_and_the_font_argument
 `Colors` uses the numbers 0 to 127 of [this table](https://pyrung.com/pycmore/reference/api/screen-settings/#colors).
     test_the_colors
@@ -288,7 +288,7 @@ Set them in C-more after each import.
     test_a_covered_stop
 Then it warns if something can cover it.
     test_a_covered_stop
-No button below an open `popup` works without `modal=False`, so put a Stop into the window.
+No button below an open `Popup` works without `modal=False`, so put a Stop into the window.
     tests/test_simulator_live.py: def test_a_modal_window_blocks_the_screen_and_takes_the_keypad
     tests/test_simulator_live.py: def test_a_touch_on_an_empty_part_of_a_modeless_window_presses_nothing
 **Outputs.** If a button and the PLC program both write `Y1`, the press has no lasting effect.
@@ -365,11 +365,11 @@ def built(
     """Run *code* on a screen of *size*. Return the panel and the warnings."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with screens.panel(size, **options) as hmi:
-            with screens.screen(1, "Test"):
+        with screens.Panel(size, **options) as hmi:
+            with screens.Screen(1, "Test"):
                 exec(code, dict(NAMES)) if isinstance(code, str) else code()
             for number, title in ((2, "Menu"), (3, "Pumps")):
-                with screens.screen(number, title):
+                with screens.Screen(number, title):
                     screens.text(title)
     return hmi, whole_texts(caught)
 
@@ -380,7 +380,7 @@ def last(code: str, size: PanelSize = CM5, **options: Any) -> Any:
 
 
 def accepts(code: str, size: PanelSize, **options: Any) -> bool:
-    """Return whether `panel` accepts *code*, and for a C-more Micro also `write_micro`."""
+    """Return whether `Panel` accepts *code*, and for a C-more Micro also `write_micro`."""
     try:
         hmi, _ = built(code, size, **options)
     except LayoutError:
@@ -541,7 +541,7 @@ def test_the_most_objects_on_a_screen_of_a_micro() -> None:
     """The parts of the title bar count too, so the screen has none."""
 
     def problems(count: int, add: Callable[..., None]) -> list[str]:
-        with screens.panel(MICRO) as hmi, screens.screen(1, "Test", title_bar=False):
+        with screens.Panel(MICRO) as hmi, screens.Screen(1, "Test", title_bar=False):
             for n in range(count):
                 add(n, at=(n % 30 * 16, n // 30 * 16, 16, 16))
         return [*_micro_problems(hmi.screens, fitted=True)]
@@ -604,10 +604,10 @@ def test_the_standard_heights() -> None:
 @pytest.mark.parametrize("size", [CM5, MICRO])
 def test_a_screen_has_a_title_and_a_number(size: PanelSize) -> None:
     def screens_of(target: int | str) -> tuple[Any, ...]:
-        with screens.panel(size) as hmi:
-            with screens.screen(1, "Menu", back=target, next=target):
+        with screens.Panel(size) as hmi:
+            with screens.Screen(1, "Menu", back=target, next=target):
                 screens.screen_button("Go", to=target)
-            with screens.screen(7, "Pumps"):
+            with screens.Screen(7, "Pumps"):
                 screens.text("Pumps")
         return hmi.screens
 
@@ -615,11 +615,11 @@ def test_a_screen_has_a_title_and_a_number(size: PanelSize) -> None:
 
 
 def test_the_popup() -> None:
-    call = next(each for each in quoted(PROSE) if each.startswith("popup("))
+    call = next(each for each in quoted(PROSE) if each.startswith("Popup("))
 
     def window(size: PanelSize, more: str = "") -> Any:
-        with screens.panel(size) as hmi:
-            with screens.screen(1, "Pumps"):
+        with screens.Panel(size) as hmi:
+            with screens.Screen(1, "Pumps"):
                 pass
             with eval(f"{call[:-1]}{more})", dict(NAMES)):
                 screens.text("Speed")
@@ -682,12 +682,12 @@ def test_the_writers_accept_every_call(micro: bool) -> None:
     rows = [row for row in objects() if not micro or row[2] == "yes"]
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        with screens.panel(MICRO if micro else CM5) as hmi:
+        with screens.Panel(MICRO if micro else CM5) as hmi:
             for number, call in enumerate((c for row in rows for c in calls(row[0])), start=10):
-                with screens.screen(number, str(number)):
+                with screens.Screen(number, str(number)):
                     exec(call, dict(NAMES))
             for number, title in ((2, "Menu"), (3, "Pumps")):
-                with screens.screen(number, title):
+                with screens.Screen(number, title):
                     screens.text(title)
     types: dict[str, frozenset[TagDataType]] = {}
     for screen in hmi.screens:

@@ -331,8 +331,8 @@ def _add(
     positional = [p.name for p in _parameters(function) if p.kind is not p.KEYWORD_ONLY]
     first = [arguments[name] for name in positional if name in arguments]
     rest = {k: v for k, v in arguments.items() if k not in positional}
-    with build.panel(PANEL_7IN, THEMES[theme], tags=tags) as hmi:
-        with build.screen(1, "Test", title_bar=False):
+    with build.Panel(PANEL_7IN, THEMES[theme], tags=tags) as hmi:
+        with build.Screen(1, "Test", title_bar=False):
             adds(*first, **rest)  # The call.
     ((_, obj),) = [screen.objects for screen in hmi.screens]
     return obj
@@ -795,7 +795,7 @@ def test_the_red_marks_of_the_preview_and_the_warnings_agree(function: str, form
             def fill(
                 size: Any = size, theme: Any = theme, look: Any = look, rect: Any = rect
             ) -> None:
-                with build.panel(size, theme) as hmi, build.screen(1, "Test", title_bar=False):
+                with build.Panel(size, theme) as hmi, build.Screen(1, "Test", title_bar=False):
                     KINDS[function].function(*first, **good, **rect, settings=look)
                 screens.extend(hmi.screens)  # noqa: B023
 
@@ -922,12 +922,12 @@ def test_each_function_names_every_type_that_it_adds() -> None:
         if function == "picture":
             found.add(type(_add(function, _good(function) | {"visible": "Shown"})))
         if function == "lamp":  # A CM5 has no drawings of its own.
-            with build.panel(PANEL_EA3_4IN) as hmi, build.screen(1, "Test", title_bar=False):
+            with build.Panel(PANEL_EA3_4IN) as hmi, build.Screen(1, "Test", title_bar=False):
                 kind.function("Clamp", tag="Clamp", look="lock")
             found.add(type(hmi.screens[0].objects[0]))
         assert found == set(kind.classes)
         assert kind.classes[0] is kind.cls
-    # `popup` is a block, and adds the last type.
+    # `Popup` is a block, and adds the last type.
     assert {cls for kind in KINDS.values() for cls in kind.classes} == {
         cls for name, cls in CLASSES.items() if name != "ShowPopupWindow"
     }

@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from pycmore import Tag, TagDataType
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._guesses import heading_of, links, start_or_stop
 from pycmore.ea9._object import Caption, Label, StyledObject, Unread, Visibility, with_fields
 from pycmore.ea9._records import Property
@@ -26,15 +27,15 @@ from pycmore.ea9._script import _Writer, made_script
 from pycmore.ea9.kinds.buttons import ButtonAction, IndicatorButton
 from pycmore.ea9.kinds.shapes import Rectangle
 from pycmore.ea9.micro import ScreenProject, read_micro
-from pycmore.ea9.objects import ChangeScreen, IndicatorLight, NumericDisplay, Screen, StaticText
+from pycmore.ea9.objects import ChangeScreen, IndicatorLight, NumericDisplay, StaticText
 from pycmore.screens import (
     PANEL_4IN,
     PANEL_7IN,
     PANEL_EA3_4IN,
     Font,
     LayoutWarning,
-    panel,
-    screen,
+    Panel,
+    Screen,
     write_micro,
 )
 
@@ -355,7 +356,7 @@ PROTECTED = {
 }
 
 
-def _screen(name: str, number: int) -> Screen:
+def _screen(name: str, number: int) -> ea9_objects.Screen:
     """Return the screen of the case *name*. The target `ITSELF` stands for this screen."""
 
     def ready(n: int, obj: StyledObject) -> StyledObject:
@@ -369,7 +370,7 @@ def _screen(name: str, number: int) -> Screen:
     return screen_of(number, objects, f"Case {number}")
 
 
-def _protected(screen: Screen, name: str) -> Screen:
+def _protected(screen: ea9_objects.Screen, name: str) -> ea9_objects.Screen:
     """Return *screen* with the password or the interlock of the case *name*."""
     extra = PROTECTED.get(name)
     objects = (
@@ -379,7 +380,7 @@ def _protected(screen: Screen, name: str) -> Screen:
     return replace(screen, objects=tuple(objects))
 
 
-def _project(*screens: Screen) -> ScreenProject:
+def _project(*screens: ea9_objects.Screen) -> ScreenProject:
     kinds = dict.fromkeys(("A", "B", "C", "Q"), TagDataType.DISCRETE)
     tags = {
         name: Tag(name, kind) for name, kind in (kinds | {"W": TagDataType.SIGNED_INT_16}).items()
@@ -458,7 +459,7 @@ def test_the_script_says_what_a_guess_leaves_out(
             pages = tuple(replace(each, panel=PANEL_4IN) for each in project.screens)
             project = replace(project, panel=PANEL_4IN, screens=pages, path=Path("old.eap9"))
         script = made_script(project).text
-        first = script.partition("with screen(")[2].partition("with screen(")[0]
+        first = script.partition("with Screen(")[2].partition("with Screen(")[0]
         texts.append(" ".join(re.sub(r"\n\s*#", "", first).split()))
     guessed, plain = texts
     assert "title_bar=False" in plain
@@ -490,7 +491,7 @@ def test_a_page_area_below_a_title_has_a_comment_of_its_own(change: str) -> None
     if change == "interlock":
         area = replace(area, name="ST_Page", extra=(Property(0x13ED, True),))
     script = made_script(_ea9((area, TITLE, *BODY), BODY)).text
-    assert 'with screen(1, "TITLE"):' in script
+    assert 'with Screen(1, "TITLE"):' in script
     said = " ".join(re.sub(r"\n\s*#", "", script).split())
     if change == "name":
         assert 'Different in the old project: name was "Background".' in said
@@ -507,10 +508,10 @@ def test_a_text_without_a_font_gives_no_title(which: int) -> None:
 
 
 def test_an_exact_script_lists_the_password_of_back_in_the_title_bar_of_pycmore() -> None:
-    with panel(PANEL_EA3_4IN) as hmi:
-        with screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN) as hmi:
+        with Screen(1, "Main"):
             pass
-        with screen(2, "Second", back=1):
+        with Screen(2, "Second", back=1):
             pass
     first, second = hmi.screens
     objects = [
@@ -637,7 +638,7 @@ def _in_folder(folder: Path) -> Generator[None]:
         os.chdir(before)
 
 
-def _texts(screen: Screen) -> Counter[str]:
+def _texts(screen: ea9_objects.Screen) -> Counter[str]:
     """Return the texts that the operator reads. An arrow counts as Back or Next, and the title once."""
     arrows = {"<<": "back", "< back": "back", "->": "next"}
     found: Counter[str] = Counter()
@@ -648,7 +649,7 @@ def _texts(screen: Screen) -> Counter[str]:
     return found
 
 
-def _uses(screen: Screen) -> Counter[tuple[Any, ...]]:
+def _uses(screen: ea9_objects.Screen) -> Counter[tuple[Any, ...]]:
     """Return what each object of *screen* does: its tags, its action, its condition and the screen that it opens."""
     return Counter(
         (
@@ -679,7 +680,7 @@ def test_a_guess_loses_nothing(first: int, tmp_path: Path) -> None:
         new = read_micro("old tidy.mgp")
     assert (script.missing, script.problems) == (0, ())
     top, _, body = script.text.partition("\nfrom ")
-    blocks = re.split(r"\n    with screen\(", body.partition("\nhmi.")[0])[1:]
+    blocks = re.split(r"\n    with Screen\(", body.partition("\nhmi.")[0])[1:]
     for name, before, after, block in zip(names, old.screens, new.screens, blocks, strict=True):
         guess = SCREENS[name][1]
         assert _uses(before) == _uses(after), name

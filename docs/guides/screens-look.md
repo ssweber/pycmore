@@ -45,8 +45,8 @@ from dataclasses import replace
 from functools import partial
 
 from pycmore import Device
-from pycmore.screens import PANEL_4IN, PANEL_7IN, PLANT_LIGHT, Colors, Font, Style, button
-from pycmore.screens import gauge, lamp, numeric_display, panel, row, screen
+from pycmore.screens import PANEL_4IN, PANEL_7IN, PLANT_LIGHT, Colors, Font, Panel, Screen
+from pycmore.screens import Style, button, gauge, lamp, numeric_display, row
 
 plc = Device("click")
 tags = [plc.tag("Start", "C1"), plc.tag("Stop", "C2")]
@@ -56,8 +56,8 @@ theme = replace(PLANT_LIGHT, value_font=large, success=Colors(text=15, back=52))
 flat = Style(frame="none")
 flat_button = partial(button, style=flat)
 
-with panel(PANEL_7IN, theme, tags=tags) as hmi:
-    with screen(1, "Pump"):
+with Panel(PANEL_7IN, theme, tags=tags) as hmi:
+    with Screen(1, "Pump"):
         with row():
             flat_button("Start", tag="Start", role="start")
             flat_button("Stop", tag="Stop", role="stop")
@@ -70,11 +70,11 @@ hmi.save_preview("preview", state="on")
 
 ![Two buttons without an edge, a blue lamp, and a number and a gauge with large digits](images/look.svg)
 
-- **A theme** is for every object of the panel. To give one screen another theme, pass `theme=` to `screen`. A theme has the frame, the fonts, and the colors of each role, such as `success` for a lamp. The [table of colors](../reference/api/screen-settings.md#colors) shows the numbers for `Colors`.
+- **A theme** is for every object of the panel. To give one screen another theme, pass `theme=` to `Screen`. A theme has the frame, the fonts, and the colors of each role, such as `success` for a lamp. The [table of colors](../reference/api/screen-settings.md#colors) shows the numbers for `Colors`.
 - **`value_font`** is for number and text displays and entries. A gauge, a bar, a slider and a clock use `button_font`. So the gauge gets its larger digits from `font=` here. The numbers of a scale use `note_font`. [`Theme`](../reference/api/screens.md#pycmore.screens.Theme) says what each font is for.
-- **A `Style`** is for the objects that you pass it to. It has `frame`, `font` and `label_font`. Every function that adds an object accepts `style=`. For only a font, pass `font=large`, which is short for `style=Style(font=large)`. `row`, `column`, `grid`, `group`, `stack`, `screen`, `popup`, `pages` and `panel` accept `font=`, but not `style=`. `partial` makes a function that passes the style each time.
+- **A `Style`** is for the objects that you pass it to. It has `frame`, `font` and `label_font`. Every function that adds an object accepts `style=`. For only a font, pass `font=large`, which is short for `style=Style(font=large)`. `row`, `column`, `grid`, `group`, `stack`, `Screen`, `Popup`, `pages` and `Panel` accept `font=`, but not `style=`. `partial` makes a function that passes the style each time.
 - **`settings=`** replaces a value of the `Style`, and a `Style` replaces a value of the theme. An argument such as `font=` replaces a value of the `Style` too.
-- Back and Next have the frame of the theme. For flat ones on a `screen`, leave out `back=` and `next=`, and put `screen_button("Back", to="Menu", style=flat)` in a `title_bar` block. `pages` always adds its own Back and Next. To make those flat, set `frame="none"` in the theme.
+- Back and Next have the frame of the theme. For flat ones on a `Screen`, leave out `back=` and `next=`, and put `screen_button("Back", to="Menu", style=flat)` in a `title_bar` block. `pages` always adds its own Back and Next. To make those flat, set `frame="none"` in the theme.
 - A font in a theme is for every panel size. For a 4 inch panel, make a second theme with a smaller font.
 
 ### A role of your own
@@ -84,8 +84,8 @@ Name a role of your own only if none of the [roles](screens-objects.md#the-roles
 ```python
 theme = replace(PLANT_LIGHT, roles={"cleaning": Colors(text=15, back=60)})
 
-with panel(PANEL_7IN, theme, tags=tags) as hmi:
-    with screen(1, "Cleaning"):
+with Panel(PANEL_7IN, theme, tags=tags) as hmi:
+    with Screen(1, "Cleaning"):
         lamp("CIP", tag="Run", role="cleaning")
 ```
 
@@ -120,8 +120,8 @@ On a CM5-T4W, one person with good eyesight could read labels with 10 points at 
 On a small panel, you often want the texts of the buttons as large as they fit. Pass `font="grow"`:
 
 ```python
-with panel(PANEL_4IN, tags=tags) as hmi:
-    with screen(1, "Large texts"):
+with Panel(PANEL_4IN, tags=tags) as hmi:
+    with Screen(1, "Large texts"):
         with row(grow=1):
             button("Start", tag="Start", grow=1, font="grow")
             button("Stop the pump", tag="Stop", grow=1, font="grow")
@@ -134,7 +134,7 @@ hmi.save_preview("preview")
 
 ![Two rows with the buttons Start and Stop the pump. In the upper row, Start has much larger letters. In the lower row, both have the same size.](images/grow.svg)
 
-In the upper row, each button finds its own size. In the lower row, the buttons share one size, and the text with the least room decides it. `column`, `grid`, `group`, `stack`, `screen`, `popup`, `pages` and `panel` accept `font="grow"` too. With `screen(1, "Pump", font="grow")`, all buttons of the screen have one size. With `pages` or `panel(PANEL_4IN, font="grow")`, each screen finds its own sizes. The same code on another panel finds the sizes for that panel.
+In the upper row, each button finds its own size. In the lower row, the buttons share one size, and the text with the least room decides it. `column`, `grid`, `group`, `stack`, `Screen`, `Popup`, `pages` and `Panel` accept `font="grow"` too. With `Screen(1, "Pump", font="grow")`, all buttons of the screen have one size. With `pages` or `Panel(PANEL_4IN, font="grow")`, each screen finds its own sizes. The same code on another panel finds the sizes for that panel.
 
 - `"grow"` changes only the font. The objects keep their places and sizes. To give a text more room, make its object larger, for example with `grow=1`.
 - A larger text leaves 4 pixels free at each edge. A C-more Micro puts a number at the right edge, so all 8 are at the left of it. The digits of a `bar`, a `gauge` or a `slider` leave 3, because C-more draws a box around them. The number of a `brightness` on a C-more Micro leaves 1.
@@ -154,8 +154,8 @@ A `Font` works on these blocks too. `row(font=Font("Arial", 32))` is the font fo
 ### The frames
 
 ```python
-with panel(PANEL_4IN, tags=tags) as hmi:
-    with screen(1, "Frames"), row():
+with Panel(PANEL_4IN, tags=tags) as hmi:
+    with Screen(1, "Frames"), row():
         for frame in ("none", "simple", "raised", "double"):
             lamp(frame, tag="Run", style=Style(frame=frame))
 
@@ -184,7 +184,7 @@ If you choose a frame that a C-more Micro does not have, pycmore warns you and u
 
 ### One look for a whole project
 
-Write the theme into a file named `pycmore.toml`. Put it beside the Python file that calls `panel`, or in a folder above it in the same repository. Each `panel` without a theme reads the file:
+Write the theme into a file named `pycmore.toml`. Put it beside the Python file that calls `Panel`, or in a folder above it in the same repository. Each `Panel` without a theme reads the file:
 
 ```toml
 theme = "plant_light"  # or plant_light_plain_buttons, plant_dark, classic
@@ -200,7 +200,7 @@ smallest_text = 12
 ```
 
 - Pick `plant_light_plain_buttons` if your plant keeps green and red for the state of the machine. In this theme, Start is white and Stop is black.
-- If you pass a theme, as in `panel(PANEL_7IN, PLANT_LIGHT)`, pycmore reads no file. `hmi.theme_file` is the path of the file that it read, or None.
-- A file that has only [`[programs]`](screens-import.md#where-c-more-is-installed) does not count. `panel` then looks in the folders above.
+- If you pass a theme, as in `Panel(PANEL_7IN, PLANT_LIGHT)`, pycmore reads no file. `hmi.theme_file` is the path of the file that it read, or None.
+- A file that has only [`[programs]`](screens-import.md#where-c-more-is-installed) does not count. `Panel` then looks in the folders above.
 - `smallest_label` and `smallest_text` are the smallest sizes that your operators can read. [Text sizes](#text-sizes) describes them.
-- The other keys are the fields of [`Theme`](../reference/api/screens.md#pycmore.screens.Theme), such as `alarm_button_font` for the buttons of an `alarm_list`. If a key or a value is wrong, `panel` raises a `LayoutError` that names the file and the line.
+- The other keys are the fields of [`Theme`](../reference/api/screens.md#pycmore.screens.Theme), such as `alarm_button_font` for the buttons of an `alarm_list`. If a key or a value is wrong, `Panel` raises a `LayoutError` that names the file and the line.

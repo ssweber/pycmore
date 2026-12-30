@@ -28,24 +28,24 @@ ROOT = Path(__file__).resolve().parents[2]
 for folder in (ROOT, ROOT / "devtools"):
     sys.path.insert(0, str(folder))
 
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._click import DEFAULT_CLICK
 from pycmore.ea9._container import format_container
 from pycmore.ea9._fonts import EA9_FONTS, Font
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import FontRef, TagRef
 from pycmore.ea9.kinds import CLASSES
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import _base, _build
 from pycmore.screens import (
     PANEL_7IN,
     LayoutWarning,
+    Panel,
+    Screen,
     button,
     numeric_display,
-    panel,
     picture,
     recipe_table_button,
     row,
-    screen,
     write_ea9,
 )
 from pycmore.tags import Tag, TagDataType
@@ -57,13 +57,13 @@ SWEEP = 28
 BIT, WORD = TagDataType.DISCRETE, TagDataType.SIGNED_INT_16
 
 
-def fields() -> tuple[tuple[Screen, ...], dict[str, Tag]]:
+def fields() -> tuple[tuple[ea9_objects.Screen, ...], dict[str, Tag]]:
     """Return the screens of `tests/ea9_fields.py` with numbers from `FIRST_FIELDS` on, and their tags."""
     screens, tags = ea9_fields.project()
     return tuple(replace(s, number=s.number + FIRST_FIELDS - 1) for s in screens), tags
 
 
-def sweep() -> tuple[tuple[Screen, ...], dict[str, Tag]]:
+def sweep() -> tuple[tuple[ea9_objects.Screen, ...], dict[str, Tag]]:
     """Return `SWEEP` objects of each type on screens with numbers from 401 on, and their tags."""
     tags: dict[str, Tag] = {}
     fonts = cycle(EA9_FONTS.text)
@@ -94,7 +94,7 @@ def sweep() -> tuple[tuple[Screen, ...], dict[str, Tag]]:
                 replace(obj, rect=Rect(110 * (n % 7), 100 * (n // 7), 105, 95))
                 for n, obj in enumerate(ea9_fields._objects(cls, tags))
             ]
-            screens.append(Screen(number, name, tuple(objects)))
+            screens.append(ea9_objects.Screen(number, name, tuple(objects)))
     return tuple(screens), tags
 
 
@@ -102,8 +102,8 @@ def _connected(moved: bool) -> object:
     tags = [Tag("Speed", WORD, "DS2" if moved else "DS1", device_name="DEV001", protocol_id=113)]
     if not moved:
         tags.append(Tag("Run", BIT, "C1", device_name="DEV001", protocol_id=113))
-    with panel(PANEL_7IN, tags=tags) as hmi:
-        with screen(1 if moved else 21, "Connected"), row():
+    with Panel(PANEL_7IN, tags=tags) as hmi:
+        with Screen(1 if moved else 21, "Connected"), row():
             numeric_display("Speed", tag="Speed")
             if not moved:
                 button("Run", tag="Run")
@@ -115,7 +115,7 @@ def _pictured(folder: Path, number: int, name: str, color: tuple[int, int, int])
     (folder / name).mkdir(exist_ok=True)
     file = folder / name / "logo.png"
     file.write_bytes(png(40, 40, 8, 2, (b"\0" + bytes(color) * 40) * 40))
-    with panel(PANEL_7IN, tags=[Tag("Level", WORD)]) as hmi, screen(number, f"Logo {name}"), row():
+    with Panel(PANEL_7IN, tags=[Tag("Level", WORD)]) as hmi, Screen(number, f"Logo {name}"), row():
         picture(file)
         rows = {f"{name} {n}": {"Level": color[0] + n} for n in (1, 2)}
         recipe_table_button("Table", sheet="Recipes", recipes=rows)
@@ -129,7 +129,7 @@ def write_all(folder: Path) -> None:
         many, tags = fields()
         data = format_container(_build(_base(), many, tags, click=DEFAULT_CLICK))
         (folder / "fields.eap9").write_bytes(data)
-        blank = [Screen(1, "Blank", ())]
+        blank = [ea9_objects.Screen(1, "Blank", ())]
         write_ea9(folder / "blank.eap9", blank)
         first = {tag.tag_name: tag for tag in (Tag("First", BIT), Tag("Second", WORD))}
         every = first | dict(reversed(tags.items()))

@@ -6,7 +6,7 @@ This page shows what you can put on a screen, and which role gives an object its
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, alarm_list, button, gauge, lamp, panel, row, screen
+from pycmore.screens import PANEL_7IN, Panel, Screen, alarm_list, button, gauge, lamp, row
 from pycmore.screens import selector, switch, text, when
 
 plc = Device("click")
@@ -18,8 +18,8 @@ tags = [
     plc.tag("Mode", "DS2"),
 ]
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Mixer", next="Alarms"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Mixer", next="Alarms"):
         with row():
             switch("Automatic", tag="Auto")
             button("Forward", on="Reverse", tag="Reverse", action="toggle")
@@ -28,7 +28,7 @@ with panel(PANEL_7IN, tags=tags) as hmi:
         with row(grow=1):
             gauge("Speed, rpm", tag="Speed", limits=(0, 1800), grow=1)
             selector("Mode", tag="Mode", states={1: "Off", 2: "Slow", 4: "Fast"}, grow=1)
-    with screen(2, "Alarms", back="Mixer"):
+    with Screen(2, "Alarms", back="Mixer"):
         alarm_list(grow=1)
 
 hmi.save_preview("preview")
@@ -48,19 +48,19 @@ hmi.save_preview("preview")
 - A `lamp` is a status with a color, such as RUN in green. With `look="lock"`, it is [a drawing](screens-micro.md#drawings-of-a-lamp) of C-more Micro. A `text_display` is words to read. It shows the text in a tag, one of two texts for a bit, or a text for each number.
 - `numeric_display`, `numeric_entry`, `gauge`, `bar` and `slider` accept `digits=` and `decimals=`. Their `limits=` are the numbers that the operator sees, and so are the `zones=` of a `gauge`. A `bar` has one color and no `zones=`. With `numeric_entry("Level, %", tag="Level", limits=(0, 100), decimals=1)`, the operator can enter 0.0 to 100.0. If the tag holds whole numbers, C-more only puts a point into the number, so the PLC gets 505 for 50.5. Then pass the same `decimals=` to each object of the tag. pycmore gives a warning if one object shows 505 as 50.5 and another one as 505 or 5.05. If a tag sets the point of an object, pycmore can only compare it with an object without a point.
 - If the tag of a `numeric_display` can have more digits than `digits=`, pycmore gives a warning. If your PLC never sends such a number, say so with `limits=`, as in `digits=3, limits=(0, 999)`. The warning then ends. Nothing checks this promise, and C-more does not get it.
-- A `trend`, an `up_down`, a recipe and `when` use the number in the tag, such as 505 for 50.5. In a new project, use a floating point tag for a number with a point, because the tag then has 50.5. `when` refuses such a tag, so let the PLC compare it. If an object shows whole numbers with decimals, a warning asks you to check these numbers. `index.html` of `save_preview` lists them all. The warning stays when they are right. To avoid it, pass what the operator reads as a `Decimal` of Python's `decimal` module, such as `Decimal("50.5")` for 505. Write the quotes and each digit that the operator reads, as in `Decimal("50.0")`. If every object that shows the tag scales it or gets its point from a tag, pass the number in the tag. Pass the tags to `panel(tags=...)`, because pycmore must know their types.
+- A `trend`, an `up_down`, a recipe and `when` use the number in the tag, such as 505 for 50.5. In a new project, use a floating point tag for a number with a point, because the tag then has 50.5. `when` refuses such a tag, so let the PLC compare it. If an object shows whole numbers with decimals, a warning asks you to check these numbers. `index.html` of `save_preview` lists them all. The warning stays when they are right. To avoid it, pass what the operator reads as a `Decimal` of Python's `decimal` module, such as `Decimal("50.5")` for 505. Write the quotes and each digit that the operator reads, as in `Decimal("50.0")`. If every object that shows the tag scales it or gets its point from a tag, pass the number in the tag. Pass the tags to `Panel(tags=...)`, because pycmore must know their types.
 
 Here the PLC writes a number for each step, and the panel shows its text. The step 9 has the color of a fault:
 
 ```python
-from pycmore.screens import PANEL_7IN, panel, row, screen, text_display
+from pycmore.screens import PANEL_7IN, Panel, Screen, row, text_display
 from pycmore.tags import Tag, TagDataType
 
 tags = [Tag("Step", TagDataType.SIGNED_INT_16), Tag("Guard_Open", TagDataType.DISCRETE)]
 STEPS = {0: "Ready", 1: "Filling", 2: "Heating", 9: "Too hot"}
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Mixer"), row():
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Mixer"), row():
         text_display("Step", tag="Step", states=STEPS, roles={9: "danger"})
         text_display("Guard", tag="Guard_Open", on="Guard open", off="Guard closed")
 ```
@@ -73,13 +73,13 @@ Some inputs are on while everything is good, such as the contact of an emergency
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, PLANT_LIGHT, lamp, panel, row, screen
+from pycmore.screens import PANEL_7IN, PLANT_LIGHT, Panel, Screen, lamp, row
 
 bad = PLANT_LIGHT.danger
 red_when_off = {"off.text_color": bad.text, "off.back_color": bad.back}
 
-with panel(PANEL_7IN, tags=[Device("click").tag("EStop_OK", "X1")]) as hmi:
-    with screen(1, "Safety"), row():
+with Panel(PANEL_7IN, tags=[Device("click").tag("EStop_OK", "X1")]) as hmi:
+    with Screen(1, "Safety"), row():
         lamp("Emergency stop", tag="EStop_OK", on="OK", off="PRESSED", settings=red_when_off)
 ```
 
@@ -114,12 +114,12 @@ Pass `role="stop"` to every button that stops something, also to the Stop of a s
 
 ```python
 from pycmore import Tag, TagDataType
-from pycmore.screens import PANEL_4IN, lamp, panel, row, screen
+from pycmore.screens import PANEL_4IN, Panel, Screen, lamp, row
 
 bits = [Tag("On", TagDataType.DISCRETE), Tag("Off", TagDataType.DISCRETE)]
 
-with panel(PANEL_4IN, tags=bits) as hmi:
-    with screen(1, "Roles"), row():
+with Panel(PANEL_4IN, tags=bits) as hmi:
+    with Screen(1, "Roles"), row():
         for role in ("success", "info", "warning", "danger", "light"):
             lamp(role, tag="On", role=role, width=68)
         lamp("off", tag="Off", width=68)
@@ -140,8 +140,8 @@ from pycmore.screens import PANEL_7IN, text_display
 STATES = {2: "Stopped", 4: "Idle", 5: "Suspended", 6: "Execute", 9: "Aborted", 11: "Held", 17: "Complete"}
 ROLES = {2: "light", 5: "warning", 6: "success", 9: "danger", 11: "info", 17: "light"}
 
-with panel(PANEL_7IN, tags=[Tag("State", TagDataType.SIGNED_INT_16)]) as hmi:
-    with screen(1, "Filler"):
+with Panel(PANEL_7IN, tags=[Tag("State", TagDataType.SIGNED_INT_16)]) as hmi:
+    with Screen(1, "Filler"):
         text_display("State", tag="State", states=STATES, roles=ROLES)
 ```
 
@@ -153,18 +153,18 @@ with panel(PANEL_7IN, tags=[Tag("State", TagDataType.SIGNED_INT_16)]) as hmi:
 A `recipe_button` writes a value to each of several tags. With `values=`, the values are fixed:
 
 ```python
-from pycmore.screens import PANEL_7IN, panel, recipe_button, screen
+from pycmore.screens import PANEL_7IN, Panel, Screen, recipe_button
 
-with panel(PANEL_7IN) as hmi, screen(1, "Drinks"):
+with Panel(PANEL_7IN) as hmi, Screen(1, "Drinks"):
     recipe_button("Cola", values={"Speed": 100, "Heat": True})
 ```
 
 With `values_from=`, each tag gets the value that another tag has at the press. Here `Speed` gets the value of `Cola_Speed`. As in `values=`, the button writes to the tag before the colon:
 
 ```python
-from pycmore.screens import PANEL_7IN, column, numeric_entry, panel, recipe_button, screen
+from pycmore.screens import PANEL_7IN, Panel, Screen, column, numeric_entry, recipe_button
 
-with panel(PANEL_7IN) as hmi, screen(1, "Drinks"), column():
+with Panel(PANEL_7IN) as hmi, Screen(1, "Drinks"), column():
     numeric_entry("Cola speed", tag="Cola_Speed", limits=(0, 200))
     recipe_button("Cola", values_from={"Speed": "Cola_Speed"})
 ```
@@ -177,7 +177,7 @@ One button can have both. The two tags of a copy need the same data type. If an 
 A `recipe_table_button` is a button that opens a table of recipes on the panel. The operator selects a row and presses Write. [`recipe_table_button`](../reference/api/screens.md#pycmore.screens.recipe_table_button) has the steps:
 
 ```python
-from pycmore.screens import PANEL_7IN, panel, recipe_button, recipe_table_button, row, screen, write_ea9
+from pycmore.screens import PANEL_7IN, Panel, Screen, recipe_button, recipe_table_button, row, write_ea9
 from pycmore.tags import Tag, TagDataType
 
 tags = [
@@ -190,8 +190,8 @@ DRINKS = {
     "Water": {"Speed": 140, "Heat": False, "Temp": 4.0},
 }
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Recipes"), row():
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Recipes"), row():
         recipe_button("Cola", values=DRINKS["Cola"])
         recipe_table_button("All drinks", sheet="Drinks", recipes=DRINKS)
 
@@ -213,14 +213,14 @@ The table opens with up to 10 recipes and 5 tags in view. The operator drags the
 A `trend` draws the last minutes of a number as a line:
 
 ```python
-from pycmore.screens import PANEL_4IN, PANEL_7IN, panel, row, screen, trend, write_ea9
+from pycmore.screens import PANEL_4IN, PANEL_7IN, Panel, Screen, row, trend, write_ea9
 from pycmore.tags import Tag, TagDataType
 
 names = {"Boiler_PV": "Boiler", "Supply_PV": "Supply", "Return_PV": "Return"}
 tags = [Tag(name, TagDataType.SIGNED_INT_16) for name in ("Level", *names)]
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "History"), row(grow=1):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "History"), row(grow=1):
         trend("Level", tag="Level", limits=(0, 100), grow=1)
         trend("Temperatures", tags=names, limits=(0, 120), minutes=60, grow=1)
 
@@ -243,8 +243,8 @@ A `trend` on a C-more Micro remembers nothing and has no buttons. [Other objects
 If a graph is too small, C-more leaves out the legend, the scale and the times, or some buttons, and shows no message. pycmore warns about it and says what helps, and the preview leaves out the same parts. A graph with several lines has no room for everything below the title bar of a 4 inch panel. The title bar can say what the graph shows. So leave out the label, and make the space above and below the graph 2 pixels smaller:
 
 ```python
-with panel(PANEL_4IN, tags=tags) as hmi:
-    with screen(1, "Temperatures", padding=(8, 6)):
+with Panel(PANEL_4IN, tags=tags) as hmi:
+    with Screen(1, "Temperatures", padding=(8, 6)):
         trend(tags=names, limits=(0, 120), minutes=60, grow=1)
 ```
 
@@ -253,10 +253,10 @@ with panel(PANEL_4IN, tags=tags) as hmi:
 A `valve` shows the two limit switches of a valve:
 
 ```python
-from pycmore.screens import PANEL_7IN, panel, row, screen, stack, valve
+from pycmore.screens import PANEL_7IN, Panel, Screen, row, stack, valve
 
-with panel(PANEL_7IN) as hmi:
-    with screen(1, "Valves"):
+with Panel(PANEL_7IN) as hmi:
+    with Screen(1, "Valves"):
         with row():
             for n in (1, 2, 3):
                 valve(f"V{n}", opened=f"V{n}_Open", closed=f"V{n}_Closed")
@@ -284,7 +284,7 @@ An open valve is white, a closed one is gray, and any other one is yellow. None 
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, button, lamp, panel, row, screen, stack, text, when
+from pycmore.screens import PANEL_7IN, Panel, Screen, button, lamp, row, stack, text, when
 
 plc = Device("click")
 tags = [
@@ -295,8 +295,8 @@ tags = [
     plc.tag("Pump1_Stop", "C4"),
 ]
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Pump 1"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Pump 1"):
         with row():
             with stack():
                 lamp("Pump 1", tag="Pump1_Fault", role="danger", on="FAULT", visible="Pump1_Fault")
@@ -330,12 +330,12 @@ The help of C-more warns that `visible=` slows down the update of a screen. So u
 
 ## A window over a screen
 
-`popup` makes a window that opens over a screen while a bit is on:
+`Popup` makes a window that opens over a screen while a bit is on:
 
 ```python
 from pycmore import Device, Tag, TagDataType
-from pycmore.screens import PANEL_7IN, button, lamp, numeric_display, numeric_entry
-from pycmore.screens import panel, popup, row, screen, screen_button
+from pycmore.screens import PANEL_7IN, Panel, Popup, Screen, button, lamp, numeric_display
+from pycmore.screens import numeric_entry, row, screen_button
 
 plc = Device("click")
 tags = [
@@ -347,13 +347,13 @@ tags = [
     plc.tag("Pump1_Hours", "DS2"),
 ]
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Pumps"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Pumps"):
         with row():
             lamp("Pump 1", tag="Pump1_Run", on="RUN", off="STOP")
             button("Stop", tag="Pump1_Stop", role="stop")
             screen_button("Details", to="Pump 1")
-    with popup(101, "Pump 1", tag="Show_Pump1"):
+    with Popup(101, "Pump 1", tag="Show_Pump1"):
         with row():
             numeric_entry("Speed, rpm", tag="Pump1_Speed", limits=(0, 1800))
             numeric_display("Hours", tag="Pump1_Hours")
@@ -385,13 +385,13 @@ These windows were tried only in C-more's simulator, and not on a panel.
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, Font, button, panel, row, screen, switch, text
+from pycmore.screens import PANEL_7IN, Font, Panel, Screen, button, row, switch, text
 
 plc = Device("click")
 tags = [plc.tag("Light", "C1"), plc.tag("Reset", "C2")]
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Settings"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Settings"):
         text("Hall 3", height=40, font=Font("Verdana", 24))
         with row():
             switch("Light", tag="Light", look="lever_up", settings={"sound": "beep"})
@@ -426,10 +426,10 @@ pycmore has no function for these objects of the EA9 editor. Another function do
 A Step Switch goes one step on at every press, whichever step the operator presses. It remembers its own position and does not read the tags. Use a button instead, and let the PLC do the steps:
 
 ```python
-from pycmore.screens import PANEL_7IN, button, panel, row, screen, text_display
+from pycmore.screens import PANEL_7IN, Panel, Screen, button, row, text_display
 
-with panel(PANEL_7IN) as hmi:
-    with screen(1, "Fan"), row():
+with Panel(PANEL_7IN) as hmi:
+    with Screen(1, "Fan"), row():
         button("Next speed", tag="Fan_Next")
         text_display("Fan", tag="Fan_Speed", states={1: "Low", 2: "Medium", 3: "High"})
 ```

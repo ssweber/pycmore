@@ -19,15 +19,15 @@ from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
     LayoutError,
+    Panel,
+    Popup,
+    Screen,
     bar,
     button,
     gauge,
     lamp,
     numeric_display,
     numeric_entry,
-    panel,
-    popup,
-    screen,
     screen_button,
     slider,
     text_display,
@@ -48,7 +48,7 @@ NAME = replace(PLC.tag("Name", "TXT1"), data_count=8)
 
 def _panel(*calls: Any, tags: Any = None) -> Any:
     """Return a panel whose screen has the objects of *calls*."""
-    with panel(PANEL_7IN, tags=tags) as hmi, screen(1, "Main"):
+    with Panel(PANEL_7IN, tags=tags) as hmi, Screen(1, "Main"):
         for call in calls:
             call()
     return hmi
@@ -102,7 +102,7 @@ def test_another_tag_with_the_name_of_a_known_one_is_an_error(other: Tag, words:
     first = replace(NAME, tag_name="Speed") if other.data_count == 9 else SPEED
     listed = _errors(show(other), tags=[first])
     assert "Two different tags have the name 'Speed'. The one of this call has" in listed
-    assert words in listed and "The one of panel(tags=...) has" in listed
+    assert words in listed and "The one of Panel(tags=...) has" in listed
 
     # The other one can be from a call before.
     called = _errors(show(first), show(other))
@@ -133,7 +133,7 @@ def test_one_name_on_two_machines_is_an_error() -> None:
 def test_a_tag_without_an_address_does_not_hide_two_machines() -> None:
     bare, one, two = (plc.tag("Run", "C1") for plc in (PLC, ONE, TWO))
     show = [lambda tag=tag: lamp("Run", tag=tag) for tag in (one, two)]
-    # The tag of panel(tags=...) has no address, so the message names the call that has one.
+    # The tag of Panel(tags=...) has no address, so the message names the call that has one.
     error = _errors(*show, tags=[bare])
     assert "The one of lamp() at " in error and f" has device {ONE}." in error
     hmi = _panel(show[0], tags=[bare])
@@ -143,7 +143,7 @@ def test_a_tag_without_an_address_does_not_hide_two_machines() -> None:
 def test_two_panels_with_one_name_on_two_machines_are_an_error(files: Any) -> None:
     hmis = []
     for number, plc in enumerate((PLC, ONE, TWO), 1):
-        with panel(PANEL_7IN) as hmi, screen(number, f"Main {number}"):
+        with Panel(PANEL_7IN) as hmi, Screen(number, f"Main {number}"):
             lamp("Run", tag=plc.tag("Run", "C1"))
         hmis.append(hmi)
     first, second, third = (hmi.screens for hmi in hmis)
@@ -218,10 +218,10 @@ def test_two_panels_in_one_file_have_one_tag_for_a_name(
     other = replace(RUN, address="C2")
 
     def make(number: int, tag: Tag) -> Any:
-        with panel(size, tags=[tag] if listed else None) as hmi:
-            with screen(number, f"Screen {number}"):
+        with Panel(size, tags=[tag] if listed else None) as hmi:
+            with Screen(number, f"Screen {number}"):
                 lamp(f"Lamp {number}", tag="Run")
-            with screen(number + 10, f"Screen {number + 10}"):
+            with Screen(number + 10, f"Screen {number + 10}"):
                 lamp("Other", tag=tag)
         return hmi
 
@@ -298,9 +298,9 @@ def test_a_writer_gives_each_warning_about_an_address_that_no_panel_gave(files: 
         return whole_texts(found)
 
     # Two panels in one file.
-    with panel(PANEL_7IN) as a, screen(1, "One"):
+    with Panel(PANEL_7IN) as a, Screen(1, "One"):
         lamp("A", tag=RUN)
-    with panel(PANEL_7IN) as b, screen(2, "Two"):
+    with Panel(PANEL_7IN) as b, Screen(2, "Two"):
         lamp("B", tag=stop)
     (text,) = said([*a.screens, *b.screens], a.tags | b.tags)
     assert "The tags 'Run' and 'Stop' have the same address" in text
@@ -323,7 +323,7 @@ def test_a_writer_gives_each_warning_about_an_address_that_no_panel_gave(files: 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Only Windows has Jet.")
 def test_write_micro_warns_about_an_address_too(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Main"):
         lamp("A", tag="Run")
         lamp("B", tag="Other")
     with warns("'Run' and 'Other' have the same address") as said:
@@ -389,10 +389,10 @@ def test_a_writer_and_a_popup_refuse_a_read_only_address(files: Any) -> None:
     with pytest.raises(ValueError, match=words):
         files(_panel(lambda: button("Go", tag="In")), [sensor])
 
-    with panel(PANEL_7IN) as hmi:
-        with screen(1, "Main"):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1, "Main"):
             screen_button("Open", to=101)
-        with popup(101, "Window", tag=sensor):
+        with Popup(101, "Window", tag=sensor):
             lamp("L", tag=RUN)
     with pytest.raises(ValueError, match=words) as caught:
         files(hmi)

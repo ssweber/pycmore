@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._object import Caption, Label, ProjectContents, Visibility
 from pycmore.ea9._records import Property
 from pycmore.ea9._rect import Rect
@@ -26,15 +27,14 @@ from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     PLANT_LIGHT,
     LayoutError,
+    Panel,
+    Screen,
     Theme,
-    panel,
     recipe_button,
-    screen,
 )
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.numbers import Notification
 from pycmore.ea9.kinds.recipe_buttons import TWICE, Recipe, RecipeSource, RecipeType
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import _screen_problems, write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Device, Tag, TagDataType
@@ -109,7 +109,7 @@ OTHER = " To write the value of another tag, use values_from=."
 
 
 def recipe(values: Any = None, theme: Theme = PLANT_LIGHT, **arguments: Any) -> Recipe:
-    with panel(PANEL_7IN, theme) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN, theme) as hmi, Screen(1, "Test", title_bar=False):
         recipe_button("Cola", values=values, **arguments)
     obj = hmi.screens[0].objects[-1]
     assert isinstance(obj, Recipe)
@@ -128,7 +128,7 @@ def problem(values: Any = None, **arguments: Any) -> str:
 
 def found_by_write(tmp_path: Path, obj: Recipe, *tags: Tag) -> str:
     with pytest.raises(ValueError) as caught:
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], tags)
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (obj,))], tags)
     return str(caught.value)
 
 
@@ -438,7 +438,7 @@ def test_a_tag_that_a_press_does_not_write_can_have_an_address_of_the_values(
     tags = [click(name, T.DISCRETE, "C1") for name in ("Go", "GoAlias")]
     tags.append(click("Seen", T.DISCRETE, "C2"))
     with warns("'Go' and 'GoAlias' have the same address, C1 of A"):
-        with panel(PANEL_7IN, tags=tags) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(PANEL_7IN, tags=tags) as hmi, Screen(1, "Test", title_bar=False):
             recipe_button("Cola", values={"Go": False}, **arguments)
 
     obj = hmi.screens[0].objects[-1]
@@ -514,7 +514,7 @@ def test_a_discrete_tag_without_a_number_is_off() -> None:
     obj = Recipe("R", RECT, tags=("Speed", "Heat", "Door"), numbers=(350,), data_types=kinds)
     tags = {tag.tag_name: tag for tag in (WORD, BIT, Tag("Door", T.DISCRETE))}
 
-    page = Screen(1, "Test", (obj,))
+    page = objects.Screen(1, "Test", (obj,))
     said = "A press writes 350 to Speed, False to Heat, False to Door."
     assert said in to_svg(page, PANEL_7IN)
     assert list(_screen_problems([page], tags)) == []
@@ -531,7 +531,9 @@ def test_another_tag_without_a_value_is_an_error(
     obj = Recipe("R", RECT, tags=("Speed", "Rate"), numbers=(350,), data_types=kinds)
     rate = Tag("Rate", data_type, data_count=8 if data_type == T.ASCII_STRING else 1)
 
-    problems = list(_screen_problems([Screen(1, "Test", (obj,))], {"Speed": WORD, "Rate": rate}))
+    problems = list(
+        _screen_problems([objects.Screen(1, "Test", (obj,))], {"Speed": WORD, "Rate": rate})
+    )
     assert problems and all("'Rate'" in problem for problem in problems)
 
 
@@ -542,7 +544,7 @@ def test_write_ea9_refuses_another_source_of_the_values(tmp_path: Path, item: Pr
 
 
 def test_the_preview_says_what_a_press_writes() -> None:
-    page = Screen(1, "Test", (recipe({WORD: 100, BIT: True, NAME: "A&B"}),))
+    page = objects.Screen(1, "Test", (recipe({WORD: 100, BIT: True, NAME: "A&B"}),))
     assert "A press writes 100 to Speed, True to Heat, 'A&amp;B' to Product." in to_svg(
         page, PANEL_7IN
     )
@@ -611,7 +613,7 @@ def test_a_button_can_only_copy(tmp_path: Path) -> None:
     obj = recipe(values_from={WORD: COLA})
     assert (obj.tags, obj.numbers, obj.source_tags) == (("Speed",), None, ("Cola_Speed",))
     said = "A press writes the value of Cola_Speed to Speed."
-    assert said in to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+    assert said in to_svg(objects.Screen(1, "Test", (obj,)), PANEL_7IN)
     assert "There is no tag with that name" in found_by_write(tmp_path, obj, WORD)
 
 
@@ -661,7 +663,7 @@ def test_a_tag_whose_value_does_not_fit_is_refused(
 def test_a_micro_copies_no_signed_number_to_a_larger_tag() -> None:
     pair = {Tag("To", T.SIGNED_INT_32): Tag("From", T.SIGNED_INT_16)}
     with pytest.raises(LayoutError, match="a C-more Micro wrote 65531 for -5 then"):
-        with panel(PANEL_EA3_4IN), screen(1, "Test", title_bar=False):
+        with Panel(PANEL_EA3_4IN), Screen(1, "Test", title_bar=False):
             recipe_button("Cola", values_from=pair)
 
 
@@ -740,7 +742,7 @@ def test_a_mix_up_of_the_two_arguments_has_one_error_that_names_the_other(
 ) -> None:
     # The panel knows the tags, so a row without its tag would get a second error.
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN, tags=[BIT, WORD, REAL, COLA]), screen(1, "Test", title_bar=False):
+        with Panel(PANEL_7IN, tags=[BIT, WORD, REAL, COLA]), Screen(1, "Test", title_bar=False):
             recipe_button("Cola", **arguments)
     (found,) = caught.value.problems
     assert found.endswith(message)

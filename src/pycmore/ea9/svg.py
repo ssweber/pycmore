@@ -453,7 +453,7 @@ def to_svg(
     - A switch is a simple drawing of the picture that C-more shows. It points at the same text.
     - Without a value in *values*, a number shows digits, such as 1234. If `total_digits` is None and
       the call knew the data type, the number has the most digits of that type. The call knows it from a
-      `Tag` or from ``panel(tags=...)``. Otherwise the number has 4 digits, or `fractional_digits` if that
+      `Tag` or from ``Panel(tags=...)``. Otherwise the number has 4 digits, or `fractional_digits` if that
       is larger. The `<title>` then says so. How the editor writes a number with no digit before the point
       is an assumption.
 
@@ -539,7 +539,7 @@ def to_svg(
             notes.append(guess)
         if depends:
             notes.append(
-                "C-more shows this value differently for each data type. Pass panel(tags=...)."
+                "C-more shows this value differently for each data type. Pass Panel(tags=...)."
             )
         needed = dict.fromkeys([*obj.look_tags(), *([obj.visibility.tag] if condition else [])])
         missing = [repr(tag) for tag in needed if tag not in obj.seen]

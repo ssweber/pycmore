@@ -25,8 +25,8 @@ from pycmore.screens import (
     PANEL_EA3_4IN,
     Font,
     MicroMessage,
-    panel,
-    screen,
+    Panel,
+    Screen,
     text,
     text_lookup,
     write_micro,
@@ -52,7 +52,7 @@ MESSAGE = MicroMessage(4, "Ready", 20, Font("KOYO16x16LO", 12), beep=True, repea
 
 
 def _project(path: Path, messages: Any) -> Path:
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Main"):
         text("Pump")
     write_micro(path, hmi, messages=messages)
     return path
@@ -229,8 +229,8 @@ def test_a_text_that_the_file_lacks_gets_no_number() -> None:
 
 @windows
 def test_a_text_lookup_comes_back(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN, tags=[Tag("State", TagDataType.UNSIGNED_INT_16)]) as hmi:
-        with screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN, tags=[Tag("State", TagDataType.UNSIGNED_INT_16)]) as hmi:
+        with Screen(1, "Main"):
             text_lookup("Pump", tag="State")
     write_micro(tmp_path / "p.mgp", hmi, messages={1: "Idle"})
     project = read_micro(tmp_path / "p.mgp")

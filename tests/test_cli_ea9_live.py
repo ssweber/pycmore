@@ -23,7 +23,7 @@ from pycmore.events import AlarmAction, Event, TagTrigger, format_events_xls
 from pycmore.live._editors import EA9
 from pycmore.live._workspace import format_events_json, format_messages_json
 from pycmore.messages import Message, format_messages_xls
-from pycmore.screens import PANEL_EA9_7IN, button, panel, row, screen, write_ea9
+from pycmore.screens import PANEL_EA9_7IN, Panel, Screen, button, row, write_ea9
 from pycmore.tags import Device, Tag, TagDataType, format_tags_csv
 from tests import ea9_tables
 from tests.message_candidates import build_range_messages
@@ -209,7 +209,7 @@ def test_push_writes_the_rows_of_the_import_and_undo_takes_them_out(tmp_path: Pa
 def test_a_tag_that_an_imported_screen_uses_keeps_its_type(tmp_path: Path) -> None:
     project, source, workspace = (tmp_path / n for n in ("used.eap9", "source.eap9", "workspace"))
     ea9_tables.write_project(project)
-    with panel(PANEL_EA9_7IN, tags=[USED]) as hmi, screen(101, "Uses"), row():
+    with Panel(PANEL_EA9_7IN, tags=[USED]) as hmi, Screen(101, "Uses"), row():
         button("Bit", tag=USED.tag_name)
     write_ea9(source, hmi)
     with opened(cd.EA9, project, tmp_path / "out") as s:

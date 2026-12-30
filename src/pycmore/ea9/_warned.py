@@ -588,7 +588,7 @@ class LayoutWarning(UserWarning):
     pycmore builds the panel all the same. To get an error instead, call
     ``warnings.simplefilter("error", LayoutWarning)``.
 
-    A `panel` block issues one for everything that it found, and so do `write_ea9` and `write_micro`. Its text has a
+    A `Panel` block issues one for everything that it found, and so do `write_ea9` and `write_micro`. Its text has a
     short line for each place, and it says once what helps. The attribute `texts` has the whole text of each warning.
     """
 

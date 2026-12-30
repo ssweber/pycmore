@@ -163,15 +163,15 @@ def one_project(
 
 
 class PanelTags:
-    """The tags that a panel knows: those of ``panel(tags=...)``, and each `Tag` that a call passed."""
+    """The tags that a panel knows: those of ``Panel(tags=...)``, and each `Tag` that a call passed."""
 
     def __init__(self, listed: Mapping[str, Tag] | None = None) -> None:
-        #: The tags of ``panel(tags=...)``, or None if the caller did not pass any.
+        #: The tags of ``Panel(tags=...)``, or None if the caller did not pass any.
         self.listed = listed
         #: All tags by name. `add` replaces this mapping, so whoever has it sees no later tag.
         self.known: Mapping[str, Tag] = dict(listed or {})
         #: Each `Tag` that somebody passed, with the place, by its name.
-        self.passed = {name: [(tag, "panel(tags=...)")] for name, tag in self.known.items()}
+        self.passed = {name: [(tag, "Panel(tags=...)")] for name, tag in self.known.items()}
 
     def add(self, tag: Tag, place: str) -> str | None:
         """Add *tag*, which the call at *place* passed. Return why that is wrong, or None."""
@@ -353,7 +353,7 @@ def address_warnings(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iter
 
 
 def is_old(part: Any) -> bool:
-    """Return whether a reader made *part*, an object or an alarm, and not a call in a `panel` block."""
+    """Return whether a reader made *part*, an object or an alarm, and not a call in a `Panel` block."""
     return getattr(part, "project", None) is not None and not getattr(part, "added_by", "")
 
 
@@ -381,7 +381,7 @@ def machine_problems(
             "To give the old screens your tags, change the project first: old = dataclasses.replace(old, tags=tags). "
             "Then pass its screens and alarms."
             if old
-            else "To write the same screens for another PLC, pass the hmi of the panel block and not its screens."
+            else "To write the same screens for another PLC, pass the hmi of the Panel block and not its screens."
         )
         where = written.device.name if written.device else "the panel"
         yield (

@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9 import project
 from pycmore.ea9._container import parse_container
 from pycmore.ea9._devices import plan_file
@@ -24,13 +25,12 @@ from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     PLANT_LIGHT,
     LayoutError,
-    panel,
+    Panel,
+    Screen,
     recipe_button,
     recipe_table_button,
-    screen,
 )
 from pycmore.ea9.kinds.recipe_table_buttons import CallRecipe, RecipeAccess, RecipeSheet
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import _check, write_ea9
 from pycmore.tags import Device, Tag, TagDataType
 
@@ -111,8 +111,10 @@ DRINKS = {
 }
 
 
-def add(recipes: Any = DRINKS, tags: Any = None, sheet: Any = "Drinks", **arguments: Any) -> Screen:
-    with panel(PANEL_7IN, tags=tags) as hmi, screen(1, "Test", title_bar=False):
+def add(
+    recipes: Any = DRINKS, tags: Any = None, sheet: Any = "Drinks", **arguments: Any
+) -> ea9_objects.Screen:
+    with Panel(PANEL_7IN, tags=tags) as hmi, Screen(1, "Test", title_bar=False):
         recipe_table_button("Recipes", sheet=sheet, recipes=recipes, **arguments)
     return hmi.screens[0]
 
@@ -295,7 +297,7 @@ WORDS = {
 def test_a_value_has_the_rules_of_a_recipe_button(tag: str, value: Any) -> None:
     """The reason is that of `recipe_button`, and the text names the recipe too."""
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN, tags=WORDS.values()), screen(1, "Test"):
+        with Panel(PANEL_7IN, tags=WORDS.values()), Screen(1, "Test"):
             recipe_button("Cola", values={tag: value})
     (expected,) = caught.value.problems
     good = {"Speed": 1, "Heat": True, "Temp": 1.5, "Name": "A"}[tag]
@@ -395,7 +397,7 @@ def test_the_name_of_a_sheet_is_a_text(name: Any) -> None:
 
 def _said(*objects: CallRecipe) -> str:
     tags = {tag.tag_name: tag for tag in WORDS.values()}
-    pages = [Screen(n, f"Page {n}", (obj,)) for n, obj in enumerate(objects, 1)]
+    pages = [ea9_objects.Screen(n, f"Page {n}", (obj,)) for n, obj in enumerate(objects, 1)]
     try:
         _check(tuple(pages), plan_file(tags, {}), {})
     except ValueError as error:
@@ -495,7 +497,7 @@ def test_the_button_has_the_look_of_the_theme() -> None:
 
 def test_cmore_micro_has_no_recipe_table_button() -> None:
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_EA3_4IN), screen(1, "Test"):
+        with Panel(PANEL_EA3_4IN), Screen(1, "Test"):
             recipe_table_button("Recipes", sheet="Drinks", recipes=DRINKS)
     (said,) = caught.value.problems
     assert (
@@ -506,7 +508,7 @@ def test_cmore_micro_has_no_recipe_table_button() -> None:
 
 def test_a_screen_of_other_objects_adds_no_sheet(tmp_path: Path) -> None:
     path = tmp_path / "line.eap9"
-    write_ea9(path, [Screen(1, "One")], [])
+    write_ea9(path, [ea9_objects.Screen(1, "One")], [])
     assert parse_container(path.read_bytes()).sections[SHEETS] == b"\0\0"
 
 

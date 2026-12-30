@@ -47,7 +47,7 @@ TITLE_GAP = 4
 """The space between two neighbors in the title bar."""
 
 SMALLEST = 12
-"""The size in points below which `panel` warns about a font, unless the theme sets another limit.
+"""The size in points below which `Panel` warns about a font, unless the theme sets another limit.
 
 A pixel of a CM5-T4W is about 0.2 mm wide. In the sizes in which C-more 9.03 draws Arial, the capitals of 10
 points are then about 1.7 mm high, and those of 12 points about 2.1 mm. Nobody has measured them on a panel.

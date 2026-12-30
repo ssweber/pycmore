@@ -33,15 +33,15 @@ EACH_PANEL = pytest.mark.parametrize("size", (PANELS | EA9).values(), ids=PANELS
 
 def _filled(size: PanelSize) -> Any:
     """Return a panel with screens that a user could write, and no place or size."""
-    with build.panel(size) as hmi:
-        with build.screen(1, "Pump", next=2):
+    with build.Panel(size) as hmi:
+        with build.Screen(1, "Pump", next=2):
             with build.row():
                 build.button("Start", tag="Start", role="start")
                 build.lamp("Running", tag="Run")
             with build.row():
                 build.numeric_display("Flow", tag="Flow", digits=4)
                 build.numeric_entry("Speed", tag="Speed", digits=4)
-        with build.screen(2, "Tank", back=1):
+        with build.Screen(2, "Tank", back=1):
             build.text("Level")
             with build.row():
                 build.screen_button("Pump", to=1)
@@ -117,8 +117,8 @@ def test_an_ea3_t6cl_in_portrait_has_two_columns_only_with_a_width(
     with warnings.catch_warnings(record=True) as warned:
         warnings.simplefilter("always")
         with (
-            build.panel(build.PANEL_EA3_6IN.portrait),
-            build.screen(1, "Main"),
+            build.Panel(build.PANEL_EA3_6IN.portrait),
+            build.Screen(1, "Main"),
             build.grid(columns),
         ):
             for number in range(3 * columns):
@@ -143,7 +143,7 @@ def test_write_ea9_keeps_each_place(tmp_path: Path, size: PanelSize) -> None:
 def test_write_micro_names_the_panel(
     tmp_path: Path, size: PanelSize, panel_type: int, as_list: bool
 ) -> None:
-    with build.panel(size) as hmi, build.screen(1, "Corners", title_bar=False):
+    with build.Panel(size) as hmi, build.Screen(1, "Corners", title_bar=False):
         build.box(at=(size.width - 60, size.height - 60, 60, 60))
     file = tmp_path / "corners.mgp"
     write_micro(file, hmi.screens if as_list else hmi)
@@ -210,7 +210,7 @@ def test_screens_for_two_panels_are_refused(
 def test_a_size_that_is_no_number_is_named_by_panel() -> None:
     width: Any = "1024"
     size = PanelSize(width, 600).portrait
-    with pytest.raises(build.LayoutError, match="size.width='1024'"), build.panel(size):
+    with pytest.raises(build.LayoutError, match="size.width='1024'"), build.Panel(size):
         pass
 
 
@@ -220,8 +220,8 @@ def test_a_size_that_is_no_number_is_named_by_panel() -> None:
 )
 def test_advice_about_a_height_knows_the_panel(size: PanelSize, advised: bool) -> None:
     long = Tag("Long", TagDataType.ASCII_STRING, data_count=100)
-    with pytest.raises(build.LayoutError) as caught, build.panel(size, tags=[long]):
-        with build.screen(1, "Main"):
+    with pytest.raises(build.LayoutError) as caught, build.Panel(size, tags=[long]):
+        with build.Screen(1, "Main"):
             build.text_display("", tag="Long", width=160, height=60)
     assert ("pixels high" in str(caught.value)) == advised
 
@@ -229,7 +229,7 @@ def test_advice_about_a_height_knows_the_panel(size: PanelSize, advised: bool) -
 @pytest.mark.parametrize(("size", "advised"), [(build.PANEL_7IN, False), (build.PANEL_22IN, True)])
 def test_advice_about_a_scale_knows_the_panel(size: PanelSize, advised: bool) -> None:
     settings = {"divisions.major": 20, "divisions.tick_numbers": True}
-    with pytest.raises(build.LayoutError) as caught, build.panel(size), build.screen(1, "Main"):
+    with pytest.raises(build.LayoutError) as caught, build.Panel(size), build.Screen(1, "Main"):
         build.bar("S", tag="S", limits=(-32768, 32767), width=300, height=150, settings=settings)
     assert ("ake it at least" in str(caught.value)) == advised
 

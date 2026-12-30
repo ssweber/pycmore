@@ -21,11 +21,11 @@ from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_6IN,
     LayoutWarning,
+    Panel,
+    Screen,
     lamp,
     numeric_display,
-    panel,
     row,
-    screen,
     write_ea9,
 )
 
@@ -125,7 +125,7 @@ def test_the_file_has_the_values_of_the_project(tmp_path: Path, micro: bool) -> 
     old, new = tmp_path / f"old{suffix}", tmp_path / f"new{suffix}"
 
     def written(path: Path, tags: list[Tag], **options: Any) -> dict[str, Tag]:
-        with panel(size, tags=tags) as hmi, screen(1, "Main"), row():
+        with Panel(size, tags=tags) as hmi, Screen(1, "Main"), row():
             for tag in tags:
                 lamp(tag.tag_name.title(), tag=tag.tag_name)
         write(path, hmi, **options)
@@ -235,7 +235,7 @@ def test_the_new_file_has_the_plcs_of_the_old_project(
     plcs = [PRESS, OVEN, Device("click", ip="192.0.2.12")]
     tags = [plc.tag(f"RUN_{n}", "C1") for n, plc in enumerate(plcs)]
     tags += [OVEN.tag("TEMP", "DS1"), PRESS.tag("SPARE", "C9")]
-    with panel(PANEL_EA3_6IN if micro else PANEL_7IN, tags=tags) as hmi, screen(1, "Main"):
+    with Panel(PANEL_EA3_6IN if micro else PANEL_7IN, tags=tags) as hmi, Screen(1, "Main"):
         with row():
             for n in range(3):
                 lamp(f"Run {n}", tag=f"RUN_{n}")

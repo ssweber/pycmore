@@ -61,9 +61,9 @@ _GOTOSCREEN, _SCREENNAME = 0x26A4, 0x66A6
 _OTHER_TARGET = "With it, the button can show another screen than `screen`."
 _WINDOW = (
     "That is the contents of a popup window, and a press would show them on the whole panel. Build the popup and "
-    "the screen with a screen_button to it in one panel block. The button then opens the window."
+    "the screen with a screen_button to it in one Panel block. The button then opens the window."
 )
-_OPEN = "If you passed a title, read hmi.screens after the panel block closed without an error."
+_OPEN = "If you passed a title, read hmi.screens after the Panel block closed without an error."
 
 
 @dataclass(frozen=True)
@@ -139,10 +139,10 @@ def screen_button(
 ) -> None:
     """Add a push button that shows the screen with the number or the title *to*.
 
-    A title that no screen has is an error when the `panel` block closes. `screen` has the rules for titles.
+    A title that no screen has is an error when the `Panel` block closes. `Screen` has the rules for titles.
     `write_ea9` refuses the project if it has no screen with the number *to*.
 
-    If *to* is a `popup`, the button opens its window: it turns the bit of the popup on.
+    If *to* is a `Popup`, the button opens its window: it turns the bit of the popup on.
 
     *role* is ``current`` or a role of a `button`, except ``start`` and ``stop``. Without *role*, a button
     whose *to* is its own screen gets ``current``. Any other button gets ``secondary``. ``current`` has the
@@ -505,7 +505,7 @@ def screen_list(
 ) -> None:
     """Add a row with a button for each screen of *to*. A press shows that screen.
 
-    *to* has numbers or titles, as in ``to=["Overview", "Pumps"]``. `screen` has the rules for titles.
+    *to* has numbers or titles, as in ``to=["Overview", "Pumps"]``. `Screen` has the rules for titles.
 
     Each button shows the name of its screen. The button of the screen that is open has the look of
     the role ``current``. So you can put the same list on every screen. `write_ea9` refuses the

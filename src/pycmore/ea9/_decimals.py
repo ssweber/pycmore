@@ -115,7 +115,7 @@ def number_in(value: Any, tag: Tag | None) -> tuple[Any, str | None]:
     if tag is None:
         return _near(value, tag), (
             "pycmore does not know the type of that tag, so it cannot tell which number the tag has. Pass the tag to "
-            "panel(tags=...)."
+            "Panel(tags=...)."
         )
     if whole:
         sign, digits, exponent = value.as_tuple()

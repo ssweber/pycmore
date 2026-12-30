@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9 import _sizes, project
+from pycmore.ea9 import _sizes, objects, project
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._draw import side_of, text_edges, text_lines
 from pycmore.ea9._fonts import Font
@@ -23,7 +23,9 @@ from pycmore.ea9.build import (
     PANEL_7IN,
     PANEL_EA3_4IN,
     PANEL_EA3_6IN,
+    Panel,
     PanelSize,
+    Screen,
     Style,
     alarm_list,
     bar,
@@ -40,12 +42,10 @@ from pycmore.ea9.build import (
     language_button,
     numeric_display,
     numeric_entry,
-    panel,
     qr,
     recipe_button,
     recipe_table_button,
     row,
-    screen,
     screen_button,
     screen_list,
     selector,
@@ -67,7 +67,6 @@ from pycmore.ea9.kinds import FUNCTIONS
 from pycmore.ea9.objects import (
     BarStyle,
     Rect,
-    Screen,
     SelectorStyle,
     SliderInput,
     SliderStyle,
@@ -120,7 +119,7 @@ def added(
     hmis = []
 
     def build() -> None:
-        with panel(size, theme, **options) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(size, theme, **options) as hmi, Screen(1, "Test", title_bar=False):
             fill()
         hmis.append(hmi)
 
@@ -135,7 +134,7 @@ def said(
     """Return the errors and the warnings of a screen that *fill* fills."""
 
     def build() -> None:
-        with panel(size, **options), screen(1, "Test", title_bar=False):
+        with Panel(size, **options), Screen(1, "Test", title_bar=False):
             fill()
 
     return report(build)
@@ -270,7 +269,7 @@ def test_a_number_of_each_type_has_no_problem_in_any_frame(name: str, size: str)
                     framed(frame),
                     tags=tags,
                 )
-                shown = Screen(1, "T", (obj,))
+                shown = objects.Screen(1, "T", (obj,))
                 assert [*project._screen_problems([shown], _known(), micro=False)] == []  # noqa: SLF001
                 assert "#ff0000" not in to_svg(shown, PANELS[size])
 
@@ -347,7 +346,7 @@ def test_a_row_of_scales_that_is_too_long_names_what_makes_them_narrower() -> No
     added(two(bar, limits=(0, 1800), settings={"divisions.major": 5}))
     # Without its tags, pycmore leaves room for a number of 32 bits.
     _, (warned,) = said(two(gauge, limits=LIMITS), PANEL_4IN, theme=CLASSIC)
-    assert "narrower, pass panel(tags=...) or the Tag, if its type has short numbers." in warned
+    assert "narrower, pass Panel(tags=...) or the Tag, if its type has short numbers." in warned
     added(two(gauge, limits=LIMITS), theme=CLASSIC)
     # In a column, the object itself is too wide.
     settings = {"divisions.major": 20}
@@ -388,7 +387,7 @@ def test_the_types_of_a_micro_have_no_problem(size: PanelSize, frame: Frame) -> 
         for tag in NUMBERS:
             (obj,) = added(lambda: SCALES[name](tag), size, framed(frame))  # noqa: B023
             assert obj.rect.height == 60
-            assert "#ff0000" not in to_svg(Screen(1, "T", (obj,)), size)
+            assert "#ff0000" not in to_svg(objects.Screen(1, "T", (obj,)), size)
 
 
 def test_three_rows_of_four_fit_a_4_inch_panel() -> None:
@@ -418,7 +417,7 @@ def test_a_button_that_is_small_for_a_finger_is_a_warning_and_is_built(side: int
     built: list[Any] = []
 
     def build() -> None:
-        with panel(PANEL_4IN) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(PANEL_4IN) as hmi, Screen(1, "Test", title_bar=False):
             button("1", tag="Bit", width=side, height=side)
         built.extend(hmi.screens[0].objects)
 
@@ -746,7 +745,7 @@ def test_the_preview_shows_the_digits_of_the_type() -> None:
 
     def shown(**options: Any) -> list[str]:
         (obj,) = added(fill, PANEL_7IN, **options)
-        svg = to_svg(Screen(1, "T", (obj,)), PANEL_7IN)
+        svg = to_svg(objects.Screen(1, "T", (obj,)), PANEL_7IN)
         return re.findall(r">([0-9]+)<", svg)
 
     assert [len(digits) for digits in shown()] == [10]
@@ -798,7 +797,7 @@ def test_too_many_digits_are_an_error_at_the_call() -> None:
 @pytest.mark.parametrize("tags", [5, ["Bit"], [TAGS[0], TAGS[0]]])
 def test_tags_that_are_not_tags(tags: Any) -> None:
     (error,), _ = said(lambda: None, tags=tags)
-    assert error.startswith(f"panel() at {HERE}:") and "tags is not valid. " in error
+    assert error.startswith(f"Panel() at {HERE}:") and "tags is not valid. " in error
 
 
 def test_the_tags_can_come_from_an_iterator() -> None:
@@ -815,7 +814,7 @@ def test_an_empty_list_of_tags_has_no_tag() -> None:
 
 
 def test_write_ea9_checks_the_tags_that_it_gets(tmp_path: Path) -> None:
-    with panel(PANEL_7IN, tags=TAGS) as hmi, screen(1, "Test"):
+    with Panel(PANEL_7IN, tags=TAGS) as hmi, Screen(1, "Test"):
         lamp("L", tag="Bit")
 
     with pytest.raises(ValueError, match="There is no tag with that name in tags"):
@@ -824,7 +823,7 @@ def test_write_ea9_checks_the_tags_that_it_gets(tmp_path: Path) -> None:
 
 
 def test_the_tags_of_a_panel_end_with_it() -> None:
-    with panel(PANEL_7IN, tags=TAGS), screen(1, "Test"):
+    with Panel(PANEL_7IN, tags=TAGS), Screen(1, "Test"):
         lamp("L", tag="Bit")
 
     assert said(lambda: lamp("L", tag="Nope")) == ((), ())

@@ -352,7 +352,7 @@ def several() -> Iterator[Any]:
 
 
 def test_a_function_takes_each_of_its_forms(several: Any) -> None:
-    with build.panel(PANEL_7IN) as hmi, build.screen(1, "T", title_bar=False):
+    with build.Panel(PANEL_7IN) as hmi, build.Screen(1, "T", title_bar=False):
         several(tag="N", states={1: "Hand"})
         several(tags={"A": "Hand", "B": "a\nb", "C": "Auto"})
 
@@ -377,7 +377,7 @@ def test_a_function_takes_each_of_its_forms(several: Any) -> None:
 )
 def test_the_tags_of_a_call_are_checked(several: Any, tags: Any, problem: str) -> None:
     with pytest.raises(LayoutError) as caught:
-        with build.panel(PANEL_7IN), build.screen(1, "T"):
+        with build.Panel(PANEL_7IN), build.Screen(1, "T"):
             several(tags=tags)
 
     assert problem in str(caught.value)
@@ -385,7 +385,7 @@ def test_the_tags_of_a_call_are_checked(several: Any, tags: Any, problem: str) -
 
 def test_a_layout_error_names_the_tags_of_an_array(several: Any) -> None:
     with pytest.raises(LayoutError, match=r"several \(A, B\) at"):
-        with build.panel(PANEL_7IN), build.screen(1, "T"):
+        with build.Panel(PANEL_7IN), build.Screen(1, "T"):
             several(tags={"A": "a", "B": "b"}, width=-1)
 
 
@@ -394,7 +394,7 @@ def test_each_button_must_be_large_enough_for_a_finger(several: Any, monkeypatch
     tags = {name: name for name in "ABCDEFGH"}
 
     def fill(**size: int) -> None:
-        with build.panel(PANEL_7IN), build.screen(1, "T"):
+        with build.Panel(PANEL_7IN), build.Screen(1, "T"):
             several(tags=tags, **size)
 
     errors, (found,) = report(lambda: fill(width=200))
@@ -417,7 +417,7 @@ def test_each_button_must_be_large_enough_for_a_finger(several: Any, monkeypatch
 )
 def test_the_arguments_of_two_forms_do_not_mix(several: Any, arguments: Any, got: str) -> None:
     with pytest.raises(LayoutError) as caught:
-        with build.panel(PANEL_7IN), build.screen(1, "T"):
+        with build.Panel(PANEL_7IN), build.Screen(1, "T"):
             several(**arguments)
 
     (problem,) = caught.value.problems

@@ -32,7 +32,7 @@ from pycmore.ea9._code import comment
 from pycmore.ea9._script import _TURNED_OFF, _difference, _told
 from pycmore.live._editors import CM5, EA9, EDITORS, MICRO, Editor
 from pycmore.live._workspace import read_workspace
-from pycmore.screens import PANEL_EA3_4IN, button, panel, screen, write_micro
+from pycmore.screens import PANEL_EA3_4IN, Panel, Screen, button, write_micro
 from pycmore.tags import Device
 from tests.live_fakes import _tag
 from tests.test_cli_programs import Program
@@ -102,7 +102,7 @@ def test_the_guide_fits_the_program(editor: Editor) -> None:
     assert ("convert-screens" in text) == (editor == CM5)
     assert "exit code 4" in text
     assert ("PANEL_EA9_7IN" in text) == (editor == EA9)
-    assert "screen(101," in text  # A project often has a screen 1 already.
+    assert "Screen(101," in text  # A project often has a screen 1 already.
     assert ("such as `Speed(1)`" in text) == (editor == EA9)
     assert ("Language Edit" in text, "also enables an alarm" in text) == (
         editor == CM5,
@@ -482,8 +482,8 @@ def test_write_script_writes_only_the_guide_and_the_sheet(
         return main(["write-script", *argv, "--json"], Env(out=out)), json.loads(out.getvalue())
 
     monkeypatch.chdir(tmp_path)
-    with panel(PANEL_EA3_4IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi:
-        with screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi:
+        with Screen(1, "Main"):
             button("Pump", tag="PUMP")
     write_micro("line3.mgp", hmi)
 

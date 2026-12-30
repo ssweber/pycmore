@@ -20,7 +20,7 @@ This script makes a lamp for each X and Y address that has a nickname in CLICK. 
 import pyclickplc
 
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, button, grid, lamp, pages, panel
+from pycmore.screens import PANEL_7IN, Panel, button, grid, lamp, pages
 
 records = pyclickplc.read_csv("nicknames.csv").values()
 tags = Device("click").read_nicknames(r for r in records if r.memory_type in ("X", "Y", "C"))
@@ -38,7 +38,7 @@ def hand_button(name):
     button(name.replace("_", " "), tag=f"{name}_Hand", lamp=name)
 
 
-with panel(PANEL_7IN, tags=tags) as hmi:
+with Panel(PANEL_7IN, tags=tags) as hmi:
     for part in pages("Inputs", inputs, per_screen=12, start=10, next="Outputs"):
         with grid(4, 3):
             for name in part:
@@ -71,8 +71,8 @@ Two pumps beside each other, on a 7 inch and on a 4 inch panel:
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_4IN, PANEL_7IN, button, group, lamp, numeric_display, panel
-from pycmore.screens import row, screen
+from pycmore.screens import PANEL_4IN, PANEL_7IN, Panel, Screen, button, group, lamp
+from pycmore.screens import numeric_display, row
 
 tags = []
 plc = Device("click")
@@ -97,8 +97,8 @@ def pump(name, title):
 
 
 def pump_screens(size):
-    with panel(size, tags=tags) as hmi:
-        with screen(1, "Pumps"):
+    with Panel(size, tags=tags) as hmi:
+        with Screen(1, "Pumps"):
             with row(grow=1):
                 pump("Pump1", "Well pump")
                 pump("Pump2", "Booster pump")
@@ -126,7 +126,7 @@ A level bar with a lamp for the high level at its top and one for the low level 
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, bar, column, group, lamp, panel, row, screen, spacer
+from pycmore.screens import PANEL_7IN, Panel, Screen, bar, column, group, lamp, row, spacer
 
 tags = []
 plc = Device("click")
@@ -148,8 +148,8 @@ def tank(name, title):
                 lamp("Low level", tag=f"{name}_Low", role="warning", on="LOW", off="OK")
 
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Tanks"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Tanks"):
         with row(grow=1):
             tank("Tank1", "Raw water")
             tank("Tank2", "Clean water")
@@ -169,7 +169,7 @@ A valve with an output for each direction and two limit switches:
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, button, group, panel, row, screen, valve
+from pycmore.screens import PANEL_7IN, Panel, Screen, button, group, row, valve
 
 valves = ["Inlet", "Outlet", "Drain"]
 tags = []
@@ -190,8 +190,8 @@ def valve_tile(name):
         button("Close", tag=f"{name}_Close_Cmd", grow=1)
 
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Valves"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Valves"):
         with row(grow=1):
             for name in valves:
                 valve_tile(name)
@@ -213,8 +213,8 @@ A table with the actual value and the setpoint of each control loop:
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, grid, numeric_display, numeric_entry, panel, row
-from pycmore.screens import screen, text
+from pycmore.screens import PANEL_7IN, Panel, Screen, grid, numeric_display, numeric_entry, row
+from pycmore.screens import text
 
 loops = {  # the unit, and the lowest and highest setpoint
     "Boiler": ("°C", (20, 95)),
@@ -234,8 +234,8 @@ def loop(name, unit, limits):
     numeric_entry("", tag=f"{name}_SP", limits=limits, decimals=1, horizontal="stretch")
 
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Setpoints"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Setpoints"):
         with row():
             for heading in ("Loop", "Actual", "Setpoint"):
                 text(heading)
@@ -258,8 +258,8 @@ A C-more Micro has no room for a row of headings, so each number has a label her
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_EA3_4IN, PANEL_EA3_6IN, grid, numeric_display, numeric_entry
-from pycmore.screens import pages, panel, text
+from pycmore.screens import PANEL_EA3_4IN, PANEL_EA3_6IN, Panel, grid, numeric_display
+from pycmore.screens import numeric_entry, pages, text
 
 zones = {  # the unit, and the lowest and highest setpoint
     "Oven": ("°C", (20, 250)),
@@ -280,7 +280,7 @@ def zone(name, unit, limits):
 
 
 def setpoint_screens(size, rows):
-    with panel(size, tags=tags) as hmi:
+    with Panel(size, tags=tags) as hmi:
         for part in pages("Setpoints", zones, per_screen=rows, start=1):
             with grid(3, rows):
                 for name in part:
@@ -300,7 +300,7 @@ A selector for each motor, and the step of the machine as a text:
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, button, lamp, panel, row, screen, selector, text_display
+from pycmore.screens import PANEL_7IN, Panel, Screen, button, lamp, row, selector, text_display
 
 steps = {0: "Ready", 1: "Filling", 2: "Mixing", 3: "Draining", 9: "Stopped by a fault"}
 motors = ["Pump", "Mixer"]
@@ -322,8 +322,8 @@ def motor(name):
         button("Stop", tag=f"{name}_Stop", role="stop")
 
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Batch"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Batch"):
         text_display("Step", tag="Step", states=steps, roles={9: "danger"}, horizontal="stretch")
         for name in motors:
             motor(name)
@@ -343,22 +343,22 @@ A button for each screen, and a screen with the settings of the panel:
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, brightness, clock, grid, lamp, language_button, panel, row
-from pycmore.screens import screen, screen_button, system_button, volume
+from pycmore.screens import PANEL_7IN, Panel, Screen, brightness, clock, grid, lamp
+from pycmore.screens import language_button, row, screen_button, system_button, volume
 
 plc = Device("click")
 tags = [plc.tag("Any_Pump_Run", "Y201"), plc.tag("Tank_Full", "X201")]
 
 
 def menu(*titles):
-    with screen(1, "Menu"):
+    with Screen(1, "Menu"):
         with grid(2, grow=1):
             for title in titles:
                 screen_button(title, to=title, grow=1)
 
 
 def settings():
-    with screen(90, "Settings", back="Menu"):
+    with Screen(90, "Settings", back="Menu"):
         with row():
             brightness("Brightness")
             volume("Volume")
@@ -372,11 +372,11 @@ def settings():
             language_button("Deutsch", language=2)
 
 
-with panel(PANEL_7IN, tags=tags) as hmi:
+with Panel(PANEL_7IN, tags=tags) as hmi:
     menu("Pumps", "Tanks", "Settings")
-    with screen(10, "Pumps", back="Menu"):
+    with Screen(10, "Pumps", back="Menu"):
         lamp("Pump", tag="Any_Pump_Run")
-    with screen(20, "Tanks", back="Menu"):
+    with Screen(20, "Tanks", back="Menu"):
         lamp("Tank", tag="Tank_Full", on="FULL", off="NOT FULL")
     settings()
 

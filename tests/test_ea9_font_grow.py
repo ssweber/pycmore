@@ -40,6 +40,8 @@ from pycmore.screens import (
     LayoutError,
     Panel,
     PanelSize,
+    Popup,
+    Screen,
     Style,
     Theme,
     alarm_list,
@@ -56,11 +58,8 @@ from pycmore.screens import (
     numeric_display,
     numeric_entry,
     pages,
-    panel,
-    popup,
     read_ea9,
     row,
-    screen,
     screen_list,
     stack,
     switch,
@@ -110,7 +109,7 @@ def made(
     hmis = []
 
     def build() -> None:
-        with panel(size, theme, tags=TAGS) as hmi, screen(1, "Test", title_bar=title, **options):
+        with Panel(size, theme, tags=TAGS) as hmi, Screen(1, "Test", title_bar=title, **options):
             fill()
         hmis.append(hmi)
 
@@ -239,10 +238,10 @@ def test_an_object_without_a_font_ignores_the_font_of_its_block(font: Any) -> No
 
 
 def test_a_panel_gives_its_font_to_every_screen() -> None:
-    with panel(PANEL_7IN, PLANT_LIGHT, font=VERDANA) as hmi:
-        with screen(1, "One", title_bar=False):
+    with Panel(PANEL_7IN, PLANT_LIGHT, font=VERDANA) as hmi:
+        with Screen(1, "One", title_bar=False):
             button("A", tag="Bit")
-        with screen(2, "Two", title_bar=False, font=TAHOMA):
+        with Screen(2, "Two", title_bar=False, font=TAHOMA):
             button("A", tag="Bit")
         for part in pages("Three", ["A"], per_screen=1, start=3):
             button(part[0], tag="Bit")
@@ -265,29 +264,29 @@ def test_a_panel_gives_its_font_to_every_screen() -> None:
 )
 def test_a_wrong_font_has_one_error(font: Any, size: PanelSize, reason: str) -> None:
     def on_object() -> None:
-        with screen(1, "One"):
+        with Screen(1, "One"):
             button("A", tag="Bit", font=font)
 
     def on_block(block: Callable[..., AbstractContextManager[object]]) -> None:
-        with screen(1, "One"), block(font=font):
+        with Screen(1, "One"), block(font=font):
             button("A", tag="Bit")
             button("B", tag="Bit")
 
     def on_screen() -> None:
-        with screen(1, "One", font=font):
+        with Screen(1, "One", font=font):
             button("A", tag="Bit")
 
     blocks = [partial(on_block, block) for block in BLOCKS.values()]
     for fill in (on_object, on_screen, *blocks):
 
         def build(fill: Callable[[], None] = fill) -> None:
-            with panel(size, PLANT_LIGHT):
+            with Panel(size, PLANT_LIGHT):
                 fill()
 
         errors = report(build).errors
         assert len(errors) == 1 and reason in errors[0], errors
     with pytest.raises(LayoutError, match=re.escape(reason)):
-        panel(size, PLANT_LIGHT, font=font)
+        Panel(size, PLANT_LIGHT, font=font)
 
 
 def test_a_style_does_not_accept_grow() -> None:
@@ -458,16 +457,16 @@ def test_an_object_whose_texts_nobody_knows_keeps_its_font() -> None:
         with row():
             text_display("Name", tag="Other", width=300, font=font)
 
-    with panel(PANEL_7IN, PLANT_LIGHT) as hmi, screen(1, title_bar=False):
+    with Panel(PANEL_7IN, PLANT_LIGHT) as hmi, Screen(1, title_bar=False):
         fill()
-    with panel(PANEL_7IN, PLANT_LIGHT, font="grow") as same, screen(1, title_bar=False):
+    with Panel(PANEL_7IN, PLANT_LIGHT, font="grow") as same, Screen(1, title_bar=False):
         fill()
     assert [replace(o, added_by=None) for o in objects(hmi)] == [
         replace(o, added_by=None) for o in objects(same)
     ]
 
     def build() -> None:
-        with panel(PANEL_7IN, PLANT_LIGHT), screen(1, title_bar=False):
+        with Panel(PANEL_7IN, PLANT_LIGHT), Screen(1, title_bar=False):
             fill("grow")
 
     warned = [each for each in report(build).warnings if 'has font="grow", which changes' in each]
@@ -553,7 +552,7 @@ def test_a_number_in_a_warning_does_not_hold_the_others_back() -> None:
     alone = sizes(lambda: long("grow", more=False))
 
     def build(font: Any) -> Panel:
-        with panel(PANEL_7IN, PLANT_LIGHT, tags=tags) as hmi, screen(1, title_bar=False):
+        with Panel(PANEL_7IN, PLANT_LIGHT, tags=tags) as hmi, Screen(1, title_bar=False):
             long(font)
         return hmi
 
@@ -605,8 +604,8 @@ def test_a_word_from_a_tag_stays_whole(add: Callable[..., None], size: PanelSize
                     with warnings.catch_warnings():
                         warnings.simplefilter("ignore")
                         try:
-                            with panel(size, PLANT_LIGHT, tags=tags) as hmi:
-                                with screen(1, "Texts", title_bar=False):
+                            with Panel(size, PLANT_LIGHT, tags=tags) as hmi:
+                                with Screen(1, "Texts", title_bar=False):
                                     add("", tag=f"T{n}", width=width, height=height, font=font)
                         except LayoutError:
                             break  # The text of the tag does not fit.
@@ -640,22 +639,22 @@ def test_each_panel_finds_its_own_size() -> None:
 
 
 def test_each_screen_finds_its_own_size() -> None:
-    with panel(PANEL_7IN, PLANT_LIGHT, font="grow") as hmi:
+    with Panel(PANEL_7IN, PLANT_LIGHT, font="grow") as hmi:
         for number, word in enumerate(("Stop", "Reset all faults"), 1):
-            with screen(number, title_bar=False):
+            with Screen(number, title_bar=False):
                 buttons(word)
     one, other = (font_of(page.objects[-1]) for page in hmi.screens)
     assert one and other and one.size > other.size
 
 
 def test_a_popup_and_a_stack_have_the_font_of_the_block_around_them() -> None:
-    with panel(PANEL_7IN, PLANT_LIGHT, font="grow") as hmi:
-        with screen(1, title_bar=False):
+    with Panel(PANEL_7IN, PLANT_LIGHT, font="grow") as hmi:
+        with Screen(1, title_bar=False):
             button("Open", tag="Show", action="set_on")
             with stack():
                 lamp("", tag="Bit", on="FAULT", off="", visible="Bit")
                 lamp("", tag="Bit", on="RUN", off="STOP")
-        with popup(2, "Window", tag="Show"):
+        with Popup(2, "Window", tag="Show"):
             buttons("Stop")
     first, window = hmi.screens
     open_it, *stacked = (obj for obj in first.objects if str(obj.name).startswith(("PB", "IL")))
@@ -690,10 +689,10 @@ def test_a_koyo_font_of_the_theme_grows_to_a_larger_koyo_font() -> None:
 
 def test_a_popup_and_pages_accept_a_font() -> None:
     def build(font: Any) -> Panel:
-        with panel(PANEL_7IN, PLANT_LIGHT) as hmi:
-            with screen(1, title_bar=False):
+        with Panel(PANEL_7IN, PLANT_LIGHT) as hmi:
+            with Screen(1, title_bar=False):
                 button("Open", tag="Show", action="set_on")
-            with popup(2, "Window", tag="Show", font=font):
+            with Popup(2, "Window", tag="Show", font=font):
                 buttons("Stop")
             for part in pages("Pages", WORDS, per_screen=2, start=3, font=font):
                 buttons(*part)
@@ -836,7 +835,7 @@ def random_objects(seed: int) -> Callable[[], None]:
 def complaints(obj: StyledObject, size: PanelSize) -> bool:
     """Return whether *obj* does not show each text or number whole on a panel of *size*."""
     project = ProjectContents({tag.tag_name: tag for tag in TAGS}, None, size.micro, size)
-    with panel(size, PLANT_LIGHT):  # Some types ask for the open panel.
+    with Panel(size, PLANT_LIGHT):  # Some types ask for the open panel.
         flaws = [flaw for _, flaw in obj.text_flaws(micro=size.micro)]
         return bool(
             size_flaws(flaws)
@@ -855,7 +854,7 @@ def tight(obj: StyledObject, size: PanelSize) -> set[str]:
     project = ProjectContents({tag.tag_name: tag for tag in TAGS}, None, size.micro, size)
     canvas = Canvas(micro=size.micro, margin=margin)
     lower = replace(obj.rect, width=obj.rect.width - 8, height=obj.rect.height - 8)
-    with panel(size, PLANT_LIGHT):
+    with Panel(size, PLANT_LIGHT):
         for state in obj.states():
             obj.draw(canvas, state)
         small = replace(obj, rect=lower)
@@ -867,7 +866,7 @@ def letters(obj: StyledObject, size: PanelSize, less: int = 0) -> int:
     """Return `StyledObject.longest_word` of *obj* in a rectangle that is *less* pixels smaller."""
     project = ProjectContents({tag.tag_name: tag for tag in TAGS}, None, size.micro, size)
     rect = replace(obj.rect, width=obj.rect.width - less, height=obj.rect.height - less)
-    with panel(size, PLANT_LIGHT):
+    with Panel(size, PLANT_LIGHT):
         return replace(obj, rect=rect).longest_word(project)
 
 
@@ -949,12 +948,12 @@ def test_grow_does_not_hide_too_many_fonts(tmp_path: Path) -> None:
     looks = [(name, bold, italic) for name in names for bold in (0, 1) for italic in (0, 1)]
 
     def build(font: Any) -> Panel:
-        with panel(PANEL_7IN, PLANT_LIGHT, tags=TAGS) as hmi:
+        with Panel(PANEL_7IN, PLANT_LIGHT, tags=TAGS) as hmi:
             for number, (name, bold, italic) in enumerate(looks, 1):
                 fitting = replace(
                     PLANT_LIGHT, button_font=Font(name, 12, bold=bool(bold), italic=bool(italic))
                 )
-                with screen(number, title_bar=False, theme=fitting), grid(3):
+                with Screen(number, title_bar=False, theme=fitting), grid(3):
                     for wide in (60, 70, 90, 110, 140, 180):
                         button("Go", tag="Bit", width=wide, height=wide, font=font)
         return hmi

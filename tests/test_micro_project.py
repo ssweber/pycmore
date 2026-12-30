@@ -16,6 +16,7 @@ from typing import Any, get_args
 import pytest
 
 from pycmore.ea9 import _micro, build, micro
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._container import MICRO, parse_container
 from pycmore.ea9._convert import _all_names, _object_record
@@ -41,6 +42,8 @@ from pycmore.ea9.build import (
     PANEL_EA9_8IN,
     LayoutError,
     LayoutWarning,
+    Panel,
+    Screen,
     box,
     button,
     circle,
@@ -50,9 +53,7 @@ from pycmore.ea9.build import (
     line,
     numeric_display,
     numeric_entry,
-    panel,
     row,
-    screen,
     screen_button,
     selector,
     switch,
@@ -72,7 +73,6 @@ from pycmore.ea9.objects import (
     Label,
     NumericEntry,
     PushButton,
-    Screen,
     StaticText,
 )
 from pycmore.ea9.project import write_ea9
@@ -104,7 +104,7 @@ CHANGE = ChangeScreen("Go", RECT, screen=1)
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
 
 
-def _project(path: Path, *screens: Screen, tags: Any = ()) -> ProjectRecord:
+def _project(path: Path, *screens: ea9_objects.Screen, tags: Any = ()) -> ProjectRecord:
     write_micro(path / "p.mgp", screens, tags)
     return parse_project((path / "p.mgp").read_bytes(), MICRO)
 
@@ -259,7 +259,7 @@ def test_the_type_of_a_screen_button_has_another_name(tmp_path: Path) -> None:
 def test_a_frame_has_the_number_of_c_more_micro(
     tmp_path: Path, theme: Any, frames: tuple[int, int]
 ) -> None:
-    with panel(PANEL_EA3_4IN, theme) as hmi, screen(1, "A", title_bar=False), build.grid(2):
+    with Panel(PANEL_EA3_4IN, theme) as hmi, Screen(1, "A", title_bar=False), build.grid(2):
         screen_button("Go", to=1, grow=1)
         button("Go", tag="BIT", grow=1)
         lamp("On", tag="BIT", grow=1)
@@ -280,9 +280,9 @@ def test_a_regular_font_has_no_flags(tmp_path: Path) -> None:
 
 @windows
 def test_only_what_an_operator_presses_has_an_order(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN) as hmi:
+    with Panel(PANEL_EA3_4IN) as hmi:
         for number in (1, 2):
-            with screen(number, "A"), build.grid(3):
+            with Screen(number, "A"), build.grid(3):
                 text("A")
                 button("B", tag="BIT", grow=1)
                 lamp("C", tag="BIT", grow=1)
@@ -518,8 +518,8 @@ def test_a_selector_without_off_needs_a_tag_with_a_number() -> None:
     _screen(lambda: selector("S", tags={"BIT": "Hand", "B": "Auto"}, off="Off"))
     # A panel that knows the types of the tags says the same, and nothing about each tag.
     tags = [Tag(name, "Discrete") for name in ("BIT", "B")]
-    with pytest.raises(LayoutError) as caught, build.panel(PANEL_EA3_4IN, tags=tags):
-        with build.screen(1, "Main"):
+    with pytest.raises(LayoutError) as caught, build.Panel(PANEL_EA3_4IN, tags=tags):
+        with build.Screen(1, "Main"):
             selector("S", tags={"BIT": "Hand", "B": "Auto"})
     assert [advice in problem for problem in caught.value.problems] == [True]
 
@@ -551,7 +551,7 @@ WITHOUT_A_ROW: dict[str, Callable[..., None]] = {
 
 def _on_another_panel(add: Callable[[], None]) -> Any:
     """Return the object that *add* adds to a panel that is not a C-more Micro."""
-    with panel(PANEL_4IN) as hmi, screen(1, "Main", title_bar=False):
+    with Panel(PANEL_4IN) as hmi, Screen(1, "Main", title_bar=False):
         add()
     return hmi.screens[0].objects[-1]
 
@@ -565,7 +565,7 @@ def test_each_function_and_type_without_a_row_is_tested() -> None:
     }
     assert missing == {name.partition(" ")[0] for name in WITHOUT_A_ROW}
     types = {type(_on_another_panel(add)).__name__ for add in WITHOUT_A_ROW.values()}
-    # tests/test_ea9_popup_windows.py has the test of `popup`, which is a block. The next test has the picture.
+    # tests/test_ea9_popup_windows.py has the test of `Popup`, which is a block. The next test has the picture.
     others = {"ShowPopupWindow", "AnimationBitmap"}
     assert types | others == CLASSES.keys() - _micro.TYPES.keys() - _micro.IN_PARTS.keys()
 
@@ -574,7 +574,7 @@ def test_a_picture_with_a_condition_has_another_type_than_on_a_cm5() -> None:
     def add() -> None:
         build.picture(FILES[0], visible="BIT")
 
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Main"):
         add()
     assert isinstance(hmi.screens[0].objects[-1], StaticBitmap)
     obj = _on_another_panel(add)
@@ -700,7 +700,7 @@ def test_the_builder_refuses_a_press_delay_by_its_argument() -> None:
 
 
 def test_the_builder_accepts_what_c_more_micro_does_not_need() -> None:
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Main"):
         box(settings={"advanced": True, "angle": 0, "locked": False})
     assert [type(obj) for obj in hmi.screens[0].objects] == [StaticText, StaticText, Rectangle]
 
@@ -728,7 +728,7 @@ def test_a_type_that_is_missing_is_refused(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def _screen(add: Callable[[], None], size: build.PanelSize = PANEL_EA3_4IN) -> None:
-    with panel(size), screen(1, "Main"):
+    with Panel(size), Screen(1, "Main"):
         add()
 
 
@@ -770,7 +770,7 @@ def test_the_builder_names_the_call(add: Callable[[], None], problem: str) -> No
     assert problem in found
     assert "test_micro_project.py:" in found
     # The same code is right for the other panel.
-    with panel(PANEL_4IN), screen(1):
+    with Panel(PANEL_4IN), Screen(1):
         add()
 
 
@@ -819,7 +819,11 @@ def test_a_hand_made_box_with_a_condition_gets_no_advice_that_leads_to_the_next_
 def _written(path: Path, *objects: Any) -> list[str]:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        write_ea9(path, [Screen(1, "Main", objects, panel=PANEL_4IN)], [Tag("BIT", T.DISCRETE)])
+        write_ea9(
+            path,
+            [ea9_objects.Screen(1, "Main", objects, panel=PANEL_4IN)],
+            [Tag("BIT", T.DISCRETE)],
+        )
     return whole_texts(caught)
 
 
@@ -845,7 +849,7 @@ def test_write_ea9_warns_about_objects_that_overlap(tmp_path: Path) -> None:
     (text,) = _written(path, replace(cover, name="State", tag="BIT"), cover)
     assert "Rectangle 'BX' lies above Rectangle 'State'" in text
     # The page and the title bar of a panel, also when they come from a file.
-    with panel(PANEL_4IN) as hmi, screen(1, "Main", back=1), group("Pump"):
+    with Panel(PANEL_4IN) as hmi, Screen(1, "Main", back=1), group("Pump"):
         build.text("Level")
     write_ea9(path, hmi)
     old = read_ea9(path)
@@ -1110,7 +1114,7 @@ def test_a_filled_box_may_lie_behind_the_objects_of_each_panel(size: Any) -> Non
         button("Go", tag="BIT", at=(10, 10, 80, 60))
         text("Level", name="Level", at=(100, 10, 80, 30))
 
-    with panel(size, tags=[Tag("BIT", T.DISCRETE)]) as hmi, screen(1, "Main", title_bar=False):
+    with Panel(size, tags=[Tag("BIT", T.DISCRETE)]) as hmi, Screen(1, "Main", title_bar=False):
         add()
     assert hmi.warnings == ()
     back, go, level = hmi.screens[0].objects[-3:]  # Before them, a CM5 has a text for the page.
@@ -1274,7 +1278,7 @@ def test_an_object_and_a_group_have_one_warning_and_its_advice_removes_it(kind: 
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, PLANT_DARK, CLASSIC])
 def test_a_group_is_a_frame_with_the_colors_of_the_page(theme: Any) -> None:
-    with panel(PANEL_EA3_4IN, theme) as hmi, screen(1, "Main", title_bar=False), group("Pump 1"):
+    with Panel(PANEL_EA3_4IN, theme) as hmi, Screen(1, "Main", title_bar=False), group("Pump 1"):
         lamp("Running", tag="BIT")
     frame, title, lit = hmi.screens[0].objects
     assert isinstance(frame, Rectangle) and isinstance(title, StaticText)
@@ -1282,7 +1286,7 @@ def test_a_group_is_a_frame_with_the_colors_of_the_page(theme: Any) -> None:
     assert frame.fill is False
     assert title.content.back_color == lit.label.back_color == theme.page.back
     # On another panel, a group has a fill.
-    with panel(PANEL_4IN, theme) as other, screen(1, "Main", title_bar=False), group("Pump 1"):
+    with Panel(PANEL_4IN, theme) as other, Screen(1, "Main", title_bar=False), group("Pump 1"):
         lamp("Running", tag="BIT")
     _, filled, title, _ = other.screens[0].objects
     assert isinstance(filled, Rectangle) and isinstance(title, StaticText)
@@ -1291,7 +1295,7 @@ def test_a_group_is_a_frame_with_the_colors_of_the_page(theme: Any) -> None:
 
 
 def test_a_group_and_a_box_may_lie_behind(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Main"):
         box(at=(0, 0, 480, 212), settings={"fill": False})
         with build.row():
             with group("Pump 1"):
@@ -1347,7 +1351,7 @@ def test_the_list_has_only_what_a_picture_can_show() -> None:
 
 @windows
 def test_a_shape_and_a_text_need_no_extension(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"), build.row():
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Main"), build.row():
         box(visible="BIT", width=60)
         text("A", visible="BIT", width=60)
         circle(visible="BIT", width=60)
@@ -1376,8 +1380,8 @@ def test_a_shape_has_no_bit() -> None:
 @pytest.mark.parametrize("name", get_args(FrameName))
 def test_no_theme_gives_an_object_that_write_micro_refuses(name: FrameName) -> None:
     theme = replace(PLANT_LIGHT, frame=name)
-    with warnings.catch_warnings(action="ignore"), panel(PANEL_EA3_4IN, theme) as hmi:
-        with screen(1, "Main", back=2, next=3), build.group("Pump"), build.grid(2):
+    with warnings.catch_warnings(action="ignore"), Panel(PANEL_EA3_4IN, theme) as hmi:
+        with Screen(1, "Main", back=2, next=3), build.group("Pump"), build.grid(2):
             screen_button("Go", to=2, grow=1)
             button("Start", tag="BIT", grow=1)
             lamp("On", tag="BIT", grow=1)
@@ -1399,7 +1403,7 @@ def test_a_title_has_1_to_32_characters(tmp_path: Path, title: str) -> None:
     reason = "In C-more Micro, a screen needs a title of 1 to 32 characters."
     with pytest.raises(ValueError, match=reason):
         write_micro(tmp_path / "p.mgp", [micro_screen(1, title)], [])
-    with pytest.raises(LayoutError, match=reason), panel(PANEL_EA3_4IN), screen(1, title):
+    with pytest.raises(LayoutError, match=reason), Panel(PANEL_EA3_4IN), Screen(1, title):
         text("A")
     _project(tmp_path, micro_screen(1, "N" * 32))
 
@@ -1418,7 +1422,7 @@ def test_a_tag_name_and_a_string_have_at_most_40_characters(tmp_path: Path) -> N
         ]
 
     _project(tmp_path, micro_screen(1, "Main"), tags=tags(40))
-    with panel(PANEL_EA3_4IN, tags=tags(42)) as hmi, screen(1, "Main"), row():
+    with Panel(PANEL_EA3_4IN, tags=tags(42)) as hmi, Screen(1, "Main"), row():
         lamp("A", tag="N" * 42)
         build.text_display("B", tag="TEXT", longest_text=8)
     with pytest.raises(ValueError) as caught:
@@ -1465,7 +1469,7 @@ def test_a_project_has_a_limit_of_used_tags() -> None:
 
 def test_what_is_refused_does_not_count_as_a_use(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(micro, "MAX_USED_TAGS", 1)
-    with panel(PANEL_4IN) as hmi, screen(1, "Main", title_bar=False):
+    with Panel(PANEL_4IN) as hmi, Screen(1, "Main", title_bar=False):
         switch("S", tag="B")
     refused: Any = replace(hmi.screens[0].objects[-1], rect=RECT)
     used = PushButton("PB", Rect(300, 20, 100, 60), tag="BIT")
@@ -1502,8 +1506,8 @@ def test_tags_need_windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_the_same_code_gives_the_same_objects() -> None:
-    def screens(size: build.PanelSize) -> tuple[Screen, ...]:
-        with panel(size) as hmi, screen(1, "Main"):
+    def screens(size: build.PanelSize) -> tuple[ea9_objects.Screen, ...]:
+        with Panel(size) as hmi, Screen(1, "Main"):
             candidates.fill()
         return hmi.screens
 
@@ -1518,7 +1522,7 @@ def test_the_same_code_gives_the_same_objects() -> None:
 
 
 def test_the_page_color_is_the_background(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Main"):
         text("A")
     project = _project(tmp_path, *hmi.screens)
     color = PLANT_LIGHT.page.back
@@ -1536,7 +1540,7 @@ def test_the_name_of_the_page_stays_reserved() -> None:
 
 
 def test_screens_of_a_micro_panel_fit_an_ea9_project_for_the_named_panel(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Main"):
         text("A")
     with pytest.raises(ValueError, match="cannot write the screens of a C-more Micro"):
         write_ea9(tmp_path / "p.eap9", hmi.screens, [])

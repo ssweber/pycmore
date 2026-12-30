@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._draw import Canvas, hex_color
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import Label, ProjectContents, Visibility
@@ -18,14 +19,13 @@ from pycmore.ea9.build import (
     PANEL_7IN,
     PLANT_DARK,
     PLANT_LIGHT,
+    Panel,
     PanelSize,
+    Screen,
     Theme,
-    panel,
-    screen,
     valve,
 )
 from pycmore.ea9.kinds.valves import TextPosition, ValveIndicator, ValveStyle
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
 
@@ -81,7 +81,7 @@ def test_an_object_reads_back_as_it_was_written() -> None:
 
 
 def test_a_valve_has_every_argument() -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         valve(
             "V1",
             **BOTH,
@@ -123,7 +123,7 @@ def test_a_valve_has_every_argument() -> None:
 )
 def test_a_valve_without_two_switches_is_refused(tags: Any, words: str) -> None:
     def fill() -> None:
-        with panel(PANEL_7IN), screen(1, "Test"):
+        with Panel(PANEL_7IN), Screen(1, "Test"):
             valve("V1", **tags)
 
     (error,) = report(fill).errors
@@ -135,13 +135,13 @@ def test_a_tuple_without_three_entries_is_refused(name: str, tmp_path: Any) -> N
     value = {"texts": ("A", "B"), "text_blink": (True, False)}.get(name, (1, 2))
     obj = ValveIndicator("V", RECT, **BOTH, **{name: value})
     with pytest.raises(ValueError, match=f"{name} has {len(value)} entries. Pass three"):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], TAGS)
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (obj,))], TAGS)
 
 
 def test_an_object_with_one_tag_is_refused(tmp_path: Any) -> None:
     obj = ValveIndicator("V", RECT, opened="Opened")
     with pytest.raises(ValueError, match="closed"):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], TAGS)
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (obj,))], TAGS)
 
 
 def flaws(obj: ValveIndicator) -> list[str]:
@@ -207,7 +207,7 @@ def test_the_standard_size_shows_every_text(
     size: PanelSize, theme: Theme, position: TextPosition, look: Any
 ) -> None:
     def fill() -> None:
-        with panel(size, theme), screen(1, "Test", title_bar=False):
+        with Panel(size, theme), Screen(1, "Test", title_bar=False):
             valve("V1", **BOTH, look=look, settings={"text_position": position})
 
     assert report(fill) == ((), ())

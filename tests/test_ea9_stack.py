@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._blocks import column, grid, row
 from pycmore.ea9._calls import COMPARISONS
 from pycmore.ea9._object import COMPARE, Visibility
@@ -18,6 +19,8 @@ from pycmore.ea9._overlaps import PASSES_PRESS, STOPS_PRESS, pairs_of
 from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN
 from pycmore.ea9._schema import Condition
 from pycmore.ea9.build import (
+    Panel,
+    Screen,
     alarm_list,
     box,
     brightness,
@@ -28,10 +31,8 @@ from pycmore.ea9.build import (
     language_button,
     numeric_display,
     numeric_entry,
-    panel,
     recipe_button,
     recipe_table_button,
-    screen,
     screen_list,
     selector,
     slider,
@@ -47,7 +48,6 @@ from pycmore.ea9.build import (
     when,
 )
 from pycmore.ea9.kinds import CLASSES
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
 
@@ -70,8 +70,8 @@ def two() -> None:
     lamp("Pump 1", tag="Run")
 
 
-def page(fill: Callable[[], None], size: Any = PANEL_7IN) -> Screen:
-    with panel(size, tags=TAGS) as hmi, screen(1, "Test", title_bar=False):
+def page(fill: Callable[[], None], size: Any = PANEL_7IN) -> ea9_objects.Screen:
+    with Panel(size, tags=TAGS) as hmi, Screen(1, "Test", title_bar=False):
         fill()
     return hmi.screens[0]
 
@@ -187,7 +187,7 @@ def test_a_stack_works_in_every_block(around: Callable[[], Any]) -> None:
                 button("Start", tag="Run")
             button("Beside", tag="Fault")
 
-    with panel(PANEL_7IN, tags=TAGS) as hmi, screen(1, "Test"):
+    with Panel(PANEL_7IN, tags=TAGS) as hmi, Screen(1, "Test"):
         fill()
     found: list[Any] = list(hmi.screens[0].objects[-3:])
     start, stop, beside = found
@@ -367,7 +367,7 @@ def test_a_lamp_above_a_slider_or_an_alarm_list_has_a_warning(lower: Callable[[]
 
 
 def above_a_button(upper: Callable[..., None]) -> Report:
-    """Return what `panel` says about a stack with *upper* above a button."""
+    """Return what `Panel` says about a stack with *upper* above a button."""
     return said(
         stacked(
             both(

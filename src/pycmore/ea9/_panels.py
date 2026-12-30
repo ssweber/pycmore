@@ -30,7 +30,7 @@ class PanelSize:
     def portrait(self) -> PanelSize:
         """This panel in portrait, such as ``PANEL_10IN.portrait``."""
         if not (is_whole(self.width, 1) and is_whole(self.height, 1)):
-            return self  # `panel` names the mistake.
+            return self  # `Panel` names the mistake.
         short, long = sorted((self.width, self.height))
         return replace(self, width=short, height=long)
 

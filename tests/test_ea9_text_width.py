@@ -19,14 +19,14 @@ from pycmore.ea9._font_widths import font_widths
 from pycmore.ea9._fonts import EA9_FONTS, Font
 from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN
 from pycmore.ea9.build import (
+    Panel,
+    Screen,
     button,
     clock,
     lamp,
     language_button,
     numeric_display,
-    panel,
     recipe_button,
-    screen,
     screen_button,
     selector,
     switch,
@@ -300,7 +300,7 @@ def test_a_text_is_as_wide_as_c_more_showed(
 def test_an_object_leaves_the_width_that_c_more_showed(name: str, frame: str, least: int) -> None:
     def breaks(width: int) -> bool:
         def fill() -> None:
-            with panel(PANEL_7IN), screen(1, "Test", title_bar=False):
+            with Panel(PANEL_7IN), Screen(1, "Test", title_bar=False):
                 add(name, frame, width)
 
         errors, found = report(fill)
@@ -336,7 +336,7 @@ def test_a_value_with_a_label_leaves_the_width_that_c_more_showed(
     def problems(call: Callable[..., Any], width: int, more: dict[str, Any]) -> int:
         def fill() -> None:
             settings = {"value.font": Font("Arial", 12), "frame": frame, **more}
-            with panel(PANEL_7IN, tags=tags), screen(1, "Test", title_bar=False):
+            with Panel(PANEL_7IN, tags=tags), Screen(1, "Test", title_bar=False):
                 call("P", at=(0, 0, width, 90), settings=settings)
 
         return sum("which needs" in line for found in report(fill) for line in found)
@@ -380,7 +380,7 @@ def test_the_preview_breaks_the_words_of_a_text_display_where_c_more_does() -> N
     settings: Any = {"on.font": font, "off.font": font}
 
     def lines(width: int) -> list[str]:
-        with panel(PANEL_4IN) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(PANEL_4IN) as hmi, Screen(1, "Test", title_bar=False):
             guard = partial(text_display, "Label", tag="G", on="Guard open", off="Guard closed")
             guard(width=width, height=90, settings=settings)
         return re.findall(

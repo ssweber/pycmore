@@ -26,6 +26,9 @@ from pycmore.screens import (
     PLANT_LIGHT,
     Font,
     LayoutWarning,
+    Panel,
+    Popup,
+    Screen,
     Style,
     bar,
     box,
@@ -41,11 +44,8 @@ from pycmore.screens import (
     numeric_display,
     numeric_entry,
     pages,
-    panel,
-    popup,
     recipe_button,
     row,
-    screen,
     screen_button,
     selector,
     stack,
@@ -88,7 +88,7 @@ def said(
     hmis = []
 
     def build() -> None:
-        with panel(size, tags=tags, **options) as hmi, screen(1, "Test"):
+        with Panel(size, tags=tags, **options) as hmi, Screen(1, "Test"):
             fill()
         hmis.append(hmi)
 
@@ -496,10 +496,10 @@ def test_a_suggested_tag_never_turns_an_action_around(one: str, other: str) -> N
 )
 def test_a_suggested_title_never_names_another_machine_or_action(to: str, title: str) -> None:
     def fill() -> None:
-        with panel(PANEL_7IN):
-            with screen(1, "Test"):
+        with Panel(PANEL_7IN):
+            with Screen(1, "Test"):
                 screen_button("Go", to=to)
-            with screen(2, title):
+            with Screen(2, title):
                 pass
 
     (problem,) = report(fill).errors
@@ -544,12 +544,12 @@ def test_a_suggested_tag_has_a_type_that_fits() -> None:
 
 
 def _links(**options: Any) -> dict[tuple[int, str], int]:
-    with panel(PANEL_7IN, tags=TAGS) as hmi:
+    with Panel(PANEL_7IN, tags=TAGS) as hmi:
         for _ in pages("Inputs", range(5), per_screen=2, start=10, next="Outputs"):
             text("x")
         for _ in pages("Outputs", range(3), per_screen=2, start=20, **options):
             text("x")
-        with screen(30, "Help", back="Inputs"):
+        with Screen(30, "Help", back="Inputs"):
             screen_button("In", to="Inputs")
     links: dict[tuple[int, str], int] = {}
     for made in hmi.screens:
@@ -619,10 +619,10 @@ def test_a_warning_about_many_objects_always_names_the_stop() -> None:
 def test_a_warning_about_a_row_names_each_screen() -> None:
     def fill() -> None:
         for number in (2, 3):
-            with screen(number, f"Page {number}"), row():
+            with Screen(number, f"Page {number}"), row():
                 lamp("Fan", tag="Bit", width=900)
 
-    with pytest.warns(match="") as caught, panel(PANEL_7IN):
+    with pytest.warns(match="") as caught, Panel(PANEL_7IN):
         fill()
     (warning,) = whole_texts(caught)
     assert warning.startswith('Screen 2 "Page 2": the row needs 900 pixels of width and has 768.')
@@ -705,9 +705,9 @@ def test_a_warning_about_presses_names_each_stop(other: Any) -> None:
         action = "momentary_on" if other else "toggle"
         button(role, tag="Bit", action=action, role=role, **other)
 
-    with pytest.warns(LayoutWarning), panel(PANEL_7IN, tags=TAGS) as hmi:
+    with pytest.warns(LayoutWarning), Panel(PANEL_7IN, tags=TAGS) as hmi:
         for number in range(1, 13):
-            with screen(number, f"Page {number}"):
+            with Screen(number, f"Page {number}"):
                 add("stop" if number in (10, 12) else "secondary")
     (found,) = (each for each in hmi.warnings if "looks the same" in each)
     assert "does this 12 times: " in found
@@ -716,7 +716,7 @@ def test_a_warning_about_presses_names_each_stop(other: Any) -> None:
 
 def test_a_warning_about_presses_has_the_whole_path_of_the_script() -> None:
     code = """
-with panel(PANEL_7IN, tags=TAGS), screen(1, "Main"):
+with Panel(PANEL_7IN, tags=TAGS), Screen(1, "Main"):
     button("Go", tag="Bit", action="toggle")
 """
     path = "C:/work at home/line at 3.py"
@@ -724,7 +724,7 @@ with panel(PANEL_7IN, tags=TAGS), screen(1, "Main"):
         exec(compile(code, path, "exec"), dict(globals()))
     (found,) = caught
     # Python prints this path. It is no file, so Python finds no line of code to print after the warning.
-    assert (found.filename, found.lineno) == (f"panel() at {path}", 2)
+    assert (found.filename, found.lineno) == (f"Panel() at {path}", 2)
     assert f'{path}:3: press  "Go" toggles' in str(found.message)
     assert any('button "Go" (Bit) toggles' in text for text in whole_texts(caught))
 
@@ -811,9 +811,9 @@ def _pages(*counts: int) -> list[str]:
     """Return the warnings about a screen for each number in *counts*, with that many buttons in a row."""
 
     def build() -> None:
-        with panel(PANEL_7IN, tags=TAGS):
+        with Panel(PANEL_7IN, tags=TAGS):
             for number, count in enumerate(counts, start=1):
-                with screen(number, "Page"), row():
+                with Screen(number, "Page"), row():
                     for n in range(count):
                         button(f"L{n}", tag="Bit")
 
@@ -927,12 +927,12 @@ def test_all_advice_to_grow_can_be_followed_together() -> None:
 def test_no_advice_to_grow_if_a_window_would_cover_a_stop() -> None:
     def build(stop: str, **options: Any) -> list[str]:
         def both() -> None:
-            with panel(PANEL_7IN, tags=TAGS):
-                with screen(1, "Main"), row():
+            with Panel(PANEL_7IN, tags=TAGS):
+                with Screen(1, "Main"), row():
                     for _ in range(4):
                         button("Go", tag="Bit", **options)
                     button("Stop", tag="Bit", role=stop, **options)
-                with popup(2, "Window", tag="Bit2", over=1, modal=False):
+                with Popup(2, "Window", tag="Bit2", over=1, modal=False):
                     lamp("Pump", tag="Bit", width=700)
 
         errors, found = report(both)
@@ -1352,6 +1352,6 @@ def test_a_smaller_font_for_a_number_that_is_too_high_fits(size: PanelSize, labe
             font = Font("Arial", int(found[1]), bold=True)
             assert said(partial(fill, style=Style(font=font)), size)[0].errors == ()
             whole = replace(PLANT_LIGHT, value_font=font)
-            with panel(size, tags=TAGS, theme=whole), screen(1, "Test"):
+            with Panel(size, tags=TAGS, theme=whole), Screen(1, "Test"):
                 fill()
     assert fonts and min(fonts) >= 12

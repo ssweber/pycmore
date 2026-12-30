@@ -1,12 +1,12 @@
 """Read `pycmore.toml`, or `[tool.pycmore]` in `pyproject.toml`: the theme and the program folders.
 
-`docs/guides/screens-look.md` has an example. The docstring of `panel` says which file pycmore reads.
+`docs/guides/screens-look.md` has an example. The docstring of `Panel` says which file pycmore reads.
 The key `theme` names one of the themes of pycmore. Each other key is a field of `Theme` and changes that
 theme. The table `panel_4in` has the same keys except `theme`, and changes the theme again for a 4 inch panel.
 Its table `roles` adds to the roles above it, or changes the colors of one.
 
 The table `programs` is not part of the theme. It names the folders of the installed C-more programs, and
-`read_programs` returns them. `panel` and `read_programs` report a misplaced or misspelled table with the
+`read_programs` returns them. `Panel` and `read_programs` report a misplaced or misspelled table with the
 same words.
 """
 
@@ -68,7 +68,7 @@ class ThemeFile:
 
 
 def read_theme(script: str, *, small: bool) -> ThemeFile:
-    """Return the theme for the file *script*, which calls `panel`. *small* is `PanelSize.small`."""
+    """Return the theme for the file *script*, which calls `Panel`. *small* is `PanelSize.small`."""
     for folder in _folders(script):
         for name in ("pycmore.toml", "pyproject.toml"):
             path = folder / name

@@ -23,6 +23,7 @@ from cmore_simulator import marks
 from micro_folder import with_folder
 
 from pycmore import Tag, TagDataType
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._draw import micro_text_edges
 from pycmore.ea9._images import PictureFile, png_of
@@ -31,7 +32,6 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import FRAME
 from pycmore.ea9.micro import ScreenProject, read_micro, write_micro
 from pycmore.ea9.move import move_screens
-from pycmore.ea9.objects import Screen
 from pycmore.screens import (
     PANEL_4IN,
     PANEL_EA3_4IN,
@@ -40,6 +40,8 @@ from pycmore.screens import (
     Font,
     MicroAlarm,
     MicroMessage,
+    Panel,
+    Screen,
     bar,
     box,
     brightness,
@@ -53,12 +55,10 @@ from pycmore.screens import (
     line,
     numeric_display,
     numeric_entry,
-    panel,
     picture,
     picture_button,
     recipe_button,
     row,
-    screen,
     screen_button,
     screen_list,
     selector,
@@ -128,7 +128,7 @@ SAME: Any = {
 def _numbers() -> None:
     """Add the screen with the entries, and the one with what the operator must read then."""
     rows = VALUES[:3], VALUES[3:]
-    with screen(2, ENTRIES):
+    with Screen(2, ENTRIES):
         with row(gap=2):
             for number in VALUES:
                 marks(number.name, *(n for n in number.accepted.values() if n is not None))
@@ -137,7 +137,7 @@ def _numbers() -> None:
                 for number in numbers:
                     name, limits = number.name, number.limits
                     numeric_entry(name, tag=name, decimals=number.decimals, limits=limits)
-    with screen(3, SHOWN):
+    with Screen(3, SHOWN):
         for numbers in rows:
             with row(gap=5):
                 for number in numbers:
@@ -148,10 +148,10 @@ def _numbers() -> None:
 
 def build(size: Any = PANEL_EA3_4IN) -> Any:
     """Return the `hmi` for a panel of *size*. Only an EA3-T4CL has room for every object."""
-    with panel(size, PLANT_LIGHT, tags=TAGS) as hmi:
+    with Panel(size, PLANT_LIGHT, tags=TAGS) as hmi:
         if size == PANEL_EA3_4IN:
             _numbers()
-        with screen(4, BUTTONS, title_bar=False):
+        with Screen(4, BUTTONS, title_bar=False):
             with row(gap=2):
                 for tag in ("Press", "Release", "Pair_Run", "Test", "Hand", "Auto"):
                     marks(tag, 0, 1)
@@ -174,7 +174,7 @@ def build(size: Any = PANEL_EA3_4IN) -> Any:
                     words: Any = {"on": "Up", "off": "Closed"}
                     text_display("Door", tag="Test", name="Door", grow=1, **words)
                 screen_button("Go", to=SHAPES, grow=1)
-        with screen(5, SHAPES):
+        with Screen(5, SHAPES):
             with row(grow=1):
                 numeric_entry("Count", tag="Count", grow=1)
                 box(name="box", role="success", visible=when("Count", ">", 5), grow=1)
@@ -229,8 +229,8 @@ COMMANDS, NUMBERS, CHOICE = "Commands", "Numbers", "Choice"
 def build_controls(size: Any = PANEL_EA3_4IN) -> Any:
     """Return the `hmi` with the buttons with a lamp, the `up_down` objects and a `selector` of one number."""
     whole = size == PANEL_EA3_4IN
-    with panel(size, PLANT_LIGHT, tags=CONTROL_TAGS) as hmi:
-        with screen(2, COMMANDS, title_bar=False):
+    with Panel(size, PLANT_LIGHT, tags=CONTROL_TAGS) as hmi:
+        with Screen(2, COMMANDS, title_bar=False):
             with row(gap=2):
                 for tag in ("Press", "Release", "Flip", "Set", "Run"):
                     marks(tag, 0, 1)
@@ -243,7 +243,7 @@ def build_controls(size: Any = PANEL_EA3_4IN) -> Any:
                     button("Flip", tag="Flip", lamp="Run", action="toggle", grow=1)
                     button("On", tag="Set", lamp="Run", action="set_on", grow=1)
                     button("Off", tag="Set", lamp="Run", action="set_off", grow=1)
-        with screen(3, NUMBERS, title_bar=False):
+        with Screen(3, NUMBERS, title_bar=False):
             if whole:
                 with row(gap=2):
                     for step in STEPS[:3]:
@@ -265,7 +265,7 @@ def build_controls(size: Any = PANEL_EA3_4IN) -> Any:
             else:
                 with row():
                     up_down("Limited", tag="Limited", step=5, limits=(-3, 12))
-        with screen(4, CHOICE, title_bar=False):
+        with Screen(4, CHOICE, title_bar=False):
             with row(gap=2):
                 marks("Speed", 0, 1, 2, 4, 8)
             states = {1: "Slow", 2: "Mid", 4: "Fast", 8: "Max"}
@@ -384,15 +384,15 @@ def _limited(each: Limited, height: int) -> None:
 
 def build_values(size: Any = PANEL_EA3_4IN) -> Any:
     """Return the `hmi` with the types of tag and the formats that `build_controls` does not have."""
-    with panel(size, PLANT_LIGHT, tags=VALUE_TAGS) as hmi:
-        with screen(2, LIMITS, title_bar=False):
+    with Panel(size, PLANT_LIGHT, tags=VALUE_TAGS) as hmi:
+        with Screen(2, LIMITS, title_bar=False):
             with row(gap=2):
                 for each in LIMITED[:-1]:
                     marks(each.name, *dict.fromkeys((*each.up, *each.down)))
             with grid(3):
                 for each in LIMITED[:-1]:
                     _limited(each, 80)
-        with screen(3, FORMS, title_bar=False):
+        with Screen(3, FORMS, title_bar=False):
             for word in ("Hex", "Octal"):
                 with row(gap=2):
                     for each in FORMATS:
@@ -404,7 +404,7 @@ def build_values(size: Any = PANEL_EA3_4IN) -> Any:
                 for each in FORMATS:
                     _limited(each, 80)
                 up_down("Held", tag="Held", step=1, limits=(0, 3), height=80)
-        with screen(4, BITS, title_bar=False):
+        with Screen(4, BITS, title_bar=False):
             for names in (["W_S16", "W_U16"], ["W_S32", "W_U32"]):
                 with row(gap=2):
                     for name in names:
@@ -412,7 +412,7 @@ def build_values(size: Any = PANEL_EA3_4IN) -> Any:
             for name, (_, count) in WORDS.items():
                 states = {2**n: str(n + 1) for n in range(count)}
                 selector(name, tag=name, states=states, width=464, height=48)
-        with screen(5, TENTHS, title_bar=False):
+        with Screen(5, TENTHS, title_bar=False):
             with row():
                 _limited(LIMITED[-1], 80)
                 one: Any = {"object_style": "one_button", "content.text": "Step"}
@@ -486,12 +486,12 @@ WORD_TAGS += [Tag(name, _T.FLOATING_PT_32) for name in ("Real", "Real from")]
 
 def build_words(size: Any = PANEL_EA3_4IN) -> Any:
     """Return the `hmi` with the `text_lookup` and `recipe_button` objects."""
-    with panel(size, PLANT_LIGHT, tags=[*WORD_TAGS, *WHOLE_TAGS]) as hmi:
-        with screen(2, STATES, title_bar=False):
+    with Panel(size, PLANT_LIGHT, tags=[*WORD_TAGS, *WHOLE_TAGS]) as hmi:
+        with Screen(2, STATES, title_bar=False):
             with row(grow=1):
                 numeric_entry("State", tag="State", grow=1)
                 text_lookup("Pump", tag="State", grow=1)
-        with screen(3, RECIPES, title_bar=False):
+        with Screen(3, RECIPES, title_bar=False):
             with row(gap=2):
                 for name, (_, value) in VALUES_OF_A_RECIPE.items():
                     marks(name, *dict.fromkeys((0, int(value))))
@@ -504,7 +504,7 @@ def build_words(size: Any = PANEL_EA3_4IN) -> Any:
             with row():
                 numeric_display("Ratio", tag="Ratio", decimals=2)
                 text("1.25", name="Same", **SAME)
-        with screen(4, COPIES, title_bar=False):
+        with Screen(4, COPIES, title_bar=False):
             for names in (list(COPIED)[:5], list(COPIED)[5:]):
                 with row(gap=2):
                     for name in names:
@@ -524,7 +524,7 @@ def build_words(size: Any = PANEL_EA3_4IN) -> Any:
                 recipe_button("Both", values={"To S16": FIXED}, values_from=pairs, grow=1)
         if size != PANEL_EA3_4IN:
             return hmi
-        with screen(5, WHOLE, title_bar=False):
+        with Screen(5, WHOLE, title_bar=False):
             with row():
                 recipe_button("16", values={tag.tag_name: 16 for tag in WHOLE_TAGS}, height=60)
                 # The lower 16 bits of the number are 16.
@@ -556,8 +556,8 @@ _LETTERS: Any = {"value.text_color": LETTERS}
 
 def build_texts(size: Any = PANEL_EA3_4IN) -> Any:
     """Return the `hmi` with `text_entry` and `text_display`, and with the texts that they show."""
-    with panel(size, PLANT_LIGHT, tags=TEXT_TAGS) as hmi:
-        with screen(2, TEXTS, title_bar=False, gap=4, padding=4):
+    with Panel(size, PLANT_LIGHT, tags=TEXT_TAGS) as hmi:
+        with Screen(2, TEXTS, title_bar=False, gap=4, padding=4):
             if size == PANEL_EA3_4IN:
                 with row():
                     values = {"First": WRITTEN[0], "Second": WRITTEN[1]}
@@ -581,10 +581,10 @@ def build_texts(size: Any = PANEL_EA3_4IN) -> Any:
             "font": Font("KOYO16x32LO", 24),
             "settings": {"content.text_color": LETTERS, "content.back_color": 14},
         }
-        with screen(3, SAME_TEXTS, title_bar=False), grid(2):
+        with Screen(3, SAME_TEXTS, title_bar=False), grid(2):
             for words in (*WRITTEN, *TYPED_TEXTS, "ba1 "):
                 text(words, name=words, height=40, **same)
-        with screen(4, FRAMES, title_bar=False):
+        with Screen(4, FRAMES, title_bar=False):
             with row():
                 recipe_button("AB", values={"Two": WRITTEN[2]})
                 for name, words in zip(("Word", "Words"), TWELVE, strict=True):
@@ -685,9 +685,9 @@ def build_alarms(size: Any = PANEL_EA3_4IN) -> Any:
         MORE_NUMBERS: {"Silent": {}} | _numbers_of("GT", "LE", "GE"),
         "BCD": {"Silent": {}} | _numbers_of("BCD"),
     }
-    with panel(size, PLANT_LIGHT, tags=ALARM_TAGS) as hmi:
+    with Panel(size, PLANT_LIGHT, tags=ALARM_TAGS) as hmi:
         for number, (title, buttons) in enumerate(screens.items(), 2):
-            with screen(number, title, title_bar=False):
+            with Screen(number, title, title_bar=False):
                 with column(gap=4):
                     if title == STATES_OF_ALARMS:
                         for words in (FAULT, DOOR_OPEN):
@@ -746,11 +746,11 @@ def build_dials(size: Any = PANEL_EA3_4IN) -> Any:
     """Return the `hmi` with the `bar` and `gauge` objects. Only an EA3-T4CL has room for every object."""
     whole = size == PANEL_EA3_4IN
     names = [*SCALES] if whole else ["S16"]
-    with panel(size, PLANT_LIGHT, tags=DIAL_TAGS) as hmi:
-        with screen(2, SET, title_bar=False), grid(3):
+    with Panel(size, PLANT_LIGHT, tags=DIAL_TAGS) as hmi:
+        with Screen(2, SET, title_bar=False), grid(3):
             for name, part in PARTS.items():
                 recipe_button(name, values=written(part), width=92, height=100)
-        with screen(3, BARS, title_bar=False, gap=2, padding=2), grid(2 if whole else 1, gap=2):
+        with Screen(3, BARS, title_bar=False, gap=2, padding=2), grid(2 if whole else 1, gap=2):
             for name in names:
                 few: Any = {"divisions.major": 2, "divisions.minor": 1}
                 bar("", tag=name, limits=SCALES[name][1:], height=64, settings=_BAR | few)
@@ -764,7 +764,7 @@ def build_dials(size: Any = PANEL_EA3_4IN) -> Any:
                     height=64,
                     settings=_BAR | tenths,
                 )
-        with screen(4, GAUGES, title_bar=False, gap=2, padding=2), grid(3 if whole else 1, gap=2):
+        with Screen(4, GAUGES, title_bar=False, gap=2, padding=2), grid(3 if whole else 1, gap=2):
             for name in names:
                 few = {"divisions.major": 2, "divisions.minor": 1}
                 if name in ("U32", "B32"):  # These numbers are too long for the size.
@@ -792,7 +792,7 @@ def build_dials(size: Any = PANEL_EA3_4IN) -> Any:
                 )
         if not whole:
             return hmi
-        with screen(5, LOOKS, title_bar=False, gap=2, padding=2):
+        with Screen(5, LOOKS, title_bar=False, gap=2, padding=2):
             with row():
                 for look in ("up", "down", "left"):
                     bar(
@@ -840,8 +840,8 @@ _TWENTY_SECONDS = 1 / 3  # In minutes.
 def build_trends(size: Any = PANEL_EA3_4IN) -> Any:
     """Return the `hmi` with the `trend` objects. Only an EA3-T4CL has room for each type of number."""
     names = [*SCALES] if size == PANEL_EA3_4IN else ["S16"]
-    with panel(size, PLANT_LIGHT, tags=[*DIAL_TAGS, ADD]) as hmi:
-        with screen(2, KINDS, title_bar=False, gap=4, padding=4):
+    with Panel(size, PLANT_LIGHT, tags=[*DIAL_TAGS, ADD]) as hmi:
+        with Screen(2, KINDS, title_bar=False, gap=4, padding=4):
             with row(gap=2):
                 for name, part in PARTS.items():
                     recipe_button(name, values=written(part), width=60, height=40)
@@ -856,7 +856,7 @@ def build_trends(size: Any = PANEL_EA3_4IN) -> Any:
                         height=66,
                         settings={"y_axis.major": 2},
                     )
-        with screen(3, PENS, title_bar=False):
+        with Screen(3, PENS, title_bar=False):
             with row():
                 recipe_button("Numbers", values=PEN_VALUES, width=140, height=44)
                 button("Add", tag=ADD, action="toggle", width=140, height=44)
@@ -866,7 +866,7 @@ def build_trends(size: Any = PANEL_EA3_4IN) -> Any:
             trend(
                 "Two lines", tags=pens, limits=limits, name="TR_Pens", height=160, settings=by_tag
             )
-        with screen(4, LEVEL, title_bar=False):
+        with Screen(4, LEVEL, title_bar=False):
             axes = {"x_axis.title": "20 seconds", "y_axis.title": "Liters"}
             trend(
                 "Level",
@@ -1034,8 +1034,8 @@ def _large(tags: list[Tag]) -> dict[str, StyledObject]:
     found = {}
     for kind, make in made.items():
         with (
-            panel(PANEL_EA3_4IN, PLANT_LIGHT, tags=tags) as hmi,
-            screen(1, "Large", title_bar=False),
+            Panel(PANEL_EA3_4IN, PLANT_LIGHT, tags=tags) as hmi,
+            Screen(1, "Large", title_bar=False),
         ):
             make()
         (obj, *_) = hmi.screens[0].objects
@@ -1057,7 +1057,7 @@ def _placed(sizes: list[tuple[int, int]]) -> list[Rect]:
     return found
 
 
-def write_labels(folder: Path) -> tuple[Path, list[Screen], list[Tag]]:
+def write_labels(folder: Path) -> tuple[Path, list[ea9_objects.Screen], list[Tag]]:
     """Write the project with the labels and the lookups. Return its path, its screens and its tags.
 
     pycmore refuses some of the objects in a call, or warns.
@@ -1090,13 +1090,13 @@ def write_labels(folder: Path) -> tuple[Path, list[Screen], list[Tag]]:
     order = sorted(enumerate(LOOKUP_CASES, 1), key=lambda each: -each[1].size[1])
     *places, below = _placed([*(each.size for _, each in order), (60, 40)])
     pages[LOOKUPS] = [lookup(*each, rect) for each, rect in zip(order, places, strict=True)]
-    with panel(PANEL_EA3_4IN, PLANT_LIGHT, tags=tags) as hmi, screen(1, "Set", title_bar=False):
+    with Panel(PANEL_EA3_4IN, PLANT_LIGHT, tags=tags) as hmi, Screen(1, "Set", title_bar=False):
         recipe_button("Set", values={f"M{n}": n for n in messages}, width=60, height=60)
     (press, *_) = hmi.screens[0].objects
     assert isinstance(press, StyledObject)
     pages[LOOKUPS].append(replace(press, rect=below, from_call=None, added_by=None))
     screens = [
-        Screen(n, title, tuple(objects), panel=PANEL_EA3_4IN)
+        ea9_objects.Screen(n, title, tuple(objects), panel=PANEL_EA3_4IN)
         for n, (title, objects) in enumerate(pages.items(), 2)
     ]
     path = folder / "labels.mgp"
@@ -1129,8 +1129,8 @@ def build_drawings(size: Any = PANEL_EA3_4IN) -> Any:
     """
     none: Any = {"frame": "none"}
     with (
-        panel(size, PLANT_LIGHT, tags=[CLAMP]) as hmi,
-        screen(2, DRAWINGS, title_bar=False, gap=4, padding=4),
+        Panel(size, PLANT_LIGHT, tags=[CLAMP]) as hmi,
+        Screen(2, DRAWINGS, title_bar=False, gap=4, padding=4),
     ):
         with row():
             double: Any = {"frame": "double"}
@@ -1158,15 +1158,15 @@ def build_panel(size: Any = PANEL_EA3_4IN) -> Any:
     """Return the `hmi` with the objects that change what the panel shows: `screen_list` and `brightness`."""
     opens: Any = {"object_type": "popup", "content.text": "Screens"}
     numbers = {**opens, "content.text": "Numbers", "button_text": "screen_number"}
-    with panel(size, PLANT_LIGHT) as hmi:
-        with screen(2, LISTS):
+    with Panel(size, PLANT_LIGHT) as hmi:
+        with Screen(2, LISTS):
             # The simulator lists the screens in the order of their numbers.
             screen_list(to=[PUMPS, LIGHT], label="Menu", settings=opens, at=(8, 74, 140, 90))
             screen_list(to=[PUMPS, LIGHT], settings=numbers, at=(170, 74, 140, 90))
-        with screen(3, LIGHT):
+        with Screen(3, LIGHT):
             brightness("Brightness", at=(8, 40, 149, 128), name="Labeled")
             brightness("", at=(170, 60, 140, 80), name="Plain")
-        with screen(4, PUMPS):
+        with Screen(4, PUMPS):
             text("The pumps")
     return hmi
 
@@ -1222,8 +1222,8 @@ def build_pictures(folder: Path, size: Any = PANEL_EA3_4IN) -> Any:
     files = save_pictures(folder)
     simple: Any = {"settings": {"frame": "simple"}}
     with (
-        panel(size, PLANT_LIGHT, tags=[BIT, STEP, MANY_STEP]) as hmi,
-        screen(2, PICTURES, title_bar=False),
+        Panel(size, PLANT_LIGHT, tags=[BIT, STEP, MANY_STEP]) as hmi,
+        Screen(2, PICTURES, title_bar=False),
     ):
         picture(files["all"], at=(8, 8, 32, 20), name="Own")
         picture(files["all"], at=(48, 8, 64, 40), name="Twice")
@@ -1272,8 +1272,8 @@ def build_overlaps(size: Any = PANEL_EA3_4IN) -> Any:
     toggle: Any = {"action": "toggle"}
     filled: Any = {"settings": {"on_color": 45}}
     no_numbers: Any = {"settings": {"divisions.tick_numbers": False}}
-    with panel(size, PLANT_LIGHT, tags=OVERLAP_TAGS) as hmi:
-        with screen(2, ON_BOXES, title_bar=False):
+    with Panel(size, PLANT_LIGHT, tags=OVERLAP_TAGS) as hmi:
+        with Screen(2, ON_BOXES, title_bar=False):
             numeric_entry("Level", tag="Level", at=(4, 4, 100, 60))
             button("Show", tag="Shown", at=(110, 4, 90, 60), name="Show", **toggle)
             for name, x, condition in (("Still", 4, None), ("Changes", 242, seen)):
@@ -1290,7 +1290,7 @@ def build_overlaps(size: Any = PANEL_EA3_4IN) -> Any:
                     name=f"{name} bar",
                     **no_numbers,
                 )
-        with screen(3, ON_EACH_OTHER, title_bar=False):
+        with Screen(3, ON_EACH_OTHER, title_bar=False):
             numeric_entry("Level", tag="Level", at=(4, 4, 100, 60))
             button("Run", tag="Run", at=(110, 4, 90, 60), name="Run", **toggle)
             button("Fault", tag="Fault", at=(206, 4, 90, 60), name="Fault", **toggle)
@@ -1307,7 +1307,7 @@ def build_overlaps(size: Any = PANEL_EA3_4IN) -> Any:
                 **no_numbers,
             )  # fmt: skip
             lamp("", tag="Fault", visible=when("Run", "==", 1), at=(350, 180, 60, 40), name="Seen")
-        with screen(4, PRESSED, title_bar=False):
+        with Screen(4, PRESSED, title_bar=False):
             with row(gap=2):
                 for tag in ("Low", "High", "Under"):
                     marks(tag, 0, 1)
@@ -1341,8 +1341,8 @@ def build_states(size: Any = PANEL_EA3_4IN) -> Any:
     """Return the `hmi` with displays of a text for each number, and a text that looks the same for each number."""
     place: Any = {"width": 148, "height": 70, "font": Font("Arial", 16, bold=True)}
     states: Any = {"states": WORDS_OF_STATES, "roles": ROLES_OF_STATES}
-    with panel(size, PLANT_LIGHT, tags=[Tag("State", _T.SIGNED_INT_16)]) as hmi:
-        with screen(2, DISPLAYS, title_bar=False), row():
+    with Panel(size, PLANT_LIGHT, tags=[Tag("State", _T.SIGNED_INT_16)]) as hmi:
+        with Screen(2, DISPLAYS, title_bar=False), row():
             numeric_entry("Number", tag="State", name="Entry")
             with column():
                 text_display("Label", tag="State", name="Labeled", **states, **place)
@@ -1350,7 +1350,7 @@ def build_states(size: Any = PANEL_EA3_4IN) -> Any:
                 text_display(
                     "", tag="State", name="Seen", visible=when("State", ">", 2), **states, **place
                 )
-        with screen(3, LOOK_ALIKES, title_bar=False), grid(3):
+        with Screen(3, LOOK_ALIKES, title_bar=False), grid(3):
             for number, words in WORDS_OF_STATES.items():
                 look = PLANT_LIGHT.colors(ROLES_OF_STATES.get(number, "reading"))
                 colors = {"content.text_color": look.text, "content.back_color": look.back}

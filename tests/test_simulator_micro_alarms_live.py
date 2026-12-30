@@ -32,10 +32,10 @@ from pycmore.screens import (  # noqa: E402
     PANEL_EA3_6IN,
     LayoutWarning,
     MicroAlarm,
+    Panel,
     PanelSize,
+    Screen,
     numeric_display,
-    panel,
-    screen,
     when,
     write_micro,
 )
@@ -75,7 +75,7 @@ RED = (255, 0, 0)
 def test_the_led_of_the_right_key_blinks(tmp_path: Path) -> None:
     path = tmp_path / "led.mgp"
     tags = [Tag("N", TagDataType.UNSIGNED_INT_16)]
-    with panel(PANEL_EA3_6IN, tags=tags) as hmi, screen(1, "Main"):
+    with Panel(PANEL_EA3_6IN, tags=tags) as hmi, Screen(1, "Main"):
         numeric_display("N", tag="N")
     write_micro(path, hmi, alarms=[MicroAlarm("", when("N", "==", 0), led="F3")])
     seen = set()
@@ -103,7 +103,7 @@ def test_a_long_text_shows_as_far_as_the_warning_says(
 ) -> None:
     """*width* is that of a letter of a long text, in pixels."""
     path, tags = tmp_path / "text.mgp", [Tag("N", TagDataType.UNSIGNED_INT_16)]
-    with panel(size, tags=tags) as hmi, screen(1, "Main", title_bar=False):
+    with Panel(size, tags=tags) as hmi, Screen(1, "Main", title_bar=False):
         numeric_display("", tag="N", at=(4, 100, 100, 60))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", LayoutWarning)  # The text is too long for the panel.

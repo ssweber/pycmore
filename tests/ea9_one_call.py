@@ -9,7 +9,7 @@ import pytest
 
 from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._panels import PANEL_7IN
-from pycmore.ea9.build import panel, screen
+from pycmore.ea9.build import Panel, Screen
 from pycmore.ea9.themes import CLASSIC, Theme
 
 from .ea9_reports import report
@@ -17,7 +17,7 @@ from .ea9_reports import report
 
 def added(fill: Callable[[], None], theme: Theme = CLASSIC) -> Any:
     """Return the object that *fill* adds to a screen. *fill* must add exactly one."""
-    with panel(PANEL_7IN, theme) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN, theme) as hmi, Screen(1, "Test", title_bar=False):
         fill()
     (_, obj) = hmi.screens[0].objects
     return obj

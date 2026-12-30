@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._checks import held_problem
 from pycmore.ea9._images import Picture
 from pycmore.ea9._micro import refusals
@@ -26,13 +27,14 @@ from pycmore.ea9._object import StyledObject, get_field, with_fields
 from pycmore.ea9._schema import Choice, Each, Flag, OnOff, TagRef, single
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.meters import BarMeter
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.svg import to_svg
 from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
     Font,
     LayoutWarning,
+    Panel,
+    Screen,
     bar,
     box,
     button,
@@ -42,10 +44,8 @@ from pycmore.screens import (
     line,
     numeric_display,
     numeric_entry,
-    panel,
     picture,
     picture_button,
-    screen,
     selector,
     slider,
     switch,
@@ -159,7 +159,7 @@ def _objects(folder: Path, size: Any) -> dict[str, StyledObject]:
     for name, call in calls.items():
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", LayoutWarning)
-            with panel(size, tags=TAGS.values()) as hmi, screen(1, "Main", title_bar=False):
+            with Panel(size, tags=TAGS.values()) as hmi, Screen(1, "Main", title_bar=False):
                 call()
         (found[name],) = (
             o for o in hmi.screens[0].objects if isinstance(o, StyledObject) and any(o.used_tags())
@@ -296,7 +296,7 @@ def _others(prop: Any, old: Any) -> Iterator[Any]:
 
 def _picture(obj: StyledObject, size: Any, values: dict[str, Any]) -> str:
     """Return the picture with its marks, and without the texts that say why."""
-    svg = to_svg(Screen(1, "S", (obj,)), size, values=values)
+    svg = to_svg(objects.Screen(1, "S", (obj,)), size, values=values)
     return re.sub(r"<title>.*?</title>", "", svg, flags=re.DOTALL)
 
 
@@ -386,7 +386,7 @@ def test_an_object_that_lacks_the_value_of_one_of_its_tags_has_a_mark(
         decide |= {name for name in names if shown and name != "Bit"}
         for name, values, state in product(names, VALUES, ("off", "on")):
             left = {key: value for key, value in values.items() if key != name}
-            svg = to_svg(Screen(1, "S", (obj,)), size, values=left, state=state)
+            svg = to_svg(objects.Screen(1, "S", (obj,)), size, values=left, state=state)
             missing = [name] if name in decide and len(decide) > 1 else []
             assert _named(svg) == missing, (call, name)
             assert MARK in svg or not missing, (call, name)

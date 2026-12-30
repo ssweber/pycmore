@@ -29,6 +29,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._draw import picture_room
 from pycmore.ea9._images import Color, Picture, decode_picture
 from pycmore.ea9._object import ProjectContents, StyledObject
@@ -39,18 +40,17 @@ from pycmore.ea9.build import (
     PANEL_7IN,
     PLANT_DARK,
     PLANT_LIGHT,
+    Panel,
+    Screen,
     box,
     grid,
     group,
-    panel,
     picture,
     picture_button,
     row,
-    screen,
 )
 from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.kinds import AnimationBitmap, DynamicBitmap, MultiStateBitmap, StaticBitmap
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
@@ -111,11 +111,11 @@ def write_files(folder: Path) -> tuple[Path, Path, Path]:
 # ---------------------------------------------------------------- the screens
 
 
-def build_pictures(folder: Path) -> tuple[Screen, ...]:
+def build_pictures(folder: Path) -> tuple[objects.Screen, ...]:
     """Return the screens of the project."""
     tile, valve, large = write_files(folder)
-    with panel(PANEL_7IN, PLANT_LIGHT) as light:
-        with screen(1, "One file"):
+    with Panel(PANEL_7IN, PLANT_LIGHT) as light:
+        with Screen(1, "One file"):
             with row():
                 picture(tile)
                 picture(valve)
@@ -131,7 +131,7 @@ def build_pictures(folder: Path) -> tuple[Screen, ...]:
                     picture(large, width=100)
                 picture(tile, width=100)
                 picture(tile, width=21)
-        with screen(2, "States"):
+        with Screen(2, "States"):
             with row():
                 picture(tag="Run", on=valve, off=tile)
                 picture(tag="Run", on=tile, off=valve)
@@ -147,7 +147,7 @@ def build_pictures(folder: Path) -> tuple[Screen, ...]:
                 picture(tag="Step", states={5: valve, 7: tile}, name="Nothing")
                 with group("In a group"):
                     picture(tag="Step", states={0: valve, 1: tile}, width=30)
-    with panel(PANEL_7IN, PLANT_DARK) as dark, screen(3, "On a box", title_bar=False):
+    with Panel(PANEL_7IN, PLANT_DARK) as dark, Screen(3, "On a box", title_bar=False):
         picture(valve, at=(20, 20, 64, 48))
         picture(valve, at=(100, 20, 200, 90))
         box(at=(20, 150, 500, 200), role="success")
@@ -158,9 +158,9 @@ def build_pictures(folder: Path) -> tuple[Screen, ...]:
     return (*light.screens, *dark.screens, *build_buttons(tile, valve, large))
 
 
-def build_buttons(tile: Path, valve: Path, large: Path) -> tuple[Screen, ...]:
+def build_buttons(tile: Path, valve: Path, large: Path) -> tuple[objects.Screen, ...]:
     """Return a screen with buttons, one with each frame, and one with a picture in some frames."""
-    with panel(PANEL_7IN, PLANT_LIGHT) as light, screen(4, "Buttons"):
+    with Panel(PANEL_7IN, PLANT_LIGHT) as light, Screen(4, "Buttons"):
         with row():
             picture_button(tile, tag="Go")
             picture_button(tag="Go", on=tile, off=valve, lamp="Run", label="Valve")
@@ -175,13 +175,13 @@ def build_buttons(tile: Path, valve: Path, large: Path) -> tuple[Screen, ...]:
                 options: dict[str, Any] = {"width": width, "settings": {"frame": "simple"}}
                 picture(tag="Run", on=tile, off=tile, **options)
             picture_button(large, tag="Go", width=100, label="Large", role="stop")
-    with panel(PANEL_7IN, CLASSIC) as classic:
-        with screen(5, "Frames"), grid(7):
+    with Panel(PANEL_7IN, CLASSIC) as classic:
+        with Screen(5, "Frames"), grid(7):
             for frame in Frame:
                 picture_button(
                     tile, tag="Go", settings={"frame": frame}, width=90, height=90, name=frame.name
                 )
-        with screen(6, "Raised"):
+        with Screen(6, "Raised"):
             with row():
                 picture_button(valve, tag="Go")
                 picture_button(large, tag="Go", width=100, label="Large")
@@ -192,7 +192,7 @@ def build_buttons(tile: Path, valve: Path, large: Path) -> tuple[Screen, ...]:
     return (*light.screens, *classic.screens)
 
 
-def pictures_of(page: Screen) -> list[BITMAPS]:
+def pictures_of(page: objects.Screen) -> list[BITMAPS]:
     return [obj for obj in page.objects if isinstance(obj, BITMAPS)]
 
 
@@ -292,13 +292,13 @@ def _near(n: int, drawn: int, own: int) -> range:
     return range(max(0, first - 1), min(own, end + 1))
 
 
-def expected_of(page: Screen) -> Expected:
+def expected_of(page: objects.Screen) -> Expected:
     """Return what C-more must show of *page*, from its preview."""
     seen = tuple(obj for obj in page.objects if not is_empty(obj))
     return Expected(to_svg(replace(page, objects=seen), PANEL_7IN))
 
 
-def compared(page: Screen, obj: BITMAPS) -> Rect:
+def compared(page: objects.Screen, obj: BITMAPS) -> Rect:
     """Return the part of the screen that the test compares.
 
     If *obj* has a frame, that is the picture without what lies on the line of the frame.
@@ -316,7 +316,7 @@ def compared(page: Screen, obj: BITMAPS) -> Rect:
     return Rect(left, top, right - left, bottom - top)
 
 
-def covered_lines(page: Screen, found: Picture) -> list[str]:
+def covered_lines(page: objects.Screen, found: Picture) -> list[str]:
     """Return a problem for each side of a frame Simple of *page* that has several colors in *found*.
 
     This leaves the corners out.
@@ -342,7 +342,7 @@ def covered_lines(page: Screen, found: Picture) -> list[str]:
     return problems
 
 
-def wrong_pictures(page: Screen, found: Picture) -> list[str]:
+def wrong_pictures(page: objects.Screen, found: Picture) -> list[str]:
     """Return a problem for each picture of *page* that *found*, its screenshot, shows wrong."""
     expected, problems = expected_of(page), []
     assert (found.width, found.height) == (expected.width, expected.height)

@@ -32,11 +32,11 @@ from pycmore.screens import (
     PANEL_EA3_6IN,
     LayoutWarning,
     MicroAlarm,
+    Panel,
     PanelSize,
+    Screen,
     numeric_display,
     numeric_entry,
-    panel,
-    screen,
     text,
     when,
     write_micro,
@@ -60,7 +60,7 @@ FULL = MicroAlarm("Pump fault", ON, ("red", "normal"), beep=True, led="F3")
 
 
 def _write(path: Path, alarms: Any, tags: Any = TAGS) -> Path:
-    with panel(PANEL_EA3_4IN, tags=tags) as hmi, screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN, tags=tags) as hmi, Screen(1, "Main"):
         text("Pump")
     write_micro(path, hmi, alarms=alarms)
     return path
@@ -128,7 +128,7 @@ def test_a_condition_can_be_written_in_another_way(
 @windows
 def test_a_number_of_a_tag_with_decimals_gets_a_warning(tmp_path: Path) -> None:
     def write(number: int) -> list[str]:
-        with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "Main"):
+        with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi, Screen(1, "Main"):
             numeric_entry("Level", tag=WORD, decimals=1, limits=(0, 100))
         with warnings.catch_warnings(record=True) as given:
             warnings.simplefilter("always")
@@ -163,7 +163,7 @@ def test_a_number_of_a_tag_with_decimals_gets_a_warning(tmp_path: Path) -> None:
 def test_a_text_that_the_panel_cuts_off_gets_a_warning(
     size: PanelSize, room: int, tmp_path: Path
 ) -> None:
-    with panel(size, tags=TAGS) as hmi, screen(1, "Main"):
+    with Panel(size, tags=TAGS) as hmi, Screen(1, "Main"):
         numeric_display("Level", tag=WORD)
     for length in (22, room, room + 1, 129, 130, 255):
         whole = ("The pump in the cellar has a fault. " * 8)[:length]

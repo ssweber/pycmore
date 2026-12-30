@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from pycmore import Device
+from pycmore.ea9 import objects
 from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._devices import ProjectDevices
 from pycmore.ea9._micro import page_settings
@@ -39,7 +40,6 @@ from pycmore.ea9.objects import (
     IncDecHour,
     PushButton,
     RawObject,
-    Screen,
     SetLanguage,
 )
 from pycmore.ea9.project import write_ea9
@@ -50,10 +50,10 @@ from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
     LayoutWarning,
+    Panel,
+    Screen,
     button,
     grid,
-    panel,
-    screen,
     screen_button,
     text,
 )
@@ -88,8 +88,8 @@ def pressed(name: str, tag: str = "A", **fields: Any) -> PushButton:
 
 
 def said(
-    old: list[Screen],
-    new: list[Screen],
+    old: list[objects.Screen],
+    new: list[objects.Screen],
     *,
     micro: bool = False,
     file: Path | None = Path("old.eap9"),
@@ -103,29 +103,29 @@ def said(
 # A screen
 
 LOCKED = '"Settings" has a password in old.eap9. The new screen has none.'
-SETTINGS = Screen(5, "Settings", settings=locked())
+SETTINGS = objects.Screen(5, "Settings", settings=locked())
 
 
 @pytest.mark.parametrize(
     ("new", "expected"),
     [
-        ([Screen(105, "Settings")], [LOCKED]),
-        ([Screen(105, " settings ")], [LOCKED]),
-        ([Screen(105, "SET TINGS")], [LOCKED]),
-        ([Screen(5, "Settings")], [LOCKED]),
-        ([Screen(5, "Setup")], [LOCKED.replace(" has", ' (now "Setup") has', 1)]),
-        ([Screen(105, "Setup")], []),
-        ([Screen(5, "Setup"), Screen(6, "Settings")], [LOCKED]),
+        ([objects.Screen(105, "Settings")], [LOCKED]),
+        ([objects.Screen(105, " settings ")], [LOCKED]),
+        ([objects.Screen(105, "SET TINGS")], [LOCKED]),
+        ([objects.Screen(5, "Settings")], [LOCKED]),
+        ([objects.Screen(5, "Setup")], [LOCKED.replace(" has", ' (now "Setup") has', 1)]),
+        ([objects.Screen(105, "Setup")], []),
+        ([objects.Screen(5, "Setup"), objects.Screen(6, "Settings")], [LOCKED]),
         ([SETTINGS], []),
-        ([replace(SETTINGS, number=6), Screen(5, "Setup")], []),
+        ([replace(SETTINGS, number=6), objects.Screen(5, "Setup")], []),
         ([replace(SETTINGS, settings=locked(page_settings(80)))], []),
         ([replace(SETTINGS, settings=page_settings(15))], [LOCKED]),
     ],
 )
 def test_a_screen_that_takes_the_place_of_an_old_one(
-    new: list[Screen], expected: list[str]
+    new: list[objects.Screen], expected: list[str]
 ) -> None:
-    assert said([Screen(1, "Main"), SETTINGS], new) == expected
+    assert said([objects.Screen(1, "Main"), SETTINGS], new) == expected
 
 
 RENAMED = '"Settings" (now "Setup") has a password in old.eap9. The new screen has none.'
@@ -134,45 +134,52 @@ RENAMED = '"Settings" (now "Setup") has a password in old.eap9. The new screen h
 @pytest.mark.parametrize(
     ("new", "expected"),
     [
-        ([Screen(105, "Setup")], [RENAMED]),
-        ([Screen(105, "")], [RENAMED.replace('"Setup"', "Screen 105")]),
-        ([Screen(105, "Setup", settings=locked())], []),
-        ([Screen(104, "Setup")], []),
+        ([objects.Screen(105, "Setup")], [RENAMED]),
+        ([objects.Screen(105, "")], [RENAMED.replace('"Setup"', "Screen 105")]),
+        ([objects.Screen(105, "Setup", settings=locked())], []),
+        ([objects.Screen(104, "Setup")], []),
         # The title or the number of the old screen counts more.
-        ([Screen(105, "Setup"), Screen(7, "Settings", settings=locked())], []),
-        ([Screen(105, "Setup"), Screen(5, "Service", settings=locked())], []),
+        ([objects.Screen(105, "Setup"), objects.Screen(7, "Settings", settings=locked())], []),
+        ([objects.Screen(105, "Setup"), objects.Screen(5, "Service", settings=locked())], []),
         # The new screen takes the place of another old one.
-        ([Screen(105, "main")], []),
-        ([Screen(105, "Setup"), Screen(101, "Main")], [RENAMED]),
+        ([objects.Screen(105, "main")], []),
+        ([objects.Screen(105, "Setup"), objects.Screen(101, "Main")], [RENAMED]),
     ],
 )
 def test_a_micro_screen_with_the_number_that_write_script_gives_it(
-    new: list[Screen], expected: list[str]
+    new: list[objects.Screen], expected: list[str]
 ) -> None:
-    assert said([Screen(1, "Main"), SETTINGS], new, micro=True) == expected
+    assert said([objects.Screen(1, "Main"), SETTINGS], new, micro=True) == expected
 
 
 def test_an_old_screen_with_the_higher_number_goes_first() -> None:
-    old = [SETTINGS, Screen(105, "Trends")]
-    assert said(old, [Screen(105, "Setup")], micro=True) == []
+    old = [SETTINGS, objects.Screen(105, "Trends")]
+    assert said(old, [objects.Screen(105, "Setup")], micro=True) == []
     # Two screens without a title are not the same one.
-    old = [Screen(5, "", settings=locked()), Screen(6, "")]
-    assert said(old, [Screen(105, "")], micro=True) == [
+    old = [objects.Screen(5, "", settings=locked()), objects.Screen(6, "")]
+    assert said(old, [objects.Screen(105, "")], micro=True) == [
         "Screen 5 has a password in old.eap9. The new screen has none."
     ]
 
 
 def test_a_screen_that_moved_to_the_number_of_another_one_is_not_named() -> None:
     """The user put Overview before the other screens. Main now has the number of Settings, which is Setup."""
-    old = [Screen(1, "Main"), Screen(2, "Settings", settings=locked()), Screen(3, "Trends")]
-    new = [Screen(n, title) for n, title in enumerate(("Overview", "Main", "Setup", "Trends"), 1)]
+    old = [
+        objects.Screen(1, "Main"),
+        objects.Screen(2, "Settings", settings=locked()),
+        objects.Screen(3, "Trends"),
+    ]
+    new = [
+        objects.Screen(n, title)
+        for n, title in enumerate(("Overview", "Main", "Setup", "Trends"), 1)
+    ]
     assert said(old, new) == [LOCKED]
 
 
 def test_one_line_names_every_screen() -> None:
     names = ("Settings", "Machine Mode", "Recipes", "Service", "Drives")
-    old = [Screen(n, name, settings=locked()) for n, name in enumerate(names, 1)]
-    new = [Screen(n + 100, name) for n, name in enumerate(names, 1)]
+    old = [objects.Screen(n, name, settings=locked()) for n, name in enumerate(names, 1)]
+    new = [objects.Screen(n + 100, name) for n, name in enumerate(names, 1)]
     assert said(old, new, micro=True, file=Path("old.mgp")) == [
         '"Settings", "Machine Mode", "Recipes", "Service" and "Drives" have a password in old.mgp. The new '
         "screens have none."
@@ -182,21 +189,21 @@ def test_one_line_names_every_screen() -> None:
 @pytest.mark.parametrize("micro", [True, False])
 def test_has_for_a_password_and_may_for_an_unknown_byte(micro: bool) -> None:
     settings = [locked(), locked(at=10), locked(locked(), at=10), page_settings(15)]
-    old = [Screen(n, f"S{n}", settings=each) for n, each in enumerate(settings, 1)]
-    new = [Screen(n, f"S{n}") for n in range(1, 5)]
+    old = [objects.Screen(n, f"S{n}", settings=each) for n, each in enumerate(settings, 1)]
+    new = [objects.Screen(n, f"S{n}") for n in range(1, 5)]
     assert said(old, new, micro=micro) == [
         '"S1" and "S3" have a password in old.eap9. The new screens have none.',
         '"S2" may have a password in old.eap9. The new screen has none.',
     ]
     # Another group can open the new screen, so it has a password too.
     other = bytes([0x80, *page_settings(15)[1:]])
-    assert said(old[:1], [Screen(1, "S1", settings=other)], micro=micro) == []
+    assert said(old[:1], [objects.Screen(1, "S1", settings=other)], micro=micro) == []
 
 
 def test_popup_windows_without_a_title_are_not_the_same_screen() -> None:
-    old = [Screen(7, "", settings=locked())]
-    assert said(old, [Screen(8, "")]) == []
-    assert said(old, [Screen(7, "")]) == [LOCKED.replace('"Settings"', "Screen 7")]
+    old = [objects.Screen(7, "", settings=locked())]
+    assert said(old, [objects.Screen(8, "")]) == []
+    assert said(old, [objects.Screen(7, "")]) == [LOCKED.replace('"Settings"', "Screen 7")]
 
 
 @pytest.mark.parametrize("micro", [True, False])
@@ -204,11 +211,14 @@ def test_a_setting_that_pycmore_reads_is_no_password(micro: bool) -> None:
     known = bytes((0, 80, 3, 0, 5, 4, 0, 0, 0, 0, 0))
     # A background screen in a file of the EA9 editor, with a button for a popup window and a trend.
     known = known if micro else bytes((0, 15, 3, 0, 7, 4, 0, 2, 0, 1, 0))
-    assert said([Screen(1, "Main", settings=known)], [Screen(1, "Main")], micro=micro) == []
+    assert (
+        said([objects.Screen(1, "Main", settings=known)], [objects.Screen(1, "Main")], micro=micro)
+        == []
+    )
 
 
 def test_a_folder_of_pull_says_nothing() -> None:
-    assert said([SETTINGS], [Screen(5, "Settings")], file=None) == []
+    assert said([SETTINGS], [objects.Screen(5, "Settings")], file=None) == []
 
 
 # An object
@@ -240,21 +250,23 @@ NEW = "PushButton 'New' on screen 1"
     ],
 )
 def test_an_object_with_the_same_tag_and_the_same_kind(old: Any, expected: str | None) -> None:
-    found = said([Screen(1, "Main", (old,))], [Screen(1, "Main", (pressed("New"),))])
+    found = said(
+        [objects.Screen(1, "Main", (old,))], [objects.Screen(1, "Main", (pressed("New"),))]
+    )
     assert found == ([HAS.format(NEW, expected)] if expected else [])
 
 
-@pytest.mark.parametrize("on_screen", [Screen(2, "Other"), Screen(101, "Main 2")])
-def test_an_object_on_another_screen_says_nothing(on_screen: Screen) -> None:
-    old = Screen(1, "Main", (pressed("Old", password=True),))
+@pytest.mark.parametrize("on_screen", [objects.Screen(2, "Other"), objects.Screen(101, "Main 2")])
+def test_an_object_on_another_screen_says_nothing(on_screen: objects.Screen) -> None:
+    old = objects.Screen(1, "Main", (pressed("Old", password=True),))
     assert said([old], [replace(on_screen, objects=(pressed("New"),))]) == []
 
 
 def test_an_object_that_has_the_protection_too_says_nothing() -> None:
     old = pressed("Old", press_delay=True, press_delay_seconds=2.0, extra=(INTERLOCK,))
-    new = [Screen(1, "Main", (pressed("New", press_delay=True, press_delay_seconds=1.0),))]
-    assert said([Screen(1, "Main", (old,))], new) == [HAS.format(NEW, "an interlock")]
-    assert said([Screen(1, "Main", (old,))], [Screen(1, "Main", (old,))]) == []
+    new = [objects.Screen(1, "Main", (pressed("New", press_delay=True, press_delay_seconds=1.0),))]
+    assert said([objects.Screen(1, "Main", (old,))], new) == [HAS.format(NEW, "an interlock")]
+    assert said([objects.Screen(1, "Main", (old,))], [objects.Screen(1, "Main", (old,))]) == []
 
 
 def test_two_buttons_with_one_tag() -> None:
@@ -262,25 +274,27 @@ def test_two_buttons_with_one_tag() -> None:
     on = pressed("On", action=ButtonAction.SET_ON, press_delay=True, press_delay_seconds=2.0)
     off = pressed("Off", action=ButtonAction.SET_OFF)
     plain = replace(on, press_delay=False, press_delay_seconds=None)
-    old = [Screen(1, "Main", (on, off))]
-    assert said(old, [Screen(1, "Main", (off, on))]) == []
-    assert said(old, [Screen(1, "Main", (off,))]) == []
+    old = [objects.Screen(1, "Main", (on, off))]
+    assert said(old, [objects.Screen(1, "Main", (off, on))]) == []
+    assert said(old, [objects.Screen(1, "Main", (off,))]) == []
     who = "PushButton 'On' on screen 1"
-    assert said(old, [Screen(1, "Main", (off, plain))]) == [HAS.format(who, "a press delay")]
+    assert said(old, [objects.Screen(1, "Main", (off, plain))]) == [
+        HAS.format(who, "a press delay")
+    ]
 
 
 def test_one_button_that_replaces_two() -> None:
     on = pressed("On", action=ButtonAction.SET_ON, press_delay=True, press_delay_seconds=2.0)
     off = pressed("Off", action=ButtonAction.SET_OFF, password=True)
-    old = [Screen(1, "Main", (on, off))]
+    old = [objects.Screen(1, "Main", (on, off))]
     toggle = pressed("New", action=ButtonAction.TOGGLE)
-    assert said(old, [Screen(1, "Main", (toggle,))]) == [
+    assert said(old, [objects.Screen(1, "Main", (toggle,))]) == [
         HAS.format(NEW, "a password and a press delay")
     ]
     # One of the two is gone, and the other one does what it did.
-    assert said(old, [Screen(1, "Main", (off,))]) == []
+    assert said(old, [objects.Screen(1, "Main", (off,))]) == []
     small = replace(off, name="New", rect=Rect(0, 0, 60, 60), password=False)
-    assert said(old, [Screen(1, "Main", (small,))]) == [HAS.format(NEW, "a password")]
+    assert said(old, [objects.Screen(1, "Main", (small,))]) == [HAS.format(NEW, "a password")]
 
 
 def test_an_object_that_did_the_same_without_a_password() -> None:
@@ -288,24 +302,27 @@ def test_an_object_that_did_the_same_without_a_password() -> None:
     secret, plain = pressed("Secret", password=True), pressed("Plain", on=Caption("Go"))
     looks_like_plain, looks_like_both = replace(plain, name="New"), pressed("New")
     for old in ((secret, plain), (plain, secret)):
-        assert said([Screen(1, "Main", old)], [Screen(1, "Main", (looks_like_plain,))]) == []
+        assert (
+            said([objects.Screen(1, "Main", old)], [objects.Screen(1, "Main", (looks_like_plain,))])
+            == []
+        )
     twin = replace(secret, name="Twin", password=False)
     for old in ((secret, twin), (twin, secret)):
         # Nothing tells which of the two is gone.
-        assert said([Screen(1, "Main", old)], [Screen(1, "Main", (looks_like_both,))]) == [
-            HAS.format(NEW, "a password")
-        ]
+        assert said(
+            [objects.Screen(1, "Main", old)], [objects.Screen(1, "Main", (looks_like_both,))]
+        ) == [HAS.format(NEW, "a password")]
 
 
 def test_objects_without_a_tag_must_do_the_same() -> None:
     rect = Rect(10, 10, 90, 50)
     saver = ActiveScreenSaver("Old", rect, password=True)
     german = SetLanguage("Old", rect, language_index=1, password=True)
-    old = [Screen(1, "Main", (saver, german))]
+    old = [objects.Screen(1, "Main", (saver, german))]
     others = (IncDecHour("Hour", rect), SetLanguage("English", rect, language_index=0))
-    assert said(old, [Screen(1, "Main", others)]) == []
+    assert said(old, [objects.Screen(1, "Main", others)]) == []
     same = (ActiveScreenSaver("Saver", rect), SetLanguage("German", rect, language_index=1))
-    assert said(old, [Screen(1, "Main", same)]) == [
+    assert said(old, [objects.Screen(1, "Main", same)]) == [
         HAS.format("ActiveScreenSaver 'Saver' on screen 1", "a password"),
         HAS.format("SetLanguage 'German' on screen 1", "a password"),
     ]
@@ -316,8 +333,11 @@ def test_a_button_for_another_screen(target: int, warned: bool) -> None:
     """The screens of a C-more Micro get other numbers in a script, and the button still opens the same screen."""
     rect = Rect(10, 10, 90, 50)
     old = ChangeScreen("Old", rect, screen=5, extra=(PASSWORD,))
-    new = [Screen(1, "Main", (ChangeScreen("New", rect, screen=target),)), Screen(105, "Settings")]
-    found = said([Screen(1, "Main", (old,)), Screen(5, "Settings")], new)
+    new = [
+        objects.Screen(1, "Main", (ChangeScreen("New", rect, screen=target),)),
+        objects.Screen(105, "Settings"),
+    ]
+    found = said([objects.Screen(1, "Main", (old,)), objects.Screen(5, "Settings")], new)
     assert found == [HAS.format("ChangeScreen 'New' on screen 1", "a password")] * warned
 
 
@@ -348,9 +368,11 @@ def test_the_text_says_what_helps(micro: bool) -> None:
         micro,
         {},
         file=Path("old.x"),
-        screens=(Screen(1, "Main", (old,), settings=locked()),),
+        screens=(objects.Screen(1, "Main", (old,), settings=locked()),),
     )
-    found = [*protection_warnings([Screen(1, "Main", (pressed("New"),))], target, micro=micro)]
+    found = [
+        *protection_warnings([objects.Screen(1, "Main", (pressed("New"),))], target, micro=micro)
+    ]
     lines = short_text(found, ("", "")).split("\n")
     assert [line.split(": ", 1)[1] for line in lines if ": access  " in line] == [
         'access  "Main" has a password in old.x. The new screen has none.',
@@ -366,9 +388,9 @@ def test_the_text_says_what_helps(micro: bool) -> None:
 @pytest.mark.parametrize("same_label", [False, True])
 def test_no_object_is_left_out_of_the_text(same_label: bool) -> None:
     """The buttons are from one line of a loop, and there are more than the 10 lines of another kind."""
-    with panel(PANEL_7IN, tags=[PLC.tag(f"T{n}", f"C{n}") for n in range(1, 13)]) as hmi:
+    with Panel(PANEL_7IN, tags=[PLC.tag(f"T{n}", f"C{n}") for n in range(1, 13)]) as hmi:
         for page in (1, 2):
-            with screen(page, f"Page {page}"), grid(columns=3):
+            with Screen(page, f"Page {page}"), grid(columns=3):
                 for n in range(6 * page - 5, 6 * page + 1):
                     button("Go" if same_label else f"Go {n}", tag=f"T{n}", action="set_on")
     old = [
@@ -387,7 +409,7 @@ def test_no_object_is_left_out_of_the_text(same_label: bool) -> None:
         assert all(f'access  "Go {n}" has a password' in text for n in range(1, 13))
 
 
-def _buttons(page: Screen) -> list[Any]:
+def _buttons(page: objects.Screen) -> list[Any]:
     return [obj for obj in page.objects if isinstance(obj, PushButton)]
 
 
@@ -396,10 +418,10 @@ def _buttons(page: Screen) -> list[Any]:
 
 def _old_micro(path: Path) -> Path:
     """Write a project with a screen that has a password."""
-    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi:
-        with screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi:
+        with Screen(1, "Main"):
             screen_button("Settings", to=2)
-        with screen(2, "Settings"):
+        with Screen(2, "Settings"):
             button("Go", tag="A", action="set_on")
     main, settings = hmi.screens
     write_micro(path, [main, replace(settings, settings=locked(settings.settings))], TAGS)
@@ -416,14 +438,14 @@ def _caught(call: Callable[[], Any]) -> list[str]:
 @windows
 def test_write_micro_warns_and_writes_the_same_file(tmp_path: Path) -> None:
     old = _old_micro(tmp_path / "old.mgp")
-    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(102, "Settings"):
+    with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi, Screen(102, "Settings"):
         button("Go", tag="A", action="set_on")
     found = _caught(lambda: write_micro(tmp_path / "new.mgp", hmi, workspace=old))
     assert found == [
         '"Settings" has a password in old.mgp. The new screen has none. Set each password again in C-more '
         "Micro after the import. Until then, anyone at the panel can use what it protected."
     ]
-    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(103, "Service"):
+    with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi, Screen(103, "Service"):
         button("Go", tag="A", action="set_on")
     assert _caught(lambda: write_micro(tmp_path / "other.mgp", hmi, workspace=old)) == []
 
@@ -448,9 +470,9 @@ def test_a_password_that_the_editor_saved(
         "Settings": bytes([1, *blank[1:]]),
         "Main": blank,
     }
-    with panel(size) as hmi:
+    with Panel(size) as hmi:
         for number, title in ((108, "Settings"), (104, "Main")):
-            with screen(number, title):
+            with Screen(number, title):
                 text("Hello")
     found = _caught(lambda: write(tmp_path / f"new{file.suffix}", hmi, workspace=old))
     assert [each.partition(" Set ")[0] for each in found] == [
@@ -470,7 +492,7 @@ def test_a_screen_from_the_old_project_keeps_its_settings(tmp_path: Path) -> Non
 @windows
 def test_the_filters_of_the_user_work(tmp_path: Path) -> None:
     old, new = _old_micro(tmp_path / "old.mgp"), tmp_path / "new.mgp"
-    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(102, "Settings"):
+    with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi, Screen(102, "Settings"):
         button("Go", tag="A", action="set_on")
     with warnings.catch_warnings():
         warnings.simplefilter("error", LayoutWarning)
@@ -493,7 +515,7 @@ def test_write_ea9_says_that_an_object_has_a_password(tmp_path: Path) -> None:
     project = read_ea9(old)
     buttons = [obj for obj in project.screens[1].objects if isinstance(obj, PushButton)]
     tags = [obj.tag for obj in buttons]
-    with panel(PANEL_7IN, tags=project.tags) as hmi, screen(2, "Buttons"):
+    with Panel(PANEL_7IN, tags=project.tags) as hmi, Screen(2, "Buttons"):
         for tag in tags:
             button(str(tag), tag=tag, press_delay=2 if tag == tags[1] else None)
     found = _caught(lambda: write_ea9(tmp_path / "new.eap9", hmi, workspace=old))
@@ -517,7 +539,7 @@ def test_a_project_whose_screens_pycmore_cannot_read(tmp_path: Path) -> None:
     first, *others = project.screens
     broken = replace(project, screens=(first.replace(*names, 1), *others))
     old.write_bytes(format_container(broken, MICRO))
-    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(102, "Settings"):
+    with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi, Screen(102, "Settings"):
         text("Hello")
     new = tmp_path / "new.mgp"
     with pytest.warns(LayoutWarning) as caught:
@@ -533,7 +555,7 @@ def test_a_project_whose_screens_pycmore_cannot_read(tmp_path: Path) -> None:
 def test_a_folder_of_pull_gives_no_warning(tmp_path: Path) -> None:
     folder = tmp_path / "plant"
     pull(folder, "plant.cmpv", project_from_tables(read_tables(FakeDatabase(project_tables()))))
-    with panel(PANEL_7IN) as hmi, screen(1, "Main"):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Main"):
         text("Hello")
     assert _caught(lambda: write_ea9(tmp_path / "new.eap9", hmi, workspace=folder)) == []
 
@@ -646,7 +668,7 @@ def test_the_note_names_an_object_whose_type_pycmore_does_not_know(micro: bool) 
     settings = PASSWORD, Property(0x13B9, True), Property(0x141B, False)
     keys = tuple(raw(100 * n, setting) for n, setting in enumerate(settings))
     size = PANEL_EA3_4IN if micro else PANEL_7IN
-    pages = (Screen(1, "Main", keys, panel=size),)
+    pages = (objects.Screen(1, "Main", keys, panel=size),)
     old = ScreenProject(size, pages, {}, (), path=Path("old.mgp" if micro else "old.eap9"))
     where = f'screen {101 if micro else 1} "Main"'
     assert _noted(made_script(old).text) == [
@@ -713,7 +735,7 @@ def test_the_note_leaves_out_an_interlock_that_is_off() -> None:
     off = PushButton("Go", rect, tag="A", extra=(Property(0x13ED, False),))
     on = replace(off, extra=(INTERLOCK,))
     for obj, expected in ((off, 0), (on, 1)):
-        pages = (Screen(1, "Main", (obj,), panel=PANEL_7IN),)
+        pages = (objects.Screen(1, "Main", (obj,), panel=PANEL_7IN),)
         project = ScreenProject(PANEL_7IN, pages, {"A": TAGS[0]}, (), path=Path("old.eap9"))
         assert made_script(project).text.count("INTERLOCK was True") >= expected
         assert ("The old project had these." in made_script(project).text) == bool(expected)

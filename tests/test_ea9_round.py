@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import build
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._draw import Canvas, hex_color
 from pycmore.ea9._fonts import Font
@@ -27,21 +28,21 @@ from pycmore.ea9.build import (
     CLASSIC,
     PLANT_DARK,
     PLANT_LIGHT,
+    Panel,
+    Screen,
     Theme,
     button,
     lamp,
     language_button,
-    panel,
     recipe_button,
     recipe_table_button,
     row,
-    screen,
     screen_list,
     selector,
     system_button,
     title_bar,
 )
-from pycmore.ea9.objects import IndicatorLight, Screen
+from pycmore.ea9.objects import IndicatorLight
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
 from tests.ea9_reports import report
@@ -92,10 +93,10 @@ def drawn(
     fill: Callable[[], object], size: PanelSize = PANEL_7IN, state: str = "off"
 ) -> tuple[ET.Element, str]:
     """Return the preview of the objects that *fill* adds, and the warnings about their texts."""
-    screens: list[Screen] = []
+    screens: list[ea9_objects.Screen] = []
 
     def make() -> None:
-        with panel(replace(size, touch=1), tags=TAGS) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(replace(size, touch=1), tags=TAGS) as hmi, Screen(1, "Test", title_bar=False):
             fill()
         screens.extend(hmi.screens)
 
@@ -249,7 +250,7 @@ def test_the_size_in_the_warning_is_enough_and_the_least(
 ) -> None:
     def warned(width: int, height: int) -> str:
         settings = {"frame": frame, "on.font": BOLD, "off.font": BOLD}
-        # `to_svg` needs no room on the panel, but `panel` does.
+        # `to_svg` needs no room on the panel, but `Panel` does.
         large = replace(panel_size, width=800, height=480)
         options = {"at": (0, 0, width, height), "settings": settings}
         add = partial(button, text, tag="Bit", look="round", label=label or "", **options)
@@ -366,13 +367,13 @@ def built(
     add: Callable[[], object], size: PanelSize = PANEL_7IN, theme: Theme | None = None
 ) -> tuple[Any, tuple[str, ...]]:
     """Return the object of the call *add*, and all warnings of a screen that has room for it."""
-    screens: list[Screen] = []
+    screens: list[ea9_objects.Screen] = []
 
     def make() -> None:
         large = replace(size, width=1000, height=1000)
         with (
-            panel(large, theme or PLANT_LIGHT, tags=TAGS) as hmi,
-            screen(1, "Test", title_bar=False),
+            Panel(large, theme or PLANT_LIGHT, tags=TAGS) as hmi,
+            Screen(1, "Test", title_bar=False),
         ):
             add()
         screens.extend(hmi.screens)
@@ -455,10 +456,10 @@ def on_panel(
     add: Callable[[], object], size: PanelSize = PANEL_7IN, theme: Theme = PLANT_LIGHT
 ) -> tuple[Any, tuple[str, ...]]:
     """Return the last object that *add* adds on a panel of the real *size*, and all warnings."""
-    screens: list[Screen] = []
+    screens: list[ea9_objects.Screen] = []
 
     def make() -> None:
-        with panel(size, theme, tags=TAGS) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(size, theme, tags=TAGS) as hmi, Screen(1, "Test", title_bar=False):
             add()
         screens.extend(hmi.screens)
 
@@ -568,7 +569,7 @@ def test_a_side_that_is_too_small_gets_a_warning() -> None:
 def test_a_wrong_side_gets_the_error_of_a_rectangle(side: str, value: Any, size: str) -> None:
     def errors(look: Any) -> tuple[str, ...]:
         def make() -> None:
-            with panel(REAL[size], tags=TAGS), screen(1, "Test"):
+            with Panel(REAL[size], tags=TAGS), Screen(1, "Test"):
                 BUTTON("Go", look=look, **{side: value})
 
         return report(make)[0]
@@ -615,7 +616,7 @@ def test_a_warning_in_the_title_bar_does_not_ask_for_more_height(
     add: Callable[[], object], way: str
 ) -> None:
     def make() -> None:
-        with panel(PANEL_7IN, tags=TAGS), screen(1, "Test"), title_bar():
+        with Panel(PANEL_7IN, tags=TAGS), Screen(1, "Test"), title_bar():
             add()
 
     errors, found = report(make)
@@ -627,10 +628,10 @@ def test_a_warning_in_the_title_bar_does_not_ask_for_more_height(
 
 def in_bar(add: Callable[[], object], size: PanelSize = PANEL_7IN) -> tuple[Any, tuple[str, ...]]:
     """Return the object that *add* adds to a title bar, and all warnings."""
-    screens: list[Screen] = []
+    screens: list[ea9_objects.Screen] = []
 
     def make() -> None:
-        with panel(size, tags=TAGS) as hmi, screen(1, "Test"), title_bar():
+        with Panel(size, tags=TAGS) as hmi, Screen(1, "Test"), title_bar():
             add()
         screens.extend(hmi.screens)
 
@@ -718,7 +719,7 @@ def test_grow_and_at_decide_the_size() -> None:
     objects: list[Any] = []
 
     def make() -> None:
-        with panel(PANEL_7IN, tags=TAGS) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(PANEL_7IN, tags=TAGS) as hmi, Screen(1, "Test", title_bar=False):
             fill()
         objects.extend(hmi.screens[0].objects[1:])
 

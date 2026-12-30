@@ -41,12 +41,12 @@ from pycmore.screens import (
     PLANT_LIGHT,
     Font,
     MicroMessage,
+    Panel,
+    Screen,
     bar,
     grid,
     numeric_display,
     numeric_entry,
-    panel,
-    screen,
     text_display,
     text_lookup,
     up_down,
@@ -74,7 +74,7 @@ def _hmi(
     """Return the `hmi` with the object that *call* adds, and the warnings."""
     with warnings.catch_warnings(record=True) as found:
         warnings.simplefilter("always")
-        with panel(size, PLANT_LIGHT, tags=tags) as hmi, screen(1, "Main", title_bar=False):
+        with Panel(size, PLANT_LIGHT, tags=tags) as hmi, Screen(1, "Main", title_bar=False):
             call()
     return hmi, whole_texts(found)
 
@@ -340,7 +340,7 @@ def test_a_message_about_limits_says_nothing_about_the_label() -> None:
     settings: Any = {"divisions.tick_numbers": False, "display.shown": False}
     call = partial(bar, tag="Other", limits=(0, 1e12), width=228, height=216, settings=settings)
     with pytest.raises(ValueError, match="limits=") as raised:
-        with panel(PANEL_EA3_4IN, PLANT_LIGHT), screen(1, "Main", title_bar=False):
+        with Panel(PANEL_EA3_4IN, PLANT_LIGHT), Screen(1, "Main", title_bar=False):
             call("One\nTwo")
     assert NOTE not in str(raised.value)
 

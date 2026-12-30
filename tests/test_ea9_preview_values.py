@@ -14,22 +14,21 @@ from typing import Any
 import pytest
 
 from pycmore.ea9._draw import hex_color
-from pycmore.ea9.build import Panel
 from pycmore.screens import (
     PANEL_4IN,
     PANEL_7IN,
     PANEL_EA3_4IN,
     LayoutWarning,
+    Panel,
+    Popup,
+    Screen,
     bar,
     button,
     gauge,
     lamp,
     numeric_display,
     numeric_entry,
-    panel,
     picture,
-    popup,
-    screen,
     screen_button,
     selector,
     slider,
@@ -67,7 +66,7 @@ SCALED = {
 def made(fill: Callable[[], Any], *tags: Tag, size: Any = PANEL_7IN) -> Panel:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", LayoutWarning)
-        with panel(size, tags=tags or None) as hmi, screen(1, "Main", title_bar=False):
+        with Panel(size, tags=tags or None) as hmi, Screen(1, "Main", title_bar=False):
             fill()
     return hmi
 
@@ -213,7 +212,7 @@ def test_a_number_of_a_tag_that_nobody_knows_has_a_mark_if_the_type_changes_it(
 ) -> None:
     hmi = made(lambda: numeric_display("", tag="N", decimals=decimals), size=size)
     svg = seen(hmi, tmp_path, {"N": value})
-    assert ("differently for each data type. Pass panel(tags=...)" in svg) == marked
+    assert ("differently for each data type. Pass Panel(tags=...)" in svg) == marked
     assert ("#ff00ff" in svg) == marked
     known = made(
         lambda: numeric_display("", tag="N", decimals=decimals), Tag("N", FLOAT), size=size
@@ -511,10 +510,10 @@ def test_a_condition_and_a_text_cannot_have_one_tag(tmp_path: Path) -> None:
 
 
 def test_the_screen_below_an_open_popup_has_a_mark(tmp_path: Path) -> None:
-    with panel(PANEL_7IN, tags=[Tag("Open", BIT)]) as hmi:
-        with screen(1, "Main"):
+    with Panel(PANEL_7IN, tags=[Tag("Open", BIT)]) as hmi:
+        with Screen(1, "Main"):
             text("Ready")
-        with popup(101, "Pump", tag="Open", over=["Main"]):
+        with Popup(101, "Pump", tag="Open", over=["Main"]):
             text("Pump")
     below = [
         hmi.save_preview(tmp_path, values={"Open": n})[0].read_text(encoding="utf-8")
@@ -583,11 +582,11 @@ def test_a_stack_whose_lowest_object_is_hidden(tmp_path: Path) -> None:
 
 
 def test_a_popup_and_the_screen_below_it_show_the_values(tmp_path: Path) -> None:
-    with panel(PANEL_7IN, tags=[Tag("N", S16), Tag("Open", BIT)]) as hmi:
-        with screen(1, "Main"):
+    with Panel(PANEL_7IN, tags=[Tag("N", S16), Tag("Open", BIT)]) as hmi:
+        with Screen(1, "Main"):
             numeric_display("", tag="N")
             screen_button("Pump", to="Pump")
-        with popup(101, "Pump", tag="Open"):
+        with Popup(101, "Pump", tag="Open"):
             numeric_display("", tag="N")
     svg = hmi.save_preview(tmp_path, values={"N": 7})[1].read_text(encoding="utf-8")
     assert [each.strip() for each in texts(svg)].count("7") == 2
@@ -735,10 +734,10 @@ class _Page(HTMLParser):
 
 
 def test_the_page_has_each_screen_with_its_warnings(tmp_path: Path) -> None:
-    with pytest.warns(LayoutWarning), panel(PANEL_4IN) as hmi:
-        with screen(7, "First & <best>"):
+    with pytest.warns(LayoutWarning), Panel(PANEL_4IN) as hmi:
+        with Screen(7, "First & <best>"):
             text("Ready")
-        with screen(2, "Second"):
+        with Screen(2, "Second"):
             text("W" * 80, width=200)
     paths = hmi.save_preview(tmp_path)
     assert [path.name for path in paths] == ["7 - First & _best_.svg", "2 - Second.svg"]
@@ -766,7 +765,7 @@ def test_the_page_names_a_file_without_its_folder(tmp_path: Path) -> None:
         text("Low", at=(60, 20, 100, 40))
 
     # Each warning names the line that calls the function.
-    with pytest.warns(LayoutWarning), panel(PANEL_4IN) as hmi, screen(7, "First"):
+    with pytest.warns(LayoutWarning), Panel(PANEL_4IN) as hmi, Screen(7, "First"):
         add()
     assert all(str(Path(__file__).parent) in each for each in hmi.warnings)
     hmi.save_preview(tmp_path)

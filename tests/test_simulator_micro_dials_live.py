@@ -31,12 +31,12 @@ from pycmore.screens import (  # noqa: E402
     PANEL_EA3_4IN,
     PANEL_EA3_6IN,
     PLANT_LIGHT,
+    Panel,
+    Screen,
     bar,
     grid,
-    panel,
     recipe_button,
     row,
-    screen,
     write_micro,
 )
 from tests import simulator_micro_project as project  # noqa: E402
@@ -90,8 +90,8 @@ def test_the_target_line_and_the_colors_above_it_are_those_of_the_preview(tmp_pa
     look: Any = {"divisions.shown": False, "bar_color": FILLED, "track_color": TRACK}
     look |= {"target.color": LINE, "target.colors_above": True}
     look |= {"target.bar_color": ABOVE, "target.track_color": TRACK_ABOVE}
-    with panel(PANEL_EA3_4IN, PLANT_LIGHT, tags=tags) as hmi:
-        with screen(1, "Main", title_bar=False, gap=2, padding=2):
+    with Panel(PANEL_EA3_4IN, PLANT_LIGHT, tags=tags) as hmi:
+        with Screen(1, "Main", title_bar=False, gap=2, padding=2):
             with grid(5, gap=2):
                 for n, pair in enumerate(PAIRS):
                     way: Any = ("up", "down", "left", "right")[n % 4]

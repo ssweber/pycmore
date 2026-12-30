@@ -26,13 +26,13 @@ from pycmore.ea9._ea9_defaults import _default  # noqa: E402
 from pycmore.ea9._object import StyledObject, get_field  # noqa: E402
 from pycmore.screens import (  # noqa: E402
     PANEL_4IN,
+    Panel,
+    Popup,
+    Screen,
     button,
     numeric_display,
-    panel,
-    popup,
     read_ea9,
     row,
-    screen,
     screen_button,
     screen_list,
     text,
@@ -82,21 +82,21 @@ def test_an_import_into_an_ea9_project(tmp_path: Path) -> None:
     if not cd.EA9.exe.is_file():
         pytest.fail(f"This test needs the EA9 editor 6.80, and there is no {cd.EA9.exe}.")
     screens, tags = ea9_fields.every_type(tmp_path)
-    with panel(PANEL_4IN, tags=[_speed("DS1"), tags["Other"]]) as more:
-        with screen(FIRST, "New first"), row():
+    with Panel(PANEL_4IN, tags=[_speed("DS1"), tags["Other"]]) as more:
+        with Screen(FIRST, "New first"), row():
             numeric_display("Speed", tag="Speed")
             screen_button("Next", to=TAKEN)
             screen_button("Window", to=WINDOW)
-        with screen(TAKEN, "New second"):
+        with Screen(TAKEN, "New second"):
             text("New")
-        with popup(WINDOW, "New window", tag="Other"):
+        with Popup(WINDOW, "New window", tag="Other"):
             text("New")
     write_ea9(tmp_path / "new.eap9", (*screens, *more.screens), tags | more.tags)
-    with panel(PANEL_4IN, tags=[_speed("DS2"), tags["Other"]]) as mine:
-        with screen(1, "My first"):
+    with Panel(PANEL_4IN, tags=[_speed("DS2"), tags["Other"]]) as mine:
+        with Screen(1, "My first"):
             numeric_display("Speed", tag="Speed")
         for number in (TAKEN, WINDOW):
-            with screen(number, f"Mine {number}"):
+            with Screen(number, f"Mine {number}"):
                 text("Mine")
     write_ea9(tmp_path / "mine.eap9", mine)
     out = tmp_path / "out"
@@ -138,14 +138,14 @@ def test_an_import_into_an_ea9_project(tmp_path: Path) -> None:
 
 def _numbered(shown: str) -> Any:
     """Return a screen that names every screen in its objects, one without a target and a window."""
-    with panel(PANEL_4IN, tags=[Tag("Show", BIT)]) as hmi:
-        with screen(1, "First"), row():
+    with Panel(PANEL_4IN, tags=[Tag("Show", BIT)]) as hmi:
+        with Screen(1, "First"), row():
             screen_button("Next", to=2)
             screen_button("Window", to=101)
             screen_list(to=[1, 2], width=120, height=100)
-        with screen(2, "Second"):
+        with Screen(2, "Second"):
             text(shown)
-        with popup(101, "Window", tag="Show"), row():
+        with Popup(101, "Window", tag="Show"), row():
             for n in range(3):
                 button(f"{shown} {n}", tag="Show", action="set_off")
     return hmi

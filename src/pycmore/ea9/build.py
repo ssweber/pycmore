@@ -19,7 +19,7 @@ from typing import Any, Literal, NamedTuple, TypeVar
 
 from .._common import screen_file_name
 from ..tags import Tag, TagDataType, _unique_tags, projects_of
-from . import _blocks, _layout
+from . import _blocks, _layout, objects
 from ._blocks import LayoutError, LayoutWarning, column, grid, row, spacer, title_bar
 from ._calls import (
     NAME_LENGTH,
@@ -112,7 +112,6 @@ from .kinds.popup_windows import ShowPopupWindow, WindowType
 from .kinds.screen_buttons import ChangeScreen
 from .kinds.shapes import Rectangle
 from .kinds.texts import StaticText
-from .objects import Screen
 from .svg import popup_svg, to_svg
 from .themes import (
     CLASSIC,
@@ -156,16 +155,15 @@ __all__ = [
     "LayoutWarning",
     "Panel",
     "PanelSize",
+    "Popup",
+    "Screen",
     "Style",
     "Theme",
     "column",
     "grid",
     "group",
     "pages",
-    "panel",
-    "popup",
     "row",
-    "screen",
     "spacer",
     "stack",
     "title_bar",
@@ -202,19 +200,128 @@ def _project_on(obj: StyledObject, tags: Mapping[str, Tag]) -> Any:
 
 
 class Panel(_blocks.PanelBlock):
-    """The type of the `hmi` of a `panel` block, for the annotations of your functions:
+    """The screens of a panel of *size*, with the colors and fonts of *theme*:
+
+        with Panel(PANEL_7IN, tags=tags) as hmi:
+            with Screen(1, "Conveyor"):
+                numeric_display("Speed, rpm", tag="Speed")
+
+        hmi.save_preview("preview")
+        write_ea9("conveyor.eap9", hmi)
+
+    *tags* is the tags of the project: a list of `Tag`, or a dict from `read_tags_csv`. The name of a tag
+    in a call then counts as that `Tag`: a number gets the digits and the width for its data type, and an
+    error about the tag names the line of the call. A name that the panel does not know is such an error too.
+
+    The panel also gets each `Tag` that you pass to an object. It is an error if the panel has another tag
+    with that name, for example with another address. If two names on the screens have the same address, you
+    get a `LayoutWarning`. You also get one if two objects show one tag as different numbers, such as 505
+    and 50.5, or if two objects with different labels write one tag in the same way.
+
+    Without *theme*, the theme is that of the file ``pycmore.toml``, or of ``[tool.pycmore]`` in
+    ``pyproject.toml``. pycmore looks in the folder of the Python file that contains the `Panel` call, and then
+    in each folder above it. It reads the first file that it finds. A file that has only ``[programs]`` does
+    not count. The last folder is the one that has
+    ``.git`` or ``.hg``, or your home folder. If the Python file is below neither of them, pycmore looks only
+    in the folder of that file. Code without a file, as in a notebook, starts in the current folder. If pycmore
+    finds nothing, the theme is `PLANT_LIGHT`. If you pass *theme*, pycmore reads no file.
+
+    *gap* is the space between two neighbors. *padding* is the space inside the edges of the
+    area below the title bar. Without them, both are 16 pixels, or 8 on a 4 inch panel. *font* is that of
+    `Screen`, for each screen of the panel. With ``font="grow"``, each screen finds its own sizes.
+
+    `Panel` is also the type of `hmi` for the annotations of your functions:
 
         def save(hmi: Panel, name: str) -> None:
             hmi.save_preview(name)
             write_ea9(f"{name}.eap9", hmi)
 
-    Call `panel` to make one. `panel` describes what it has.
+    After the block, `hmi` has these:
+
+    - `hmi.save_preview(folder, state="off", values=None)` saves a picture of each screen in *folder* and
+      returns the paths. ``index.html`` there has all pictures and the warnings on one page. `save_preview`
+      makes the folder if it is missing. It replaces files with the same names, but leaves an ``index.html``
+      that pycmore did not write. The names are like ``1 - Conveyor.svg``, with at most 60 characters of the
+      title. With ``state="on"``, the lamps and the buttons look as they do while their tags are on.
+      *values* is a dict from a tag, or its name, to the number or the text in it, so 725 shows as 72.5 with
+      ``decimals=1``. ``Decimal("72.5")`` is the same number. The objects then show these values, and an object
+      whose ``visible=`` is false is not
+      in the picture. If pycmore does not know how C-more shows a value, the object has a dashed magenta
+      outline. So has an object with a value for only some of the tags that decide its look, such as a
+      valve. A `text_lookup` and a `trend` with a value always have one. An `alarm_list` shows example
+      alarms. A tag for one bit of a word needs its own value. A picture is a drawing by pycmore, and C-more
+      draws some pixels differently. If a setting can change the look and pycmore does not draw it, the
+      object has a dashed magenta outline too. Point at the object in a browser to read why. A text that is
+      too long for its object has a dashed red outline. A `stack` has a dotted blue outline if the
+      picture shows only its last object.
+    - `hmi.warnings` is a tuple with the whole text of each warning. Python prints one `LayoutWarning` for the
+      panel, with a short line for each place in your code. The numbers that can be too long for their objects, the
+      objects that are small for a finger, and the numbers that you have to check each have one text with a row for
+      each of them.
+    - `hmi.screens`, `hmi.tags` and `hmi.size` are what `write_ea9` and `write_micro` read.
+    - `hmi.theme_file` is the path of the file that pycmore read the theme from, or None.
+
+    When the block closes, it raises one `LayoutError` with the problems of all screens. After you
+    correct these, the next run can report more. pycmore cannot check an object completely if one of its
+    arguments was refused.
+
+    The block also issues one `LayoutWarning` for everything that does not fit, is hard to use or has no
+    effect. It has a line for each font below the smallest size of the theme too, and for a frame that a
+    C-more Micro does not have. If there is an error too, the warning comes first.
+
+    Raises:
+        LayoutError: a value is not allowed, the file of the theme has a mistake, or the panel does not have
+            a font of the theme. Or, when the block closes, a screen has a problem.
     """
 
     _complete = False
 
-    def __init__(self, *_, **__) -> None:
-        raise TypeError("Panel is only for annotations. Call panel(...) to make one.")
+    def __init__(
+        self,
+        size: PanelSize,
+        theme: Theme | None = None,
+        *,
+        tags: Mapping[str, Tag] | Iterable[Tag] | None = None,
+        gap: int | None = None,
+        padding: int | tuple[int, int] | None = None,
+        font: Font | Literal["grow"] | None = None,
+    ) -> None:
+        source = _blocks.call_source(1, "Panel")
+        problems: list[str] = []
+        warnings: list[Flaw] = []
+        known = None
+        if tags is not None:
+            try:
+                known = _unique_tags(tags)
+            except (TypeError, ValueError) as error:
+                problems.append(f"Panel() at {source}: tags is not valid. {error}")
+        file = ThemeFile()
+        if theme is None:
+            file = read_theme(source.file, small=isinstance(size, PanelSize) and size.small)
+            theme = file.theme
+            problems += file.problems
+        if not isinstance(theme, Theme):
+            problems.append(f"Panel() at {source} has theme={shown(theme)}. Pass a Theme.")
+        elif isinstance(size, PanelSize):
+            problems += [
+                f"Panel() at {source}: {each}" for each in _font_problems(theme, size, file)
+            ]
+            theme = theme.with_fonts(small=size.small)
+            warnings += _theme_warnings(theme, size, file)
+        if isinstance(size, PanelSize) and (problem := font_problem(font, micro=size.micro)):
+            problems.append(f"Panel() at {source}: {problem}")
+        context = PanelContext(theme, PanelTags(known), file, script=source.file)
+        look_again()
+        try:
+            super().__init__(
+                size, gap=gap, padding=padding, context=context, source=source, font=font
+            )
+        except LayoutError as error:
+            raise LayoutError([*error.problems, *problems]) from None
+        if problems:
+            raise LayoutError(problems)
+        for warning in warnings:
+            self._warn(warning)
 
     @property
     def theme_file(self) -> Path | None:
@@ -222,17 +329,17 @@ class Panel(_blocks.PanelBlock):
         return self._context.file.path
 
     @property
-    def screens(self) -> tuple[Screen, ...]:
-        """The screens whose `screen` block closed without an error."""
+    def screens(self) -> tuple[objects.Screen, ...]:
+        """The screens whose `Screen` block closed without an error."""
         return super().screens
 
     @property
     def tags(self) -> dict[str, Tag]:
-        """The tags of ``panel(tags=...)`` and each `Tag` that an object got, by name."""
+        """The tags of ``Panel(tags=...)`` and each `Tag` that an object got, by name."""
         return dict(self._context.tags.known)
 
     def _tags_with(self, tags: Mapping[str, Tag] | Iterable[Tag] | None) -> dict[str, Tag]:
-        """Return the tags of the panel, with *tags*, the ``tags=`` of a writer, in place of ``panel(tags=...)``.
+        """Return the tags of the panel, with *tags*, the ``tags=`` of a writer, in place of ``Panel(tags=...)``.
 
         A `Tag` that the panel has only from an object stays, unless *tags* has one with its name.
         """
@@ -251,7 +358,7 @@ class Panel(_blocks.PanelBlock):
                 if not self._open.problems:
                     self._add_windows(self._open.problems)
             except BaseException as fault:
-                # Without this, the block would stay open, and every later panel() would fail.
+                # Without this, the block would stay open, and every later Panel() would fail.
                 super().__exit__(type(fault), fault, fault.__traceback__)
                 raise
         super().__exit__(kind, error, traceback)
@@ -294,7 +401,7 @@ class Panel(_blocks.PanelBlock):
             self._screens[n] = replace(screen, objects=tuple(new))
 
     def _add_windows(self, problems: list[str]) -> None:
-        """Put the window of each `popup` on the screens that it opens over, or add to *problems*.
+        """Put the window of each `Popup` on the screens that it opens over, or add to *problems*.
 
         Also add the warnings about objects that do not fit together, and give each object all tags of the
         panel. A later call can have passed one of them.
@@ -351,12 +458,12 @@ class Panel(_blocks.PanelBlock):
             for text in same_tag_warnings(screens, self._context):
                 self._warn(text)
 
-    def _all_screens(self, caller: str) -> tuple[Screen, ...]:
+    def _all_screens(self, caller: str) -> tuple[objects.Screen, ...]:
         """Return the screens for *caller*, or raise `LayoutError` if some of them can be missing."""
         if not self._complete:
             raise LayoutError(
                 [
-                    "The panel block is still open, or an error ended it, so screens can be missing. "
+                    "The Panel block is still open, or an error ended it, so screens can be missing. "
                     f"Call {caller} after the block."
                 ]
             )
@@ -371,7 +478,7 @@ class Panel(_blocks.PanelBlock):
     ) -> list[Path]:
         """Save an SVG picture of each screen in *folder*, and return the paths.
 
-        `panel` describes it.
+        The help of `Panel` describes it.
         """
         screens = self._all_screens("save_preview()")
         seen = self._checked_values(screens, values or {})
@@ -426,7 +533,7 @@ class Panel(_blocks.PanelBlock):
         return [f"<p>{found}:</p>", "<ul>", *items, "</ul>"]
 
     def _checked_values(
-        self, screens: Iterable[Screen], values: Mapping[str | Tag, float | Decimal | str]
+        self, screens: Iterable[objects.Screen], values: Mapping[str | Tag, float | Decimal | str]
     ) -> dict[str, float | str]:
         """Return *values* by the names of the tags, or raise `ValueError` with everything that is wrong."""
         if not isinstance(values, Mapping):
@@ -534,120 +641,6 @@ def _last_page(to: Any, first: Any, number: int, context: PanelContext) -> Any:
     return first
 
 
-def panel(
-    size: PanelSize,
-    theme: Theme | None = None,
-    *,
-    tags: Mapping[str, Tag] | Iterable[Tag] | None = None,
-    gap: int | None = None,
-    padding: int | tuple[int, int] | None = None,
-    font: Font | Literal["grow"] | None = None,
-) -> Panel:
-    """Collect the screens of a panel of *size* with the colors and fonts of *theme*:
-
-        with panel(PANEL_7IN, tags=tags) as hmi:
-            with screen(1, "Conveyor"):
-                numeric_display("Speed, rpm", tag="Speed")
-
-        hmi.save_preview("preview")
-        write_ea9("conveyor.eap9", hmi)
-
-    *tags* is the tags of the project: a list of `Tag`, or a dict from `read_tags_csv`. The name of a tag
-    in a call then counts as that `Tag`: a number gets the digits and the width for its data type, and an
-    error about the tag names the line of the call. A name that the panel does not know is such an error too.
-
-    The panel also gets each `Tag` that you pass to an object. It is an error if the panel has another tag
-    with that name, for example with another address. If two names on the screens have the same address, you
-    get a `LayoutWarning`. You also get one if two objects show one tag as different numbers, such as 505
-    and 50.5, or if two objects with different labels write one tag in the same way.
-
-    Without *theme*, the theme is that of the file ``pycmore.toml``, or of ``[tool.pycmore]`` in
-    ``pyproject.toml``. pycmore looks in the folder of the Python file that contains the `panel` call, and then
-    in each folder above it. It reads the first file that it finds. A file that has only ``[programs]`` does
-    not count. The last folder is the one that has
-    ``.git`` or ``.hg``, or your home folder. If the Python file is below neither of them, pycmore looks only
-    in the folder of that file. Code without a file, as in a notebook, starts in the current folder. If pycmore
-    finds nothing, the theme is `PLANT_LIGHT`. If you pass *theme*, pycmore reads no file.
-
-    *gap* is the space between two neighbors. *padding* is the space inside the edges of the
-    area below the title bar. Without them, both are 16 pixels, or 8 on a 4 inch panel. *font* is that of
-    `screen`, for each screen of the panel. With ``font="grow"``, each screen finds its own sizes.
-
-    After the block, `hmi` has these:
-
-    - `hmi.save_preview(folder, state="off", values=None)` saves a picture of each screen in *folder* and
-      returns the paths. ``index.html`` there has all pictures and the warnings on one page. `save_preview`
-      makes the folder if it is missing. It replaces files with the same names, but leaves an ``index.html``
-      that pycmore did not write. The names are like ``1 - Conveyor.svg``, with at most 60 characters of the
-      title. With ``state="on"``, the lamps and the buttons look as they do while their tags are on.
-      *values* is a dict from a tag, or its name, to the number or the text in it, so 725 shows as 72.5 with
-      ``decimals=1``. ``Decimal("72.5")`` is the same number. The objects then show these values, and an object
-      whose ``visible=`` is false is not
-      in the picture. If pycmore does not know how C-more shows a value, the object has a dashed magenta
-      outline. So has an object with a value for only some of the tags that decide its look, such as a
-      valve. A `text_lookup` and a `trend` with a value always have one. An `alarm_list` shows example
-      alarms. A tag for one bit of a word needs its own value. A picture is a drawing by pycmore, and C-more
-      draws some pixels differently. If a setting can change the look and pycmore does not draw it, the
-      object has a dashed magenta outline too. Point at the object in a browser to read why. A text that is
-      too long for its object has a dashed red outline. A `stack` has a dotted blue outline if the
-      picture shows only its last object.
-    - `hmi.warnings` is a tuple with the whole text of each warning. Python prints one `LayoutWarning` for the
-      panel, with a short line for each place in your code. The numbers that can be too long for their objects, the
-      objects that are small for a finger, and the numbers that you have to check each have one text with a row for
-      each of them.
-    - `hmi.screens`, `hmi.tags` and `hmi.size` are what `write_ea9` and `write_micro` read.
-    - `hmi.theme_file` is the path of the file that pycmore read the theme from, or None.
-
-    When the block closes, it raises one `LayoutError` with the problems of all screens. After you
-    correct these, the next run can report more. pycmore cannot check an object completely if one of its
-    arguments was refused.
-
-    The block also issues one `LayoutWarning` for everything that does not fit, is hard to use or has no
-    effect. It has a line for each font below the smallest size of the theme too, and for a frame that a
-    C-more Micro does not have. If there is an error too, the warning comes first.
-
-    Raises:
-        LayoutError: a value is not allowed, the file of the theme has a mistake, or the panel does not have
-            a font of the theme. Or, when the block closes, a screen has a problem.
-    """
-    source = _blocks.call_source(1, "panel")
-    problems: list[str] = []
-    warnings: list[Flaw] = []
-    known = None
-    if tags is not None:
-        try:
-            known = _unique_tags(tags)
-        except (TypeError, ValueError) as error:
-            problems.append(f"panel() at {source}: tags is not valid. {error}")
-    file = ThemeFile()
-    if theme is None:
-        file = read_theme(source.file, small=isinstance(size, PanelSize) and size.small)
-        theme = file.theme
-        problems += file.problems
-    if not isinstance(theme, Theme):
-        problems.append(f"panel() at {source} has theme={shown(theme)}. Pass a Theme.")
-    elif isinstance(size, PanelSize):
-        problems += [f"panel() at {source}: {each}" for each in _font_problems(theme, size, file)]
-        theme = theme.with_fonts(small=size.small)
-        warnings += _theme_warnings(theme, size, file)
-    if isinstance(size, PanelSize) and (problem := font_problem(font, micro=size.micro)):
-        problems.append(f"panel() at {source}: {problem}")
-    context = PanelContext(theme, PanelTags(known), file, script=source.file)
-    look_again()
-    block = Panel.__new__(Panel)  # `Panel` itself refuses a call.
-    try:
-        _blocks.PanelBlock.__init__(
-            block, size, gap=gap, padding=padding, context=context, source=source, font=font
-        )
-    except LayoutError as error:
-        raise LayoutError([*error.problems, *problems]) from None
-    if problems:
-        raise LayoutError(problems)
-    for warning in warnings:
-        block._warn(warning)
-    return block
-
-
 def _font_problems(theme: Theme, size: PanelSize, file: ThemeFile) -> list[str]:
     """Return a problem for each font of *theme* that a panel of *size* does not have."""
     return [
@@ -702,19 +695,148 @@ def _area(name: str, rect: Rect, role: str, theme: Theme) -> StaticText:
     return theme.style(StaticText(name, rect, content=Caption(text=_BLANK)), role)
 
 
-def screen(
-    number: int,
-    title: str = "",
-    *,
-    back: int | str | None = None,
-    next: int | str | None = None,
-    title_bar: bool = True,
-    gap: int | None = None,
-    padding: int | tuple[int, int] | None = None,
-    theme: Theme | None = None,
-    font: Font | Literal["grow"] | None = None,
-) -> _blocks.ScreenBlock:
-    """Collect the objects of one screen.
+class _Page(_blocks.ScreenBlock):
+    """The block of `Screen`, `Popup` and `pages`. The errors name the line that called them."""
+
+    def __init__(
+        self,
+        number: int,
+        title: str,
+        back: int | str | None,
+        next: int | str | None,
+        title_bar: bool,
+        gap: int | None,
+        padding: int | tuple[int, int] | None,
+        also: str = "",  # A second title that finds the screen.
+        end: Sequence[_layout.Node] = (),  # More at the end of the title bar.
+        problems: Sequence[str] = (),
+        theme: Theme | None = None,
+        font: Font | Literal["grow"] | None = None,
+    ) -> None:
+        problems, flaws = [*problems], []
+        size = _blocks.open_size()
+        if isinstance(theme, Theme):
+            problems += _font_problems(theme, size, ThemeFile())
+            theme = theme.with_fonts(small=size.small)
+            flaws += _theme_warnings(theme, size, ThemeFile())
+        elif theme is not None:
+            problems.append(wrong("theme", theme, "Pass a Theme."))
+            theme = None
+        if problem := font_problem(font, micro=size.micro):
+            problems.append(problem)
+            font = None
+        number, back, next = plain(number), plain(back), plain(next)
+        if type(title_bar) is not bool:
+            problems.append(wrong("title_bar", title_bar, "Pass True or False."))
+            title_bar = True
+        title = _check_screen(number, title, title_bar, problems)
+        # A title with a problem may not fit into a text.
+        source = _blocks.call_source(2, "title bar")
+        first, last = _title_bar("" if problems else title, back, next, source, problems, theme)
+        if not title_bar and (back, next) != (None, None):
+            problems.append("back= and next= need the title bar. Remove title_bar=False.")
+        reserved = (_PAGE_NAME, _BAR_NAME) if title_bar else (_PAGE_NAME,)
+        whole = _blocks.open_size()  # `finish` gets the size of the window for a popup.
+
+        def build(
+            placed: tuple[_layout.Placed, ...],
+            size: PanelSize,
+            problems: list[str],
+            warned: list[Warned],
+        ) -> _Built:
+            placed = with_grown_fonts(placed, partial(_said, size=size))
+            taken: set[str] = {name.casefold() for name in reserved}
+            added = _objects(placed, taken, TITLE_HEIGHT if title_bar else 0)
+            problems += _object_problems(added)
+            for n, (node, obj) in enumerate(added):
+                # `write_ea9` refuses None. So nobody can write the screen before `Panel` sets the number.
+                obj = with_fields(obj, {path: None for _, path, _ in _targets(node)})
+                obj, texts = obj.with_placed_warnings()
+                warned += [_layout.warning(node, text) for text in texts]
+                added[n] = node, obj
+            for node, obj in () if problems else added:
+                if flaws := _text_flaws(node, obj, micro=size.micro):
+                    rect = obj.whole.rect if obj.whole else obj.rect
+                    what = f"is {rect.width} x {rect.height} pixels."
+                    if all(isinstance(flaw, FontFlaw) for _, flaw in flaws):
+                        what = "has characters that its font does not have."
+                    elif node.kind == "group":
+                        what = "has too little room for its label."
+                    text = " ".join([what, *map("".join, flaws)])
+                    # The text says the others too.
+                    start, flaw = flaws[0]
+                    short = f"{NAME}: {start}{flaw.short}"
+                    advice = ("Make it larger, or use a shorter text or a smaller font.",)
+                    if all(isinstance(flaw, FontFlaw) for _, flaw in flaws):
+                        advice = ("Use other characters, or a font that has them.",)
+                    said = Flaw(text, kind="text", short=short, advice=advice)
+                    warned.append(_layout.warning(node, obj.about_room(said)))
+            return _Built(placed, added, taken)
+
+        def finish(
+            number: int,
+            title: str,
+            built: _Built,
+            size: PanelSize,
+            problems: list[str],
+        ) -> objects.Screen | None:
+            look = theme or current_theme()
+            behind: list[StyledObject] = [
+                _area(_PAGE_NAME, Rect(0, 0, size.width, size.height), "page", look)
+            ]
+            settings = None
+            areas = [Rect(0, 0, size.width, TITLE_HEIGHT)] if title_bar else []
+            if size.micro:
+                # EA1-PGM warns about objects that overlap, and every object would overlap the page.
+                behind, settings = [], page_settings(look.page.back)
+                if title_bar:
+                    areas = _uncovered(areas[0], built.placed)
+            for n, area in enumerate(areas):
+                name = _free_name(_BAR_NAME, built.taken) if n else _BAR_NAME
+                behind.append(_area(name, area, "title", look))
+            context = panel_context()
+            context.screens.append(self.known_as)
+            for node, obj in built.added:
+                said = f"{self.said}: {obj.added_by}"
+                context.targets.extend(
+                    (number, obj.name, said, target) for target in _targets(node)
+                )
+            if problems:
+                return None
+            top = TITLE_HEIGHT if title_bar else 0
+            context.rooms[number] = Rect(0, top, size.width, size.height - top)
+            for node, obj in built.added:
+                assert isinstance(node.make, Make)
+                context.roles[number, obj.name] = _role_of(obj, node.make)
+                context.leaves[number, obj.name] = node
+            every = (*behind, *(obj for _, obj in built.added))
+            return objects.Screen(number, title, every, settings=settings, panel=whole)
+
+        super().__init__(
+            number,
+            title,
+            gap=gap,
+            padding=padding,
+            source=_blocks.call_source(2, "Screen"),
+            top=TITLE_HEIGHT if title_bar else 0,
+            reserved=reserved,
+            problems=problems,
+            finish=finish,
+            bar=(first, (*last, *end)),
+            build=build,
+        )
+        self.known_as = (number if isinstance(number, int) else None, *filter(None, (title, also)))
+        self.theme, self.font = theme, font
+        self.flaws += flaws
+        for argument, to in (("back", back), ("next", next)):
+            if type(to) in (int, str) and finds(to, self.known_as):
+                short, advice = f"{argument}= is the screen itself", "Pass another screen."
+                flaw = Flaw(f"{short}. {advice}", kind="unused", short=short, advice=(advice,))
+                self.flaws.append(flaw)
+
+
+class Screen(_Page):
+    """The objects of one screen.
 
     The title bar shows *title* at the left. ``title_bar=False`` leaves the bar out. *gap*, *padding* and
     *theme* replace those of the panel for this screen.
@@ -728,7 +850,7 @@ def screen(
     place of Next stays empty on the others, so that Back does not move when the operator changes screens. For
     a button with another text, use `title_bar`.
 
-    A title, as in ``back="Overview"``, finds a screen of the same `panel` block, also a later one. These
+    A title, as in ``back="Overview"``, finds a screen of the same `Panel` block, also a later one. These
     rules hold for every argument that accepts a title:
 
     - Capitals, spaces and line breaks must match exactly. If two screens have the title, pass the number.
@@ -737,12 +859,26 @@ def screen(
       There is one exception. If the ``next=`` of those `pages` leads to this screen, ``back=`` with their
       title finds the last of them.
     - A screen has one title for all languages.
-    - A title that no screen has is an error when the `panel` block closes. `write_ea9` checks a number.
+    - A title that no screen has is an error when the `Panel` block closes. `write_ea9` checks a number.
 
-    If the screen has a problem, the `panel` block raises `LayoutError` when it closes. If something on
+    If the screen has a problem, the `Panel` block raises `LayoutError` when it closes. If something on
     it only does not fit, the `LayoutWarning` of the block has a line about it.
     """
-    return _screen(number, title, back, next, title_bar, gap, padding, theme=theme, font=font)
+
+    def __init__(
+        self,
+        number: int,
+        title: str = "",
+        *,
+        back: int | str | None = None,
+        next: int | str | None = None,
+        title_bar: bool = True,
+        gap: int | None = None,
+        padding: int | tuple[int, int] | None = None,
+        theme: Theme | None = None,
+        font: Font | Literal["grow"] | None = None,
+    ) -> None:
+        super().__init__(number, title, back, next, title_bar, gap, padding, theme=theme, font=font)
 
 
 def pages(
@@ -772,7 +908,7 @@ def pages(
     On the screen that *next* names, ``back="Pumps"`` leads to the last screen, here 12.
     A single screen has the title "Pumps". Without items there is no screen.
 
-    The body of the loop is like that of a `screen` block, and *gap*, *padding* and *font* are those of `screen`.
+    The body of the loop is like that of a `Screen` block, and *gap*, *padding* and *font* are those of `Screen`.
     With ``font="grow"``, each screen finds its own sizes.
     Do not leave the loop with ``break``, ``return`` or an exception.
 
@@ -817,7 +953,7 @@ def _page_loop(
         shown_title = f"{number - start + 1} of {len(parts)}"
         if title.strip():
             shown_title = title if len(parts) == 1 else f"{title} {shown_title}"
-        block = _screen(
+        block = _Page(
             number,
             shown_title,
             back=number - 1 if number > start else back,
@@ -833,162 +969,12 @@ def _page_loop(
             yield part
 
 
-def _screen(
-    number: int,
-    title: str,
-    back: int | str | None,
-    next: int | str | None,
-    title_bar: bool,
-    gap: int | None,
-    padding: int | tuple[int, int] | None,
-    also: str = "",  # A second title that finds the screen.
-    end: Sequence[_layout.Node] = (),  # More at the end of the title bar.
-    problems: Sequence[str] = (),
-    theme: Theme | None = None,
-    font: Font | Literal["grow"] | None = None,
-) -> _blocks.ScreenBlock:
-    """Return the block for `screen`, `pages` or `popup`. The errors name the line that called them."""
-    problems, flaws = [*problems], []
-    size = _blocks.open_size()
-    if isinstance(theme, Theme):
-        problems += _font_problems(theme, size, ThemeFile())
-        theme = theme.with_fonts(small=size.small)
-        flaws += _theme_warnings(theme, size, ThemeFile())
-    elif theme is not None:
-        problems.append(wrong("theme", theme, "Pass a Theme."))
-        theme = None
-    if problem := font_problem(font, micro=size.micro):
-        problems.append(problem)
-        font = None
-    number, back, next = plain(number), plain(back), plain(next)
-    if type(title_bar) is not bool:
-        problems.append(wrong("title_bar", title_bar, "Pass True or False."))
-        title_bar = True
-    title = _check_screen(number, title, title_bar, problems)
-    # A title with a problem may not fit into a text.
-    source = _blocks.call_source(2, "title bar")
-    first, last = _title_bar("" if problems else title, back, next, source, problems, theme)
-    if not title_bar and (back, next) != (None, None):
-        problems.append("back= and next= need the title bar. Remove title_bar=False.")
-    reserved = (_PAGE_NAME, _BAR_NAME) if title_bar else (_PAGE_NAME,)
-    whole = _blocks.open_size()  # `finish` gets the size of the window for a popup.
+class Popup(_Page):
+    """The objects of a window that opens over a screen while the bit *tag* is on:
 
-    def build(
-        placed: tuple[_layout.Placed, ...],
-        size: PanelSize,
-        problems: list[str],
-        warned: list[Warned],
-    ) -> _Built:
-        placed = with_grown_fonts(placed, partial(_said, size=size))
-        taken: set[str] = {name.casefold() for name in reserved}
-        added = _objects(placed, taken, TITLE_HEIGHT if title_bar else 0)
-        problems += _object_problems(added)
-        for n, (node, obj) in enumerate(added):
-            # `write_ea9` refuses None. So nobody can write the screen before `panel` sets the number.
-            obj = with_fields(obj, {path: None for _, path, _ in _targets(node)})
-            obj, texts = obj.with_placed_warnings()
-            warned += [_layout.warning(node, text) for text in texts]
-            added[n] = node, obj
-        for node, obj in () if problems else added:
-            if flaws := _text_flaws(node, obj, micro=size.micro):
-                rect = obj.whole.rect if obj.whole else obj.rect
-                what = f"is {rect.width} x {rect.height} pixels."
-                if all(isinstance(flaw, FontFlaw) for _, flaw in flaws):
-                    what = "has characters that its font does not have."
-                elif node.kind == "group":
-                    what = "has too little room for its label."
-                text = " ".join([what, *map("".join, flaws)])
-                # The text says the others too.
-                start, flaw = flaws[0]
-                short = f"{NAME}: {start}{flaw.short}"
-                advice = ("Make it larger, or use a shorter text or a smaller font.",)
-                if all(isinstance(flaw, FontFlaw) for _, flaw in flaws):
-                    advice = ("Use other characters, or a font that has them.",)
-                said = Flaw(text, kind="text", short=short, advice=advice)
-                warned.append(_layout.warning(node, obj.about_room(said)))
-        return _Built(placed, added, taken)
-
-    def finish(
-        number: int,
-        title: str,
-        built: _Built,
-        size: PanelSize,
-        problems: list[str],
-    ) -> Screen | None:
-        look = theme or current_theme()
-        behind: list[StyledObject] = [
-            _area(_PAGE_NAME, Rect(0, 0, size.width, size.height), "page", look)
-        ]
-        settings = None
-        areas = [Rect(0, 0, size.width, TITLE_HEIGHT)] if title_bar else []
-        if size.micro:
-            # EA1-PGM warns about objects that overlap, and every object would overlap the page.
-            behind, settings = [], page_settings(look.page.back)
-            if title_bar:
-                areas = _uncovered(areas[0], built.placed)
-        for n, area in enumerate(areas):
-            name = _free_name(_BAR_NAME, built.taken) if n else _BAR_NAME
-            behind.append(_area(name, area, "title", look))
-        context = panel_context()
-        context.screens.append(block.known_as)
-        for node, obj in built.added:
-            said = f"{block.said}: {obj.added_by}"
-            context.targets.extend((number, obj.name, said, target) for target in _targets(node))
-        if problems:
-            return None
-        top = TITLE_HEIGHT if title_bar else 0
-        context.rooms[number] = Rect(0, top, size.width, size.height - top)
-        for node, obj in built.added:
-            assert isinstance(node.make, Make)
-            context.roles[number, obj.name] = _role_of(obj, node.make)
-            context.leaves[number, obj.name] = node
-        objects = (*behind, *(obj for _, obj in built.added))
-        return Screen(number, title, objects, settings=settings, panel=whole)
-
-    block = _blocks.screen(
-        number,
-        title,
-        gap=gap,
-        padding=padding,
-        top=TITLE_HEIGHT if title_bar else 0,
-        reserved=reserved,
-        problems=problems,
-        finish=finish,
-        bar=(first, (*last, *end)),
-        build=build,
-        depth=3,
-    )
-    block.known_as = (number if isinstance(number, int) else None, *filter(None, (title, also)))
-    block.theme, block.font = theme, font
-    block.flaws += flaws
-    for argument, to in (("back", back), ("next", next)):
-        if type(to) in (int, str) and finds(to, block.known_as):
-            short, advice = f"{argument}= is the screen itself", "Pass another screen."
-            flaw = Flaw(f"{short}. {advice}", kind="unused", short=short, advice=(advice,))
-            block.flaws.append(flaw)
-    return block
-
-
-def popup(
-    number: int,
-    title: str = "",
-    *,
-    tag: object,
-    over: int | str | Sequence[int | str] | None = None,
-    modal: bool = True,
-    close: str | None = "Close",
-    at: tuple[int, int, int, int] | None = None,
-    width: int | None = None,
-    height: int | None = None,
-    gap: int | None = None,
-    padding: int | tuple[int, int] | None = None,
-    font: Font | Literal["grow"] | None = None,
-) -> _blocks.ScreenBlock:
-    """Collect the objects of a window that opens over a screen while the bit *tag* is on:
-
-        with screen(1, "Pumps"):
+        with Screen(1, "Pumps"):
             screen_button("Pump 1", to="Pump 1")
-        with popup(101, "Pump 1", tag="Show_Pump1"):
+        with Popup(101, "Pump 1", tag="Show_Pump1"):
             numeric_display("Speed, rpm", tag="Pump1_Speed")
 
     **While the window is open, no button of the screen below works, not even Stop.** Put a Stop into the
@@ -1016,7 +1002,7 @@ def popup(
     The window is as large as its objects need, and opens in the middle of the area below the title bar. An
     `alarm_list` has no width of its own, so pass ``width=`` to it or to the popup. *width* and *height* set the
     size of the window in pixels. ``at=(x, y, width, height)`` sets its place too, and counts from the lower
-    edge of the title bar. *gap*, *padding* and *font* are those of `screen`. The button that closes the
+    edge of the title bar. *gap*, *padding* and *font* are those of `Screen`. The button that closes the
     window keeps the font of the theme.
 
     In C-more, the contents are a screen of the project, with the number *number*. In C-more's simulator:
@@ -1028,84 +1014,100 @@ def popup(
 
     A C-more Micro has no such window. Use a screen with ``back=`` there.
     """
-    problems: list[str] = []
-    context, source = panel_context(), _blocks.call_source(1, "popup")
-    theme = context.theme
-    if type(modal) is not bool:
-        problems.append(wrong("modal", modal, "Pass True or False."))
-    if isinstance(tag, Tag) and (problem := context.tags.add(tag, f"popup() at {source}")):
-        problems.append(problem)
-    window = ShowPopupWindow(
-        "?",
-        NO_RECT,
-        window_type=WindowType.MODAL if modal else WindowType.MODELESS,
-        hidden=True,
-        added_by=AddedBy(f"popup() at {source}", Site("popup()", source)),
-        known_tags=context.tags.known,
-    )
-    if (name := tag_name(tag)) is None:
-        problems.append(wrong("tag", tag, "Pass a Tag, or the name of a tag."))
-    else:
-        window = apply(window, "tag", tag, lambda old: replace(old, tag=name), problems)
-        whole = context.tags.listed is not None
-        problems += tag_problems(window, window.known_tags, whole=whole)
-    if _blocks.is_micro():
-        problems = [str(next(refusals(window)))]
-    several = isinstance(over, Sequence) and not isinstance(over, str)
-    if over is not None:
-        screen_field("over", over, "over", problems, several=several)
-    least, most = TITLE_HEIGHT + 2 * _layout.WINDOW_EDGE + 1, _layout.MAX_SIDE - TITLE_HEIGHT
-    for argument, value in (("width", width), ("height", height)):
-        if value is not None and not (is_whole(value, least) and value <= most):
-            problems.append(wrong(argument, value, f"Use a whole number of {least} to {most}."))
-            width = height = None
-    if at is not None:
-        reason = ""
-        if not _layout.is_at(at) or min(at[:2]) < 0:
-            reason = "Pass (x, y, width, height) in whole pixels."
-        elif (width, height) != (None, None):
-            reason = "It has the size of the window too. Remove width= and height=."
-        elif min(at[2:]) < least or max(at[0] + at[2], at[1] + at[3]) > most:
-            reason = f"Use a width and a height of {least} or more. The window can end at {most} at most."
-        if reason:
-            problems.append(wrong("at", at, reason))
-            at = None
-        else:
-            width, height = at[2:]
 
-    end = []
-    if close is not None:
-        held = held_text("close", close, problems) or "?"
-        if not held.strip():
-            reason = "Pass a text, or None for a window without this button."
-            problems.append(wrong("close", close, reason))
-        text = Caption(text=held)
-        button = apply(
-            PushButton("?", NO_RECT, tag=window.tag, action=ButtonAction.SET_OFF),
-            "close",
-            close,
-            lambda old: replace(old, on=text, off=text),
-            problems,
+    def __init__(
+        self,
+        number: int,
+        title: str = "",
+        *,
+        tag: object,
+        over: int | str | Sequence[int | str] | None = None,
+        modal: bool = True,
+        close: str | None = "Close",
+        at: tuple[int, int, int, int] | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        gap: int | None = None,
+        padding: int | tuple[int, int] | None = None,
+        font: Font | Literal["grow"] | None = None,
+    ) -> None:
+        problems: list[str] = []
+        context, source = panel_context(), _blocks.call_source(1, "Popup")
+        theme = context.theme
+        if type(modal) is not bool:
+            problems.append(wrong("modal", modal, "Pass True or False."))
+        if isinstance(tag, Tag) and (problem := context.tags.add(tag, f"Popup() at {source}")):
+            problems.append(problem)
+        window = ShowPopupWindow(
+            "?",
+            NO_RECT,
+            window_type=WindowType.MODAL if modal else WindowType.MODELESS,
+            hidden=True,
+            added_by=AddedBy(f"Popup() at {source}", Site("Popup()", source)),
+            known_tags=context.tags.known,
         )
-        wide = text_lines(held, theme.button_font).free_width(micro=_blocks.is_micro()) + 16
-        make = _bar_make(button, "PB_Close", theme, tags=window.known_tags)
-        end = [_bar_button(make, "close", source, wide)]
-    block = _screen(
-        number, title, None, None, True, gap, padding, end=end, problems=problems, font=font
-    )
-    block._name = "popup"
-    block.window = width, height
-    screens = tuple(over) if several and isinstance(over, Sequence) else (over,)
-    screens = tuple(map(plain, screens))
-    context.windows.append(
-        Window(
-            block,
-            theme.style(window, "title"),
-            None if over is None else screens,
-            None if at is None else at[:2],
+        if (name := tag_name(tag)) is None:
+            problems.append(wrong("tag", tag, "Pass a Tag, or the name of a tag."))
+        else:
+            window = apply(window, "tag", tag, lambda old: replace(old, tag=name), problems)
+            whole = context.tags.listed is not None
+            problems += tag_problems(window, window.known_tags, whole=whole)
+        if _blocks.is_micro():
+            problems = [str(next(refusals(window)))]
+        several = isinstance(over, Sequence) and not isinstance(over, str)
+        if over is not None:
+            screen_field("over", over, "over", problems, several=several)
+        least, most = TITLE_HEIGHT + 2 * _layout.WINDOW_EDGE + 1, _layout.MAX_SIDE - TITLE_HEIGHT
+        for argument, value in (("width", width), ("height", height)):
+            if value is not None and not (is_whole(value, least) and value <= most):
+                problems.append(wrong(argument, value, f"Use a whole number of {least} to {most}."))
+                width = height = None
+        if at is not None:
+            reason = ""
+            if not _layout.is_at(at) or min(at[:2]) < 0:
+                reason = "Pass (x, y, width, height) in whole pixels."
+            elif (width, height) != (None, None):
+                reason = "It has the size of the window too. Remove width= and height=."
+            elif min(at[2:]) < least or max(at[0] + at[2], at[1] + at[3]) > most:
+                reason = f"Use a width and a height of {least} or more. The window can end at {most} at most."
+            if reason:
+                problems.append(wrong("at", at, reason))
+                at = None
+            else:
+                width, height = at[2:]
+
+        end = []
+        if close is not None:
+            held = held_text("close", close, problems) or "?"
+            if not held.strip():
+                reason = "Pass a text, or None for a window without this button."
+                problems.append(wrong("close", close, reason))
+            text = Caption(text=held)
+            button = apply(
+                PushButton("?", NO_RECT, tag=window.tag, action=ButtonAction.SET_OFF),
+                "close",
+                close,
+                lambda old: replace(old, on=text, off=text),
+                problems,
+            )
+            wide = text_lines(held, theme.button_font).free_width(micro=_blocks.is_micro()) + 16
+            make = _bar_make(button, "PB_Close", theme, tags=window.known_tags)
+            end = [_bar_button(make, "close", source, wide)]
+        super().__init__(
+            number, title, None, None, True, gap, padding, end=end, problems=problems, font=font
         )
-    )
-    return block
+        self._name = "Popup"
+        self.window = width, height
+        screens = tuple(over) if several and isinstance(over, Sequence) else (over,)
+        screens = tuple(map(plain, screens))
+        context.windows.append(
+            Window(
+                self,
+                theme.style(window, "title"),
+                None if over is None else screens,
+                None if at is None else at[:2],
+            )
+        )
 
 
 def _bar_make(button: StyledObject | None, name: str, theme: Theme, **more: Any) -> Make:
@@ -1407,7 +1409,7 @@ def _area_to_press(node: _layout.Leaf) -> tuple[float, float, float, float] | No
 def _check_screen(number: object, title: object, title_bar: bool, problems: list[str]) -> str:
     """Add to *problems* what a screen of the project cannot hold. Return the title to write."""
     held = held_text("title", title, problems)
-    screen = Screen(1, "")
+    screen = objects.Screen(1, "")
     # `_blocks` reports a number that is below 1 or is not a whole number.
     if type(number) is int and number > LAST_SCREEN:
         problems.append(wrong("number", number, f"It must be 1 to {LAST_SCREEN}."))

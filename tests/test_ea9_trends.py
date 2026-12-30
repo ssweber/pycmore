@@ -17,12 +17,13 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._object import Label, ProjectContents, Visibility
 from pycmore.ea9._palette import contrast
 from pycmore.ea9._records import Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Frame
-from pycmore.ea9.build import PANEL_4IN, PANEL_7IN, panel, screen
+from pycmore.ea9.build import PANEL_4IN, PANEL_7IN, Panel, Screen
 from pycmore.ea9.kinds.meters import gauge
 from pycmore.ea9.kinds.numbers import Range, numeric_display, numeric_entry
 from pycmore.ea9.kinds.trends import (
@@ -39,7 +40,6 @@ from pycmore.ea9.kinds.trends import (
     _plan,
     trend,
 )
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import CLASSIC, PLANT_DARK, PLANT_LIGHT, Style, Theme
@@ -161,7 +161,7 @@ def test_an_object_reads_back_as_it_was_written() -> None:
 
 def made(*args: Any, theme: Theme = PLANT_LIGHT, size: Any = PANEL_7IN, **kwargs: Any) -> Any:
     """Return the object that `trend` adds, as `write_ea9` writes it."""
-    with panel(size, theme, tags=TAGS) as hmi, screen(1, "Main"):
+    with Panel(size, theme, tags=TAGS) as hmi, Screen(1, "Main"):
         trend(*args, **kwargs)
     obj = hmi.screens[0].objects[-1]
     assert isinstance(obj, LineTrendGraph)
@@ -172,7 +172,7 @@ def said(*args: Any, theme: Theme = PLANT_LIGHT, size: Any = PANEL_7IN, **kwargs
     """Return the errors and the warnings of a screen with this trend."""
 
     def fill() -> None:
-        with panel(size, theme, tags=TAGS), screen(1, "Main", title_bar=False):
+        with Panel(size, theme, tags=TAGS), Screen(1, "Main", title_bar=False):
             trend(*args, **kwargs)
 
     return report(fill)
@@ -314,7 +314,7 @@ def test_the_scale_has_the_digits_that_its_numbers_need(
 @pytest.mark.parametrize(("decimals", "numbers"), [(1, ">100.0</text>"), (3, ">100.000</text>")])
 def test_decimals_are_the_digits_of_a_floating_point_tag(decimals: int, numbers: str) -> None:
     assert made(tag="Flow", limits=(0, 100), decimals=decimals).decimals == decimals
-    with panel(PANEL_7IN, tags=TAGS) as hmi, screen(1, "Main"):
+    with Panel(PANEL_7IN, tags=TAGS) as hmi, Screen(1, "Main"):
         trend(tag="Flow", limits=(0, 100), decimals=decimals)
     assert numbers in to_svg(hmi.screens[0], PANEL_7IN)
 
@@ -375,8 +375,8 @@ def test_a_wrong_call_is_refused(arguments: dict[str, Any], expected: str) -> No
     arguments = {"limits": (0, 100), **arguments}
 
     def fill() -> None:
-        with panel(PANEL_7IN, tags=TAGS):
-            with screen(1, "Main"):
+        with Panel(PANEL_7IN, tags=TAGS):
+            with Screen(1, "Main"):
                 trend("S", **arguments)
 
     errors = report(fill).errors
@@ -387,7 +387,7 @@ def test_a_wrong_call_is_refused(arguments: dict[str, Any], expected: str) -> No
 
 
 def test_write_ea9_refuses_what_the_call_cannot_see(tmp_path: Any) -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, "Main"):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Main"):
         trend("S", tag="Level", limits=(0, 100), settings={"decimals": 2})
     with pytest.raises(ValueError, match="every tag holds whole numbers"):
         write_ea9(tmp_path / "a.eap9", hmi, TAGS)
@@ -436,12 +436,12 @@ def test_limits_that_another_object_reads_in_tenths_warn(
     other: Any, limits: tuple[int, int], needed: str | None
 ) -> None:
     def fill() -> None:
-        with panel(PANEL_7IN, tags=TAGS):
-            with screen(1, "Entry"):
+        with Panel(PANEL_7IN, tags=TAGS):
+            with Screen(1, "Entry"):
                 other("Pressure")
-            with screen(3, "Again"):
+            with Screen(3, "Again"):
                 other("Pressure again")
-            with screen(2, "Trend"):
+            with Screen(2, "Trend"):
                 trend("Pressure", tags=["Level", "Flow"], limits=limits)
 
     found = report(fill)
@@ -466,7 +466,7 @@ def test_limits_that_another_object_reads_in_tenths_warn(
 def test_a_short_trend_without_times_can_be_written(
     tmp_path: Path, arguments: dict[str, Any]
 ) -> None:
-    with panel(PANEL_7IN, tags=TAGS) as hmi, screen(1, "Main"):
+    with Panel(PANEL_7IN, tags=TAGS) as hmi, Screen(1, "Main"):
         trend("P", tag="Level", limits=(0, 100), **arguments)
     write_ea9(tmp_path / "trend.eap9", hmi)
 
@@ -486,7 +486,7 @@ def test_three_lines_below_the_title_bar_of_a_4_inch_panel() -> None:
     assert warning.endswith("Make it 222 pixels high.")
 
     def fill() -> None:
-        with panel(PANEL_4IN), screen(1, "Main"):
+        with Panel(PANEL_4IN), Screen(1, "Main"):
             trend("Hot", tags=THREE, limits=(0, 120))
 
     # The title bar leaves no room for 222 pixels. The guide leaves out the label too.
@@ -557,7 +557,7 @@ def test_the_preview_leaves_out_what_cmore_left_out(
     tags = {Tag(f"T{n}", T.SIGNED_INT_16): name for n, name in enumerate(NAMES[lines])}
 
     def fill() -> None:
-        with panel(PANEL_7IN, PLANT_LIGHT) as hmi, screen(1, title_bar=False):
+        with Panel(PANEL_7IN, PLANT_LIGHT) as hmi, Screen(1, title_bar=False):
             trend(label, tags=tags, limits=(0, 100), at=(0, 0, width, height), settings=settings)
         shown.append(to_svg(hmi.screens[0], PANEL_7IN))
 
@@ -615,7 +615,7 @@ def small(names: Sequence[str], *, size: Any = PANEL_4IN, label: Any = "Hot", **
     tags = dict(zip([f"T{n}" for n in range(16)], names, strict=False))
 
     def fill() -> None:
-        with panel(size), screen(1, "Main", padding=padding):
+        with Panel(size), Screen(1, "Main", padding=padding):
             trend(label, tags=tags, limits=(0, 100), settings=settings, **more)
 
     found = report(fill)
@@ -656,7 +656,7 @@ ONE: list[str] = ["Level"]
         ),
         (
             {"names": ["A", "B", "C"], "label": None},
-            "Make it 199 pixels high. Pass a smaller padding= to screen().",
+            "Make it 199 pixels high. Pass a smaller padding= to Screen().",
             {"height": 199, "padding": (8, 6)},
         ),
         (
@@ -666,7 +666,7 @@ ONE: list[str] = ["Level"]
         ),
         (
             {"size": UPRIGHT, "settings": {"frame": "raised"}},
-            "Make it 258 pixels wide. Pass a smaller padding= to screen().",
+            "Make it 258 pixels wide. Pass a smaller padding= to Screen().",
             {"width": 258, "padding": (7, 8)},
         ),
         (
@@ -714,7 +714,7 @@ def test_the_preview_draws_every_setting_that_changes_the_look() -> None:
 def test_the_preview_and_the_file_have_the_same_scale(
     tag: str, limits: tuple[int, int], numbers: list[str]
 ) -> None:
-    with panel(PANEL_7IN, tags=TAGS) as hmi, screen(1, title_bar=False):
+    with Panel(PANEL_7IN, tags=TAGS) as hmi, Screen(1, title_bar=False):
         trend(tag=tag, limits=limits, settings={"times": False})
     svg = to_svg(hmi.screens[0], PANEL_7IN)
     assert re.findall(r">(-?[\d.]+)</text>", svg) == numbers
@@ -729,7 +729,7 @@ def test_the_preview_and_the_file_have_the_same_scale(
 def test_the_preview_says_that_the_type_of_the_tag_can_change_the_scale(
     limits: tuple[int, int], differs: bool
 ) -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, title_bar=False):
         trend("L", tag="Not known", limits=limits)
     svg = to_svg(hmi.screens[0], PANEL_7IN)
     assert ("With a Floating_PT_32 tag, the scale has other numbers." in svg) == differs
@@ -783,8 +783,8 @@ def test_the_preview_shows_the_first_of_several_languages() -> None:
     assert ">Tank 2</text>" not in svg
 
 
-def _screen_with(**more: Any) -> Screen:
-    with panel(PANEL_7IN, tags=TAGS) as hmi, screen(1, "Main", title_bar=False):
+def _screen_with(**more: Any) -> objects.Screen:
+    with Panel(PANEL_7IN, tags=TAGS) as hmi, Screen(1, "Main", title_bar=False):
         trend("Level", tag="Level", limits=(0, 100), **more)
     return hmi.screens[0]
 

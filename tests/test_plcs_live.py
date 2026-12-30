@@ -35,10 +35,10 @@ from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
     LayoutWarning,
+    Panel,
+    Screen,
     lamp,
-    panel,
     row,
-    screen,
     write_ea9,
     write_micro,
 )
@@ -142,12 +142,12 @@ def write_screens(path: Path, number: int, tags: list[Tag], workspace: Path) -> 
     micro, names = path.suffix == ".mgp", []
     # The rows are too wide, and two tags have one address. An import does not care.
     warnings.simplefilter("ignore", LayoutWarning)
-    with panel(PANEL_EA3_4IN if micro else PANEL_7IN, tags=tags) as hmi:
+    with Panel(PANEL_EA3_4IN if micro else PANEL_7IN, tags=tags) as hmi:
         for plc in dict.fromkeys(tag.device for tag in tags if tag.device):
             title = f"{plc.name} {number}"
             names.append(f"{number:03} - {title}")
             bits = [t for t in tags if t.device == plc and t.data_type == T.DISCRETE]
-            with screen(number, title):
+            with Screen(number, title):
                 for start in range(0, len(bits), 5):
                     with row():
                         for tag in bits[start : start + 5]:

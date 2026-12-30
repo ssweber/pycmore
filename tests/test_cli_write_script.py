@@ -23,15 +23,15 @@ from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
     Font,
+    Panel,
+    Screen,
     Style,
     button,
     numeric_display,
-    panel,
     picture,
     picture_button,
     read_ea9,
     read_micro,
-    screen,
     write_ea9,
     write_micro,
 )
@@ -46,8 +46,8 @@ pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="write_micro nee
 @pytest.fixture(autouse=True)
 def _folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
-    with panel(PANEL_EA3_4IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi:
-        with screen(1, "Main", title_bar=False):
+    with Panel(PANEL_EA3_4IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi:
+        with Screen(1, "Main", title_bar=False):
             button("Pump", tag="PUMP", settings={"off.back_color": 51})
     write_micro("line3.mgp", hmi)
 
@@ -69,7 +69,7 @@ def test_the_script_makes_the_screens() -> None:
 
 
 def _write_ea9_project() -> None:
-    with panel(PANEL_7IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, screen(4, "Pump room"):
+    with Panel(PANEL_7IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, Screen(4, "Pump room"):
         button("Pump", tag="PUMP")
     write_ea9("line4.eap9", hmi)
 
@@ -124,9 +124,9 @@ def test_exact() -> None:
 
 
 def test_exact_with_the_names_of_screens() -> None:
-    with panel(PANEL_EA3_4IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi:
+    with Panel(PANEL_EA3_4IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi:
         for number, title in enumerate(("Main", "Pump room", "Tank", "4"), 1):
-            with screen(number, title, title_bar=False):
+            with Screen(number, title, title_bar=False):
                 button("Pump", tag="PUMP", settings={"off.back_color": 51})
     write_micro("four.mgp", hmi)
     assert run("four.mgp", "some.py", "--exact", "Pump room", "4", "--json")[0] == EXIT_OK
@@ -201,10 +201,10 @@ def test_a_project_that_write_micro_refuses(monkeypatch: pytest.MonkeyPatch, rea
 
 @pytest.mark.parametrize("exact", [(), ("--exact",), ("--exact", "4")], ids=" ".join)
 def test_a_script_for_a_font_that_pycmore_cannot_write_runs(exact: tuple[str, ...]) -> None:
-    with panel(PANEL_7IN, tags=[Tag("N", TagDataType.SIGNED_INT_16)]) as hmi:
-        with screen(4, "Pump room"):
+    with Panel(PANEL_7IN, tags=[Tag("N", TagDataType.SIGNED_INT_16)]) as hmi:
+        with Screen(4, "Pump room"):
             numeric_display("Level", tag="N", style=Style(font=Font("Verdana", 11)))
-        with screen(5, "Other"):
+        with Screen(5, "Other"):
             numeric_display("Level", tag="N")
     write_ea9("verdana.eap9", hmi)
     old, new = (name.encode("utf-16-le") for name in ("Verdana", "Classic"))
@@ -259,7 +259,7 @@ def test_the_project_stays_as_it_is() -> None:
 def _with_pictures() -> None:
     for name, color in (("red.png", (200, 0, 0)), ("blue.png", (0, 0, 200))):
         Path(name).write_bytes(png_of(PictureFile(30, 20, bytes(color) * 600)))
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main", title_bar=False):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Main", title_bar=False):
         picture("red.png")
         picture("blue.png")
         picture("red.png", name="Again")
@@ -320,7 +320,7 @@ def test_the_whole_path_of_a_project_in_another_folder(tmp_path: Path) -> None:
 
 def test_the_pictures_of_an_ea9_project() -> None:
     _with_pictures()
-    with panel(PANEL_7IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, screen(4, "Pump room"):
+    with Panel(PANEL_7IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, Screen(4, "Pump room"):
         picture("red.png", visible="PUMP")
         picture(tag="PUMP", on="red.png", off="blue.png")
         picture_button("blue.png", tag="PUMP")

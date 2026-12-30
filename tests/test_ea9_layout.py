@@ -17,7 +17,7 @@ import pytest
 
 from pycmore.ea9 import _blocks, _layout
 from pycmore.ea9._blocks import LayoutError, LayoutWarning, column, grid, place, row, spacer
-from pycmore.ea9._blocks import PanelBlock as panel
+from pycmore.ea9._blocks import PanelBlock as Panel
 from pycmore.ea9._layout import Box, Leaf, Options, Spacer, arrange
 from pycmore.ea9._panels import PANEL_7IN, PanelSize
 from pycmore.ea9._rect import Rect
@@ -30,7 +30,7 @@ HERE = __file__
 
 @dataclass(frozen=True)
 class ScreenLayout:
-    """The objects that the `make` functions of one `screen` block returned.
+    """The objects that the `make` functions of one `Screen` block returned.
 
     The objects are in the order of `drawing_order`.
     """
@@ -48,7 +48,7 @@ def _layout_screen(number, title, placed, size, problems) -> ScreenLayout | None
     return ScreenLayout(number, title, objects)
 
 
-screen = partial(_blocks.screen, finish=_layout_screen)
+Screen = partial(_blocks.ScreenBlock, finish=_layout_screen)
 
 
 @dataclass(frozen=True)
@@ -101,8 +101,8 @@ def rects(objects) -> list[tuple[int, int, int, int]]:
 
 def layout_of(build, size=PANEL_7IN, **options):
     """Return the rectangles of one screen that *build* fills."""
-    with panel(size) as hmi:
-        with screen(1, "Test", **options):
+    with Panel(size) as hmi:
+        with Screen(1, "Test", **options):
             build()
     return rects(hmi.screens[0].objects)
 
@@ -132,8 +132,8 @@ def warnings_of(build, size=PANEL_7IN, **options) -> list[str]:
 
 
 def test_screen_a():
-    with panel(PANEL_7IN) as hmi:
-        with screen(1, "Pump 1"):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1, "Pump 1"):
             label("Pump 1", high=48)
             with row():
                 button("Run", grow=1)
@@ -281,11 +281,11 @@ def test_a_spacer_fills_or_has_a_size():
 
 
 def test_padding_and_gap_of_the_panel_screen_and_container():
-    with panel(PANEL_7IN, gap=4, padding=10) as hmi:
-        with screen(1):
+    with Panel(PANEL_7IN, gap=4, padding=10) as hmi:
+        with Screen(1):
             lamp()
             lamp()
-        with screen(2, padding=(30, 20), gap=40):
+        with Screen(2, padding=(30, 20), gap=40):
             with column(padding=5):
                 lamp()
                 lamp()
@@ -359,8 +359,8 @@ def test_on_top_of_a_container_does_not_allow_an_overlap_inside_it():
 
 
 def test_objects_on_top_come_last_in_the_order_of_their_calls():
-    with panel(PANEL_7IN) as hmi:
-        with screen(1):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1):
             lamp("first on top", on_top=True)
             lamp("A")
             with row(at=(400, 0, 400, 200), on_top=True):
@@ -399,16 +399,16 @@ def test_a_call_without_with_is_a_problem_of_its_screen():
         where.append(line())
         column()
         where.append(line())
-        screen(2)
+        Screen(2)
         where.append(line())
-        panel(PANEL_7IN)
+        Panel(PANEL_7IN)
 
     problems = problems_of(build)
 
     lines = [number_of(text) + 1 for text in where]
     assert problems[:5] == tuple(
         f'Screen 1 "Test": {name}() at {HERE}:{number} was never opened. Write "with {name}():".'
-        for name, number in zip(["row", "grid", "column", "screen", "panel"], lines, strict=True)
+        for name, number in zip(["row", "grid", "column", "Screen", "Panel"], lines, strict=True)
     )
     # The same error also lists the problem of the layout.
     assert len(problems) == 6
@@ -416,30 +416,30 @@ def test_a_call_without_with_is_a_problem_of_its_screen():
 
 def test_a_call_without_with_is_a_problem_of_its_panel():
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN) as hmi:
-            screen(1)
-            panel(PANEL_7IN)
-            with screen(2):
+        with Panel(PANEL_7IN) as hmi:
+            Screen(1)
+            Panel(PANEL_7IN)
+            with Screen(2):
                 lamp()
 
     first, second = caught.value.problems
-    assert first.startswith(f"screen() at {HERE}:")
-    assert first.endswith('was never opened. Write "with screen():".')
-    assert second.startswith(f"panel() at {HERE}:")
+    assert first.startswith(f"Screen() at {HERE}:")
+    assert first.endswith('was never opened. Write "with Screen():".')
+    assert second.startswith(f"Panel() at {HERE}:")
     assert len(hmi.screens) == 1
 
 
 @pytest.mark.parametrize("make", [row, column, lambda: grid(2)])
 def test_a_container_outside_a_screen_raises_at_the_call(make):
-    with panel(PANEL_7IN):
-        with pytest.raises(LayoutError, match="must be called inside a screen"):
+    with Panel(PANEL_7IN):
+        with pytest.raises(LayoutError, match="must be called inside a Screen"):
             make()
 
 
 @pytest.mark.parametrize("make", [row, column, lambda: grid(2)])
 def test_a_container_cannot_be_used_twice(make):
-    with panel(PANEL_7IN) as hmi:
-        with screen(1):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1):
             block = make()
             with block:
                 lamp()
@@ -460,21 +460,21 @@ def test_a_container_cannot_be_used_twice(make):
 
 
 def test_a_screen_and_a_panel_cannot_be_used_twice():
-    hmi_block = panel(PANEL_7IN)
+    hmi_block = Panel(PANEL_7IN)
     with hmi_block as hmi:
-        screen_block = screen(1)
+        screen_block = Screen(1)
         with screen_block:
-            with pytest.raises(LayoutError, match="screen\\(\\) at .* was already used"):
+            with pytest.raises(LayoutError, match="Screen\\(\\) at .* was already used"):
                 with screen_block:
                     pass
             lamp()
-        with pytest.raises(LayoutError, match="screen\\(\\) at .* was already used"):
+        with pytest.raises(LayoutError, match="Screen\\(\\) at .* was already used"):
             with screen_block:
                 pass
-        with pytest.raises(LayoutError, match="panel\\(\\) at .* was already used"):
+        with pytest.raises(LayoutError, match="Panel\\(\\) at .* was already used"):
             with hmi_block:
                 pass
-    with pytest.raises(LayoutError, match="panel\\(\\) at .* was already used"):
+    with pytest.raises(LayoutError, match="Panel\\(\\) at .* was already used"):
         with hmi_block:
             pass
 
@@ -486,8 +486,8 @@ def test_a_screen_and_a_panel_cannot_be_used_twice():
 def test_an_exception_comes_before_the_problem_of_a_call_without_with():
     # The caller sees its own exception, not the problem of the call without `with`.
     with pytest.raises(KeyError):
-        with panel(PANEL_7IN):
-            screen(1)
+        with Panel(PANEL_7IN):
+            Screen(1)
             raise KeyError
 
 
@@ -500,16 +500,16 @@ def test_an_object_on_top_inside_a_container_on_top_covers_its_neighbor():
             lamp("Fault", at=(0, 0, 100, 50), on_top=True)
             lamp("Picture", grow=1)
 
-    with panel(PANEL_7IN) as hmi:
-        with screen(1):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1):
             build()
 
     assert [o.text for o in hmi.screens[0].objects if isinstance(o, Thing)] == ["Picture", "Fault"]
 
 
 def test_an_object_on_top_inside_a_plain_container_covers_a_later_object():
-    with panel(PANEL_7IN) as hmi:
-        with screen(1):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1):
             with row(at=(0, 0, 200, 100)):
                 lamp("Fault", on_top=True)
             lamp("Picture", at=(0, 0, 200, 100))
@@ -518,8 +518,8 @@ def test_an_object_on_top_inside_a_plain_container_covers_a_later_object():
 
 
 def test_a_later_container_on_top_covers_all_of_an_earlier_one():
-    with panel(PANEL_7IN) as hmi:
-        with screen(1):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1):
             with column(at=(0, 0, 300, 300), on_top=True):
                 lamp("popup 1 lamp", at=(0, 0, 100, 50), on_top=True)
                 lamp("popup 1 back", grow=1)
@@ -580,8 +580,8 @@ def entered_by_hand():
 def test_a_screen_reports_a_block_that_did_not_end(build, fault):
     kept = []
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN) as hmi:
-            with screen(1):
+        with Panel(PANEL_7IN) as hmi:
+            with Screen(1):
                 kept.append(build())
 
     (problem,) = caught.value.problems
@@ -595,28 +595,28 @@ def test_a_screen_reports_a_block_that_did_not_end(build, fault):
 
 def pages():
     for number in (1, 2):
-        with screen(number):
+        with Screen(number):
             lamp()
             yield number
 
 
 def test_a_panel_reports_a_screen_that_is_still_open():
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN) as hmi:
+        with Panel(PANEL_7IN) as hmi:
             kept = pages()
             for _ in zip(["A", "B"], kept, strict=False):
                 pass
 
     (problem,) = caught.value.problems
-    assert problem.startswith(f"screen() at {HERE}:")
+    assert problem.startswith(f"Screen() at {HERE}:")
     assert "was still open when the panel closed" in problem
     assert [s.number for s in hmi.screens] == [1]
     kept.close()
 
 
 def test_a_panel_reports_a_screen_of_a_generator_that_was_closed():
-    with pytest.raises(LayoutError, match="screen\\(\\) at .* was in a generator that was closed"):
-        with panel(PANEL_7IN):
+    with pytest.raises(LayoutError, match="Screen\\(\\) at .* was in a generator that was closed"):
+        with Panel(PANEL_7IN):
             for _ in pages():
                 break
 
@@ -624,10 +624,10 @@ def test_a_panel_reports_a_screen_of_a_generator_that_was_closed():
 def test_a_generator_that_starts_in_one_screen_and_ends_in_the_next():
     kept = tiles()
     with pytest.raises(LayoutError, match="row\\(\\) at .* was still open"):
-        with panel(PANEL_7IN) as hmi:
-            with screen(1):
+        with Panel(PANEL_7IN) as hmi:
+            with Screen(1):
                 next(kept)
-            with screen(2):
+            with Screen(2):
                 lamp("two")
                 list(kept)
 
@@ -638,8 +638,8 @@ def test_a_generator_that_starts_in_one_screen_and_ends_in_the_next():
 
 def test_a_block_that_ends_before_a_block_inside_it():
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN):
-            with screen(1):
+        with Panel(PANEL_7IN):
+            with Screen(1):
                 kept = tiles()
                 next(kept)
                 with column():
@@ -660,8 +660,8 @@ def test_a_generator_that_runs_to_its_end_and_a_helper_with_a_block():
             yield
 
     # Wide enough for six objects in one row.
-    with panel(PanelSize(1600, 480)) as hmi:
-        with screen(1):
+    with Panel(PanelSize(1600, 480)) as hmi:
+        with Screen(1):
             for n in tiles():
                 lamp(f"L{n}")
             with card():
@@ -674,8 +674,8 @@ def test_a_generator_that_runs_to_its_end_and_a_helper_with_a_block():
 
 
 def test_nothing_is_reported_inside_a_block_that_the_exception_of_the_caller_ends():
-    with panel(PANEL_7IN) as hmi:
-        with screen(1):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1):
             with contextlib.suppress(KeyError), row():
                 column()
                 with column():
@@ -690,8 +690,8 @@ def test_nothing_is_reported_inside_a_block_that_the_exception_of_the_caller_end
 
 def test_a_block_that_is_left_open_in_a_block_with_an_exception_is_reported():
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN):
-            with screen(1):
+        with Panel(PANEL_7IN):
+            with Screen(1):
                 kept = tiles()
                 with contextlib.suppress(KeyError), row():
                     next(kept)
@@ -709,8 +709,8 @@ def test_an_exception_of_make_reaches_the_caller():
         raise KeyError("make")
 
     with pytest.raises(KeyError, match="make"):
-        with panel(PANEL_7IN) as hmi:
-            with screen(1):
+        with Panel(PANEL_7IN) as hmi:
+            with Screen(1):
                 place(Leaf(fail, "lamp", (10, 10), pressable=False))
 
     assert hmi.screens == ()
@@ -722,8 +722,8 @@ def test_threads_have_blocks_of_their_own():
     results: dict[str, list] = {}
 
     def build(name):
-        with panel(PANEL_7IN) as hmi:
-            with screen(1):
+        with Panel(PANEL_7IN) as hmi:
+            with Screen(1):
                 with row():
                     together.wait()
                     lamp(name)
@@ -750,8 +750,8 @@ def test_an_error_from_a_helper_names_the_line_in_the_screen():
         lamp(width=0)
 
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN):
-            with screen(1):
+        with Panel(PANEL_7IN):
+            with Screen(1):
                 where.append(line())
                 tile()
                 lamp(width=0)
@@ -765,8 +765,8 @@ def test_an_error_from_a_helper_names_the_line_in_the_screen():
 
 def test_each_call_of_a_line_in_a_loop_has_its_number():
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN):
-            with screen(1):
+        with Panel(PANEL_7IN):
+            with Screen(1):
                 where = line()
                 for _ in range(3):
                     lamp(width=0)
@@ -786,7 +786,7 @@ def test_a_warning_from_a_helper_names_the_same_lines():
         lamp(width=900)
 
     def build():
-        with panel(PANEL_7IN), screen(1):
+        with Panel(PANEL_7IN), Screen(1):
             where.append(line())
             for _ in range(2):
                 tile()
@@ -801,7 +801,7 @@ def test_a_warning_from_a_helper_names_the_same_lines():
 
 @contextlib.contextmanager
 def page(number):
-    with screen(number):
+    with Screen(number):
         yield
 
 
@@ -812,7 +812,7 @@ def test_a_screen_that_a_helper_opens_names_the_line_in_its_body():
         lamp(width=0)
 
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN):
+        with Panel(PANEL_7IN):
             with page(1):
                 where.append(line())
                 tile()
@@ -828,8 +828,8 @@ def test_a_text_with_a_line_break_stays_on_one_line():
         lamp("two\nlines", tag="a\r\nb", width=0)
 
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN):
-            with screen(1, "x\ny"):
+        with Panel(PANEL_7IN):
+            with Screen(1, "x\ny"):
                 build()
 
     (problem,) = caught.value.problems
@@ -920,10 +920,10 @@ def test_a_spacer_with_a_size_may_have_grow_0():
 def test_a_value_of_a_panel_that_is_not_allowed(size, options, message):
     where = line()
     with pytest.raises(LayoutError) as caught:
-        panel(size, **options)
+        Panel(size, **options)
 
     (problem,) = caught.value.problems
-    assert problem.startswith(f"panel() at {HERE}:{number_of(where) + 2} ")
+    assert problem.startswith(f"Panel() at {HERE}:{number_of(where) + 2} ")
     assert message in problem
 
 
@@ -937,8 +937,8 @@ def after_it(build) -> int:
         build()
         lamp("after", width=10, height=10)
 
-    with panel(PANEL_7IN) as hmi:
-        with screen(1):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1):
             both()
     return [o.rect.y for o in hmi.screens[0].objects if o.text == "after"][0]
 
@@ -989,8 +989,8 @@ def test_a_row_fills_the_height_if_something_in_it_grows(inside):
             inside()
         lamp("after", width=10, height=10)
 
-    with panel(PANEL_7IN) as hmi:
-        with screen(1):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1):
             build()
 
     assert [o.rect.bottom for o in hmi.screens[0].objects if o.text == "after"] == [464]
@@ -1452,8 +1452,8 @@ def _too_wide():
 def test_a_warning_comes_once_with_the_line_of_the_call():
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("default")
-        with panel(PANEL_7IN) as hmi:
-            with screen(1):
+        with Panel(PANEL_7IN) as hmi:
+            with Screen(1):
                 where = line()
                 lamp(width=900)
             assert caught == []  # Nothing before the panel closes.
@@ -1465,7 +1465,7 @@ def test_a_warning_comes_once_with_the_line_of_the_call():
     )
     line_of_lamp = number_of(where) + 1
     assert printed.splitlines() == [
-        f"panel() at {near(HERE)}:{line_of_lamp - 3}: LayoutWarning: Please check these lines:",
+        f"Panel() at {near(HERE)}:{line_of_lamp - 3}: LayoutWarning: Please check these lines:",
         f"{near(HERE)}:{line_of_lamp}: layout  lamp needs 900 pixels of width and the screen has 768",
         "",
         "layout  Make something in it smaller, or put something on another screen.",
@@ -1483,10 +1483,10 @@ def test_a_filter_for_warnings_leaves_the_panel_complete(action):
         warnings.simplefilter(action, LayoutWarning)
         raised = pytest.raises(LayoutWarning, match="needs 900 pixels")
         with raised if action == "error" else contextlib.nullcontext():
-            with panel(PANEL_7IN) as hmi:
-                with screen(1):
+            with Panel(PANEL_7IN) as hmi:
+                with Screen(1):
                     _too_wide()
-                with screen(2):
+                with Screen(2):
                     _too_wide()
 
     assert _blocks._STACK.get() == ()
@@ -1523,8 +1523,8 @@ def test_an_exception_of_the_caller_comes_without_warnings():
 
 
 def test_a_panel_without_warnings_has_none():
-    with panel(PANEL_7IN) as hmi:
-        with screen(1):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1):
             lamp()
     assert hmi.warnings == ()
 
@@ -1631,17 +1631,17 @@ def test_a_container_value_that_is_not_allowed(build, message):
 
 def test_screen_numbers():
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN):
-            with screen(0, "Zero"):
+        with Panel(PANEL_7IN):
+            with Screen(0, "Zero"):
                 pass
     assert 'Screen 0 "Zero": the screen at' in str(caught.value)
     assert "has number=0. Use a whole number of 1 or more." in str(caught.value)
 
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN):
-            with screen(2):
+        with Panel(PANEL_7IN):
+            with Screen(2):
                 pass
-            with screen(2):
+            with Screen(2):
                 pass
     assert str(caught.value).startswith("Screen 2: the screen at")
     assert str(caught.value).endswith("has the number of an earlier screen.")
@@ -1690,27 +1690,27 @@ def test_a_container_that_does_not_fit_causes_no_other_problems():
     ],
 )
 def test_outside_a_screen(call, name):
-    message = f"{name}\\(\\) at {re.escape(HERE)}:\\d+ must be called inside a screen\\(\\) block."
+    message = f"{name}\\(\\) at {re.escape(HERE)}:\\d+ must be called inside a Screen\\(\\) block."
     with pytest.raises(LayoutError, match=message):
         call()
-    with panel(PANEL_7IN):
+    with Panel(PANEL_7IN):
         with pytest.raises(LayoutError, match=message):
             call()
 
 
 def test_screen_and_panel_in_the_wrong_place():
     with pytest.raises(
-        LayoutError, match=r"directly inside a panel\(\) block\. No panel is open\. Write"
+        LayoutError, match=r"directly inside a Panel\(\) block\. No panel is open\. Write"
     ):
-        with screen(1):
+        with Screen(1):
             pass
-    with panel(PANEL_7IN):
-        with screen(1):
-            with pytest.raises(LayoutError, match="must be called directly inside a panel"):
-                with screen(2):
+    with Panel(PANEL_7IN):
+        with Screen(1):
+            with pytest.raises(LayoutError, match="must be called directly inside a Panel"):
+                with Screen(2):
                     pass
             with pytest.raises(LayoutError, match="cannot be inside another block"):
-                with panel(PANEL_7IN):
+                with Panel(PANEL_7IN):
                     pass
 
 
@@ -1718,8 +1718,8 @@ def test_an_exception_closes_every_block_and_reaches_the_caller():
     error = KeyError("mine")
 
     with pytest.raises(KeyError) as caught:
-        with panel(PANEL_7IN) as hmi:
-            with screen(1):
+        with Panel(PANEL_7IN) as hmi:
+            with Screen(1):
                 with row():
                     with grid(2):
                         # This screen does not fit. The caller still sees the KeyError.
@@ -1746,8 +1746,8 @@ def test_a_block_that_the_caller_leaves_with_an_exception_adds_nothing():
 
 def test_a_layout_error_closes_every_block():
     with pytest.raises(LayoutError):
-        with panel(PANEL_7IN):
-            with screen(1):
+        with Panel(PANEL_7IN):
+            with Screen(1):
                 lamp(width=0)
     assert _blocks._STACK.get() == ()
 

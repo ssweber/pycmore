@@ -25,6 +25,8 @@ from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     PANEL_EA3_6IN,
     Panel,
+    Popup,
+    Screen,
     box,
     button,
     grid,
@@ -32,10 +34,7 @@ from pycmore.ea9.build import (
     lamp,
     numeric_display,
     numeric_entry,
-    panel,
-    popup,
     row,
-    screen,
     thumbwheel,
     trend,
     when,
@@ -68,9 +67,9 @@ def said(*screens: Callable[[], Any], size: Any = PANEL_7IN) -> tuple[list[str],
     """Return the lines that Python prints about a panel with *screens*, and `Panel.warnings`."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with panel(size, tags=TAGS) as hmi:
+        with Panel(size, tags=TAGS) as hmi:
             for number, fill in enumerate(screens, 1):
-                with screen(number, f"S{number}"):
+                with Screen(number, f"S{number}"):
                     fill()
     assert len(caught) <= 1
     return [line for each in caught for line in str(each.message).splitlines()], hmi.warnings
@@ -175,11 +174,11 @@ def digits(label: str, n: int = 0, **options: Any) -> None:
 
 def test_a_table_over_two_screens_names_the_screens() -> None:
     first = test_a_table_over_two_screens_names_the_screens.__code__.co_firstlineno
-    with warnings.catch_warnings(), panel(PANEL_7IN, tags=TAGS) as hmi:
+    with warnings.catch_warnings(), Panel(PANEL_7IN, tags=TAGS) as hmi:
         warnings.simplefilter("ignore")
-        with screen(1, "Main"):
+        with Screen(1, "Main"):
             numeric_display("Speed", tag="Level_1", digits=2)
-        with screen(2, "Set"):
+        with Screen(2, "Set"):
             numeric_entry("Limit", tag="Unsigned_int_16", digits=3)
     (table,) = hmi.warnings
     assert table.splitlines() == [
@@ -230,12 +229,12 @@ def test_the_lines_of_two_files_name_each_file(tmp_path: Path) -> None:
 
 
 def test_a_loop_and_a_popup_have_one_row_for_each_object() -> None:
-    with warnings.catch_warnings(), panel(PANEL_7IN, tags=TAGS) as hmi:
+    with warnings.catch_warnings(), Panel(PANEL_7IN, tags=TAGS) as hmi:
         warnings.simplefilter("ignore")
-        with screen(1, "Main"), row():
+        with Screen(1, "Main"), row():
             for n in range(3):
                 numeric_display("Speed", tag=f"Level_{n}", digits=2)
-        with popup(2, "Window", tag="Bit_1", over=1):
+        with Popup(2, "Window", tag="Bit_1", over=1):
             numeric_display("Level", tag="Level_9", digits=2)
     table = next(text for text in hmi.warnings if text.startswith("4 numbers"))
     rows = [re.split("  +", line.strip()) for line in table.splitlines() if "-99 to 99" in line]
@@ -328,7 +327,7 @@ def test_each_stop_that_another_object_covers_is_in_a_list(size: Any, above: boo
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with panel(size, tags=STOPS), screen(1, "Main", title_bar=False):
+        with Panel(size, tags=STOPS), Screen(1, "Main", title_bar=False):
             fill()
     lines = found_lines(str(caught[0].message).splitlines())
     # On a C-more Micro, 40 pixels are enough for a finger.
@@ -398,18 +397,18 @@ def test_a_window_counts_the_stops_of_the_other_windows() -> None:
 
     def pump(number: int) -> None:
         place = (10 + 130 * number, 60, 120, 200)
-        with popup(30 + number, "Pump", tag=f"Bit_{number}", over=[1], modal=False, at=place):
+        with Popup(30 + number, "Pump", tag=f"Bit_{number}", over=[1], modal=False, at=place):
             tag = f"Bit_{10 + number}"
             button("Stop", tag=tag, role="stop", action="set_off", at=(0, 0, 90, 60))
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with panel(PANEL_7IN, tags=TAGS):
-            with screen(1, "Main"):
+        with Panel(PANEL_7IN, tags=TAGS):
+            with Screen(1, "Main"):
                 lamp("Run", tag="Bit_20", at=(700, 400, 60, 40))
             for number in range(3):
                 pump(number)
-            with popup(50, "Setup", tag="Bit_21", over=[1], modal=True, at=(420, 60, 200, 200)):
+            with Popup(50, "Setup", tag="Bit_21", over=[1], modal=True, at=(420, 60, 200, 200)):
                 lamp("In", tag="Bit_22")
     lines = found_lines(str(caught[0].message).splitlines())
     (line,) = [line for line in lines if "nobody can press" in line]
@@ -417,7 +416,7 @@ def test_a_window_counts_the_stops_of_the_other_windows() -> None:
 
 
 def test_the_page_has_what_concerns_all_screens_first(tmp_path: Path) -> None:
-    with pytest.warns(LayoutWarning), panel(PANEL_7IN, tags=TAGS) as hmi, screen(1, "Main"):
+    with pytest.warns(LayoutWarning), Panel(PANEL_7IN, tags=TAGS) as hmi, Screen(1, "Main"):
         numeric_entry("Size", tag="Level_1", limits=(0, 9))
         numeric_entry("Time", tag="Level_1", limits=(0, 9))
     hmi.save_preview(tmp_path)
@@ -430,9 +429,9 @@ def test_a_writer_names_each_object_that_has_no_line_of_code(tmp_path: Path) -> 
     word = Tag("Word", "Unsigned_int_16")
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with panel(PANEL_7IN, tags=[word]) as hmi:
+        with Panel(PANEL_7IN, tags=[word]) as hmi:
             for number in range(1, 6):
-                with screen(number, f"S{number}"):
+                with Screen(number, f"S{number}"):
                     numeric_display("Level", tag="Word", digits=5, decimals=int(number == 1))
         write_ea9(tmp_path / "one.eap9", hmi)
         old = read_ea9(tmp_path / "one.eap9")
@@ -471,9 +470,9 @@ def test_a_function_for_three_screens_gives_each_line_once(size: Any) -> None:
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with panel(size, tags=TAGS):
+        with Panel(size, tags=TAGS):
             for number in range(1, 4):
-                with screen(number, f"S{number}", title_bar=False):
+                with Screen(number, f"S{number}", title_bar=False):
                     pair()
     lines = found_lines(str(caught[0].message).splitlines())
     assert [line.split()[0] for line in lines] == ["stop", "overlap"]
@@ -502,13 +501,13 @@ def test_a_line_names_the_file_of_an_object_in_another_file(size: Any, tmp_path:
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with panel(size, tags=TAGS) as hmi:
-            with screen(1, "Main"):
+        with Panel(size, tags=TAGS) as hmi:
+            with Screen(1, "Main"):
                 fill()
             if size is PANEL_7IN:  # pycmore writes no popup for a C-more Micro.
-                with popup(2, "Ask", tag="Bit_2", over=1, at=(0, 80, 200, 200)):
+                with Popup(2, "Ask", tag="Bit_2", over=1, at=(0, 80, 200, 200)):
                     lamp("Sure", tag="Bit_3")
-                with screen(3, "Other"):
+                with Screen(3, "Other"):
                     button("Ask", tag="Bit_2", action="set_on")
     lines = str(caught[0].message).splitlines()
     kinds = set()
@@ -548,11 +547,11 @@ def test_a_button_on_each_screen_that_closes_a_window_too_soon_is_counted() -> N
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with panel(PANEL_7IN, tags=TAGS):
+        with Panel(PANEL_7IN, tags=TAGS):
             for number in range(1, 4):
-                with screen(number, f"S{number}"):
+                with Screen(number, f"S{number}"):
                     opener()
-            with popup(20, "Sure", tag="Bit_2", at=(0, 80, 200, 200)):
+            with Popup(20, "Sure", tag="Bit_2", at=(0, 80, 200, 200)):
                 lamp("Run", tag="Bit_3")
     lines = found_lines(str(caught[0].message).splitlines())
     (line,) = [line for line in lines if "lets go of" in line]
@@ -594,7 +593,7 @@ def test_all_lines_with_one_caller_leave_it_out() -> None:
     assert called(one) == called(one, two) == called(fill) == []
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with panel(PANEL_7IN, tags=TAGS), screen(1, "Main"):
+        with Panel(PANEL_7IN, tags=TAGS), Screen(1, "Main"):
             one()
             two()
     assert str(caught[0].message).count("(called from line ") == 3
@@ -633,8 +632,8 @@ def test_a_file_below_the_folder_has_a_short_name(
 def test_python_prints_no_line_of_code(tmp_path: Path) -> None:
     script = tmp_path / "plant.py"
     script.write_text(
-        "from pycmore.screens import PANEL_7IN, button, panel, screen\n"
-        "with panel(PANEL_7IN), screen(1, 'Main'):\n"
+        "from pycmore.screens import PANEL_7IN, Panel, Screen, button\n"
+        "with Panel(PANEL_7IN), Screen(1, 'Main'):\n"
         "    button('Go', tag='Run', height=30)\n",
         encoding="utf-8",
     )
@@ -642,7 +641,7 @@ def test_python_prints_no_line_of_code(tmp_path: Path) -> None:
         [sys.executable, "plant.py"], cwd=tmp_path, capture_output=True, text=True, check=True
     )
     assert done.stderr.splitlines() == [
-        "panel() at plant.py:2: LayoutWarning: Please check these lines:",
+        "Panel() at plant.py:2: LayoutWarning: Please check these lines:",
         'plant.py:3: small  "Go" is 160 x 30, 60 x 60 is recommended',
         "",
         "small  Make them larger if there is room.",
@@ -660,11 +659,11 @@ def test_the_page_has_the_table_of_each_screen(tmp_path: Path) -> None:
         digits("Speed <1>", 1)
         digits("Feed", 2)
 
-    with warnings.catch_warnings(), panel(PANEL_7IN, tags=TAGS) as hmi:
+    with warnings.catch_warnings(), Panel(PANEL_7IN, tags=TAGS) as hmi:
         warnings.simplefilter("ignore")
-        with screen(1, "One"):
+        with Screen(1, "One"):
             one()
-        with screen(2, "Two"):
+        with Screen(2, "Two"):
             digits("Level", 3)
             digits("Flow", 4)
     hmi.save_preview(tmp_path)
@@ -686,7 +685,7 @@ def test_the_page_has_the_table_of_each_screen(tmp_path: Path) -> None:
 
 
 def one_flaw() -> Panel:
-    with panel(PANEL_7IN, tags=TAGS) as hmi, screen(1, "Main"):
+    with Panel(PANEL_7IN, tags=TAGS) as hmi, Screen(1, "Main"):
         button("Go", tag="Bit_1", at=(0, 0, 100, 30))
         digits("Speed", 1, at=(200, 0, 200, 60))
     return hmi
@@ -722,7 +721,7 @@ def test_a_warning_can_be_copied_and_pickled() -> None:
 def test_a_layout_error_comes_after_the_warnings() -> None:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with pytest.raises(LayoutError), panel(PANEL_7IN, tags=TAGS), screen(1, "Main"):
+        with pytest.raises(LayoutError), Panel(PANEL_7IN, tags=TAGS), Screen(1, "Main"):
             button("Go", tag="Bit_1", height=30)
             button("Wrong", tag="No_Such_Tag")
     (warning,) = caught
@@ -741,8 +740,8 @@ def test_a_writer_says_only_what_the_panel_did_not(micro: bool, tmp_path: Path) 
     def written(known: Any) -> tuple[tuple[str, ...], list[Any]]:
         with warnings.catch_warnings(record=True):
             warnings.simplefilter("always")
-            with panel(PANEL_EA3_4IN if micro else PANEL_7IN, tags=known) as hmi:
-                with screen(1, "Main"):
+            with Panel(PANEL_EA3_4IN if micro else PANEL_7IN, tags=known) as hmi:
+                with Screen(1, "Main"):
                     digits("Speed", 1)
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")

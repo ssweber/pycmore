@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._object import ProjectContents, StyledObject
 from pycmore.ea9.build import (
     CLASSIC,
@@ -22,14 +23,14 @@ from pycmore.ea9.build import (
     PLANT_DARK,
     PLANT_LIGHT,
     PLANT_LIGHT_PLAIN_BUTTONS,
+    Panel,
+    Screen,
     Theme,
     bar,
     column,
     gauge,
     numeric_display,
-    panel,
     row,
-    screen,
     slider,
     thumbwheel,
     up_down,
@@ -38,7 +39,6 @@ from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.kinds.meters import BarStyle
 from pycmore.ea9.kinds.sliders import SliderInput, SliderStyle
 from pycmore.ea9.kinds.up_downs import ThumbwheelStyle
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
 from tests.test_cli_live import cli
@@ -57,10 +57,10 @@ TAGS = [
 ]
 
 
-def _shortest(number: int, name: str, theme: Theme) -> tuple[Screen, ...]:
+def _shortest(number: int, name: str, theme: Theme) -> tuple[objects.Screen, ...]:
     """Return a screen with the shortest call of each function."""
-    with panel(PANEL_7IN, theme) as hmi:
-        with screen(number, f"Dials, {name}"):
+    with Panel(PANEL_7IN, theme) as hmi:
+        with Screen(number, f"Dials, {name}"):
             with row():
                 slider("Speed, rpm", tag="Speed", limits=(0, 1800))
                 bar("Level, %", tag="Level", limits=(0, 100))
@@ -72,17 +72,17 @@ def _shortest(number: int, name: str, theme: Theme) -> tuple[Screen, ...]:
     return hmi.screens
 
 
-def _others() -> tuple[Screen, ...]:
+def _others() -> tuple[objects.Screen, ...]:
     """Return screens with the other directions, zones and data types."""
-    with panel(PANEL_7IN) as hmi:
-        with screen(5, "Upright"), row():
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(5, "Upright"), row():
             for style in (SliderStyle.UP, SliderStyle.DOWN):
                 settings = {"look": style}
                 slider(f"Slider {style.name}", tag="Flow", limits=(0, 1.5), settings=settings)
             for style in (BarStyle.UP, BarStyle.DOWN):
                 settings = {"look": style}
                 bar(f"Bar {style.name}", tag="Offset", limits=(-50, 50), settings=settings)
-        with screen(6, "Left and rings"):
+        with Screen(6, "Left and rings"):
             with row():
                 settings = {"look": SliderStyle.LEFT}
                 slider("Slider LEFT", tag="Count", limits=(0, 100), settings=settings)
@@ -93,7 +93,7 @@ def _others() -> tuple[Screen, ...]:
                     settings = {"look": style}
                     name = f"Bar {style.name}"
                     bar(name, tag="Level", limits=(0, 100), height=200, settings=settings)
-        with screen(7, "Zones and types"):
+        with Screen(7, "Zones and types"):
             with row():
                 zones = {"danger": ((0, 20), (80, 100)), "warning": ((20, 40), (60, 80))}
                 gauge("Zones at both ends", tag="Level", limits=(0, 100), zones=zones, width=240)
@@ -105,7 +105,7 @@ def _others() -> tuple[Screen, ...]:
                 up_down("Count", tag="Count", step=1)
                 thumbwheel("Level", tag="Level")
                 numeric_display("Count", tag="Count", digits=4, width=100)
-        with screen(8, "Buttons in place", title_bar=False), row():
+        with Screen(8, "Buttons in place", title_bar=False), row():
             enter = {"object_style": ThumbwheelStyle.ENTER}
             thumbwheel("Batch", tag="Batch", digits=3, settings=enter)
             with column():
@@ -114,13 +114,13 @@ def _others() -> tuple[Screen, ...]:
                 tenths = {"display.fractional_digits": 1}
                 gauge("Level, %", tag="Level", limits=(0, 100), settings=tenths)
         # The picture shows whether C-more cuts a number that reaches outside the slider.
-        with screen(9, "Long numbers"), row():
+        with Screen(9, "Long numbers"), row():
             slider("Slider to 10000", tag="Level", limits=(0, 10000))
             bar("Bar to 10000", tag="Level", limits=(0, 10000))
     return hmi.screens
 
 
-def build_dials() -> tuple[Screen, ...]:
+def build_dials() -> tuple[objects.Screen, ...]:
     """Return the screens of the project."""
     themes = {
         "light": PLANT_LIGHT,
@@ -132,7 +132,7 @@ def build_dials() -> tuple[Screen, ...]:
     return (*(page for part in pages for page in part), *_others())
 
 
-def _fitted(page: Screen) -> Screen:
+def _fitted(page: objects.Screen) -> objects.Screen:
     """Return *page* as `write_ea9` writes it."""
     contents = ProjectContents({tag.tag_name: tag for tag in TAGS}, range(1, 10))
     return replace(

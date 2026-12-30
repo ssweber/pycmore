@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9 import kinds, project
+from pycmore.ea9 import kinds, objects, project
 from pycmore.ea9._checks import needed_tag_problems
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._images import Picture
@@ -21,15 +21,15 @@ from pycmore.ea9._panels import PANEL_7IN
 from pycmore.ea9._records import Property
 from pycmore.ea9._schema import ButtonAction, Condition, LabelPosition, SoundType
 from pycmore.ea9.build import (
+    Panel,
+    Screen,
     button,
     group,
     language_button,
     numeric_entry,
-    panel,
     picture_button,
     recipe_button,
     recipe_table_button,
-    screen,
     screen_button,
     selector,
     switch,
@@ -51,7 +51,7 @@ from pycmore.ea9.kinds import (
     SwitchStyle,
     TextEntry,
 )
-from pycmore.ea9.objects import Caption, Label, Screen, Visibility
+from pycmore.ea9.objects import Caption, Label, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import BUTTONS, MEANINGS, Theme
@@ -120,7 +120,7 @@ BIT = Tag("T", TagDataType.DISCRETE)
 
 def refused(tmp_path: Any, obj: Any, *tags: Tag) -> str:
     with pytest.raises(ValueError) as caught:
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "Test", (obj,))], tags)
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "Test", (obj,))], tags)
     return str(caught.value)
 
 
@@ -197,7 +197,7 @@ def test_switch_puts_each_argument_in_its_field() -> None:
 
 def _shown(style: SwitchStyle, state: str) -> str:
     obj = added(lambda: switch("S", tag="T", settings={"look": style}))
-    return to_svg(Screen(1, "Test", (obj,)), PANEL_7IN, state=state)
+    return to_svg(objects.Screen(1, "Test", (obj,)), PANEL_7IN, state=state)
 
 
 def _middle(svg: str, text: str) -> tuple[float, float]:
@@ -637,7 +637,7 @@ def test_the_standard_texts_fit_beside_the_picture(
     obj = added(lambda: switch("S", tag="T", settings={"look": style}), theme)
 
     assert (obj.rect.width, obj.rect.height) == size
-    assert "stroke-dasharray" not in to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+    assert "stroke-dasharray" not in to_svg(objects.Screen(1, "Test", (obj,)), PANEL_7IN)
 
 
 def test_a_switch_has_room_for_a_finger_inside_its_label_and_frame() -> None:
@@ -661,7 +661,7 @@ def test_the_check_for_a_finger_counts_the_frame_and_the_font_of_the_theme(
             with group("Valves"):
                 switch(label, tag="T", height=height)
 
-        with panel(PANEL_7IN, theme) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(PANEL_7IN, theme) as hmi, Screen(1, "Test", title_bar=False):
             fill()
         return hmi.screens[0].objects[-1]
 

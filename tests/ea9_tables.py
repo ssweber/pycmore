@@ -18,7 +18,7 @@ from pycmore.ea9._records import format_project, parse_project
 from pycmore.events import AlarmAction, Event, TagTrigger
 from pycmore.live._jet import JetDatabase, Param, Statement
 from pycmore.messages import Message
-from pycmore.screens import PANEL_7IN, button, panel, row, screen, write_ea9
+from pycmore.screens import PANEL_7IN, Panel, Screen, button, row, write_ea9
 from pycmore.tags import Device, Tag, TagDataType
 
 DATABASE, DATABASE_HEAD = 6, 48  # The section with the Jet database, and the dates before it.
@@ -109,7 +109,7 @@ def _insert(table: str, row: dict[str, tuple[str, Any]]) -> Statement:
 
 def write_project(path: Path) -> None:
     """Write the project to *path*, an `.eap9` file. It needs Windows, because it writes a Jet database."""
-    with panel(PANEL_7IN, tags=TAGS) as hmi, screen(1, "Main"), row():
+    with Panel(PANEL_7IN, tags=TAGS) as hmi, Screen(1, "Main"), row():
         button("Run", tag="DIRECT TAG")
     write_ea9(path, hmi)
     project = parse_project(path.read_bytes())

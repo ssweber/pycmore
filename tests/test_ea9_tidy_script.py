@@ -91,8 +91,8 @@ def test_the_script_of_an_old_project_has_no_width_and_a_title_bar() -> None:
     script = made_script(project)
     assert (script.missing, script.problems) == (0, ())
     nothing_lost(project, screens_of(script, project))
-    body = script.text.partition("with panel(")[2].partition("alarms = [")[0]
-    assert re.findall(r"with screen\((.*)\):", body) == [
+    body = script.text.partition("with Panel(")[2].partition("alarms = [")[0]
+    assert re.findall(r"with Screen\((.*)\):", body) == [
         '101, "MIXER 3"',
         '102, "HEATER", back="MIXER 3"',
         '103, "SERVICE"',
@@ -174,8 +174,8 @@ def test_no_tag_and_no_target_is_lost(project: ScreenProject) -> None:
 
 def test_the_heading_is_the_title_and_the_script_names_the_old_one() -> None:
     code = tidy((heading("LINE 3"), *BODY), (heading("DRYER"), *BODY, go("Back", 1)))
-    assert 'with screen(101, "LINE 3"):' in code
-    assert 'with screen(102, "DRYER", back="LINE 3"):' in code
+    assert 'with Screen(101, "LINE 3"):' in code
+    assert 'with Screen(102, "DRYER", back="LINE 3"):' in code
     assert 'The title of the old screen was "Page 1".' in comments(code)
     assert 'The title of the old screen was "Page 2".' in comments(code)
     assert "text(" not in code
@@ -183,8 +183,8 @@ def test_the_heading_is_the_title_and_the_script_names_the_old_one() -> None:
 
 def test_a_heading_that_two_screens_have_leaves_their_titles() -> None:
     code = tidy((heading("LINE 3"), *BODY), (heading("LINE 3"), *BODY, go("Back", 1)))
-    assert 'with screen(101, "Page 1"' in code
-    assert 'with screen(102, "Page 2"' in code
+    assert 'with Screen(101, "Page 1"' in code
+    assert 'with Screen(102, "Page 2"' in code
     # The operator still reads the heading.
     assert code.count('text("LINE 3"') == 2
 
@@ -219,7 +219,7 @@ def test_a_main_button_keeps_its_text_in_the_title_bar() -> None:
     code = tidy((heading("LINE 3"), *BODY), (heading("DRYER"), *BODY, go("Main", 1)))
     assert "back=" not in code
     assert re.search(
-        r'with screen\(102, "DRYER"\):\n(?: +#.*\n)*        with title_bar\(\):\n'
+        r'with Screen\(102, "DRYER"\):\n(?: +#.*\n)*        with title_bar\(\):\n'
         r'            screen_button\("Main", to="LINE 3"',
         code,
     )
@@ -261,7 +261,7 @@ def test_a_screen_that_a_window_shows_keeps_its_places() -> None:
     project = ea9_project(first, second, tags={"Bit": Tag("Bit", TagDataType.DISCRETE)})
     script = made_script(project)
     assert "Another screen shows this one in a window." in comments(script.text)
-    assert 'screen(2, "Page 2", title_bar=False)' in script.text
+    assert 'Screen(2, "Page 2", title_bar=False)' in script.text
     made = screens_of(script, project)[1].objects
     found = {o.off.text: o.rect for o in made if isinstance(o, PushButton)}
     assert found == {text: Rect(*rect) for text, rect in places.items()}

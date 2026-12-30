@@ -75,7 +75,7 @@ from pycmore.ea9.objects import (
 from pycmore.ea9.project import write_ea9
 from pycmore.live._jet import JetDatabase, JetError
 from pycmore.live._project import CLICK_PROTOCOL, DATA_TYPES
-from pycmore.screens import panel, write_micro
+from pycmore.screens import Panel, write_micro
 from pycmore.tags import INTERNAL_DEVICE, Cells, Device, Tag, TagDataType
 
 from .ea9_bytes import build
@@ -1018,7 +1018,7 @@ def test_another_file_name_is_refused(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(("write", "suffix"), [(write_ea9, "eap9"), (write_micro, "mgp")])
 def test_the_screens_before_the_path_say_the_right_order(write: Any, suffix: str) -> None:
-    with panel(PANEL_7IN) as hmi, screens.screen(1, "Main"):
+    with Panel(PANEL_7IN) as hmi, screens.Screen(1, "Main"):
         pass
     for second in (f"drinks.{suffix}", Path(f"drinks.{suffix}")):
         with pytest.raises(TypeError) as caught:

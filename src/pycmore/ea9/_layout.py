@@ -109,7 +109,7 @@ warning names the objects of each place. There is no warning in these cases:
 - The lower one is a shape without a fill. It hides nothing.
 
 **The title bar.** The title bar of a screen places its items from left to right, as a row does. The title
-comes first, then the objects of each `title_bar` block, and then the buttons that `screen` adds.
+comes first, then the objects of each `title_bar` block, and then the buttons that `Screen` adds.
 
 **group.** A group is a column with a panel behind its objects and a label as its first item. A group
 with the label ``""`` has only the panel. The panel fills the rectangle of the group. The objects
@@ -408,7 +408,7 @@ class Layout:
     leaves: tuple[Leaf, ...]
     warned: tuple[Warned, ...]
     #: Changes the tree of the screen, and that of its title bar, with the function that it gets. Then it builds the
-    #: screen again. It returns what `panel` builds, the problems and the warnings.
+    #: screen again. It returns what `Panel` builds, the problems and the warnings.
     again: Callable[[Callable[[Box], Box]], tuple[Any, list[str], list[Warned]]]
 
 
@@ -1377,7 +1377,7 @@ class _Solver:
                 if left < 0 <= left + any_type:
                     advice = (
                         " pycmore does not know the type of a tag that you pass by its name. If you pass "
-                        "panel(tags=...), the Tag or digits=, the number can be narrower."
+                        "Panel(tags=...), the Tag or digits=, the number can be narrower."
                     )
                 elif 0 < count < sum(items):
                     which = f"The first {count}" if count > 1 else "Only the first"
