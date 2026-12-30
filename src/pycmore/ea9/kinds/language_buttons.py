@@ -42,7 +42,7 @@ class SetLanguage(StyledObject):
 
     `language_index` counts from 0. So the first language of the project has the index 0.
 
-    `write_ea9` refuses every `password`, because pycmore cannot set the password group yet. It also
+    `write_ea9` refuses every `password`, because pycmore cannot set the password group of an object yet. It also
     refuses an interlock in `extra`, because C-more drops it.
     """
 

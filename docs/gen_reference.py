@@ -346,7 +346,8 @@ def _settings_tables() -> str:
         "",
         'Write a word as it is here, in quotes and in small letters: `settings={"sound": "beep"}`.',
         "",
-        "pycmore cannot set a password. Set it in C-more after the import.",
+        "pycmore cannot set the password of an object. Pass `password=` to `Screen`, or set the password in C-more "
+        "after the import.",
         "",
         "## Colors",
         "",

@@ -238,7 +238,7 @@ For a new CM5 or EA9 panel, first make a project for your panel type in C-more. 
 - **Message Database.** Never tick it in C-more Micro. If a number is taken, your message gets another one without a warning. `add-screens` and `push` bring the messages.
 - **Alarms of a C-more Micro.** An import leaves them behind. Type them under Setup > Alarm Control Setup.
 - **Recipe tables.** An import into C-more 9.03 keeps an old table with the same name.
-- **Passwords.** pycmore writes none. Set them in C-more after each import.
+- **Passwords.** `password="Managers"` locks a `Screen`, but not the start screen or a `Popup`. Set the group's password in C-more.
 - **Stop.** pycmore knows a Stop only by `role="stop"`. Then it warns if something can cover it. No button below an open `Popup` works without `modal=False`, so put a Stop into the window.
 - **Outputs.** If a button and the PLC program both write `Y1`, the press has no lasting effect. Let the button write a bit such as `C1`.
 - **A number without a text.** `text_display` is then empty. Give each number that the PLC can write a text, also 0.

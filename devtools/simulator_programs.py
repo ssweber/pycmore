@@ -113,6 +113,12 @@ _LETTERS |= {
     f"letters {key}": (353, 58 + 38 * n)
     for n, key in enumerate(("CAP", " ", "ESC", "BS", "CLR", "ENT"))
 }
+# The keypad for the password of a screen of an EA3-T4CL. It opens in the middle of the panel.
+_PASSWORD = {
+    f"password {key}": (135 + 52 * (n % 3), 178 - 52 * (n // 3))
+    for n, key in enumerate("123456789")
+}
+_PASSWORD |= {"password 0": (187, 230), "password ENT": (317, 230), "password ESC": (317, 75)}
 T4CL = Program(
     editor=cd.MICRO,
     command=cd.MICRO_SIMULATION,
@@ -143,7 +149,7 @@ T4CL = Program(
     | {"Cancel": (214, 75), "Clear": (214, 180), "Enter": (214, 231)},
     quick_keys=False,  # It lost digits.
     clear="Clear",
-    points=_LETTERS,
+    points=_LETTERS | _PASSWORD,
     alarm_height=0,
     color_bits=0xF8,
 )

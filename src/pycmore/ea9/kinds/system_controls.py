@@ -115,7 +115,7 @@ class _SystemButton(StyledObject):
 class ActiveScreenSaver(_SystemButton):
     """A button that turns the screen of the panel off.
 
-    `write_ea9` refuses every `password`, because pycmore cannot set the password group yet. It also
+    `write_ea9` refuses every `password`, because pycmore cannot set the password group of an object yet. It also
     refuses an interlock in `extra`, because C-more drops it.
     """
 

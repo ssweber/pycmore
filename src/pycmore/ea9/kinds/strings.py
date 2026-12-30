@@ -369,7 +369,7 @@ class TextEntry(_String):
     - a `keypad` other than 11005 and 11405, the editor's keypads for a text
     - a `focus` without `"no_keypad"`, because it has no effect
     - a `keypad` other than the default with `"no_keypad"`, because it has no effect
-    - every `password`, because pycmore cannot set the password group yet
+    - every `password`, because pycmore cannot set the password group of an object yet
     - an interlock in `extra`, because C-more drops it
     """
 

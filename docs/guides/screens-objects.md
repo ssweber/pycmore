@@ -198,7 +198,7 @@ with Panel(PANEL_7IN, tags=tags) as hmi:
 write_ea9("drinks.eap9", hmi)
 ```
 
-C-more calls the table a recipe sheet. `sheet=` is its name in your project. With `edit=True`, the operator can also change the values and save them on the panel. Anyone at the panel can do that, because pycmore cannot set a password yet. The next transfer of the project overwrites the values that the operator saved.
+C-more calls the table a recipe sheet. `sheet=` is its name in your project. With `edit=True`, the operator can also change the values and save them on the panel. Anyone who can open the screen can do that. [A password for a screen](screens.md#a-password-for-a-screen) limits who that is. The next transfer of the project overwrites the values that the operator saved.
 
 The table opens with up to 10 recipes and 5 tags in view. The operator drags the table to see the others, and pycmore warns that this is necessary. To show up to 20 of each, set `sheet_rows` and `sheet_columns`, as in `settings={"sheet_rows": 14}`. If you have more than 20 recipes, split them over several sheets, each with its own `recipe_table_button`. If a recipe has more than 20 tags, use a `recipe_button` for each recipe. It can write 99 tags.
 
@@ -372,6 +372,7 @@ hmi.save_preview("preview")
 - The Close button in the title bar turns the bit off. `close="No"` gives it another text, for example in a window that asks "Start pump 1?". Never put a question before a Stop. The operator must be able to stop the pump with one press.
 - The window opens over each screen that has a button for its bit. If only the PLC turns the bit on, name the screens, as in `over=["Pumps", "Tanks"]`.
 - The window is as large as its objects need. `width=`, `height=` or `at=` changes that.
+- The window opens without a password. To protect it, pass [`password=`](screens.md#a-password-for-a-screen) to each `Screen` that opens it. The start screen opens without a password too, so open the window from another screen.
 
 In C-more, the contents of the window are a screen of your project, here with the number 101. The screen below has an object `PW_101`, which C-more calls a Popup Window Frame. That object is hidden in the editor, because it would cover the screen. The Object Layer List shows it.
 

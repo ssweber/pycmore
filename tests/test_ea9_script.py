@@ -36,6 +36,7 @@ from pycmore.ea9._object import (
     with_fields,
 )
 from pycmore.ea9._palette import hue
+from pycmore.ea9._passwords import NO_PASSWORD, PasswordGroups
 from pycmore.ea9._records import ObjectRecord, Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment, Condition, Frame, Justify, LabelPosition
@@ -84,6 +85,7 @@ from pycmore.screens import (
     MicroAlarm,
     MicroMessage,
     Panel,
+    Popup,
     Screen,
     Style,
     bar,
@@ -991,23 +993,44 @@ def test_a_protection_is_said_at_the_top_and_at_the_object(exact: bool) -> None:
     assert ADVICE not in " ".join(code.split())
 
 
-@pytest.mark.parametrize(
-    ("position", "listed", "said"),
-    [
-        (0, "a password of the screen", "The old screen had a password. The new one has none."),
-        (4, "maybe a password of the screen", "It may be a password. The new one has none."),
-    ],
-)
-def test_a_screen_with_a_password_or_an_unknown_setting_is_listed(
-    position: int, listed: str, said: str
-) -> None:
+def test_a_screen_with_an_unknown_setting_is_listed() -> None:
     settings = bytearray(page_settings(15))
-    settings[position] = 1
+    settings[4] = 1
     code = format_script(project_of((), screen_of(2, settings=bytes(settings))))
     top, _, rest = code.partition("\nfrom ")
-    assert f'- screen 102 "Page 2": {listed}\n' in top
+    assert '- screen 102 "Page 2": maybe a password of the screen\n' in top
     assert ADVICE in " ".join(top.split())
-    assert said in comments(rest.partition("Screen(102")[2])
+    assert "It may be a password. The new one has none." in comments(
+        rest.partition("Screen(102")[2]
+    )
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize(
+    ("groups", "argument"),
+    [
+        (PasswordGroups.MANAGERS, 'password="Managers"'),
+        (
+            PasswordGroups.ENGINEERS | PasswordGroups.SHIFT_3_OPERATORS,
+            'password=["Engineers", "Shift 3 Operators"]',
+        ),
+        (~NO_PASSWORD, "password=["),
+    ],
+)
+def test_a_screen_keeps_its_password_groups(
+    groups: PasswordGroups, argument: str, exact: bool
+) -> None:
+    old = project_of((), screen_of(2, settings=page_settings(15, groups)))
+    code = format_script(old, exact=exact)
+    top, _, rest = code.partition("\nfrom ")
+    assert argument in " ".join(rest.split())
+    first, second = screens_of(code, old)
+    assert not PasswordGroups.of(first.settings)
+    assert PasswordGroups.of(second.settings) == groups
+    # Nothing is lost, so the script lists nothing.
+    assert "The old project had these." not in top
+    assert "The passwords are not in this script" in " ".join(top.split())
+    assert "password" not in format_script(project_of(()), exact=exact)
 
 
 def test_lines_are_short() -> None:
@@ -1531,6 +1554,25 @@ def test_an_ea9_script_names_what_it_cannot_make() -> None:
     said = comments(script.text)
     assert said.count("Missing:") >= len(page.objects)
     assert "Popup()" in said
+
+
+def test_the_note_names_a_window_that_had_a_password() -> None:
+    """In C-more 9.03, a window opens without a password, also if its screen has a group."""
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1, "Main"):
+            screen_button("Setup", to="Setup")
+        with Popup(2, "Setup", tag="Show_Setup"):
+            text("Here")
+    main, window = hmi.screens
+    locked = replace(window, settings=page_settings(15, PasswordGroups.MANAGERS))
+    code = format_script(ea9_project(main, locked, tags=hmi.tags))
+    top = " ".join(code.partition("\nfrom ")[0].split())
+    assert (
+        "So pass password= to each Screen that opens such a window. The start screen opens" in top
+    )
+    assert '- screen 2 "Setup": password="Managers"' in top
+    plain = format_script(ea9_project(main, window, tags=hmi.tags))
+    assert "without a password" not in plain
 
 
 def _with_pictures(*pictures: Picture | None, **options: Any) -> ScreenProject:

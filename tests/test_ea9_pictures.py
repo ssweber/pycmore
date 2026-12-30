@@ -1163,7 +1163,7 @@ def test_a_small_button_gets_a_warning(draw: Draw, height: int) -> None:
         ({"file": "A", "settings": {"password": True}}, "settings['password'] has no effect"),
         (
             {"file": "A", "action": "toggle", "settings": {"password": True}},
-            "pycmore cannot set the password group yet",
+            "pycmore cannot set the password group of an object yet",
         ),
         (
             {"file": "A", "action": "toggle", "settings": {"release_delay": 2}},

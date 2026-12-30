@@ -326,8 +326,8 @@ does this in C-more Micro:
 1. They make a copy of the old project and open the copy.
 2. They choose File > Import > Project Data and open `<old name> tidy.mgp`. They tick Screen Data and Tag Name
    Database, select all screens and press OK.
-3. They set the passwords again. Until then, anyone at the panel can use the new screens. A password does not
-   replace an interlock or a press delay.
+3. If a screen has `password=`, they check the passwords of its groups under Setup > Configure Password. A password
+   does not replace an interlock or a press delay.
 
 - The old `.mgp` project still has its alarms, so nobody has to type them again. An import leaves the alarms of
   the script behind. If you changed one, the user changes it under Setup > Alarm Control Setup too.

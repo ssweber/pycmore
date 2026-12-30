@@ -239,7 +239,7 @@ class IncDecValue(StyledObject):
     - The range is on, and it has no numbers, or they do not fit the data type.
     - An interlock is in `extra`, because C-more drops it.
 
-    `write_ea9` refuses every `password`, because pycmore cannot set the password group yet.
+    `write_ea9` refuses every `password`, because pycmore cannot set the password group of an object yet.
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -452,7 +452,7 @@ class Thumbwheel(StyledObject):
     an example from C-more's simulator.
 
     `write_ea9` refuses an interlock in `extra`, because C-more drops it. It also refuses every
-    `password`, because pycmore cannot set the password group yet.
+    `password`, because pycmore cannot set the password group of an object yet.
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (

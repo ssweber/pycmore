@@ -1,10 +1,12 @@
 """Find what keeps an operator from a screen or from a press in an old project.
 
-`made_script` lists these protections at the top of a script. `protection_warnings` names them each time that
-`write_ea9` or `write_micro` writes a file whose screens take the place of old ones. Both use `has_password` and
-`unknown_settings` for a screen, and `protections` for an object.
+`made_script` lists these protections at the top of a script. It leaves out the password groups of a screen, because the
+script passes them to `Screen` as ``password=``. `protection_warnings` names each protection that is gone, each time that
+`write_ea9` or `write_micro` writes a file whose screens take the place of old ones. Both use `unknown_settings` for a
+screen and `protections` for an object.
 
-pycmore never reads the password itself, and no text here has a value of the old project.
+pycmore never reads the password itself. A text here can name the password groups of an old screen, and has no other value
+of the old project.
 """
 
 from __future__ import annotations
@@ -16,11 +18,13 @@ from ._calls import KINDS
 from ._devices import ProjectDevices
 from ._micro import SCRIPT_ADDS, page_settings
 from ._object import StyledObject, get_field, with_fields
+from ._passwords import NO_WINDOW_PASSWORD, NOT_FROM_START, PasswordGroups
 from ._program import PROGRAMS
 from ._records import ObjectRecord
 from ._schema import SETTING_NAMES
 from ._values import cut, one_line, word_list
 from ._warned import NAME, NOWHERE, Flaw, Warned, site_of
+from .kinds.popup_windows import ShowPopupWindow
 from .objects import RawObject, Screen, ScreenObject
 
 PASSWORD, INTERLOCK, PRESS_DELAY = "a password", "an interlock", "a press delay"
@@ -76,16 +80,7 @@ def _raw_settings(record: ObjectRecord) -> Iterator[tuple[str, object]]:
         yield from _raw_settings(child)
 
 
-def has_password(settings: bytes | None) -> bool:
-    """Return whether a screen with these *settings* has a password.
-
-    Byte 0 has a bit for each password group that can open the screen. Without a group, the screen has no password.
-    `devtools/screen_password.py` showed this in the EA9 editor 6.80 and in EA1-PGM 4.51.
-    """
-    return settings is not None and settings[0] != 0
-
-
-# The bytes of `Screen.settings` that pycmore reads or that the editor calculates. Byte 0 is for `has_password`. Byte 1
+# The bytes of `Screen.settings` that pycmore reads or that the editor calculates. Byte 0 is for `PasswordGroups`. Byte 1
 # is the page color, bytes 2 and 3 are the background screen, and byte 5 counts the numeric entries and the text entries.
 # In an `.eap9` file, byte 7 counts the buttons for popup windows and byte 9 the trends.
 _KNOWN = {True: (0, 1, 2, 3, 5), False: (0, 1, 2, 3, 5, 7, 9)}
@@ -121,25 +116,34 @@ def protection_warnings(
     old, file = target.screens, target.file
     places = {n: _successors(each, old, screens, micro=micro) for n, each in enumerate(old)}
     titles = {_title(each) for each in old}
-    sure: dict[str, None] = {}
+    opened_by = _openers(screens)
+    sure: dict[str, PasswordGroups] = {}
+    windows: dict[str, PasswordGroups] = {}
     unsure: dict[str, None] = {}
     for n, new in places.items():
-        locked = has_password(old[n].settings)
+        groups = PasswordGroups.of(old[n].settings)
         unknown = unknown_settings(old[n].settings, micro=micro).items()
         for each in new:
-            if locked and not has_password(each.settings):
-                sure[_named(old[n], each, titles)] = None
+            if groups and not _asks(each, opened_by):
+                found = windows if each.number in opened_by else sure
+                found[_named(old[n], each, titles)] = groups
             elif unknown and not unknown <= unknown_settings(each.settings, micro=micro).items():
                 unsure[_named(old[n], each, titles)] = None
     advice = _advice(micro=micro)
-    for names, verbs in (([*sure], ("has", "have")), ([*unsure], ("may have", "may have"))):
+    has = ("has", "have")
+    lines = (
+        ([*sure], has, _to_keep([*sure.values()])),
+        ([*windows], has, _to_keep([*windows.values()], windows=True)),
+        ([*unsure], ("may have", "may have"), advice[PASSWORD]),
+    )
+    for names, verbs, helps in lines:
         if not names:
             continue
         several = len(names) > 1
         have = "The new screens have none." if several else "The new screen has none."
         # The line names each screen, because nobody looks for the others elsewhere.
         said = f"{word_list(names)} {verbs[several]} a password in {file.name}. {have}"
-        yield Warned(NOWHERE, _flaw(said, said, advice[PASSWORD]))
+        yield Warned(NOWHERE, _flaw(said, said, helps))
     # A button for another screen can have the new number of that screen.
     numbers: dict[int, set[int]] = defaultdict(set)
     for n, new in places.items():
@@ -167,6 +171,49 @@ def protection_warnings(
 
 def _flaw(text: str, short: str, advice: tuple[str, ...]) -> Flaw:
     return Flaw(" ".join((text, *advice)), kind="access", short=short, advice=advice)
+
+
+def _openers(screens: Sequence[Screen]) -> dict[int, list[Screen]]:
+    """Return the ones of *screens* that open another screen as a window, by the number of that other screen."""
+    found: dict[int, list[Screen]] = {}
+    for screen in screens:
+        for obj in _styled(screen):
+            if isinstance(obj, ShowPopupWindow) and obj.screen is not None:
+                found.setdefault(obj.screen, []).append(screen)
+    return found
+
+
+def _asks(screen: Screen, opened_by: Mapping[int, list[Screen]]) -> bool:
+    """Return whether *screen* has a password group, or is a window and each screen that opens it has one."""
+    openers = opened_by.get(screen.number, [])
+    return bool(PasswordGroups.of(screen.settings)) or (
+        bool(openers) and all(PasswordGroups.of(each.settings) for each in openers)
+    )
+
+
+def _to_keep(groups: Sequence[PasswordGroups], *, windows: bool = False) -> tuple[str, ...]:
+    """Return the advice that keeps the password groups. *groups* has those of each old screen.
+
+    With *windows*, the new ones are windows.
+    """
+    if not groups:
+        return ()
+    if windows:
+        same = len(set(groups)) == 1
+        what = groups[0].argument if same else "password= with the old groups"
+        window = "the window" if len(groups) == 1 else "such a window"
+        return (
+            NO_WINDOW_PASSWORD,
+            f"Pass {what} to each Screen that opens {window}.",
+            NOT_FROM_START,
+        )
+    if len(groups) == 1:
+        keep = f"Pass {groups[0].argument} to Screen to keep it."
+    else:
+        same = len(set(groups)) == 1
+        what = groups[0].argument if same else "password= with its old groups"
+        keep = f"Pass {what} to each Screen to keep them."
+    return (keep, "Without a password, anyone at the panel can open the screen.")
 
 
 def _advice(*, micro: bool) -> dict[str, tuple[str, ...]]:

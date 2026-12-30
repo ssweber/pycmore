@@ -247,7 +247,9 @@ def test_pull_names_the_files_that_it_wrote(tmp_path: Path) -> None:
 
 def test_the_script_guide_fits_an_old_project() -> None:
     text = guide(None)
-    assert "Each run replaces" in text and "set the passwords again" in text
+    assert "Each run replaces" in text and "check the passwords of its groups" in " ".join(
+        text.split()
+    )
     assert "The user types them" not in text  # The old project has its alarms already.
     assert len(text.splitlines()) <= 135
 

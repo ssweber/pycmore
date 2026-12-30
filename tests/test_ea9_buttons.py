@@ -550,7 +550,7 @@ def test_write_ea9_refuses_a_button_with_no_tag(cls: Any) -> None:
     assert "tag is None. Pass a Discrete tag." in found
 
 
-NO_GROUP = "pycmore cannot set the password group yet"
+NO_GROUP = "pycmore cannot set the password group of an object yet"
 WITH_PASSWORD = [
     cls for cls in kinds.CLASSES.values() if any(p.path == "password" for p in cls.SETTINGS)
 ]
@@ -562,7 +562,7 @@ def test_write_ea9_refuses_a_password_without_a_group(tmp_path: Any, cls: Any) -
     found = refused(tmp_path, cls("B", RECT, password=True, **more), BIT)
 
     assert f"{cls.__name__} 'B': password is True. {NO_GROUP}" in found
-    assert "set the password in C-more after the import" in found
+    assert "set the password of the object in C-more after the import" in found
 
 
 @pytest.mark.parametrize(

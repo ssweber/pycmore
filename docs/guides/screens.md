@@ -237,6 +237,32 @@ with Panel(PANEL_7IN, tags=pump_tags) as hmi:
                     pump_tile(name)
 ```
 
+## A password for a screen
+
+`password=` of `Screen` names the group of people that can open the screen:
+
+```python
+with Panel(PANEL_7IN, tags=pump_tags) as hmi:
+    with Screen(1, "Pumps"):
+        screen_button("Settings", to="Settings")
+    with Screen(2, "Settings", back="Pumps", password="Managers"):
+        button("Reset", tag="Pump1_Run", action="set_off")
+```
+
+For several groups, pass a list, as in `password=["Managers", "Engineers"]`. The password of each of them then opens the screen. `pages` accepts `password=` too, for all its screens. The groups are Managers, Engineers, Supervisors, Maintenance, Shift 1 Operators, Shift 2 Operators, Shift 3 Operators and General.
+
+**pycmore never writes a password.** It writes only which groups can open the screen. Each group has one password for the whole project, and the import keeps those of your project. A new project already has one for each group, and in C-more 9.03 it is the same for all of them. So set your own in C-more, under Setup > Configure Password.
+
+If your project has other names for the groups, `password=` still accepts only the names above. Each one stands for a place in that list. So `"General"` is the eighth group of your project, whatever its name is there.
+
+These have no password:
+
+- **The screen that the panel shows at the start.** It opens without one, also if it has `password=`. The panel asks when a button opens it later.
+- **A `Popup`.** Pass `password=` to each `Screen` that opens the window, and do not open it from the start screen. Then the panel asks before the operator gets to the button of the window.
+- **A single button.** `password=` is only for a whole screen.
+
+We tested this in the simulators of C-more 9.03 and of a C-more Micro, and not on a panel. Nobody has tried it on an EA9 panel or in its simulator. A C-more Micro has no `Popup`. `index.html` in the folder of `save_preview` names the groups of each screen.
+
 ## Warnings and errors
 
 If something does not fit, you get a warning, and pycmore builds the screen all the same. Five lamps are too wide for a 4 inch panel:
@@ -332,7 +358,7 @@ If you want both objects, ignore the warning. These get none:
 
 - It does not change a screen that you drew in C-more. An import only adds screens.
 - It does not import the screens into your project, and it does not transfer a project to a panel. You do both [in C-more](screens-import.md).
-- It writes no messages, alarms or passwords into the `.eap9` file. `text_lookup` and `alarm_list` show the messages and the alarms of your project. Set a password in C-more after the import.
+- It writes no messages, alarms or passwords into the `.eap9` file. `text_lookup` and `alarm_list` show the messages and the alarms of your project. A screen can have [password groups](#a-password-for-a-screen), but you set their passwords in C-more.
 
 **Test each screen on the panel before you use it.** One person has tried the sizes and the touch of the test screens on a CM5-T4W. Nobody has checked another panel. pycmore does not claim that a theme meets a standard.
 
