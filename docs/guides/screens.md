@@ -219,7 +219,7 @@ with Panel(PANEL_7IN, tags=tags) as hmi:
         numeric_entry("Setpoint, mm", tag="Setpoint", limits=(0, 2000))
 ```
 
-For several groups, pass a list, as in `password=["Managers", "Engineers"]`. The groups are Managers, Engineers, Supervisors, Maintenance, Shift 1 Operators, Shift 2 Operators, Shift 3 Operators and General. If you renamed a group in C-more, still write its old name here.
+For several groups, pass a list, as in `password=["Managers", "Engineers"]`. The groups are Managers, Engineers, Supervisors, Maintenance, Shift 1 Operators, Shift 2 Operators, Shift 3 Operators and General. If a group has another name in your project, still write the name from this list. The order in C-more is the same.
 
 **Set the passwords in C-more**, under Setup > Configure Password. pycmore never writes one. In a new project of C-more 9.03, all groups have the same password.
 

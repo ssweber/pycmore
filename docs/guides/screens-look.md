@@ -183,7 +183,7 @@ hmi.save_preview("grow", values=values)
 
 ### One object or one row
 
-Pass `font=` or `style=` to one object. A `Style` has a frame and fonts. If an object has neither, pycmore warns you. A `row` or another block accepts `font=` too:
+Pass `font=` or `style=` to one object. A `Style` has a frame and fonts. If one of them changes nothing on an object, pycmore warns you. A `row` or another block accepts `font=` too:
 
 ```python
 flat = Style(frame="none", font=Font("Arial", 24, bold=True))
