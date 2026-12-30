@@ -65,6 +65,7 @@
 - Any dialog it does not expect stops the run and dumps every window (JSON + PNG).
 - It runs three programs, each in one file version: EA-PGM 9.03 for CM5 projects, EA-PGM 6.80 for EA9 projects (`.eap9`), and EA1-PGM 4.51 for C-more Micro projects (`.mgp`). `EDITORS` in `devtools/cmore_desktop.py` lists them. It refuses any other version. Sam approved 6.80 on 2026-12-21 and EA1-PGM on 2026-12-22, on copies of the installed samples. The runner records the version, the git SHA, the import options and the hashes of the base project and the candidate in `result.json`.
 - At most two runs of the runner at a time. Sam approved the second one on 2026-12-22. Each run takes a slot of the C-more lock, `cmore1.lock` or `cmore2.lock` in `../pycmore-wt/.bob/`. If no slot is free, work on something else; do not wait in a loop.
+  - A run that opens two EA-PGMs, uses the clipboard, or fails if another EA-PGM starts takes both slots: `CmoreLock(..., alone=True)`.
   - Do not delete a slot file by hand unless the message of the lock tells you to.
 - It may run while Sam has C-more open. Sam ruled so on 2026-12-18. Nothing that the runner does may change, remove or lock a file of an EA-PGM that it did not start, and it ends only processes that it started. No message or document may tell a reader to end an EA-PGM without naming the pid of one that the runner started. `visible_probe.py` still refuses while another EA-PGM runs, because it uses Sam's screen. It takes both slots of the lock, so no other run starts beside it.
 - Each session gives its EA-PGM a new temp folder (`TEMP` and `TMP`), so its working folder, `CMv9 (<hwnd>)` for 9.03, `EA9 (<hwnd>)` for 6.80 and `C-more micro (<hwnd>)` for EA1-PGM, is not next to the one that holds Sam's open project. The session sends no command until that folder has appeared there, and deletes the temp folder after EA-PGM has ended. A run that is killed leaves its folder `pycmore-ea-...`. Each session of the runner writes its pid into the file `pycmore-run.txt` in the folder. A later session deletes a folder with that file once the run has ended and no process uses the folder. It leaves every other folder alone. Code that needs the working folder looks in `desktop.temp_folder`, never in `%TEMP%`. `tests/test_isolation_live.py` checks only the working folders. Two EA-PGMs still share other things, such as settings and the clipboard, and no test checks those. [spike/tempfolder/NOTES.md](spike/tempfolder/NOTES.md), "What two EA-PGMs share", lists them.
@@ -88,7 +89,8 @@
   - Only `EA3_T4CL.exe` and `EA3_T6CL.exe` are approved. Test what pycmore decides, and not how C-more behaves by itself. Press only on the EA3-T4CL. On the EA3-T6CL, check only places, sizes and texts.
   - If `micro_state.guard` reports a changed file, stop. Restore nothing, and tell the user what changed.
 - Take pictures only with `PrintWindow`, as `Desktop.screenshot` does. Never copy pixels from the screen or from the device context of a window. On 2026-12-23, such a copy of a hidden window held a part of the user's own screen.
-- [devtools/AGENTS.md](devtools/AGENTS.md) has the rest: the lock, the time limit of a step, how the runner checks results and how a test runs a simulator. Read it before you run the runner or change `devtools/`, `_hidden.py` or `_session.py`.
+- What the simulator shows is no proof for a panel, so say "in C-more's simulator" in a docstring.
+- [devtools/AGENTS.md](devtools/AGENTS.md) has the rest: the lock, the time limit of a step, how the runner checks results and how a test runs a simulator. Read it before you run the runner or a live test, or change `devtools/`, `_hidden.py`, `_session.py`, a live test in `tests/` or a script in `spike/`.
 
 ### EA1-PGM
 
@@ -125,7 +127,14 @@ The runner's rules above still hold for `devtools/`.
 - It ends only the C-more that it started, also after an error or Ctrl+C. If the command itself is killed, Windows ends that C-more.
 - That C-more opens a copy of the `.eap9` file and saves only with Save Project As, into a temp folder. Any window that pycmore does not expect stops the conversion.
 
-[src/pycmore/live/AGENTS.md](src/pycmore/live/AGENTS.md) has the rules that each command keeps. Read it before you change `src/pycmore/cli.py` or `src/pycmore/live/`.
+Before an agent runs `push` or `undo`, it needs to know these. In the first two, "It" is `push`, and `undo` does the same:
+
+- It never saves the project. Sam saves in C-more.
+- Any failure after the write, or a write whose result it cannot tell, ends with exit 4 and names the backup. Any error before the write says that nothing was written, and leaves `.pycmore` as it was except for the backup.
+- OK in the Tag Name Database makes EA9 ask to save. Auto Save of EA9 may then write the change into the `.eap9` without asking. The output says so. After a write that `push` or `undo` could not check, the output says first not to save, then to copy the `.eap9` file, and names the backup of `EA_.mdb` as the way back. No output says that closing without saving takes a write back.
+- After the write and the comparison, `push` and `undo` open File > Project Option (40438) and press OK there. Without that OK, C-more Micro closes the project without asking to save. With it, C-more Micro asks. Sam approved this on 2026-12-25, after Sam read that Auto Save of C-more Micro may then write the change into the `.mgp` without asking. The output says so. Before that OK, they compare the settings that Project Option shows with those that it showed when it appeared. If one differs, or if another window of C-more appeared that is not a tooltip, they press nothing and exit with 4. After a write that they could not check, the output says first to copy the `.mgp` file, and names the backup of `EA_.mdb` as the way back. No output says that closing without saving takes a write back, because Auto Save may have saved it. If the write added or changed nothing, if a check failed, or after Ctrl+C before this step, they do not open the dialog. If the step fails, the exit code is 4 and the output says that C-more Micro may not ask. After a failed check, the output says first not to save.
+
+[src/pycmore/live/AGENTS.md](src/pycmore/live/AGENTS.md) has the rules that each command keeps. Read it before you run `push` or `undo`, and before you change `src/pycmore/cli.py` or `src/pycmore/live/`.
 
 ## Round trips
 

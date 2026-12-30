@@ -8,14 +8,12 @@ In EA9, the rules below hold, with these differences:
 
 - A color is a number of the palette. `push` refuses a color that is not in it.
 - An alarm has only the texts `Text1` to `Text9`.
-- OK in the Tag Name Database makes EA9 ask to save. Auto Save of EA9 may then write the change into the `.eap9` without asking. The output says so. After a write that `push` or `undo` could not check, the output says first not to save, then to copy the `.eap9` file, and names the backup of `EA_.mdb` as the way back. No output says that closing without saving takes a write back.
 
 In C-more Micro, the rules below hold, with these differences:
 
 - The command for the Tag Name Database is 40397.
 - `push` writes no events, and refuses a workspace that has some.
 - The rows differ from those of EA1-PGM's import in four things. An empty text is not null. `push` writes the text size of a changed message and keeps its back color, and the import does the opposite. The import can leave out some TagIDs, and `push` does not.
-- After the write and the comparison, `push` and `undo` open File > Project Option (40438) and press OK there. Without that OK, C-more Micro closes the project without asking to save. With it, C-more Micro asks. Sam approved this on 2026-12-25, after Sam read that Auto Save of C-more Micro may then write the change into the `.mgp` without asking. The output says so. Before that OK, they compare the settings that Project Option shows with those that it showed when it appeared. If one differs, or if another window of C-more appeared that is not a tooltip, they press nothing and exit with 4. After a write that they could not check, the output says first to copy the `.mgp` file, and names the backup of `EA_.mdb` as the way back. No output says that closing without saving takes a write back, because Auto Save may have saved it. If the write added or changed nothing, if a check failed, or after Ctrl+C before this step, they do not open the dialog. If the step fails, the exit code is 4 and the output says that C-more Micro may not ask. After a failed check, the output says first not to save.
 
 ## `push`
 
@@ -31,9 +29,7 @@ In C-more Micro, the rules below hold, with these differences:
 - It adds and updates records in one transaction, by key, with the rows that C-more's own import writes. It never deletes. Only `undo` does.
 - It writes only events with a tag trigger and one Alarm action.
 - It reads every changed record back and compares it with the input.
-- Any failure after the write, or a write whose result it cannot tell, ends with exit 4 and names the backup. Any error before the write says that nothing was written, and leaves `.pycmore` as it was except for the backup.
 - It sends one `WM_COMMAND`, the Tag Name Database (40396), and in C-more Micro also Project Option (40438). It presses only the OK button of a dialog that appeared after the command. It checks the button through MSAA first, presses it through MSAA's default action, and never sets the foreground window. Any window that it does not expect stops it.
-- It never saves the project. Sam saves in C-more.
 
 ## `undo`
 

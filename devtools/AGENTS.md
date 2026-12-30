@@ -13,7 +13,6 @@ The root [AGENTS.md](../AGENTS.md) has what the runner may and may not do, under
 These rules hold for the lock:
 
 - A run of EA1-PGM tries the last slot, `cmore2.lock`, first. Two runs of EA1-PGM may go on at the same time.
-- A run that opens two EA-PGMs, uses the clipboard, or fails if another EA-PGM starts takes both slots: `CmoreLock(..., alone=True)`.
 - `cmore.lock` exists while a slot is taken, because older branches know only that file. They refuse to start while it exists. If older code holds it, or a script made it by hand, no other run starts.
 - If a run was killed, its slot file stays. A later run that needs the slot deletes the file, takes the slot and prints a line about it. It does so only if the file names a pid, no process with that pid runs, and no process that the run started still runs. `devtools/ended_runs.py` checks this. It cannot see a process if the one that started it has ended too.
 - The empty files `cmore.start` and `cmore.slots` stay in the folder. They do not mean that C-more runs.
@@ -21,5 +20,5 @@ These rules hold for the lock:
 
 ## A simulator in a test
 
-- `simulate` in `devtools/cmore_simulator.py` does this for a test. `tests/test_simulator_live.py` runs many tests in one session, for a CM5-T4W only, on the project that `tests/simulator_project.py` writes. What the simulator shows is no proof for a panel, so say "in C-more's simulator" in a docstring.
-- `simulate(..., program=T4CL)` does this for a test. `tests/test_simulator_micro_live.py` runs the project of `tests/simulator_micro_project.py` in this simulator. Then it moves the project to a CM5-T4W and runs the same tests in the simulator of 9.03. `tests/test_simulator_micro_dials_live.py` does both for `bar` and `gauge`, and `tests/test_simulator_micro_overlaps_live.py` for objects that lie on each other.
+- `simulate` in `devtools/cmore_simulator.py` runs the simulator of C-more 9.03 for a test. `tests/test_simulator_live.py` runs many tests in one session, for a CM5-T4W only, on the project that `tests/simulator_project.py` writes.
+- `simulate(..., program=T4CL)` runs the simulator of C-more Micro 4.51 for a test. `tests/test_simulator_micro_live.py` runs the project of `tests/simulator_micro_project.py` in the simulator of C-more Micro 4.51. Then it moves the project to a CM5-T4W and runs the same tests in the simulator of 9.03. `tests/test_simulator_micro_dials_live.py` does both for `bar` and `gauge`, and `tests/test_simulator_micro_overlaps_live.py` for objects that lie on each other.
