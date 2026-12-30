@@ -191,7 +191,12 @@ def _tag_text(tag: Tag) -> str:
     if (plc := plc_of(tag)) is None:
         return f"{tag.data_type}, internal"
     kind = plc.device.kind or f"driver {plc.device.protocol}"
-    return f"{tag.data_type} {tag.address} of {plc.device.name} ({kind}, {plc_place(plc.address)})"
+    where = plc_place(plc.address)
+    ip, station = plc.address
+    # Two PLCs behind one gateway have the same IP address.
+    if isinstance(ip, str) and station is not None:
+        where += f", station {station}"
+    return f"{tag.data_type} {tag.address} of {plc.device.name} ({kind}, {where})"
 
 
 def _place(tag: Tag) -> str:

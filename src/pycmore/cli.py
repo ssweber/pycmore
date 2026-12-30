@@ -1837,7 +1837,7 @@ def _other_file(folder: Path, other: str, path: Path) -> Failure:
         "other_project",
         f"The workspace {folder.resolve()} is for {other}, and you named {path}. Pull that project into another "
         "folder. If it is the same project under a new name, run "
-        f'pycmore pull {folder} --alarms "{path}" --force.',
+        f'pycmore pull {folder} --alarms "{path}" --force. {_backup_note(folder)}',
     )
 
 

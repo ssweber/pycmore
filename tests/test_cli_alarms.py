@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from pycmore import cli
+from pycmore import Device, cli
 from pycmore.cli import (
     EXIT_CMORE,
     EXIT_OK,
@@ -41,6 +41,7 @@ from pycmore.live._alarms import (
 from pycmore.live._editors import MICRO
 from pycmore.live._workspace import ALARMS_FILE, WorkspaceError
 from pycmore.screens import MicroAlarm, read_micro, when
+from pycmore.tags import Plc
 
 from .test_cli_programs import Program
 from .test_edits import Edits
@@ -441,6 +442,7 @@ def test_diff_and_push_refuse_another_file_while_the_old_one_is_there(run: Alarm
         code, name, message = run.error(command, "--alarms", str(other))
         assert (code, name, run.files()) == (EXIT_REFUSED, "other_project", before)
         assert "Pull that project into another folder" in message
+        assert "pycmore restore puts them back." in message
     # Another case or a relative path is the same file.
     assert run("push", "--alarms", str(run.file).upper())[0] == EXIT_OK
 
@@ -760,3 +762,15 @@ def test_without_the_option_nothing_changes(tmp_path: Path) -> None:
     (run.workspace / ALARMS_FILE).write_bytes(b"mine")
     assert run("pull", str(run.workspace), "--force")[0] == EXIT_OK
     assert (run.workspace / ALARMS_FILE).read_bytes() == b"mine"
+
+
+def test_the_text_of_a_tag_has_the_station_of_an_ethernet_plc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tag = Device("click", ip="192.0.2.1").tag("Fault", "C1")
+    texts = set()
+    for station in (1, 2):
+        plc = Plc(Device("click"), ("192.0.2.1", station))
+        monkeypatch.setattr(_alarm_file, "plc_of", lambda _tag, plc=plc: plc)
+        texts.add(_alarm_file._tag_text(tag))  # noqa: SLF001
+    assert len(texts) == 2

@@ -186,9 +186,13 @@ def test_titles_does_not_take_a_failure_for_no_window(
 ) -> None:
     system = Win32System()
     assert system.titles(os.getpid()) == []  # The windows of the test are not visible.
-    monkeypatch.setattr(system.user32, "EnumWindows", lambda callback, value: 0)
-    with pytest.raises(OSError):
+    error = 5
+    monkeypatch.setattr(system.user32, "EnumWindows", lambda *_: ctypes.set_last_error(error) and 0)
+    with pytest.raises(PermissionError):
         system.titles(os.getpid())
+    assert system.windows(os.getpid()) == []
+    error = 0  # EnumWindows on a desktop without windows
+    assert system.titles(os.getpid()) == []
 
 
 def test_the_session_of_a_process() -> None:

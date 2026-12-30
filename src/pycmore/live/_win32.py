@@ -767,8 +767,10 @@ class Win32System(System):
                 hwnds.append(hwnd)
             return True
 
-        if not u.EnumWindows(self.WNDENUMPROC(callback), 0):
-            raise ctypes.WinError(ctypes.get_last_error())
+        # On a desktop without windows, EnumWindows returns 0 too, but sets no error.
+        ctypes.set_last_error(0)
+        if not u.EnumWindows(self.WNDENUMPROC(callback), 0) and (err := ctypes.get_last_error()):
+            raise ctypes.WinError(err)
         return hwnds
 
     def titles(self, pid: int) -> list[tuple[str, str]]:
@@ -784,7 +786,12 @@ class Win32System(System):
         u = self.user32
         silent: set[int] = set()
         found = []
-        for hwnd in self._visible_windows(pid):
+        try:
+            hwnds = self._visible_windows(pid)
+        except OSError:
+            # The commands then say that the program shows no main window.
+            hwnds = []
+        for hwnd in hwnds:
             # A thread that does not answer for one window does not answer for its others.
             thread = u.GetWindowThreadProcessId(hwnd, None)
             title = None
