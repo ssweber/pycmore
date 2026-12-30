@@ -243,7 +243,6 @@ For a new CM5 or EA9 panel, first make a project for your panel type in C-more. 
 - **Outputs.** If a button and the PLC program both write `Y1`, the press has no lasting effect. Let the button write a bit such as `C1`.
 - **A number without a text.** `text_display` is then empty. Give each number that the PLC can write a text, also 0.
 - **A `valve`** shows MOVING if both switches are off, and also if both are on.
-- **A label with two lines** can take more room on a C-more Micro than its lines need.
 - **A `trend` on a C-more Micro** is empty each time that its screen opens.
 
 **A button on a screen is no emergency stop.** Test each screen on the panel.
