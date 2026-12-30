@@ -122,11 +122,12 @@ PICTURES = {
         "roles.svg": "preview/1 - Roles.svg",
     },
     LOOK_PAGE: {
-        "material-light.svg": "material/1 - Mixer 1.svg",
-        "material-dark.svg": "material/2 - Mixer 2.svg",
-        "look.svg": "preview/1 - Pump.svg",
-        "grow.svg": "preview/1 - Large texts.svg",
-        "frames.svg": "preview/1 - Frames.svg",
+        **{
+            f"{name}.svg": f"{name}/1 - Mixer.svg"
+            for name in """plant-light plain-buttons plant-dark classic material-light
+            material-dark own-color own-font grow one-row""".split()
+        },
+        "frames.svg": "frames/1 - Frames.svg",
     },
     EXAMPLES_PAGE: {
         "inputs.svg": "preview/10 - Inputs 1 of 2.svg",
