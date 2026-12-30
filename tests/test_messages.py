@@ -266,6 +266,17 @@ def test_message_refuses_a_number_below_one(number: int) -> None:
         Message(number=number)
 
 
+def test_a_file_with_the_message_0_names_its_row(tmp_path: Path) -> None:
+    rows = _rows([Message(1), Message(2)])
+    rows[3][0] = 0
+    path = tmp_path / "zero.xls"
+    _xls.write_xls(path, "Message", rows)
+    with pytest.raises(
+        ValueError, match="zero.xls row 4: Message 0: C-more numbers messages from 1"
+    ):
+        read_messages_xls(path)
+
+
 def test_message_rejects_a_bool_number() -> None:
     with pytest.raises(TypeError):
         Message(number=True)  # type: ignore[arg-type]

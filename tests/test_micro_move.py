@@ -1031,6 +1031,13 @@ def test_move_reports_the_message_check(number: int, text: str, reason: str) -> 
     assert caught.value.losses[0] in moved.losses
 
 
+def test_a_message_with_the_stored_value_of_a_tag_moves() -> None:
+    # C-more stores a value in a text with the control characters U+0007, U+000B and U+001B.
+    stored = MicroMessage(12, "Level \x073208<Int>0\x1b\x0b2\x0b10015\x0b0\x0b0\x0b")
+    old = replace(_project(tags=()), messages={12: stored})
+    assert move_screens(old, PANEL_7IN).messages == {12: stored}
+
+
 def test_the_losses_of_the_project() -> None:
     def lost(kind: str, name: str) -> Loss:
         return Loss(None, kind, name, "Reason.")

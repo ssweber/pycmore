@@ -1871,8 +1871,11 @@ def test_pull_leaves_out_message_zero(run: Run) -> None:
     messages.append({**messages[0], "MsgID": 0})
     code, result = run("pull", str(run.workspace))
     assert code == EXIT_OK, result
-    assert result["left_out"]["messages"]["0"] == "Message 0: C-more numbers messages from 1."
+    assert result["left_out"]["messages"]["0"] == "C-more numbers messages from 1"
     assert [message.number for message in read_workspace(run.workspace).messages] == [8]
+    code, result = run("get", "message", "0")
+    said = "pycmore does not show message 0, because C-more numbers messages from 1."
+    assert (code, result["error"]["message"]) == (EXIT_REFUSED, said)
 
 
 def test_pull_leaves_out_a_tag_that_a_tag_csv_cannot_hold(run: Run) -> None:

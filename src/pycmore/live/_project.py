@@ -600,12 +600,16 @@ def stored_tags(tags: Table, by_id: Mapping[int, DeviceRow]) -> dict[int, Stored
 
 
 @contextmanager
-def _left_out(skipped: dict[str, str], key: object) -> Generator[None]:
-    """Leave out the record that the block reads, if pycmore cannot hold it. *skipped* gets the reason by *key*."""
+def _left_out(skipped: dict[str, str], noun: str, key: object) -> Generator[None]:
+    """Leave out the record that the block reads, if pycmore cannot hold it.
+
+    *skipped* gets the reason by *key*, as a clause that fits after "because". An error of the record itself
+    starts with *noun* and *key*, such as "Message 5: ", and ends with a period.
+    """
     try:
         yield
     except (TypeError, ValueError) as err:
-        skipped[str(key)] = str(err)
+        skipped[str(key)] = str(err).removeprefix(f"{noun} {key}: ").removesuffix(".")
 
 
 def _storable(record: R) -> R:
@@ -752,7 +756,7 @@ def project_from_tables(tables: dict[str, Table], editor: Editor = CM5) -> Proje
     messages: dict[int, Message] = {}
     for row in tables["Message"].dicts():
         number = int(row["MsgID"])
-        with _left_out(skipped["messages"], number):
+        with _left_out(skipped["messages"], "Message", number):
             messages[number] = _storable(_message_from_row(number, row, editor))
 
     triggers = {int(r["AlarmID"]): r for r in tables["AlarmEventTag"].dicts()}
@@ -766,7 +770,7 @@ def project_from_tables(tables: dict[str, Table], editor: Editor = CM5) -> Proje
         number = int(row["AlarmID"])
         if not row["Enable"]:
             disabled.append(number)
-        with _left_out(skipped["events"], number):
+        with _left_out(skipped["events"], "Event", number):
             event, event_row = _event_from_rows(number, row, triggers, alarms, by_id, editor)
             events[number], event_rows[number] = _storable(event), event_row
 

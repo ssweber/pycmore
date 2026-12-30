@@ -65,9 +65,9 @@ _COLUMNS = len(_HEADER)
 class Message:
     """One message of the Message Database.
 
-    `number` is the MsgID and must be at least 1. `texts` holds String1 to String9, the text in
-    each language. It accepts any sequence of up to nine strings and stores a tuple of nine, padded with "". An
-    empty string is an empty cell. A text may hold embedded-value markup, which is kept as
+    `number` is the MsgID, at least 1. `texts` holds String1 to String9, the text in each
+    language. It accepts any sequence of up to nine strings and stores a tuple of nine, padded
+    with "". An empty string is an empty cell. A text may hold embedded-value markup, which is kept as
     text. `text_color` and `back_color` are the message's colors, and `text_blink` and
     `back_blink` make them blink. `text_size` is the font size. `log` is the Log check box.
     `sound` is the Sound check box. `sound_file` is the file name that C-more exports, for
@@ -157,7 +157,11 @@ _SIZES = range(1, 501)
 _REPEATS = range(11)
 
 
-def _check_limits(message: Message) -> None:
+def check_message_limits(message: Message) -> None:
+    """Raise `ValueError` if C-more 9.03 does not import *message*, because a value is past a limit.
+
+    It does not check for characters that an `.xls` file cannot have, such as a zero byte.
+    """
     owner = f"Message {message.number}"
     if message.number > MAX_NUMBER:
         raise ValueError(
@@ -185,7 +189,7 @@ def _unique_messages(
     unique = unique_records(messages, Message, lambda message: message.number, "number")
     if check_limits:
         for message in unique.values():
-            _check_limits(message)
+            check_message_limits(message)
     return unique
 
 
@@ -228,7 +232,7 @@ def format_messages_xls(
     cells, as in C-more's export. C-more's Import, Message Database reads the file with "My
     file contains a Header Row" on.
 
-    The function raises for a value that C-more refused to import: a number outside 1 to 999, a text longer
+    The function raises for a value that C-more refused to import: a number above 999, a text longer
     than 200 characters in any language, a `text_size` outside 1 to 500, and a `sound_repeat` outside
     0 to 10. It does not count embedded values, because C-more counts the text after it expands
     them. Pass *check_limits* False to write such a message anyway. The Numeric digit limits
