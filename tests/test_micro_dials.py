@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from pycmore import Tag, TagDataType
-from pycmore.ea9 import _micro
+from pycmore.ea9 import _micro, objects
 from pycmore.ea9._container import MICRO
 from pycmore.ea9._draw import Box, Canvas, hex_color
 from pycmore.ea9._fonts import Font
@@ -24,19 +24,18 @@ from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_p
 from pycmore.ea9.kinds.meters import AnalogMeter, BandSource, BarMeter, TargetLine
 from pycmore.ea9.micro import ScreenProject, read_micro, write_micro
 from pycmore.ea9.move import MoveError, move_screens
-from pycmore.ea9.objects import Screen
 from pycmore.screens import (
     PANEL_4IN,
     PANEL_EA3_4IN,
     PANEL_EA3_6IN,
     PLANT_LIGHT,
     LayoutError,
+    Panel,
     PanelSize,
+    Screen,
     Style,
     bar,
     gauge,
-    panel,
-    screen,
     write_ea9,
 )
 from tests import micro_fields as fields
@@ -61,7 +60,7 @@ def _add(
     **options: Any,
 ) -> Any:
     tags = tags or [Tag("Level", data_type)]
-    with panel(size, PLANT_LIGHT, tags=tags) as hmi, screen(1, "Main"):
+    with Panel(size, PLANT_LIGHT, tags=tags) as hmi, Screen(1, "Main"):
         add("Level", tag="Level", **{"limits": (0, 100), **options})
     return hmi.screens[0].objects[-1]
 
@@ -105,9 +104,9 @@ def _filled(obj: Any, color: int, values: dict[str, float]) -> list[Box]:
     return [Box(*map(int, found)) for found in re.findall(pattern, "".join(canvas.out))]
 
 
-def _page(obj: Any) -> Screen:
+def _page(obj: Any) -> objects.Screen:
     """Return a screen for an EA3-T4CL that has only *obj*."""
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main", title_bar=False):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Main", title_bar=False):
         pass
     return replace(hmi.screens[0], objects=(obj,))
 
@@ -515,7 +514,7 @@ def test_a_call_with_rounded_numbers_warns_once_and_its_advice_works(
     tmp_path: Path, add: Callable[..., None]
 ) -> None:
     def fill(**settings: Any) -> Any:
-        with panel(PANEL_EA3_4IN, tags=LEVEL) as hmi, screen(1, "Main"):
+        with Panel(PANEL_EA3_4IN, tags=LEVEL) as hmi, Screen(1, "Main"):
             add("Level", tag="Level", limits=(0, 100), settings=settings)
         return hmi
 

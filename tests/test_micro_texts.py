@@ -22,10 +22,10 @@ from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
     PLANT_LIGHT,
+    Panel,
+    Screen,
     lamp,
     numeric_display,
-    panel,
-    screen,
     text_display,
     text_entry,
     when,
@@ -46,8 +46,8 @@ OWN = ((TAG, 30002), (STATE, 0))
 
 def _built(theme: Any = PLANT_LIGHT, visible: Any = None) -> Any:
     with (
-        panel(PANEL_EA3_4IN, theme, tags=[NAME, RUN, STEP]) as hmi,
-        screen(1, "Main", title_bar=False),
+        Panel(PANEL_EA3_4IN, theme, tags=[NAME, RUN, STEP]) as hmi,
+        Screen(1, "Main", title_bar=False),
     ):
         text_display("Name", tag="NAME", **({} if visible is None else {"visible": visible}))
         text_entry("Name", tag="NAME")
@@ -192,7 +192,7 @@ def test_a_display_without_a_trigger_is_a_note(tmp_path: Path) -> None:
 @pytest.mark.parametrize("add", [text_display, text_entry])
 def test_a_tag_with_more_characters_than_fit_is_a_note(tmp_path: Path, add: Any) -> None:
     path = tmp_path / "old.mgp"
-    with panel(PANEL_EA3_4IN, tags=[LONG]) as hmi, screen(1, "Main", title_bar=False):
+    with Panel(PANEL_EA3_4IN, tags=[LONG]) as hmi, Screen(1, "Main", title_bar=False):
         add("Long", tag="LONG", width=120, height=60, longest_text=5)
     write_micro(path, hmi)
     old = read_micro(path)

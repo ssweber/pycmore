@@ -1,11 +1,11 @@
 """Collect the tree of each screen from ``with`` blocks.
 
-A call such as `PanelBlock`, `screen` or `row` returns a block for a ``with`` statement, and `place` adds
+A call such as `PanelBlock`, `ScreenBlock` or `row` returns a block for a ``with`` statement, and `place` adds
 an object to the open block. When a screen closes, `_layout.arrange` calculates the rectangles, and the
 *finish* function of the screen builds it::
 
     with PanelBlock(PANEL_7IN) as hmi:
-        with screen(1, "Pumps", finish=build_screen):
+        with ScreenBlock(1, "Pumps", finish=build_screen):
             with row():
                 button("Run", grow=1)  # a function that calls `place`
                 spacer()
@@ -14,14 +14,14 @@ an object to the open block. When a screen closes, `_layout.arrange` calculates 
 
 `_layout` describes the rules of rows, columns and grids. `_panels` has the sizes of the panels.
 
-**with.** Use each call to `PanelBlock`, `screen`, `row`, `column`, `group` or `grid` in one ``with``
+**with.** Use each call to `PanelBlock`, `ScreenBlock`, `row`, `column`, `group` or `grid` in one ``with``
 statement. When a screen or a panel closes, it reports each call in it that had no ``with``
 statement. It also reports each block in it that was still open, that ended because its
 generator was closed, or that ended before a block that was opened after it. If your own
 exception ends a block, the block and everything in it are left out, and nothing is reported.
 A call in the wrong place ends the panel. Its error also lists the problems of the calls before it,
 except those that pycmore can find only when the blocks are closed, such as an overlap.
-`row`, `column`, `group` and `grid` raise at once if no screen is open. If you call `screen` or
+`row`, `column`, `group` and `grid` raise at once if no screen is open. If you call `ScreenBlock` or
 `PanelBlock` outside every block and forget ``with``, nothing reports it.
 """
 
@@ -91,7 +91,7 @@ class _Open:
     warnings: list[Warned] = field(default_factory=list)
     #: The layout of each screen that has closed. For a panel only.
     layouts: list[Layout] = field(default_factory=list)
-    #: What the function that called `panel` gave it.
+    #: The *context* of the `PanelBlock`.
     context: object = None
     #: `ScreenBlock.known_as` of the screen. For a screen only.
     known_as: tuple[object, ...] = ()
@@ -99,6 +99,8 @@ class _Open:
     theme: Any = None
     #: What the caller passed as ``font=`` for the objects in the block.
     font: Font | Literal["grow"] | None = None
+    #: The name of the call that opened the block, if it is not *kind*: `Popup` or `pages` for a screen.
+    called: str = ""
     #: The calls in this block that no `with` statement has used.
     unopened: list[_Block] = field(default_factory=list)
     #: The blocks that a `with` statement opened in this one: the screens of a panel, or the
@@ -183,12 +185,12 @@ def is_micro() -> bool:
 
 def open_screen() -> tuple[object, ...]:
     """Return the number and the titles of the open screen, or () if no screen is open."""
-    return next((block.known_as for block in _STACK.get() if block.kind == "screen"), ())
+    return next((block.known_as for block in _STACK.get() if block.kind == "Screen"), ())
 
 
 def open_theme() -> Any:
     """Return the theme of the open screen, or None if no screen is open or it has none of its own."""
-    return next((block.theme for block in _STACK.get() if block.kind == "screen"), None)
+    return next((block.theme for block in _STACK.get() if block.kind == "Screen"), None)
 
 
 def open_font() -> tuple[Font | Literal["grow"] | None, object]:
@@ -231,15 +233,17 @@ def in_title_bar() -> bool:
 def _inside() -> str:
     """Return a sentence with the innermost open block, or "" if there is none."""
     stack = _STACK.get()
-    return f" It is inside {stack[-1].kind}() at {stack[-1].source}." if stack else ""
+    if not stack:
+        return ""
+    return f" It is inside {stack[-1].called or stack[-1].kind}() at {stack[-1].source}."
 
 
 def _innermost(call: str, source: Source, *objects: Leaf) -> _Open:
     """Return the block that a call to *call* adds *objects* to."""
     stack = _STACK.get()
-    if not stack or stack[-1].kind == "panel":
+    if not stack or stack[-1].kind == "Panel":
         own = [f"{name_of(leaf)}: {problem}" for leaf in objects for problem in leaf.problems]
-        raise LayoutError([f"{call}() at {source} must be called inside a screen() block.", *own])
+        raise LayoutError([f"{call}() at {source} must be called inside a Screen() block.", *own])
     return stack[-1]
 
 
@@ -321,7 +325,7 @@ class _Block:
                         "missing. Do not leave it with break, return or an exception."
                     )
                 continue
-            fault = block._fault or f"was still open when the {self._name} closed"
+            fault = block._fault or f"was still open when the {self._name.lower()} closed"
             problems.append(
                 f"{block._name}() at {block._source} {fault}. Open each block with a with "
                 "statement, and run a generator that has a with block to its end."
@@ -366,13 +370,13 @@ class PanelBlock(_Block):
         source: Source | None = None,
         font: Font | Literal["grow"] | None = None,
     ) -> None:
-        source = source or call_source(1, "panel")
+        source = source or call_source(1, "Panel")
         standard = SMALL_GAP if isinstance(size, PanelSize) and size.small else GAP
         gap = standard if gap is None else gap
         padding = standard if padding is None else padding
         if problems := _panel_problems(size, gap, padding):
-            raise LayoutError([f"panel() at {source} has {each}" for each in problems])
-        super().__init__("panel", source)
+            raise LayoutError([f"Panel() at {source} has {each}" for each in problems])
+        super().__init__("Panel", source)
         self._context = context
         self._size = size
         self._gap = gap
@@ -398,12 +402,12 @@ class PanelBlock(_Block):
         return tuple(text for _, text in merged(self._warnings))
 
     def _warn(self, text: str) -> None:
-        """Add a warning about the call of `panel`."""
+        """Add a warning about the call of `PanelBlock`."""
         self._warnings.append(Warned(self._source, text))
 
     @property
     def screens(self) -> tuple[Any, ...]:
-        """The screens whose `screen` block closed without an error.
+        """The screens whose `ScreenBlock` closed without an error.
 
         Each is what the *finish* function of its screen returned.
         """
@@ -413,11 +417,11 @@ class PanelBlock(_Block):
         self._claim()
         if _STACK.get():
             raise LayoutError(
-                [f"panel() at {self._source} cannot be inside another block.{_inside()}"]
+                [f"Panel() at {self._source} cannot be inside another block.{_inside()}"]
             )
         self._push(
             _Open(
-                "panel",
+                "Panel",
                 self.size,
                 self._gap,
                 self._padding,
@@ -460,7 +464,7 @@ class PanelBlock(_Block):
                         one = several = "The LayoutError says what stops pycmore."
                     text = short_text(self._warnings, (one, several))
                     warning = LayoutWarning(text, merged(self._warnings))
-                    issue_at(warning, self._source, "panel")
+                    issue_at(warning, self._source, "Panel")
             finally:
                 # The error also comes if a filter turns the warnings into errors.
                 if problems:
@@ -479,21 +483,37 @@ None."""
 
 
 class ScreenBlock(_Block):
+    """The objects of one screen. It calculates their rectangles when the block closes.
+
+    *gap* is between the objects that are directly on the screen. A row, column or grid on
+    the screen has the gap of the panel unless you give it one. *padding* is the space inside
+    the edge of the screen. It is one number, or two: left and right, then top and bottom.
+
+    The objects of the block are placed below the first *top* rows of the panel. *reserved*
+    and *problems* are names that no object may have and faults to report with the screen.
+    When the block closes without a problem, the panel gets what *finish* returns. `Finish` describes
+    *finish*. If the screen has a problem, the panel raises `LayoutError` when its own block closes,
+    with the problems of all screens. It also issues the warnings of all screens then. *bar* has the items
+    of the title bar that come before those of the `title_bar` blocks, and those that come after them.
+    *source* is the line that made the screen, or None for the line that calls this.
+    """
+
     def __init__(
         self,
         number: int,
-        title: str,
-        gap: int | None,
-        padding: int | tuple[int, int] | None,
-        source: Source,
-        top: int,
-        reserved: Sequence[str],
-        problems: Sequence[str],
+        title: str = "",
+        *,
+        gap: int | None = None,
+        padding: int | tuple[int, int] | None = None,
+        source: Source | None = None,
+        top: int = 0,
+        reserved: Sequence[str] = (),
+        problems: Sequence[str] = (),
         finish: Finish,
-        bar: tuple[Sequence[Node], Sequence[Node]],
-        build: Build,
+        bar: tuple[Sequence[Node], Sequence[Node]] = ((), ()),
+        build: Build = lambda placed, *_: placed,
     ) -> None:
-        super().__init__("screen", source)
+        super().__init__("Screen", source or call_source(1, "Screen"))
         #: The texts of further warnings about the screen.
         self.flaws: list[str] = []
         self.top = top
@@ -523,11 +543,11 @@ class ScreenBlock(_Block):
         stack = _STACK.get()
         if len(stack) != 1:
             forgotten = (
-                "" if stack else ' No panel is open. Write "with panel(...):" around the screens.'
+                "" if stack else ' No panel is open. Write "with Panel(...):" around the screens.'
             )
             raise LayoutError(
                 [
-                    f"{self._name}() at {self._source} must be called directly inside a panel() block."
+                    f"{self._name}() at {self._source} must be called directly inside a Panel() block."
                     f"{_inside()}{forgotten}",
                     *(f"{self._name}() at {self._source}: {problem}" for problem in self.problems),
                 ]
@@ -540,7 +560,7 @@ class ScreenBlock(_Block):
         body = body.f_back if self._name == "pages" else _body(body)
         self._push(
             _Open(
-                "screen",
+                "Screen",
                 panel.size,
                 panel.gap,
                 panel.padding,
@@ -548,6 +568,7 @@ class ScreenBlock(_Block):
                 known_as=self.known_as,
                 theme=self.theme,
                 font=self.font,
+                called=self._name,
                 frame=body,
             )
         )
@@ -684,10 +705,10 @@ class ContainerBlock(_Block):
     def __enter__(self) -> None:
         self._claim()
         parent = _innermost(self._name, self._source)
-        if self._name == "title_bar" and parent.kind != "screen":
+        if self._name == "title_bar" and parent.kind != "Screen":
             raise LayoutError(
                 [
-                    f"title_bar() at {self._source} must be called directly inside a screen() block."
+                    f"title_bar() at {self._source} must be called directly inside a Screen() block."
                     f"{_inside()}"
                 ]
             )
@@ -775,44 +796,10 @@ def _panel_problems(size: object, gap: object, padding: object) -> list[str]:
     return problems
 
 
-def screen(
-    number: int,
-    title: str = "",
-    *,
-    gap: int | None = None,
-    padding: int | tuple[int, int] | None = None,
-    top: int = 0,
-    reserved: Sequence[str] = (),
-    problems: Sequence[str] = (),
-    finish: Finish,
-    bar: tuple[Sequence[Node], Sequence[Node]] = ((), ()),
-    build: Build = lambda placed, *_: placed,
-    depth: int = 1,
-) -> ScreenBlock:
-    """Collect the objects of one screen, and calculate their rectangles when the block closes.
-
-    *gap* is between the objects that are directly on the screen. A row, column or grid on
-    the screen has the gap of the panel unless you give it one. *padding* is the space inside
-    the edge of the screen. It is one number, or two: left and right, then top and bottom.
-
-    The objects of the block are placed below the first *top* rows of the panel. *reserved*
-    and *problems* are names that no object may have and faults to report with the screen.
-    When the block closes without a problem, the panel gets what *finish* returns. `Finish` describes
-    *finish*. If the screen has a problem, the panel raises `LayoutError` when its own block closes,
-    with the problems of all screens. It also issues the warnings of all screens then. *bar* has the items
-    of the title bar that come before those of the `title_bar` blocks, and those that come after them.
-    *depth* is the number of calls from the line of the user to this one.
-    """
-    source = call_source(depth, "screen")
-    return ScreenBlock(
-        number, title, gap, padding, source, top, reserved, problems, finish, bar, build
-    )
-
-
 def title_bar() -> ContainerBlock:
     """Place the objects of the block in the title bar of the screen, from left to right:
 
-        with screen(3, "Pump details", back="Pumps"):
+        with Screen(3, "Pump details", back="Pumps"):
             with title_bar():
                 screen_button("Menu", to="Menu")
 
@@ -949,6 +936,6 @@ def place(leaf: Leaf) -> None:
     """Add the object *leaf* to the open block.
 
     Raises:
-        LayoutError: no `screen` block is open.
+        LayoutError: no `ScreenBlock` is open.
     """
     _innermost(leaf.kind, leaf.source, leaf).children.append(leaf)

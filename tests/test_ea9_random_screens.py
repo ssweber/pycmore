@@ -26,6 +26,7 @@ from typing import Any
 import pytest
 
 from pycmore import Tag, TagDataType
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._object import Caption, Label, StyledObject, Unread, Visibility, get_field
 from pycmore.ea9._overlaps import press_both
 from pycmore.ea9._palette import hue
@@ -43,7 +44,6 @@ from pycmore.ea9.objects import (
     IndicatorLight,
     NumericDisplay,
     RawObject,
-    Screen,
     StaticText,
 )
 from pycmore.screens import (
@@ -51,10 +51,10 @@ from pycmore.screens import (
     PANEL_EA3_4IN,
     Font,
     LayoutWarning,
+    Panel,
     PanelSize,
-    panel,
+    Screen,
     read_ea9,
-    screen,
     write_ea9,
     write_micro,
 )
@@ -229,7 +229,7 @@ class _Artist:
         else:
             self.link(self.random.choice(LINKS), rect)
 
-    def draw(self) -> Screen:
+    def draw(self) -> ea9_objects.Screen:
         wide, high = self.size.width, self.size.height
         top = 40
         has_bar = self.chance(0.1)
@@ -277,22 +277,24 @@ class _Artist:
             self.objects.insert(self.random.choice([0, len(self.objects)]), frame)
         if not self.objects:
             self.text("Empty", Rect(50, 50, 100, 30))
-        return Screen(self.number, f"Screen {self.number}", tuple(self.objects), panel=self.size)
+        return ea9_objects.Screen(
+            self.number, f"Screen {self.number}", tuple(self.objects), panel=self.size
+        )
 
     def title_bar(self) -> None:
-        """Add the title bar that `screen` makes, as in a project that pycmore wrote."""
+        """Add the title bar that `Screen` makes, as in a project that pycmore wrote."""
         others = [number for number in range(1, self.count + 1) if number != self.number]
         ways = [way for way in ("back", "next") if others and self.chance(0.6)]
         links: dict[str, Any] = {way: self.random.choice(others) for way in ways}
-        with panel(self.size) as hmi:
-            with screen(self.number, f"Screen {self.number}", **links):
+        with Panel(self.size) as hmi:
+            with Screen(self.number, f"Screen {self.number}", **links):
                 pass
             for number in sorted({*links.values()}):
-                with screen(number, f"Page {number}"):
+                with Screen(number, f"Page {number}"):
                     pass
         self.objects += [each for each in hmi.screens[0].objects if isinstance(each, StyledObject)]
 
-    def protected(self, screen: Screen) -> Screen:
+    def protected(self, screen: ea9_objects.Screen) -> ea9_objects.Screen:
         """Return *screen*, as a reader returned it, with what pycmore reads and cannot write."""
 
         def changed(obj: Any) -> Any:
@@ -430,7 +432,9 @@ def _gone(obj: StyledObject) -> Iterator[str]:
             yield f"{path} was ("
 
 
-def _compare(old: Screen, new: Screen, code: str, top: str, size: PanelSize) -> Iterator[str]:
+def _compare(
+    old: ea9_objects.Screen, new: ea9_objects.Screen, code: str, top: str, size: PanelSize
+) -> Iterator[str]:
     """Yield what an operator loses or gets with the screen *new*, if its *code* and the *top* do not say it."""
     said = re.sub(r"\s+", " ", re.sub(r"\n\s*#", " ", code))
     before = [o for o in old.objects if isinstance(o, StyledObject) and not _colors_only(o)]
@@ -541,7 +545,7 @@ def faults(seed: int, count: int, *, micro: bool, folder: Path | None = None) ->
         else:
             after = screens_of(script, project)
     top, _, body = script.text.partition("\nfrom ")
-    blocks = re.split(r"\n    with screen\(", body.partition("\nhmi.")[0])[1:]
+    blocks = re.split(r"\n    with Screen\(", body.partition("\nhmi.")[0])[1:]
     found = []
     for one, other, block in zip(screens, after, blocks, strict=True):
         found += [
@@ -660,14 +664,14 @@ def crowd_faults(seeds: Iterable[int], *, micro: bool, exact: bool) -> list[str]
     size = PANEL_EA3_4IN if micro else PANEL_7IN
     crowds = {seed: _crowd(seed, micro=micro) for seed in seeds}
     pages = [
-        Screen(n, f"Page {n}", tuple(old.values()), panel=size)
+        ea9_objects.Screen(n, f"Page {n}", tuple(old.values()), panel=size)
         for n, old in enumerate(crowds.values(), 1)
     ]
     path = Path("old.mgp" if micro else "old.eap9")
     project = ScreenProject(size, tuple(pages), TAGS, (), path=path)
     code = made_script(project, exact=exact).text
     top, _, body = code.partition("\nfrom ")
-    blocks = body.partition("\nhmi.")[0].split("\n    with screen(")[1:]
+    blocks = body.partition("\nhmi.")[0].split("\n    with Screen(")[1:]
     names: dict[str, Any] = {}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", LayoutWarning)

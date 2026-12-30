@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9._calls import KINDS
-from pycmore.screens import PANEL_7IN, LayoutError, panel, picture, screen
+from pycmore.screens import PANEL_7IN, LayoutError, Panel, Screen, picture
 
 PNG = Path(__file__).parent / "fixtures/cmore/v9.03/go-no-go/q1_lamp_run_after.png"
 
@@ -52,7 +52,7 @@ def test_the_settings_that_have_no_type_are_refused(
 ) -> None:
     (name,) = settings.keys() & gen_settings.gen_reference.REFUSED[function]
     with pytest.raises(LayoutError, match=re.escape(f"settings['{name}'] ")):
-        with panel(PANEL_7IN), screen(1, "Test"):
+        with Panel(PANEL_7IN), Screen(1, "Test"):
             KINDS[function].function(**arguments, settings=settings)
 
 
@@ -70,7 +70,7 @@ def test_the_type_of_picture_has_the_settings_of_each_form(arguments: Any, setti
     from pycmore.ea9 import _settings
 
     assert settings.keys() <= _settings.PictureSettings.__annotations__.keys()
-    with panel(PANEL_7IN), screen(1, "Test"):
+    with Panel(PANEL_7IN), Screen(1, "Test"):
         picture(**arguments, settings=settings)
 
 

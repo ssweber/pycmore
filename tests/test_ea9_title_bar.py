@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9 import project
+from pycmore.ea9 import objects, project
 from pycmore.ea9._rect import Rect
 from pycmore.ea9.build import (
     CLASSIC,
@@ -21,7 +21,9 @@ from pycmore.ea9.build import (
     PLANT_DARK,
     PLANT_LIGHT,
     LayoutError,
+    Panel,
     PanelSize,
+    Screen,
     box,
     button,
     clock,
@@ -29,15 +31,13 @@ from pycmore.ea9.build import (
     grid,
     lamp,
     pages,
-    panel,
     row,
-    screen,
     screen_button,
     spacer,
     text,
     title_bar,
 )
-from pycmore.ea9.objects import ChangeScreen, Screen, StaticText
+from pycmore.ea9.objects import ChangeScreen, StaticText
 from pycmore.ea9.svg import to_svg
 
 from .ea9_reports import Report, cut_texts, report
@@ -70,7 +70,7 @@ def bar_of(
     **options,
 ) -> dict[str, Any]:
     """Return the objects of a screen by name. *fill* adds objects to the title bar."""
-    with panel(size, theme) as hmi, screen(11, title, **options):
+    with Panel(size, theme) as hmi, Screen(11, title, **options):
         if fill:
             with title_bar():
                 fill()
@@ -85,7 +85,7 @@ def spans(objects: dict[str, Any]) -> dict[str, tuple[int, int]]:
 
 
 def problems_of(fill: Callable[[], Any], size: PanelSize = PANEL_4IN) -> tuple[str, ...]:
-    with pytest.raises(LayoutError) as caught, panel(size):
+    with pytest.raises(LayoutError) as caught, Panel(size):
         fill()
     return caught.value.problems
 
@@ -113,10 +113,10 @@ def test_back_and_next_stand_at_the_right_end(size: PanelSize, places: Any) -> N
 @pytest.mark.parametrize("size", PANELS, ids=IDS)
 def test_no_button_moves_if_another_one_is_missing(size: PanelSize) -> None:
     both = spans(bar_of(size, back=10, next=12))
-    with panel(size) as hmi:
-        with screen(11, "Pumps", back=10):
+    with Panel(size) as hmi:
+        with Screen(11, "Pumps", back=10):
             pass
-        with screen(12, "Pumps", next=10):
+        with Screen(12, "Pumps", next=10):
             pass
     back, after = (spans({str(o.name): o for o in each.objects}) for each in hmi.screens)
 
@@ -128,11 +128,11 @@ def test_no_button_moves_if_another_one_is_missing(size: PanelSize) -> None:
 @pytest.mark.parametrize("size", PANELS, ids=IDS)
 def test_back_stands_at_the_edge_if_no_screen_has_next(size: PanelSize) -> None:
     after = spans(bar_of(size, next=12))
-    with panel(size) as hmi:
+    with Panel(size) as hmi:
         for number in (11, 12):
-            with screen(number, "Pumps", back=10):
+            with Screen(number, "Pumps", back=10):
                 lamp("Run", tag="Run")
-        with screen(10, "Menu"), row():
+        with Screen(10, "Menu"), row():
             screen_button("Pumps", to=11)
     for each in hmi.screens[:2]:
         found = spans({str(o.name): o for o in each.objects})
@@ -144,7 +144,7 @@ def test_back_stands_at_the_edge_if_no_screen_has_next(size: PanelSize) -> None:
 
 def test_a_screen_keeps_its_problems_and_warnings_when_back_moves() -> None:
     def fill(back: Any = 10) -> None:
-        with panel(PANEL_4IN), screen(11, "Pumps", back=back):
+        with Panel(PANEL_4IN), Screen(11, "Pumps", back=back):
             text("Unconfirmed alarms", width=40, height=60)
 
     errors, warned = report(fill)
@@ -182,7 +182,7 @@ def test_a_wrong_number_of_a_screen(argument: str) -> None:
         options: Any = {argument: value}
 
         def fill(options: Any = options) -> None:
-            with screen(11, "Pumps", **options):
+            with Screen(11, "Pumps", **options):
                 pass
 
         (problem,) = problems_of(fill)
@@ -192,8 +192,8 @@ def test_a_wrong_number_of_a_screen(argument: str) -> None:
 
 
 def test_a_screen_that_the_project_does_not_have() -> None:
-    with panel(PANEL_4IN) as hmi:
-        with screen(11, "Pumps", next=12):
+    with Panel(PANEL_4IN) as hmi:
+        with Screen(11, "Pumps", next=12):
             pass
     where = here(-2)
     (problem,) = project._screen_problems(hmi.screens, {})  # noqa: SLF001
@@ -203,7 +203,7 @@ def test_a_screen_that_the_project_does_not_have() -> None:
 
 def test_back_and_next_need_the_title_bar() -> None:
     def fill() -> None:
-        with screen(11, "Pumps", back=10, title_bar=False):
+        with Screen(11, "Pumps", back=10, title_bar=False):
             with title_bar():
                 screen_button("Menu", to=1)
 
@@ -234,11 +234,11 @@ def test_a_title_can_have_as_many_lines_as_c_more_showed(
     size: PanelSize, title: str, lines: int | None
 ) -> None:
     def fill() -> None:
-        with panel(size) as hmi, screen(11, title, back=10, next=12):
+        with Panel(size) as hmi, Screen(11, title, back=10, next=12):
             pass
         kept.append(hmi.screens[0])
 
-    kept: list[Screen] = []
+    kept: list[objects.Screen] = []
     errors, found = report(fill)
 
     assert errors == ()
@@ -246,7 +246,7 @@ def test_a_title_can_have_as_many_lines_as_c_more_showed(
     for warned in found:
         assert warned.startswith(f"{__file__}:{fill.__code__.co_firstlineno + 1}: ")
         assert f"pixels of height for {lines} lines and has 60." in warned
-        # `screen` has no argument for a larger title.
+        # `Screen` has no argument for a larger title.
         assert warned.endswith(" Use a shorter title, or a theme with a smaller title_font.")
     # Back and Next stay on the panel.
     shown, back, after = list[Any](kept[0].objects[2:])
@@ -278,12 +278,12 @@ def test_the_title_gets_its_width_before_the_objects_that_grow(fill: Any) -> Non
 
 def test_a_title_that_is_too_long_takes_the_room_of_the_others() -> None:
     def fill() -> None:
-        with panel(PANEL_4IN) as hmi, screen(11, LONG, back=10, next=12):
+        with Panel(PANEL_4IN) as hmi, Screen(11, LONG, back=10, next=12):
             with title_bar():
                 text("Line 3")
         kept.append(hmi.screens[0])
 
-    kept: list[Screen] = []
+    kept: list[objects.Screen] = []
     errors, (cut,) = report(fill)
 
     assert errors == ()
@@ -296,7 +296,7 @@ def test_a_title_that_is_too_long_takes_the_room_of_the_others() -> None:
 
 def test_the_warning_and_the_preview_agree_about_a_long_title() -> None:
     def marked(count: int) -> tuple[bool, bool]:
-        with panel(PANEL_4IN) as hmi, screen(11, "M" * count, back=10):
+        with Panel(PANEL_4IN) as hmi, Screen(11, "M" * count, back=10):
             pass
         return bool(hmi.warnings), "#ff0000" in to_svg(hmi.screens[0], PANEL_4IN)
 
@@ -309,7 +309,7 @@ def test_the_title_and_the_rest_of_the_bar_are_reserved_names() -> None:
     for name, words in (("ST_Title", "the title"), ("ST_TitleBar", "the screen adds itself")):
 
         def fill(name: str = name) -> None:
-            with screen(11, "Pumps"):
+            with Screen(11, "Pumps"):
                 text("A", name=name)
 
         (problem,) = problems_of(fill)
@@ -317,14 +317,14 @@ def test_the_title_and_the_rest_of_the_bar_are_reserved_names() -> None:
 
 
 def test_a_text_that_c_more_can_break_gets_no_warning() -> None:
-    with panel(PANEL_7IN) as hmi, screen(11, "Pumps"):
+    with Panel(PANEL_7IN) as hmi, Screen(11, "Pumps"):
         text("Unconfirmed alarms", width=120, height=60)
     assert hmi.warnings == ()
 
 
 @pytest.mark.parametrize("size", PANELS, ids=IDS)
 def test_no_other_object_gets_the_name_of_the_bar(size: PanelSize) -> None:
-    with panel(size) as hmi, screen(11, "Pumps", back=10):
+    with Panel(size) as hmi, Screen(11, "Pumps", back=10):
         text("TitleBar")
         lamp("A", tag="A", name="ST_TitleBar_2")
     objects = list[Any](hmi.screens[0].objects)
@@ -338,7 +338,7 @@ def test_no_other_object_gets_the_name_of_the_bar(size: PanelSize) -> None:
 
 def test_a_number_of_the_screen_itself() -> None:
     def fill() -> None:
-        with panel(PANEL_4IN), screen(11, "Pumps", back=11, next=11):
+        with Panel(PANEL_4IN), Screen(11, "Pumps", back=11, next=11):
             screen_button("Pumps", to=11)
 
     errors, warned = report(fill)
@@ -394,7 +394,7 @@ def test_a_button_in_a_row_in_the_bar_has_the_size_for_the_bar(size: PanelSize, 
 @pytest.mark.parametrize("size", [PANEL_4IN, PANEL_7IN], ids=["4 inch", "7 inch"])
 def test_a_label_with_a_thick_frame_needs_more_than_the_bar(size: PanelSize) -> None:
     def fill(theme: Any, **options: Any) -> None:
-        with panel(size, theme), screen(11, "Pumps", back=10):
+        with Panel(size, theme), Screen(11, "Pumps", back=10):
             with title_bar():
                 lamp("Fault", tag="Fault", **options)
 
@@ -412,13 +412,13 @@ def test_a_label_with_a_thick_frame_needs_more_than_the_bar(size: PanelSize) -> 
 @pytest.mark.parametrize("size", [PANEL_4IN, PANEL_7IN], ids=["4 inch", "7 inch"])
 def test_a_button_with_a_label_keeps_the_size_that_it_needs(size: PanelSize) -> None:
     def fill() -> None:
-        with panel(size) as hmi, screen(11, "Pumps"):
+        with Panel(size) as hmi, Screen(11, "Pumps"):
             with title_bar():
                 label = {"label": "P1"}
                 button("Start", tag="T", lamp="On", settings=label)
         kept.append(hmi.screens[0])
 
-    kept: list[Screen] = []
+    kept: list[objects.Screen] = []
     errors, (warned,) = report(fill)
     assert errors == ()
     assert "needs 94 pixels of height and the title bar at " in warned
@@ -431,7 +431,7 @@ def test_a_button_with_a_label_keeps_the_size_that_it_needs(size: PanelSize) -> 
 @pytest.mark.parametrize("add", [lamp, box], ids=["lamp", "box"])
 def test_a_position_in_the_bar_is_an_error(size: PanelSize, on_top: bool, add: Any) -> None:
     def fill() -> None:
-        with screen(11, "Pumps", back=10):
+        with Screen(11, "Pumps", back=10):
             with title_bar():
                 options: Any = {} if add is box else {"tag": "T"}
                 words = () if add is box else ("F",)
@@ -445,7 +445,7 @@ def test_a_position_in_the_bar_is_an_error(size: PanelSize, on_top: bool, add: A
 
 def test_the_objects_of_a_bar_that_is_not_there_are_checked() -> None:
     def fill() -> None:
-        with screen(11, "Pumps", title_bar=False):
+        with Screen(11, "Pumps", title_bar=False):
             with title_bar():
                 button("A", tag="T", role="no")
 
@@ -456,7 +456,7 @@ def test_the_objects_of_a_bar_that_is_not_there_are_checked() -> None:
 
 
 def test_several_blocks_and_objects_below_the_bar() -> None:
-    with panel(PANEL_4IN) as hmi, screen(11, "Pumps"):
+    with Panel(PANEL_4IN) as hmi, Screen(11, "Pumps"):
         with title_bar():
             screen_button("A", to=1)
         button("Start", tag="Start")
@@ -487,13 +487,13 @@ def test_a_text_and_a_label_have_the_color_of_the_bar(size: PanelSize) -> None:
 @pytest.mark.parametrize("size", [PANEL_4IN, PANEL_EA3_4IN], ids=["cm5", "micro"])
 def test_too_many_buttons(size: PanelSize) -> None:
     def fill() -> None:
-        with panel(size) as hmi, screen(11, "Pumps", back=10, next=12):
+        with Panel(size) as hmi, Screen(11, "Pumps", back=10, next=12):
             with title_bar():
                 for n in range(6):
                     screen_button(f"S{n}", to=1)
         kept.append(hmi.screens[0])
 
-    kept: list[Screen] = []
+    kept: list[objects.Screen] = []
     errors, (warned,) = report(fill)
 
     assert errors == ()
@@ -505,20 +505,20 @@ def test_too_many_buttons(size: PanelSize) -> None:
 
 def test_a_title_bar_in_a_row_is_an_error() -> None:
     def fill() -> None:
-        with screen(11, "Pumps"), row():
+        with Screen(11, "Pumps"), row():
             with title_bar():
                 pass
 
     (problem,) = problems_of(fill)
     assert "title_bar() at " in problem
-    assert "must be called directly inside a screen() block. It is inside row() at " in problem
-    with pytest.raises(LayoutError, match="inside a screen"):
+    assert "must be called directly inside a Screen() block. It is inside row() at " in problem
+    with pytest.raises(LayoutError, match="inside a Screen"):
         title_bar()
 
 
 def test_a_block_that_is_not_opened() -> None:
     def fill() -> None:
-        with screen(11, "Pumps"):
+        with Screen(11, "Pumps"):
             title_bar()
 
     (problem,) = problems_of(fill)
@@ -558,8 +558,8 @@ def test_the_pieces_of_a_micro_cover_the_bar_and_do_not_overlap(fill: Any, optio
 # pages().
 
 
-def with_pages(size: PanelSize, items: Any = PUMPS) -> tuple[Screen, ...]:
-    with panel(size) as hmi:
+def with_pages(size: PanelSize, items: Any = PUMPS) -> tuple[objects.Screen, ...]:
+    with Panel(size) as hmi:
         for part in pages("Pumps", items, per_screen=4, start=10, back=1, next=2):
             with title_bar():
                 screen_button("Menu", to=1, width=60)
@@ -576,9 +576,9 @@ def test_pages_makes_the_same_screens_as_a_loop(size: PanelSize, count: int) -> 
     pumps = PUMPS[:count]
     parts = [pumps[n : n + 4] for n in range(0, len(pumps), 4)]
     last = 9 + len(parts)
-    with panel(size) as hmi:
+    with Panel(size) as hmi:
         for number, part in enumerate(parts, start=10):
-            with screen(
+            with Screen(
                 number,
                 f"Pumps {number - 9} of {len(parts)}" if len(parts) > 1 else "Pumps",
                 back=number - 1 if number > 10 else 1,
@@ -595,7 +595,7 @@ def test_pages_makes_the_same_screens_as_a_loop(size: PanelSize, count: int) -> 
 
 
 def test_the_screens_of_ten_pumps() -> None:
-    with panel(PANEL_4IN) as hmi:
+    with Panel(PANEL_4IN) as hmi:
         for part in pages("Pumps", PUMPS, per_screen=4, start=10):
             with grid(4):
                 for pump in part:
@@ -645,7 +645,7 @@ def test_a_call_after_the_loop_does_not_hide_the_break() -> None:
 
     loop, lost = problems_of(fill)
     assert "the loop did not run to its end" in loop
-    assert "text() at " in lost and "must be called inside a screen() block" in lost
+    assert "text() at " in lost and "must be called inside a Screen() block" in lost
 
 
 def test_an_exception_that_the_caller_catches() -> None:
@@ -662,7 +662,7 @@ def test_an_exception_that_the_caller_catches() -> None:
 
 @pytest.mark.parametrize("title", ["", "  ", "Pumps"])
 def test_the_titles(title: str) -> None:
-    with panel(PANEL_7IN) as hmi:
+    with Panel(PANEL_7IN) as hmi:
         for _ in pages(title, PUMPS[:5], per_screen=4, start=10):
             text("A")
         for _ in pages(title, PUMPS[:4], per_screen=4, start=20):
@@ -675,7 +675,7 @@ def _said(body: Callable[[], None]) -> tuple[Report, str, str]:
     """Return what a loop with *body* says, and the lines of the loop and of the call of *body*."""
 
     def fill() -> None:
-        with panel(PANEL_4IN):
+        with Panel(PANEL_4IN):
             for _ in pages("Pumps", PUMPS[:4], per_screen=4, start=10):
                 body()
 
@@ -722,7 +722,7 @@ def test_an_error_of_the_user_stays() -> None:
         for _ in pages("Pumps", PUMPS, per_screen=4, start=10):
             raise KeyError("mine")
 
-    with pytest.raises(KeyError, match="mine"), panel(PANEL_4IN):
+    with pytest.raises(KeyError, match="mine"), Panel(PANEL_4IN):
         fill()
 
 
@@ -732,7 +732,7 @@ def test_pages_outside_a_panel() -> None:
             pass
     (problem,) = caught.value.problems
     assert problem.startswith(f"pages() at {__file__}:")
-    assert "must be called directly inside a panel() block. No panel is open." in problem
+    assert "must be called directly inside a Panel() block. No panel is open." in problem
 
 
 def test_the_last_number_of_a_screen() -> None:
@@ -757,7 +757,7 @@ def _example(function: Any) -> dict[str, Any]:
 
 def test_the_example_of_pages() -> None:
     names = _example(pages)
-    with panel(PANEL_7IN) as hmi:
+    with Panel(PANEL_7IN) as hmi:
         exec(names["code"], names)
     assert [page.title for page in hmi.screens] == [f"Pumps {n} of 3" for n in (1, 2, 3)]
     assert [page.number for page in hmi.screens] == [10, 11, 12]
@@ -765,10 +765,10 @@ def test_the_example_of_pages() -> None:
 
 def test_the_example_of_the_title_bar() -> None:
     names = _example(title_bar)
-    with panel(PANEL_7IN) as hmi:
+    with Panel(PANEL_7IN) as hmi:
         exec(names["code"], names)
         for number, title in ((1, "Menu"), (2, "Pumps")):
-            with screen(number, title):
+            with Screen(number, title):
                 pass
     buttons = [o for o in hmi.screens[0].objects if isinstance(o, ChangeScreen)]
     assert [(o.name, o.screen) for o in buttons] == [("SB_Menu", 1), ("SB_Back", 2)]
@@ -779,9 +779,9 @@ def test_pages_without_a_loop() -> None:
         lamp("Run", tag="Run")
 
     def build() -> None:
-        with panel(PANEL_4IN):
+        with Panel(PANEL_4IN):
             pages("Pumps", PUMPS, per_screen=4, start=10)
-            with screen(1, "Main"):
+            with Screen(1, "Main"):
                 fill()
 
     (problem,) = report(build).errors
@@ -793,7 +793,7 @@ def test_pages_without_a_loop() -> None:
 
 
 def test_pages_of_no_items_adds_no_screen() -> None:
-    with panel(PANEL_4IN) as hmi:
+    with Panel(PANEL_4IN) as hmi:
         for _ in pages("Pumps", [], per_screen=4, start=10):
             text("A")
     assert hmi.screens == ()

@@ -998,7 +998,7 @@ class LineTrendGraph(StyledObject):
         wide = next((w for w in range(width, widest + 1) if self._room(w, height).fits), None)
         for size, most, side in ((high, highest, "high"), (wide, widest, "wide")):
             if size is not None:
-                tight = " Pass a smaller padding= to screen()." if size > most - spare else ""
+                tight = " Pass a smaller padding= to Screen()." if size > most - spare else ""
                 return f"Make it {size} pixels {side}.{tight}"
         if width < widest and height < highest and self._room(widest, highest).fits:
             return "Make it wider and higher."

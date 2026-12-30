@@ -772,8 +772,8 @@ def test_raw_object_is_an_outline_with_its_type_and_name(record: ObjectRecord, w
 
 def _built(theme: themes.Theme, state: str) -> list[str]:
     """Return the pictures of screens that use every function of `pycmore.ea9.build`."""
-    with build.panel(PANEL_7IN, theme) as hmi:
-        with build.screen(1, "Pump 1"):
+    with build.Panel(PANEL_7IN, theme) as hmi:
+        with build.Screen(1, "Pump 1"):
             with build.grid(5):
                 for role in PushButton.ROLES:
                     build.button(role, tag="T", role=role, width=120)
@@ -788,7 +788,7 @@ def _built(theme: themes.Theme, state: str) -> list[str]:
                 build.numeric_display("Flow", tag="T", digits=4, decimals=1, suffix=" l")
                 for number in (1, 2):
                     build.screen_button(f"Pump {number}", to=number)
-        with build.screen(2, title_bar=False):
+        with build.Screen(2, title_bar=False):
             with build.grid(3, rows=4):
                 for role in StaticText.ROLES:
                     build.text(f"A {role}", role=role)

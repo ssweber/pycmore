@@ -4,13 +4,13 @@ The panels EA3-T4CL and EA3-T6CL use the same code as a CM5 panel. Pass `PANEL_E
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_EA3_4IN, button, lamp, panel, row, screen, write_micro
+from pycmore.screens import PANEL_EA3_4IN, Panel, Screen, button, lamp, row, write_micro
 
 plc = Device("click")
 tags = [plc.tag("Pump1_Run", "Y1"), plc.tag("Pump1_Start", "C1"), plc.tag("Pump1_Stop", "C101")]
 
-with panel(PANEL_EA3_4IN, tags=tags) as hmi:
-    with screen(1, "Pumps"), row():
+with Panel(PANEL_EA3_4IN, tags=tags) as hmi:
+    with Screen(1, "Pumps"), row():
         lamp("Pump 1", tag="Pump1_Run")
         button("Start", tag="Pump1_Start", role="start")
         button("Stop", tag="Pump1_Stop", role="stop")
@@ -44,10 +44,10 @@ A `text_lookup` shows the message with the number in its tag. For a C-more Micro
 
 ```python
 from pycmore import Tag, TagDataType
-from pycmore.screens import PANEL_EA3_4IN, Font, MicroMessage, panel, screen, text_lookup, write_micro
+from pycmore.screens import PANEL_EA3_4IN, Font, MicroMessage, Panel, Screen, text_lookup, write_micro
 
-with panel(PANEL_EA3_4IN, tags=[Tag("Step", TagDataType.UNSIGNED_INT_16)]) as hmi:
-    with screen(1, "Batch"):
+with Panel(PANEL_EA3_4IN, tags=[Tag("Step", TagDataType.UNSIGNED_INT_16)]) as hmi:
+    with Screen(1, "Batch"):
         text_lookup("Step", tag="Step")
 
 messages = {
@@ -75,15 +75,15 @@ A C-more Micro has up to 16 alarms. An alarm belongs to the project and not to a
 
 ```python
 from pycmore import Tag, TagDataType
-from pycmore.screens import PANEL_EA3_4IN, MicroAlarm, numeric_display, panel, screen, when, write_micro
+from pycmore.screens import PANEL_EA3_4IN, MicroAlarm, Panel, Screen, numeric_display, when, write_micro
 
 tags = [
     Tag("Pump_Fault", TagDataType.DISCRETE),
     Tag("Door_Closed", TagDataType.DISCRETE),
     Tag("Tank_Level", TagDataType.UNSIGNED_INT_16),
 ]
-with panel(PANEL_EA3_4IN, tags=tags) as hmi:
-    with screen(1, "Tank"):
+with Panel(PANEL_EA3_4IN, tags=tags) as hmi:
+    with Screen(1, "Tank"):
         numeric_display("Level", tag="Tank_Level")
 
 alarms = [
@@ -115,10 +115,10 @@ C-more Micro has drawings for a lamp, such as a lock. Pass the word for one as `
 
 ```python
 from pycmore import Tag, TagDataType
-from pycmore.screens import PANEL_EA3_4IN, lamp, panel, row, screen, when, write_micro
+from pycmore.screens import PANEL_EA3_4IN, Panel, Screen, lamp, row, when, write_micro
 
-with panel(PANEL_EA3_4IN, tags=[Tag("Clamp_Closed", TagDataType.DISCRETE)]) as hmi:
-    with screen(1, "Fill"):
+with Panel(PANEL_EA3_4IN, tags=[Tag("Clamp_Closed", TagDataType.DISCRETE)]) as hmi:
+    with Screen(1, "Fill"):
         with row():
             lamp("Clamp", tag="Clamp_Closed", look="lock")
             lamp("Open", tag="Clamp_Closed", look="red_lamp", visible=when("Clamp_Closed", "==", 0))
@@ -161,10 +161,10 @@ If C-more Micro is installed, the preview and the `.eap9` file contain drawings 
 
 ```python
 from pycmore import Tag, TagDataType
-from pycmore.screens import PANEL_EA3_4IN, panel, picture, picture_button, row, screen, write_micro
+from pycmore.screens import PANEL_EA3_4IN, Panel, Screen, picture, picture_button, row, write_micro
 
-with panel(PANEL_EA3_4IN, tags=[Tag("Pump1_Run", TagDataType.DISCRETE)]) as hmi:
-    with screen(1, "Pump"):
+with Panel(PANEL_EA3_4IN, tags=[Tag("Pump1_Run", TagDataType.DISCRETE)]) as hmi:
+    with Screen(1, "Pump"):
         with row():
             picture("logo.png")
             picture(tag="Pump1_Run", on="run.png", off="stop.png")
@@ -227,5 +227,5 @@ For some of the other objects, you can use this instead:
 | `recipe_table_button` | a `recipe_button` for each recipe |
 | `selector` with a Discrete tag for each choice, without `off=` | a `selector` with one integer tag and `states=`, or with two Discrete tags and `off=` |
 | `alarm_list` | [`alarms=`](#alarms-on-a-c-more-micro) of `write_micro`, or a `lamp` for each alarm. Neither keeps a list of past alarms. |
-| `popup` | a `screen` with `back=` |
+| `Popup` | a `Screen` with `back=` |
 | `valve` | two `lamp`s, one for each limit switch |

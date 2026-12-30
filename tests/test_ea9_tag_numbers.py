@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9 import project
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._decimals import PLACES as IN_TAG
@@ -35,17 +36,17 @@ from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     PANEL_EA3_6IN,
     LayoutWarning,
+    Panel,
     PanelSize,
+    Popup,
+    Screen,
     bar,
     gauge,
     numeric_display,
     numeric_entry,
-    panel,
-    popup,
     recipe_button,
     recipe_table_button,
     row,
-    screen,
     screen_button,
     slider,
     text,
@@ -57,7 +58,6 @@ from pycmore.ea9.build import (
     when,
 )
 from pycmore.ea9.kinds import CLASSES, NumericDisplay
-from pycmore.ea9.objects import Screen
 from pycmore.screens import read_ea9, write_ea9, write_micro, write_script
 from pycmore.tags import Tag, TagDataType
 from tests.ea9_reports import report
@@ -83,9 +83,9 @@ def said(*calls: Fill, tags: Any = TAGS, size: PanelSize = PANEL_10IN) -> tuple[
     """
 
     def fill() -> None:
-        with panel(size, tags=tags):
+        with Panel(size, tags=tags):
             for number, call in enumerate(calls, 1):
-                with screen(number, "Test"):
+                with Screen(number, "Test"):
                     call()
 
     errors, found = report(fill)
@@ -100,7 +100,7 @@ def listed(fill: Callable[[], object]) -> tuple[str, list[str]]:
     kept = []
 
     def panels() -> None:
-        with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Test"):
+        with Panel(PANEL_10IN, tags=TAGS) as hmi, Screen(1, "Test"):
             kept.append(hmi)
             fill()
 
@@ -167,7 +167,7 @@ def test_the_list_has_each_number_in_the_tag_with_what_the_operator_reads() -> N
 
 def test_each_number_to_check_has_a_short_line() -> None:
     def fill(count: int) -> None:
-        with panel(PANEL_10IN, tags=TAGS), screen(1, "Test"):
+        with Panel(PANEL_10IN, tags=TAGS), Screen(1, "Test"):
             ENTRY(visible=when("Level", ">", 505))
             for number in range(1, count):
                 trend(tag="Level", limits=(0, 1000 + number))
@@ -271,7 +271,7 @@ def test_a_loop_has_one_line_for_each_tag() -> None:
 def test_the_page_has_the_whole_list(tmp_path: Path) -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Test"):
+        with Panel(PANEL_10IN, tags=TAGS) as hmi, Screen(1, "Test"):
             DISPLAY()
             for value in range(501, 509):
                 text("X", visible=when("Level", ">", value))
@@ -282,7 +282,7 @@ def test_the_page_has_the_whole_list(tmp_path: Path) -> None:
     )
     assert page.count("white-space: pre-wrap") == 1
     # Another page has nothing for the list.
-    with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Test"):
+    with Panel(PANEL_10IN, tags=TAGS) as hmi, Screen(1, "Test"):
         DISPLAY()
     hmi.save_preview(tmp_path)
     assert "pre-wrap" not in (tmp_path / "index.html").read_text(encoding="utf-8")
@@ -292,7 +292,7 @@ def test_the_writer_lists_only_what_the_panel_did_not() -> None:
     def written(known: Any, alarms: Any = ()) -> list[str]:
         with warnings.catch_warnings(record=True) as found:
             warnings.simplefilter("always")
-            with panel(PANEL_10IN, tags=known) as hmi, screen(1, "Main"):
+            with Panel(PANEL_10IN, tags=known) as hmi, Screen(1, "Main"):
                 ENTRY(visible=when("Level", ">", 505))
             del found[:]
             tags = {tag.tag_name: tag for tag in TAGS}
@@ -312,7 +312,7 @@ def test_the_writer_lists_only_what_the_panel_did_not() -> None:
 
 def test_a_new_alarm_on_the_screens_of_an_old_project_is_in_the_list() -> None:
     tags = {tag.tag_name: tag for tag in TAGS}
-    with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Main"):
+    with Panel(PANEL_10IN, tags=TAGS) as hmi, Screen(1, "Main"):
         numeric_display("W", tag="Word", decimals=1)
     (page,) = hmi.screens
     key: Any = object()
@@ -330,7 +330,7 @@ def test_a_new_alarm_on_the_screens_of_an_old_project_is_in_the_list() -> None:
 def test_the_objects_of_an_old_project_are_not_in_the_list() -> None:
     with warnings.catch_warnings(record=True) as found:
         warnings.simplefilter("always")
-        with panel(PANEL_10IN) as hmi, screen(1, "Main"):
+        with Panel(PANEL_10IN) as hmi, Screen(1, "Main"):
             ENTRY(visible=when("Level", ">", 505))
         (page,) = hmi.screens
         key: Any = object()
@@ -346,8 +346,8 @@ def test_the_script_of_an_old_project_gives_one_short_warning(tmp_path: Path) ->
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         with (
-            panel(PANEL_10IN, tags=[Tag(name, T.SIGNED_INT_16) for name in names]) as hmi,
-            screen(1, "Main"),
+            Panel(PANEL_10IN, tags=[Tag(name, T.SIGNED_INT_16) for name in names]) as hmi,
+            Screen(1, "Main"),
         ):
             for name in names:
                 with row():
@@ -375,10 +375,10 @@ def in_file(call: Fill, tags: Any = TAGS, shows: Fill = lambda: None) -> Any:
     """Return the object that *call* adds. *shows* adds the objects of another screen."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with panel(PANEL_10IN, tags=tags) as hmi:
-            with screen(1, "Test", title_bar=False):
+        with Panel(PANEL_10IN, tags=tags) as hmi:
+            with Screen(1, "Test", title_bar=False):
                 call()
-            with screen(2, "Other"):
+            with Screen(2, "Other"):
                 shows()
     objects = [each for each in hmi.screens[0].objects if isinstance(each, StyledObject)]
     (obj,) = [each for each in objects if each.added_by and not each.is_label]
@@ -389,7 +389,7 @@ def errors_of(*calls: Fill, tags: Any = TAGS) -> list[str]:
     """Return the errors of a panel with *calls*, without the file and the line."""
 
     def fill() -> None:
-        with panel(PANEL_10IN, tags=tags), screen(1, "Test"):
+        with Panel(PANEL_10IN, tags=tags), Screen(1, "Test"):
             for call in calls:
                 call()
 
@@ -490,7 +490,7 @@ def test_a_decimal_needs_the_type_of_its_tag() -> None:
 
     (error,) = errors_of(hot("Level"), tags=None)
     assert error.endswith(
-        "so it cannot tell which number the tag has. Pass the tag to panel(tags=...)."
+        "so it cannot tell which number the tag has. Pass the tag to Panel(tags=...)."
     )
     # The error about the name is enough.
     (error,) = errors_of(hot("Levle"))
@@ -600,7 +600,7 @@ def test_an_alarm_accepts_a_decimal() -> None:
     assert compared(50.5)[1][0].endswith('Decimal("50.5").')
     assert compared("50.5")[1][0].endswith('Decimal("50.5").')
     assert compared(Decimal(50.1))[1][0].endswith('such as Decimal("50.1").')
-    with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Main"):
+    with Panel(PANEL_10IN, tags=TAGS) as hmi, Screen(1, "Main"):
         numeric_display("W", tag="Word", decimals=1)
     for value, fits in (("90.0", True), ("90", False)):
         found = [
@@ -617,7 +617,7 @@ def test_an_alarm_accepts_a_decimal() -> None:
 
 
 def test_the_values_of_a_preview_accept_a_decimal(tmp_path: Path) -> None:
-    with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Main"):
+    with Panel(PANEL_10IN, tags=TAGS) as hmi, Screen(1, "Main"):
         DISPLAY()
     (one, _), (two, _) = (
         hmi.save_preview(tmp_path / str(n), values={"Level": value})[:1] * 2
@@ -814,7 +814,7 @@ def test_a_decimal_matches_an_object_that_shows_its_tag(
             return errors_of(*([call, *calls] if first else [*calls, call]))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Test"):
+            with Panel(PANEL_10IN, tags=TAGS) as hmi, Screen(1, "Test"):
                 text_display("T", tag="Level", states={50: "A"})
                 for call in calls:
                     call()
@@ -859,7 +859,7 @@ def test_only_a_scaled_object_contradicts_a_decimal_for_a_floating_point_tag(
                 assert errors_of(*shows, call) == []
             (error,) = errors_of(scaled, call)
             assert "scales the number. Write the number in the tag, without Decimal()." in error
-    with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Main"):
+    with Panel(PANEL_10IN, tags=TAGS) as hmi, Screen(1, "Main"):
         scaled()
     with pytest.raises(ValueError, match="scales the number"):
         hmi.save_preview(tmp_path, values={"Flow": Decimal("50.5")})
@@ -968,14 +968,14 @@ def test_a_number_that_a_button_copies_is_read_as_the_other_tag(
         with warnings.catch_warnings(record=True) as found:
             warnings.simplefilter("always")
             try:
-                with panel(PANEL_10IN, tags=COPY_TAGS) as hmi:
-                    with screen(1, "Test"):
+                with Panel(PANEL_10IN, tags=COPY_TAGS) as hmi:
+                    with Screen(1, "Test"):
                         if place in PLACES:
                             PLACES[place][0](value, "Level")
-                    with screen(2, "Copies"):
+                    with Screen(2, "Copies"):
                         for call in COPIES[way]:
                             call()
-                    with screen(3, "Far"):
+                    with Screen(3, "Far"):
                         FAR()
                 if place == "preview":
                     hmi.save_preview(tmp_path, values={"Level": value})
@@ -1058,12 +1058,12 @@ def test_the_writer_reads_a_tag_as_the_whole_panel(raw: bool) -> None:
     def written(value: Any, known: Any = TAGS) -> list[str]:
         with warnings.catch_warnings(record=True) as found:
             warnings.simplefilter("always")
-            with panel(PANEL_10IN, tags=known) as hmi:
-                with screen(1, "One"):
+            with Panel(PANEL_10IN, tags=known) as hmi:
+                with Screen(1, "One"):
                     trend(tag="Level", limits=(0, value))
                     if raw:
                         numeric_display("Raw", tag="Level")
-                with screen(2, "Two"):
+                with Screen(2, "Two"):
                     DISPLAY()
             del found[:]
             project.checked(hmi.screens[:1], tags, lambda *_: None)
@@ -1079,12 +1079,12 @@ def test_the_writer_reads_a_tag_as_the_whole_panel(raw: bool) -> None:
 @pytest.mark.skipif(sys.platform != "win32", reason="The writers need Windows for tags")
 @pytest.mark.parametrize("micro", [False, True])
 def test_a_file_can_have_some_of_the_screens(micro: bool, tmp_path: Path) -> None:
-    with panel(PANEL_EA3_6IN if micro else PANEL_10IN, tags=COPY_TAGS) as hmi:
-        with screen(1, "One"):
+    with Panel(PANEL_EA3_6IN if micro else PANEL_10IN, tags=COPY_TAGS) as hmi:
+        with Screen(1, "One"):
             trend(tag="Level", limits=(0, Decimal("100.0")))
-        with screen(2, "Two"):
+        with Screen(2, "Two"):
             recipe_button("Load", values_from={"Speed": "Level"})
-        with screen(3, "Three"):
+        with Screen(3, "Three"):
             FAR()
     if not micro:
         write_ea9(tmp_path / "some.eap9", hmi.screens[:1], tags=COPY_TAGS)
@@ -1107,15 +1107,15 @@ def test_the_advice_for_the_screens_of_two_panels_works() -> None:
     def written(value: Any) -> None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            with panel(PANEL_10IN, tags=TAGS) as one, screen(1, "One"):
+            with Panel(PANEL_10IN, tags=TAGS) as one, Screen(1, "One"):
                 trend(tag="Level", limits=(0, value))
-            with panel(PANEL_10IN, tags=TAGS) as two, screen(2, "Two"):
+            with Panel(PANEL_10IN, tags=TAGS) as two, Screen(2, "Two"):
                 DISPLAY()
             project.checked((*one.screens, *two.screens), tags, lambda *_: None)
 
     # The first panel would refuse Decimal("100.0"), so the error does not say to write it.
     with pytest.raises(
-        ValueError, match="do not all come from one panel.* write the number in the tag"
+        ValueError, match="do not all come from one Panel.* write the number in the tag"
     ) as caught:
         written(Decimal("100"))
     assert "Write Decimal" not in str(caught.value)
@@ -1124,7 +1124,7 @@ def test_the_advice_for_the_screens_of_two_panels_works() -> None:
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
 def test_the_advice_beside_an_old_project_works(tmp_path: Path) -> None:
-    with panel(PANEL_10IN, tags=TAGS) as first, screen(1, "Old"):
+    with Panel(PANEL_10IN, tags=TAGS) as first, Screen(1, "Old"):
         DISPLAY()
     write_ea9(tmp_path / "old.eap9", first)
     old = read_ea9(tmp_path / "old.eap9")
@@ -1132,11 +1132,11 @@ def test_the_advice_beside_an_old_project_works(tmp_path: Path) -> None:
     def written(value: Any) -> None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            with panel(PANEL_10IN, tags=TAGS) as hmi, screen(10, "New"):
+            with Panel(PANEL_10IN, tags=TAGS) as hmi, Screen(10, "New"):
                 trend(tag="Level", limits=(0, value))
             write_ea9(tmp_path / "both.eap9", (*old.screens, *hmi.screens), tags=TAGS)
 
-    with pytest.raises(ValueError, match="do not all come from one panel") as caught:
+    with pytest.raises(ValueError, match="do not all come from one Panel") as caught:
         written(Decimal("100"))
     assert "Write Decimal" not in str(caught.value)
     written(1000)
@@ -1144,10 +1144,10 @@ def test_the_advice_beside_an_old_project_works(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("decimals", [None, 2])
 def test_the_writer_uses_the_display_as_it_is(tmp_path: Path, decimals: int | None) -> None:
-    def changed(value: Any) -> Screen:
+    def changed(value: Any) -> ea9_objects.Screen:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "One", title_bar=False):
+            with Panel(PANEL_10IN, tags=TAGS) as hmi, Screen(1, "One", title_bar=False):
                 DISPLAY()
                 text("Hot", visible=when("Level", ">", value))
         (one,) = hmi.screens
@@ -1171,7 +1171,7 @@ def test_the_list_has_the_condition_of_a_text_display_and_no_number_of_its_state
     def means(**options: Any) -> list[str]:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            with panel(size, tags=TAGS) as hmi, screen(1, "One", title_bar=False):
+            with Panel(size, tags=TAGS) as hmi, Screen(1, "One", title_bar=False):
                 DISPLAY()
                 text_display(label, tag="Level", states=states, **options)
         return re.findall(r"means \S+", "\n".join(hmi.warnings))
@@ -1185,7 +1185,7 @@ def test_the_list_has_the_condition_of_a_text_display_and_no_number_of_its_state
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
 def test_the_warning_about_many_alarms_names_no_page(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "One"):
+    with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi, Screen(1, "One"):
         numeric_display("Shows", tag="Word", decimals=1)
     alarms = [MicroAlarm(f"Hot {n}", when("Word", ">", 500 + n)) for n in range(5)]
     with warns("Please check what") as found:
@@ -1327,13 +1327,13 @@ def test_a_loop_and_a_helper_give_one_warning() -> None:
         numeric_display("Head", tag="Level")
 
     def three_screens() -> None:
-        with panel(PANEL_10IN, tags=TAGS):
-            with screen(1, "One"):
+        with Panel(PANEL_10IN, tags=TAGS):
+            with Screen(1, "One"):
                 ENTRY()
                 header()
-            with screen(2, "Two"):
+            with Screen(2, "Two"):
                 header()
-            with screen(3, "Three"):
+            with Screen(3, "Three"):
                 header()
 
     found = report(three_screens)
@@ -1342,7 +1342,7 @@ def test_a_loop_and_a_helper_give_one_warning() -> None:
     assert warning.endswith("The same line of code does this on 3 screens.")
 
     def one_screen() -> None:
-        with panel(PANEL_10IN, tags=TAGS), screen(1, "One"):
+        with Panel(PANEL_10IN, tags=TAGS), Screen(1, "One"):
             for tag in ("Level", "Speed", "High"):
                 with row():
                     numeric_entry("E", tag=tag, limits=(0, 100), decimals=1)
@@ -1803,11 +1803,11 @@ def test_the_condition_of_the_entry_itself_counts() -> None:
 
 def test_a_popup_and_a_micro_get_the_warning_too() -> None:
     def fill() -> None:
-        with panel(PANEL_10IN, tags=TAGS):
-            with screen(1, "Main"):
+        with Panel(PANEL_10IN, tags=TAGS):
+            with Screen(1, "Main"):
                 ENTRY()
                 screen_button("Open", to="Window")
-            with popup(2, "Window", tag="Show"):
+            with Popup(2, "Window", tag="Show"):
                 numeric_display("D", tag="Level")
 
     (warning,) = report(fill).warnings
@@ -1823,7 +1823,7 @@ def test_the_writer_warns_if_the_panel_did_not_know_the_type() -> None:
         """Return the number of the warnings of the panel, and the warnings of the writer."""
         with warnings.catch_warnings(record=True):
             warnings.simplefilter("always")
-            with panel(PANEL_10IN, tags=known) as hmi, screen(1, "Main"):
+            with Panel(PANEL_10IN, tags=known) as hmi, Screen(1, "Main"):
                 ENTRY()
                 numeric_display("D", tag="Level")
         with warnings.catch_warnings(record=True) as found:
@@ -1841,12 +1841,12 @@ def test_the_writer_does_not_repeat_the_warning_of_a_panel() -> None:
     """The writer compares the objects of two panels, so another object can be the first."""
     with warnings.catch_warnings(record=True) as found:
         warnings.simplefilter("always")
-        with panel(PANEL_10IN, tags=TAGS) as one, screen(1, "One"):
+        with Panel(PANEL_10IN, tags=TAGS) as one, Screen(1, "One"):
             ENTRY()
-        with panel(PANEL_10IN, tags=TAGS) as two:
-            with screen(3, "Three"):
+        with Panel(PANEL_10IN, tags=TAGS) as two:
+            with Screen(3, "Three"):
                 numeric_entry("Two places", tag="Level", limits=(0, 100), decimals=2)
-            with screen(4, "Four"):
+            with Screen(4, "Four"):
                 numeric_display("Raw", tag="Level")
         (raw,) = whole_texts(found)
         assert raw.startswith('numeric_display "Raw"')
@@ -2004,7 +2004,7 @@ def test_the_limits_of_a_display_are_a_promise(
     options: dict[str, Any], problem: str | None
 ) -> None:
     def fill() -> None:
-        with panel(PANEL_10IN, tags=TAGS), screen(1, "Test"):
+        with Panel(PANEL_10IN, tags=TAGS), Screen(1, "Test"):
             numeric_display("N", tag="Level", **options)
 
     problems, found = report(fill)
@@ -2024,7 +2024,7 @@ def test_no_limits_are_offered_if_a_tag_sets_the_point() -> None:
 
 def test_c_more_does_not_get_the_limits_of_a_display() -> None:
     def written(**options: Any) -> tuple[object, ...]:
-        with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Test"):
+        with Panel(PANEL_10IN, tags=TAGS) as hmi, Screen(1, "Test"):
             numeric_display("N", tag="Level", digits=5, **options)
         return hmi.screens[0].objects
 
@@ -2035,7 +2035,7 @@ def written_later(call: Fill) -> tuple[str, ...]:
     """Return what a writer warns about if the panel has no tags. The panel must not warn."""
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        with panel(PANEL_10IN) as hmi, screen(1, "Test"):
+        with Panel(PANEL_10IN) as hmi, Screen(1, "Test"):
             call()
     contents = project.ProjectContents({tag.tag_name: tag for tag in TAGS}, {1})
     return tuple(each.text for each in project._object_warnings(hmi.screens[0], contents))  # noqa: SLF001
@@ -2056,7 +2056,7 @@ def test_digits_in_settings_get_the_answer_of_digits(add: Any, tag: str) -> None
 
     def answer(**options: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
         def fill() -> None:
-            with panel(PANEL_10IN, tags=TAGS), screen(1, "Test"):
+            with Panel(PANEL_10IN, tags=TAGS), Screen(1, "Test"):
                 add("N", tag=tag, limits=(0, 100), decimals=0, **options)
 
         return report(fill)
@@ -2104,7 +2104,7 @@ def test_a_range_in_settings_gets_the_answer_of_limits(
 
     def answer(**more: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
         def fill() -> None:
-            with panel(PANEL_10IN, tags=tags), screen(1, "Test"):
+            with Panel(PANEL_10IN, tags=tags), Screen(1, "Test"):
                 numeric_entry("N", tag=tag, **options, **more)
 
         return report(fill)
@@ -2114,7 +2114,7 @@ def test_a_range_in_settings_gets_the_answer_of_limits(
 
 def test_digits_and_range_in_settings_are_compared() -> None:
     def fill() -> None:
-        with panel(PANEL_10IN, tags=TAGS), screen(1, "Test"):
+        with Panel(PANEL_10IN, tags=TAGS), Screen(1, "Test"):
             numeric_entry("N", tag="Word", settings=RANGE | {"total_digits": 3})
 
     (problem,) = report(fill).errors
@@ -2123,7 +2123,7 @@ def test_digits_and_range_in_settings_are_compared() -> None:
 
 def test_a_step_is_compared_with_a_range_in_settings() -> None:
     def fill() -> None:
-        with panel(PANEL_10IN, tags=TAGS), screen(1, "Test"):
+        with Panel(PANEL_10IN, tags=TAGS), Screen(1, "Test"):
             up_down("N", tag="Word", step=6000, settings=RANGE)
 
     (problem,) = report(fill).errors
@@ -2153,7 +2153,7 @@ def test_only_one_of_the_panel_and_the_writer_warns_about_a_text() -> None:
 
     with warnings.catch_warnings(record=True) as found:
         warnings.simplefilter("always")
-        with panel(PANEL_10IN, tags=TAGS) as hmi, screen(1, "Test"):
+        with Panel(PANEL_10IN, tags=TAGS) as hmi, Screen(1, "Test"):
             call()
         assert len(found) == 1
         contents = project.ProjectContents(hmi.tags, {1})
@@ -2169,7 +2169,7 @@ def test_too_few_digits_in_a_loop_give_one_table_that_names_each_tag() -> None:
     tags = [Tag(name, "Signed_int_16") for name in ("Level", "Speed")]
     with warnings.catch_warnings(record=True) as found:
         warnings.simplefilter("always")
-        with panel(PANEL_7IN, tags=tags), screen(1, "Test"):
+        with Panel(PANEL_7IN, tags=tags), Screen(1, "Test"):
             fill()
     (text,) = whole_texts(found)
     assert re.findall(r"  numeric_display \((\w+)\)  -99 to 99", text) == ["Level", "Speed"]

@@ -255,7 +255,7 @@ class Device:
     ) -> Tag:
         """Return the tag *name* for *address* in this PLC, such as ``plc.tag("Pump_Run", "Y1")``.
 
-        The tag belongs to a project only if you pass it on, for example in ``panel(tags=...)``.
+        The tag belongs to a project only if you pass it on, for example in ``Panel(tags=...)``.
 
         **A CLICK.** *address* is a CLICK address, such as ``C1``, ``y1`` or ``DS100``. The tag gets it as CLICK
         displays it, such as ``Y001``. Without *data_type*, the tag gets the type that C-more gives a CLICK nickname

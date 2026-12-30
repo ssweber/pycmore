@@ -33,10 +33,10 @@ from pycmore.screens import (
     PANEL_EA3_6IN,
     PLANT_LIGHT,
     LayoutError,
+    Panel,
     PanelSize,
+    Screen,
     numeric_display,
-    panel,
-    screen,
     trend,
     write_ea9,
 )
@@ -56,7 +56,7 @@ windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet 
 
 
 def _screens(add: Callable[[], None], size: PanelSize = PANEL_EA3_4IN) -> Any:
-    with panel(size, PLANT_LIGHT, tags=TAGS) as hmi, screen(1, "Main", title_bar=False):
+    with Panel(size, PLANT_LIGHT, tags=TAGS) as hmi, Screen(1, "Main", title_bar=False):
         add()
     return hmi.screens
 

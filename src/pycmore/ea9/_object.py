@@ -160,7 +160,7 @@ class Visibility:
         if not self.enabled or not other.enabled or self.tag is None or self.tag != other.tag:
             return False
         # The tag of a condition holds whole numbers, so a result can change only next to one of the values.
-        # `panel` and `write_micro` refuse a value that is not a whole number.
+        # `Panel` and `write_micro` refuse a value that is not a whole number.
         values = [1 if each.value is None else each.value for each in (self, other)]
         numbers = {value + step for value in values for step in (-1, 0, 1)}
         return not any(self.is_true(number) and other.is_true(number) for number in numbers)

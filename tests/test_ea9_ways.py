@@ -24,25 +24,26 @@ import pytest
 import pycmore
 from pycmore import screens
 from pycmore.ea9 import micro, move, project
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._devices import ProjectDevices
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Each, TagRef
 from pycmore.ea9.kinds import FUNCTIONS
-from pycmore.ea9.objects import PushButton, Screen
+from pycmore.ea9.objects import PushButton
 from pycmore.live._project import DeviceRow
 from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
     LayoutError,
     MicroAlarm,
+    Panel,
+    Popup,
+    Screen,
     ScreenProject,
     button,
     lamp,
-    panel,
-    popup,
     read_micro,
-    screen,
     text,
     when,
     write_ea9,
@@ -212,20 +213,20 @@ def test_each_argument_keeps_the_project_of_its_tag(name: str) -> None:
     for other in others:
         # On two screens of one panel, in both orders.
         for first, second in ((lambda: call(one), other), (other, lambda: call(one))):
-            with pytest.raises(LayoutError, match=REFUSED), panel(PANEL_7IN):
+            with pytest.raises(LayoutError, match=REFUSED), Panel(PANEL_7IN):
                 for number, title, fill in ((1, "Test", first), (2, "Second", second)):
-                    with screen(number, title, title_bar=False):
+                    with Screen(number, title, title_bar=False):
                         fill()
         # In two panels. Nobody can see in the last mapping that there were two tags with one name.
-        with panel(PANEL_7IN) as a, screen(1, "Test", title_bar=False):
+        with Panel(PANEL_7IN) as a, Screen(1, "Test", title_bar=False):
             call(one)
-        with panel(PANEL_7IN) as b, screen(2, "Second", title_bar=False):
+        with Panel(PANEL_7IN) as b, Screen(2, "Second", title_bar=False):
             other()
         _refused([*a.screens, *b.screens], a.tags | b.tags)
     # The tags of one project are of one machine.
-    with panel(PANEL_7IN) as hmi:
+    with Panel(PANEL_7IN) as hmi:
         for number, title in ((1, "Test"), (2, "Second")):
-            with screen(number, title, title_bar=False):
+            with Screen(number, title, title_bar=False):
                 call(one)
     _write(hmi)
     _write(hmi.screens, hmi.tags)
@@ -238,22 +239,22 @@ def test_each_argument_keeps_the_project_of_its_tag(name: str) -> None:
 class _File:
     """What a script passes to a writer."""
 
-    screens: list[Screen]
+    screens: list[ea9_objects.Screen]
     tags: dict[str, Tag]
     alarms: tuple[MicroAlarm, ...] = ()
 
 
 def _panel(number: int, fill: Callable[[], object], tags: Any = None) -> _File:
-    with panel(PANEL_7IN, tags=tags) as hmi, screen(number, f"Screen {number}"):
+    with Panel(PANEL_7IN, tags=tags) as hmi, Screen(number, f"Screen {number}"):
         fill()
     return _File(list(hmi.screens), hmi.tags)
 
 
 def _popup(tag: Tag, number: int) -> _File:
-    with panel(PANEL_7IN) as hmi:
-        with screen(number, f"Screen {number}"):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(number, f"Screen {number}"):
             text("Text")
-        with popup(100 + number, f"Window {number}", tag=tag, over=number):
+        with Popup(100 + number, f"Window {number}", tag=tag, over=number):
             text("Text")
     return _File(list(hmi.screens), hmi.tags)
 
@@ -267,7 +268,7 @@ def _project(tag: Tag, number: int) -> ScreenProject:
     source = tag._origin.project
     obj = PushButton("PB", Rect(10, 60, 90, 50), tag=tag.tag_name)
     alarm = MicroAlarm(f"Fault {number}", when(tag.tag_name, "==", 1), project=source)
-    page = Screen(number, f"Screen {number}", (obj,), panel=PANEL_EA3_4IN)
+    page = ea9_objects.Screen(number, f"Screen {number}", (obj,), panel=PANEL_EA3_4IN)
     tags = {name: _read(Tag(name, TagDataType.DISCRETE), source) for name in ("RUN", "GO")}
     return ScreenProject(
         PANEL_EA3_4IN, micro.of_project([page], source), tags, (), "EA3-T4CL", alarms=(alarm,)
@@ -281,7 +282,7 @@ def _old_screens(tag: Tag, number: int) -> _File:
 
 def _old_objects(tag: Tag, number: int) -> _File:
     old = _project(tag, number)
-    return _File([Screen(number, "Own", old.screens[0].objects)], old.tags)
+    return _File([ea9_objects.Screen(number, "Own", old.screens[0].objects)], old.tags)
 
 
 def _old_alarms(tag: Tag, number: int) -> _File:
@@ -301,8 +302,8 @@ def _alarm(tag: Tag, number: int) -> _File:
 
 # Each way from an argument to a file: a function of a tag and the number of its screen.
 WAYS: dict[str, Callable[[Tag, int], _File]] = {
-    "panel.tags": lambda tag, n: _panel(n, lambda: lamp("Lamp", tag=tag.tag_name), tags=[tag]),
-    "popup.tag": _popup,
+    "Panel.tags": lambda tag, n: _panel(n, lambda: lamp("Lamp", tag=tag.tag_name), tags=[tag]),
+    "Popup.tag": _popup,
     "when.tag": lambda tag, n: _panel(n, lambda: button("B", tag="X", visible=when(tag, "==", 1))),
     "MicroAlarm.condition": _alarm,
     "MicroAlarm.project": _old_alarms,
@@ -333,7 +334,7 @@ NO_WAY = {
 }
 OF_ALARMS = {"MicroAlarm.condition", "MicroAlarm.project", "MicroAlarm.known_tags"}
 # These are only for the panels of `write_ea9`.
-NOT_MICRO = {"popup.tag", "move_screens.project", "move_screens.tags"}
+NOT_MICRO = {"Popup.tag", "move_screens.project", "move_screens.tags"}
 
 
 def test_each_argument_that_accepts_a_tag_has_a_way() -> None:
@@ -396,7 +397,7 @@ def test_the_tags_of_a_writer_have_a_project_too() -> None:
     run, go = _bits("GO")
     objects = (PushButton("PB", Rect(10, 60, 90, 50), tag="RUN"),)
     for size, alarms in ((PANEL_7IN, {}), (PANEL_EA3_4IN, {"alarms": ()})):
-        page = [Screen(1, "Main", objects, panel=size)]
+        page = [ea9_objects.Screen(1, "Main", objects, panel=size)]
         for tags in ([run, go], {"RUN": run, "GO": go}):
             _refused(page, tags, **alarms)
         _write(page, [run], **alarms)
@@ -430,7 +431,7 @@ def test_a_project_with_the_screens_of_another_one_is_refused(tmp_path: Path) ->
 def test_the_tags_of_a_writer_replace_those_of_the_panel_block() -> None:
     """The user drew the screens, and then the file has nothing of the first project."""
     one, two = _bits("RUN")
-    with panel(PANEL_7IN, tags=[one]) as hmi, screen(1, "Main"):
+    with Panel(PANEL_7IN, tags=[one]) as hmi, Screen(1, "Main"):
         lamp("Lamp", tag="RUN")
     _write(hmi, [two])
 
@@ -486,8 +487,8 @@ def test_the_tag_csv_has_the_tags_of_one_project(write: Any, tmp_path: Path) -> 
 
 def _panel_of(plc: Device, number: int, uses: str) -> Any:
     """Return a panel that knows the tags RUN and GO of *plc*. Its button writes *uses*."""
-    with panel(PANEL_7IN, tags=[plc.tag("RUN", "C1"), plc.tag("GO", "C2")]) as hmi:
-        with screen(number, f"Screen {number}", title_bar=False):
+    with Panel(PANEL_7IN, tags=[plc.tag("RUN", "C1"), plc.tag("GO", "C2")]) as hmi:
+        with Screen(number, f"Screen {number}", title_bar=False):
             button("Press", tag=uses, role="start")
     return hmi
 
@@ -587,7 +588,7 @@ def test_the_tags_of_the_target_are_no_second_project(monkeypatch: pytest.Monkey
         write_ea9("a.eap9", pages, there, workspace="plant.eap9")
     monkeypatch.setattr(project, "target_project", lambda *_, **__: target)
     # The screens of the target are not its tags, and their names could mean those of the old project.
-    both = [*pages, *micro.of_project([Screen(9, "Target", pages[0].objects)], target)]
+    both = [*pages, *micro.of_project([ea9_objects.Screen(9, "Target", pages[0].objects)], target)]
     with pytest.raises(ValueError, match="from two old projects"):
         write_ea9("a.eap9", both, old.tags, workspace="plant.eap9")
 

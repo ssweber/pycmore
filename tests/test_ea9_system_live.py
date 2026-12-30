@@ -10,15 +10,16 @@ from pathlib import Path
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9.build import (
     PANEL_4IN,
+    Panel,
+    Screen,
     box,
     brightness,
     clock,
-    panel,
     qr,
     row,
-    screen,
     system_button,
     volume,
     when,
@@ -31,7 +32,7 @@ from pycmore.ea9.kinds.system_controls import (
     IncDecHour,
     VolumeControl,
 )
-from pycmore.ea9.objects import Rectangle, Screen, StaticText
+from pycmore.ea9.objects import Rectangle, StaticText
 from pycmore.tags import Tag, TagDataType
 from tests.test_ea9_popup_windows_live import imported
 from tests.test_ea9_project_live import object_problems
@@ -50,17 +51,17 @@ SYSTEM_CONTROLS: dict[type, int] = {
 SYSTEM = tuple(SYSTEM_CONTROLS)
 
 
-def build_screens() -> list[Screen]:
+def build_screens() -> list[objects.Screen]:
     """Return screens where the settings have values that C-more does not leave out."""
     label = {"label.position": "bottom", "label.text_color": 5, "label.back_color": 6}
-    with panel(PANEL_4IN, tags=TAGS) as hmi:
-        with screen(2, "Clocks", title_bar=False):
+    with Panel(PANEL_4IN, tags=TAGS) as hmi:
+        with Screen(2, "Clocks", title_bar=False):
             with row():
                 hands = {"second_hand": True, "second_hand_color": 17, "hand_color": 18}
                 clock("A", look="analog", settings=hands | label, visible=when("Level", ">", 5))
                 clock("B", look="analog", settings={"digit_color": 51, "back_color": 14})
                 box(look="triangle", settings={"angle": 180})
-        with screen(4, "Codes", title_bar=False):
+        with Screen(4, "Codes", title_bar=False):
             with row():
                 qr("https://example.com/manual", label="Manual")
                 qr("&<>\"'\\ %20 ~", settings={"version": 5, "alignment": "top_left"})
@@ -71,7 +72,7 @@ def build_screens() -> list[Screen]:
                     height=110,
                 )
                 qr("A" * 300, width=110, height=110)
-        with screen(3, "Controls", title_bar=False):
+        with Screen(3, "Controls", title_bar=False):
             with row():
                 system_button("Off", action="screen_off", look="round", settings={"locked": True})
                 system_button("+1", action="hour_up", label="Hour")

@@ -22,16 +22,16 @@ from pycmore.screens import (
     PANEL_EA3_4IN,
     LanguageProblem,
     LayoutError,
+    Panel,
+    Popup,
+    Screen,
     box,
     button,
     check_languages,
     circle,
     group,
     lamp,
-    panel,
-    popup,
     row,
-    screen,
     text,
     text_display,
     write_ea9,
@@ -48,7 +48,7 @@ START = LanguageKey("Pumps", "PB_Start", "OffText")
 
 def build(*, start: str = "Start", name: str = "PB_Start") -> Any:
     """Return a panel with one button of 120 x 60 pixels and a text."""
-    with panel(PANEL_7IN, tags=[RUN]) as hmi, screen(1, "Pumps"), row():
+    with Panel(PANEL_7IN, tags=[RUN]) as hmi, Screen(1, "Pumps"), row():
         button(start, tag="Run", name=name, width=120, height=60)
         text("P1", name="ST_Pump")
     return hmi
@@ -123,7 +123,7 @@ def test_a_word_that_c_more_breaks_and_the_width_that_is_enough() -> None:
     width = int(rest.split()[0])
     rows = in_german(start="Beschleunigungen")
     for more, found in ((0, []), (-20, ["fit"])):
-        with panel(PANEL_7IN, tags=[RUN]) as hmi, screen(1, "Pumps"), row():
+        with Panel(PANEL_7IN, tags=[RUN]) as hmi, Screen(1, "Pumps"), row():
             button("Start", tag="Run", name="PB_Start", width=width + more, height=60)
             text("P1", name="ST_Pump")
         assert kinds(check_languages(hmi, rows))[:-1] == found
@@ -140,14 +140,14 @@ def test_a_text_that_is_too_high() -> None:
 def test_a_translation_can_be_longer_than_the_ea9_editor_allows() -> None:
     """C-more accepts such a text, so only its size on the button counts."""
     long = "Pumpe an " * 6
-    with panel(PANEL_7IN, tags=[RUN]) as hmi, screen(1, "Pumps"):
+    with Panel(PANEL_7IN, tags=[RUN]) as hmi, Screen(1, "Pumps"):
         button("Start", tag="Run", name="PB_Start", width=600, height=100)
     assert "fit" not in kinds(check_languages(hmi, in_german(start=long)))
 
 
 @pytest.mark.parametrize(("prop", "limit"), [("LabelText", 40), ("OffText", 500)])
 def test_a_translation_with_more_characters_than_c_more_imports(prop: str, limit: int) -> None:
-    with panel(PANEL_7IN, tags=[RUN]) as hmi, screen(1, "Pumps"):
+    with Panel(PANEL_7IN, tags=[RUN]) as hmi, Screen(1, "Pumps"):
         button("On", tag="Run", label="Pump", name="PB_Start", width=600, height=300)
     rows, key = rows_of(hmi), LanguageKey("Pumps", "PB_Start", prop)
     first = rows[key].texts[0]
@@ -162,10 +162,10 @@ def test_a_translation_with_more_characters_than_c_more_imports(prop: str, limit
 def test_a_popup_without_a_title() -> None:
     """C-more writes its rows with an empty Key1, or with only its number if another screen has no title."""
     bits = [Tag("Run", TagDataType.DISCRETE), Tag("Open", TagDataType.DISCRETE)]
-    with panel(PANEL_7IN, tags=bits) as hmi:
-        with screen(1, "Pumps"):
+    with Panel(PANEL_7IN, tags=bits) as hmi:
+        with Screen(1, "Pumps"):
             text("One", name="ST_One")
-        with popup(2, tag="Open", over=[1]):
+        with Popup(2, tag="Open", over=[1]):
             text("Two", name="ST_Two", width=60)
     for title in ("", "2:"):
         rows = rows_of(hmi)
@@ -191,7 +191,7 @@ def test_what_the_panel_warns_about_already_is_no_problem_of_the_file() -> None:
 
 def test_the_message_names_the_text_that_does_not_fit() -> None:
     """The label and the text of a button share the object."""
-    with panel(PANEL_7IN, tags=[RUN]) as hmi, screen(1, "Pumps"):
+    with Panel(PANEL_7IN, tags=[RUN]) as hmi, Screen(1, "Pumps"):
         button("On", tag="Run", label="Pump", name="PB_Start", width=100, height=100)
     rows = rows_of(hmi)
     translated(rows, START, "On", "An")
@@ -245,9 +245,9 @@ SPECIAL = {
 @pytest.mark.parametrize("words", SPECIAL.values(), ids=SPECIAL)
 def test_a_text_has_the_same_flaws_in_language_1_and_2(words: str) -> None:
     def button_with(words: str) -> tuple[Any, list[str]]:
-        with warnings.catch_warnings(record=True) as caught, panel(PANEL_7IN, tags=[RUN]) as hmi:
+        with warnings.catch_warnings(record=True) as caught, Panel(PANEL_7IN, tags=[RUN]) as hmi:
             warnings.simplefilter("always")
-            with screen(1, "Pumps", title_bar=False):
+            with Screen(1, "Pumps", title_bar=False):
                 button(words, tag="Run", name="PB_Start", width=100, height=60)
         return hmi, whole_texts(caught)
 
@@ -288,8 +288,8 @@ def test_a_file_with_only_the_changed_rows() -> None:
 
 def test_a_state_that_the_code_no_longer_has() -> None:
     def rows_and_panel(states: dict[int, str]) -> tuple[Any, dict[LanguageKey, LanguageRow]]:
-        with panel(PANEL_7IN, tags=[Tag("Step", TagDataType.SIGNED_INT_16)]) as hmi:
-            with screen(1, "Pumps", title_bar=False):
+        with Panel(PANEL_7IN, tags=[Tag("Step", TagDataType.SIGNED_INT_16)]) as hmi:
+            with Screen(1, "Pumps", title_bar=False):
                 text_display("L", tag="Step", states=states, name="TD", width=200, height=80)
         rows: dict[LanguageKey, LanguageRow] = {}
         for index, first in enumerate(states.values()):
@@ -313,7 +313,7 @@ def test_a_state_that_the_code_no_longer_has() -> None:
 
 def test_a_text_on_a_box() -> None:
     """pycmore writes none, but C-more can have one. An import that changes it can crash C-more."""
-    with panel(PANEL_7IN, tags=[RUN]) as hmi, screen(1, "Pumps", title_bar=False):
+    with Panel(PANEL_7IN, tags=[RUN]) as hmi, Screen(1, "Pumps", title_bar=False):
         box(name="BX", at=(0, 0, 100, 100))
         circle(name="CI", at=(200, 0, 100, 100))
     rows: dict[LanguageKey, LanguageRow] = {}
@@ -333,9 +333,9 @@ def test_a_text_on_a_box() -> None:
 
 def test_the_label_of_a_group_gets_the_advice_of_the_panel() -> None:
     def grouped(label: str) -> tuple[Any, list[str]]:
-        with warnings.catch_warnings(record=True) as caught, panel(PANEL_7IN, tags=[RUN]) as hmi:
+        with warnings.catch_warnings(record=True) as caught, Panel(PANEL_7IN, tags=[RUN]) as hmi:
             warnings.simplefilter("always")
-            with screen(1, "Pumps"), row(), group(label, width=120):
+            with Screen(1, "Pumps"), row(), group(label, width=120):
                 button("Go", tag="Run", width=80, height=60)
         return hmi, whole_texts(caught)
 
@@ -356,7 +356,7 @@ def test_the_size_in_the_message_is_enough() -> None:
     for look, translation in itertools.product(("rectangle", "round"), words):
         size = (80, 60)
         for expected in (["fit"], []):
-            with panel(PANEL_7IN, tags=[RUN]) as hmi, screen(1, "Pumps", title_bar=False):
+            with Panel(PANEL_7IN, tags=[RUN]) as hmi, Screen(1, "Pumps", title_bar=False):
                 button("Go", tag="Run", name="PB_Start", look=look, at=(0, 0, *size))
             rows = rows_of(hmi)
             for prop in ("OnText", "OffText"):
@@ -375,7 +375,7 @@ def test_the_size_in_the_message_is_enough() -> None:
 
 def test_the_characters_of_an_embedded_value_do_not_count() -> None:
     """`write_language_xls` counts in the same way."""
-    with panel(PANEL_7IN, tags=[RUN]) as hmi, screen(1, "Pumps"):
+    with Panel(PANEL_7IN, tags=[RUN]) as hmi, Screen(1, "Pumps"):
         button("On", tag="Run", label="Pump", name="PB_Start", width=700, height=300)
     rows, key = rows_of(hmi), LanguageKey("Pumps", "PB_Start", "LabelText")
     translated(rows, key, "Pump", 'V <!<Numeric> (Tag Name="Speed", Total Digits=5)!>')
@@ -383,11 +383,11 @@ def test_the_characters_of_an_embedded_value_do_not_count() -> None:
 
 
 def test_a_screen_that_the_file_does_not_have_gives_one_problem() -> None:
-    with panel(PANEL_7IN, tags=[RUN]) as hmi:
-        with screen(1, "Pumps"), row():
+    with Panel(PANEL_7IN, tags=[RUN]) as hmi:
+        with Screen(1, "Pumps"), row():
             button("Start", tag="Run", name="PB_Start", width=120, height=60)
             text("P1", name="ST_Pump")
-        with screen(2, "Tanks"):
+        with Screen(2, "Tanks"):
             text("One")
             text("Two")
     assert check_languages(hmi, rows_of(build())) == [
@@ -437,7 +437,7 @@ def test_an_empty_translation_in_a_language_in_use() -> None:
 
 
 def test_equal_texts_without_a_letter_do_not_count() -> None:
-    with panel(PANEL_7IN, tags=[RUN]) as hmi, screen(1, "Pumps", title_bar=False):
+    with Panel(PANEL_7IN, tags=[RUN]) as hmi, Screen(1, "Pumps", title_bar=False):
         button("Start", tag="Run", name="PB_Start", width=120, height=60)
         text("100 %", name="ST_Full")
     rows = rows_of(hmi)
@@ -448,9 +448,9 @@ def test_equal_texts_without_a_letter_do_not_count() -> None:
 
 def test_two_screens_with_one_title() -> None:
     rows: dict[LanguageKey, LanguageRow] = {}
-    with panel(PANEL_7IN, tags=[RUN]) as hmi:
+    with Panel(PANEL_7IN, tags=[RUN]) as hmi:
         for number in (4, 5):
-            with screen(number, "Pump", title_bar=False):
+            with Screen(number, "Pump", title_bar=False):
                 lamp("Run", tag="Run", on="Runs", off="Runs", name="IL_Run", width=90, height=60)
             translated(rows, LanguageKey(f"{number}:Pump", "IL_Run", "LabelText"), "Run", "Lauf")
             for prop in ("OnText", "OffText"):
@@ -523,7 +523,7 @@ def test_a_text_that_no_operator_sees_does_not_count() -> None:
 
 
 def test_the_screens_of_a_c_more_micro_have_no_file() -> None:
-    with panel(PANEL_EA3_4IN, tags=[RUN]) as hmi, screen(1, "Pumps"):
+    with Panel(PANEL_EA3_4IN, tags=[RUN]) as hmi, Screen(1, "Pumps"):
         text("One")
     with pytest.raises(ValueError, match="C-more Micro has no Language Edit"):
         check_languages(hmi, {})
@@ -537,8 +537,8 @@ def test_a_file_that_is_not_an_xls_file(tmp_path: Path) -> None:
 
 
 def test_an_open_panel() -> None:
-    with panel(PANEL_7IN, tags=[RUN]) as hmi:
-        with screen(1, "Pumps"):
+    with Panel(PANEL_7IN, tags=[RUN]) as hmi:
+        with Screen(1, "Pumps"):
             text("One")
         with pytest.raises(LayoutError, match="Call check_languages after the block"):
             check_languages(hmi, {})

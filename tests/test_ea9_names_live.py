@@ -19,6 +19,9 @@ from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.objects import Line
 from pycmore.screens import (
     PANEL_7IN,
+    Panel,
+    Popup,
+    Screen,
     alarm_list,
     bar,
     box,
@@ -35,15 +38,12 @@ from pycmore.screens import (
     line,
     numeric_display,
     numeric_entry,
-    panel,
     picture,
     picture_button,
-    popup,
     qr,
     recipe_button,
     recipe_table_button,
     row,
-    screen,
     screen_button,
     screen_list,
     selector,
@@ -89,8 +89,8 @@ def build(folder: Path) -> Any:
     """Return a panel with every function that has a text."""
     image = folder / "image.png"
     image.write_bytes(png(40, 40, 8, 2, (b"\0" + bytes((250, 120, 10)) * 40) * 40))
-    with panel(PANEL_7IN, tags=TAGS) as hmi:
-        with screen(2, "Buttons", next=3):
+    with Panel(PANEL_7IN, tags=TAGS) as hmi:
+        with Screen(2, "Buttons", next=3):
             with grid(5):
                 button("Go off", tag="Go", on="Go on", label="Go label")
                 button("Fed off", tag="Go", on="Fed on", lamp="Fed", label="Fed label")
@@ -108,7 +108,7 @@ def build(folder: Path) -> Any:
                 language_button("Deutsch", language=2, label="Language label")
                 system_button("Dark", action="screen_off", label="Dark label")
                 system_button("Hour", action="hour_up", label="Hour label")
-        with screen(3, "Choices", back=2):
+        with Screen(3, "Choices", back=2):
             with grid(3):
                 selector("Bits", tag="Steps", states={1: "One", 2: "Two", 4: "Four"})
                 selector("Tags", tags={"Hand": "By hand", "Auto": "By itself"})
@@ -121,7 +121,7 @@ def build(folder: Path) -> Any:
                 text_entry("New batch", tag="Batch")
         # Two screens with one title, and with objects of the same names.
         for number in (4, 5):
-            with screen(number, "Pump", title_bar=False):
+            with Screen(number, "Pump", title_bar=False):
                 with grid(4):
                     lamp("Lamp", tag="Pump 1, run", on=f"On {number}", off=f"Off {number}")
                     numeric_entry("Entry", tag="Speed", limits=(0, 9), suffix="rpm")
@@ -136,23 +136,23 @@ def build(folder: Path) -> Any:
                     qr("https://example.com", label="Code")
                     picture(image)
                     box(tag="Lit", height=40)
-        with screen(6, "Scales"):
+        with Screen(6, "Scales"):
             with grid(3):
                 gauge("Gauge", tag="Level", limits=(0, 100))
                 bar("Bar", tag="Level", limits=(0, 100))
                 slider("Slider", tag="Level", limits=(0, 100))
-        with screen(7, "Trend"):
+        with Screen(7, "Trend"):
             axes = {"x_axis.title": NINE, "y_axis.title": "Level axis"}
             lines = {"Level": "Line 1", "Speed": "Line 2"}
             trend("Trend", tags=lines, limits=(0, 100), minutes=5, settings=axes, grow=1)
-        with screen(8, "Plain texts"):
+        with Screen(8, "Plain texts"):
             text("Hello")
             text("Hello")
             text("PB: Größe!")
             with group("Group"):
                 button("In a group", tag="Go")
             screen_button("Pump 1", to="Window")
-        with screen(9, "Shapes"):
+        with Screen(9, "Shapes"):
             with row():
                 circle(tag="Lit", width=60, height=60)
                 line(height=60)
@@ -160,7 +160,7 @@ def build(folder: Path) -> Any:
                 picture(tag="Word", states={0: image, 5: image})
                 picture(image, visible="Lit")
             alarm_list(grow=1)
-        with popup(101, "Window", tag="Show_1", close="Shut"):
+        with Popup(101, "Window", tag="Show_1", close="Shut"):
             text("In the window")
     return hmi
 

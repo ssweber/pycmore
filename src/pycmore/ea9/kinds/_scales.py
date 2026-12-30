@@ -1127,7 +1127,7 @@ class Scale(Pointed):
             return obj._fits(0, width, data_type) and not [*problems]
 
         if tag is None and self._fits(0, width, TagDataType.SIGNED_INT_16):
-            return ["pass panel(tags=...) or the Tag, if its type has short numbers"]
+            return ["pass Panel(tags=...) or the Tag, if its type has short numbers"]
         return self._ways_smaller(works)
 
     def standard_height(self, height: int, project: ProjectContents) -> int:

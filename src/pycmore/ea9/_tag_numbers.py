@@ -392,7 +392,7 @@ def point_problem(
     name, each = next(iter(wrong.items()))
     reads = f"{_copied(name, each)}The operator reads {name!r} with {_ways(each)}."
     if split:
-        return f"{reads} The screens do not all come from one panel() block, so write the number in the tag, without Decimal()."  # fmt: skip
+        return f"{reads} The screens do not all come from one Panel() block, so write the number in the tag, without Decimal()."  # fmt: skip
     read = {name: each for name, each in read.items() if each.whole and each.points}
     common = sorted(set.intersection(*(set(each.points) for each in read.values())))
     if not common:

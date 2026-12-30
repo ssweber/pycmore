@@ -1368,8 +1368,8 @@ def numeric_display(
     most 7 digits for this type, and a 32-bit float is exact to about 7 digits.
 
     Leave out *width*, and the object is wide enough for its longest number. If you pass the name of the
-    tag, pycmore knows its data type only from ``panel(tags=...)``. Without the data type and without
-    *digits*, the object has room for the longest number of every type. So pass ``tags=`` to `panel`, or
+    tag, pycmore knows its data type only from ``Panel(tags=...)``. Without the data type and without
+    *digits*, the object has room for the longest number of every type. So pass ``tags=`` to `Panel`, or
     the `Tag` or *digits* here, to get a smaller object.
 
     If the object is too narrow, C-more shows only a part of the number. So pycmore refuses a *width*, or a

@@ -173,10 +173,10 @@ class Theme:
       times and the legend of a trend.
 
     *frame* is a name of `FrameName`, such as ``"raised"``. The names ``none``, ``simple``, ``raised``,
-    ``double`` and ``default`` work on every panel. On a C-more Micro, `panel` replaces another frame with
+    ``double`` and ``default`` work on every panel. On a C-more Micro, `Panel` replaces another frame with
     ``raised`` or ``double`` and warns once. A button of a C-more Micro gets ``simple`` in place of ``none``.
 
-    *smallest_label* and *smallest_text* are sizes in points, 12 if you do not set them. `panel` warns about
+    *smallest_label* and *smallest_text* are sizes in points, 12 if you do not set them. `Panel` warns about
     each font of the theme that is smaller, and each call warns about a smaller font in its ``style=`` or
     ``settings=``. pycmore uses the font all the same. If your operators can read smaller texts, set a lower
     number. 0 turns the warnings off.

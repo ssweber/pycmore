@@ -21,9 +21,9 @@ from pycmore.ea9.kinds import MultiStateIndicator
 from pycmore.ea9.kinds.selectors import TriStateSwitch
 from pycmore.screens import (
     PANEL_7IN,
+    Panel,
+    Screen,
     grid,
-    panel,
-    screen,
     selector,
     text_display,
     write_ea9,
@@ -47,7 +47,7 @@ def build_states():
     """Return the `hmi` with the screen of the test."""
     # Only the text of 499 characters does not fit.
     warned = warns("cuts off the text 'MM MM")
-    with warned, panel(PANEL_7IN) as hmi, screen(41, "States"), grid(3):
+    with warned, Panel(PANEL_7IN) as hmi, Screen(41, "States"), grid(3):
         for first, role in enumerate(("info", "warning", "danger")):
             states = {0: f"Zero {role}", -7: "Minus seven", 300 + first: "Many"}
             text_display(

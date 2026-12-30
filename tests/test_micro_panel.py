@@ -33,12 +33,12 @@ from pycmore.screens import (
     PANEL_EA3_6IN,
     PLANT_LIGHT,
     LayoutError,
+    Panel,
     PanelSize,
+    Screen,
     Style,
     brightness,
-    panel,
     row,
-    screen,
     screen_button,
     screen_list,
     text,
@@ -53,11 +53,11 @@ windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet 
 
 def _screens(add: Callable[[], None], size: PanelSize = PANEL_EA3_4IN) -> Any:
     """Return the screens of a panel, the first with what *add* adds, and two others."""
-    with panel(size, PLANT_LIGHT) as hmi:
-        with screen(2, "Main", title_bar=False):
+    with Panel(size, PLANT_LIGHT) as hmi:
+        with Screen(2, "Main", title_bar=False):
             add()
         for number, title in ((3, "Pumps"), (4, "Tanks")):
-            with screen(number, title):
+            with Screen(number, title):
                 text(title)
     return hmi.screens
 

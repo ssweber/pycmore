@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9 import project
+from pycmore.ea9 import objects, project
 from pycmore.ea9._blocks import LayoutError, LayoutWarning
 from pycmore.ea9._draw import Lines
 from pycmore.ea9._fonts import Font
@@ -27,6 +27,8 @@ from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     PLANT_DARK,
     PLANT_LIGHT,
+    Panel,
+    Screen,
     bar,
     column,
     gauge,
@@ -34,16 +36,14 @@ from pycmore.ea9.build import (
     group,
     numeric_display,
     numeric_entry,
-    panel,
     row,
-    screen,
     slider,
     text,
     thumbwheel,
     when,
 )
 from pycmore.ea9.kinds import NumberFormat
-from pycmore.ea9.objects import NumericDisplay, Screen
+from pycmore.ea9.objects import NumericDisplay
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
 from tests.ea9_reports import report
@@ -66,13 +66,13 @@ DIGITS = {
 
 def built(fill: Callable[[], object], size: PanelSize = PANEL_7IN, theme: Any = PLANT_LIGHT) -> Any:
     """Return the last object that *fill* adds to a screen."""
-    with panel(size, theme) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(size, theme) as hmi, Screen(1, "Test", title_bar=False):
         fill()
     return hmi.screens[0].objects[-1]
 
 
 def problems(fill: Callable[[], object], **options: Any) -> tuple[str, ...]:
-    """Return what the `panel` block reports about the calls of *fill*."""
+    """Return what the `Panel` block reports about the calls of *fill*."""
     with pytest.raises(LayoutError) as caught:
         built(fill, **options)
     return caught.value.problems
@@ -81,7 +81,7 @@ def problems(fill: Callable[[], object], **options: Any) -> tuple[str, ...]:
 def refused(obj: Any, *tags: Tag, micro: bool = False) -> list[str]:
     """Return what `write_ea9` or `write_micro` reports about *obj*."""
     known = {tag.tag_name: tag for tag in tags}
-    return [*project._screen_problems([Screen(1, "One", (obj,))], known, micro=micro)]  # noqa: SLF001
+    return [*project._screen_problems([objects.Screen(1, "One", (obj,))], known, micro=micro)]  # noqa: SLF001
 
 
 # The digits
@@ -123,7 +123,7 @@ def test_limits_and_decimals_can_need_more_digits_than_the_type_has() -> None:
 @pytest.mark.parametrize("add", NUMBERS)
 def test_the_preview_shows_the_digits_of_a_known_type(add: Any) -> None:
     def preview(**options: Any) -> str:
-        return to_svg(Screen(1, "One", (built(lambda: add("N", **options)),)), PANEL_7IN)
+        return to_svg(objects.Screen(1, "One", (built(lambda: add("N", **options)),)), PANEL_7IN)
 
     assert ">1234567890<" in preview(tag=LONG)
     assert ">12345<" in preview(tag=WORD)
@@ -379,10 +379,10 @@ def test_a_width_that_is_too_small_is_an_error() -> None:
 
 def widths(fill: Callable[[], object]) -> tuple[list[int], list[str]]:
     """Return the widths of the objects of *fill*, and the warnings without their file and line."""
-    hmi = panel(PANEL_7IN, PLANT_LIGHT)
+    hmi = Panel(PANEL_7IN, PLANT_LIGHT)
 
     def build() -> None:
-        with hmi, screen(1, "Test", title_bar=False):
+        with hmi, Screen(1, "Test", title_bar=False):
             fill()
 
     found = report(build)
@@ -469,7 +469,7 @@ def test_a_row_of_numbers_with_their_own_width_is_only_too_long() -> None:
     assert "needs 1064 pixels of width and has 768." in warning
 
 
-ADVICE = "If you pass panel(tags=...), the Tag or digits=, the number can be narrower."
+ADVICE = "If you pass Panel(tags=...), the Tag or digits=, the number can be narrower."
 
 
 @pytest.mark.parametrize(
@@ -524,7 +524,7 @@ def scale_of(add: Any, tag: Any, **options: Any) -> tuple[list[str], tuple[str, 
     """Return the numbers that the preview draws next to the scale, and the warnings of the panel."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", LayoutWarning)
-        with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
             add("Pressure", tag=tag, **options)
     picture = to_svg(hmi.screens[0], PANEL_7IN)
     numbers = re.findall(r">(-?[\d.]+)</text>", picture)
@@ -635,7 +635,7 @@ def test_a_line_break_or_a_tab_next_to_a_number_gives_a_warning(part: str, size:
     """In C-more's simulator, a line break put the number on two lines, and a tab was a space."""
 
     def fill(text: str, add: Any) -> None:
-        with panel(size, tags=[Tag("Speed", TagDataType.SIGNED_INT_16)]), screen(1, "One"):
+        with Panel(size, tags=[Tag("Speed", TagDataType.SIGNED_INT_16)]), Screen(1, "One"):
             add("N", tag="Speed", width=300, settings={part: text})
 
     for add in (numeric_display, numeric_entry):
@@ -653,8 +653,8 @@ def test_a_line_break_or_a_tab_next_to_a_number_gives_a_warning(part: str, size:
 def test_more_decimals_than_a_scale_can_have_is_an_error() -> None:
     def fill(places: int) -> None:
         with (
-            panel(PANEL_7IN, tags=[Tag("Level", TagDataType.FLOATING_PT_32)]),
-            screen(1, title_bar=False),
+            Panel(PANEL_7IN, tags=[Tag("Level", TagDataType.FLOATING_PT_32)]),
+            Screen(1, title_bar=False),
         ):
             for add in (gauge, bar, slider):
                 add("L", tag="Level", limits=(0, 1), settings={"display.fractional_digits": places})

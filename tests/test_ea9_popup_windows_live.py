@@ -1,4 +1,4 @@
-"""Live test that C-more 9.03 keeps the windows of `popup` when it imports the screens.
+"""Live test that C-more 9.03 keeps the windows of `Popup` when it imports the screens.
 
 The test runs only with PYCMORE_LIVE=1, as tests/test_cli_live.py does. It converts a project for a
 CM5-T4W, imports the screens into a blank project, saves that and opens it again. Then it compares each
@@ -14,10 +14,11 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9.build import PANEL_4IN, box, button, panel, popup, screen, screen_button
+from pycmore.ea9 import objects as ea9_objects
+from pycmore.ea9.build import PANEL_4IN, Panel, Popup, Screen, box, button, screen_button
 from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.kinds import PushButton, ShowPopupWindow, WindowType
-from pycmore.ea9.objects import Rect, Screen
+from pycmore.ea9.objects import Rect
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
 from tests.test_cmore_runner import FIXTURES, cd, cr
@@ -29,25 +30,25 @@ pytestmark = pytest.mark.cmore
 TAGS = [Tag(name, TagDataType.DISCRETE) for name in ("Show_1", "Show_2", "Show_3", "Show_4")]
 
 
-def build_popups() -> list[Screen]:
-    with panel(PANEL_4IN, tags=TAGS) as hmi:
-        with screen(2, "Pumps"):
+def build_popups() -> list[ea9_objects.Screen]:
+    with Panel(PANEL_4IN, tags=TAGS) as hmi:
+        with Screen(2, "Pumps"):
             screen_button("Pump 1", to="Pump 1")
             button("Pump 2", tag="Show_2", action="toggle")
-        with screen(3, "Tanks"):
+        with Screen(3, "Tanks"):
             screen_button("Pump 1", to="Pump 1")
-        with popup(101, "Pump 1", tag="Show_1"):
+        with Popup(101, "Pump 1", tag="Show_1"):
             screen_button("More", to="More")
-        with popup(102, "Pump 2", tag="Show_2", modal=False, at=(120, 20, 300, 150)):
+        with Popup(102, "Pump 2", tag="Show_2", modal=False, at=(120, 20, 300, 150)):
             box()
-        with popup(103, "More", tag="Show_3", close="Back"):
+        with Popup(103, "More", tag="Show_3", close="Back"):
             box()
     # A window that a user writes, with the other values of its settings.
     own = ShowPopupWindow("Own", Rect(5, 6, 107, 108), tag="Show_4", screen=103, locked=True)
-    return [*hmi.screens, Screen(4, "Own", (own,))]
+    return [*hmi.screens, ea9_objects.Screen(4, "Own", (own,))]
 
 
-def imported(tmp_path: Path, screens: list[Screen], tags: list[Tag], owner: str) -> Any:
+def imported(tmp_path: Path, screens: list[ea9_objects.Screen], tags: list[Tag], owner: str) -> Any:
     """Import *screens* into a blank project, save it, open it again and read it.
 
     Return the rows of the tags, the name of each tag by its number, and the objects of each screen.

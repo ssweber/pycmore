@@ -13,15 +13,15 @@ import pytest
 from pycmore.ea9._blocks import LayoutWarning
 from pycmore.ea9.build import (
     PANEL_7IN,
+    Panel,
+    Popup,
+    Screen,
     bar,
     button,
     lamp,
     numeric_display,
     numeric_entry,
-    panel,
-    popup,
     recipe_button,
-    screen,
     selector,
     slider,
     switch,
@@ -58,9 +58,9 @@ def lines(*screens: Callable[[], Any]) -> tuple[list[str], list[str]]:
     """Return the short lines and the whole texts about shared tags on *screens*. A line starts after its kind."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with panel(PANEL_7IN, tags=TAGS) as hmi:
+        with Panel(PANEL_7IN, tags=TAGS) as hmi:
             for number, each in enumerate(screens, 1):
-                with screen(number, f"S{number}"):
+                with Screen(number, f"S{number}"):
                     each()
     found = [line for w in caught for line in str(w.message).splitlines() if ": tags  " in line]
     whole = [text for text in hmi.warnings if text.endswith(FINE)]
@@ -346,11 +346,11 @@ def test_a_loop_names_each_object_without_its_line() -> None:
 def test_buttons_that_open_one_window_give_no_warning() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        with panel(PANEL_7IN, tags=TAGS) as hmi:
-            with screen(1, "Main"):
+        with Panel(PANEL_7IN, tags=TAGS) as hmi:
+            with Screen(1, "Main"):
                 button("Details", tag="Open", action="set_on")
                 button("Help", tag="Open", action="set_on")
-            with popup(2, "Window", tag="Open", over=1):
+            with Popup(2, "Window", tag="Open", over=1):
                 lamp("Runs", tag="Run")
     assert hmi.warnings == ()
 

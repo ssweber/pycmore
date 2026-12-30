@@ -25,9 +25,9 @@ from pycmore.ea9.objects import RawObject
 from pycmore.screens import (
     PANEL_EA3_4IN,
     PLANT_LIGHT,
+    Panel,
+    Screen,
     brightness,
-    panel,
-    screen,
     screen_button,
     screen_list,
     selector,
@@ -52,10 +52,10 @@ def _without_the_check_of_the_script(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _written(path: Path, add: Callable[[], None]) -> Path:
     """Write a project with what *add* adds to screen 2, and return *path*."""
-    with panel(PANEL_EA3_4IN, PLANT_LIGHT, tags=TAGS) as hmi:
-        with screen(2, "Main", title_bar=False):
+    with Panel(PANEL_EA3_4IN, PLANT_LIGHT, tags=TAGS) as hmi:
+        with Screen(2, "Main", title_bar=False):
             add()
-        with screen(3, "Pumps"):
+        with Screen(3, "Pumps"):
             text("Pumps")
     write_micro(path, hmi)
     return path

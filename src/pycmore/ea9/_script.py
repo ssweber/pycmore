@@ -611,7 +611,7 @@ CALLS: dict[str, tuple[str, Callable | None, dict[str, Callable]]] = {
 }
 _PARTS_OF_A_SCALE = ("display.shown", "divisions.shown", "divisions.tick_numbers")
 _OTHER_WAYS = {
-    "ShowPopupWindow": "To open a screen as a window, make that screen with popup().",
+    "ShowPopupWindow": "To open a screen as a window, make that screen with Popup().",
 }
 """What to do instead for a type that has no row in `CALLS`."""
 # The argument of `Style` for a setting.
@@ -663,7 +663,7 @@ class Item:
     def is_plain(self) -> bool:
         """Whether every setting has its default value, except for the one text, the target, the name and the look.
 
-        ``back=`` and ``next=`` of `screen` set these. They would lose anything else, such as a password.
+        ``back=`` and ``next=`` of `Screen` set these. They would lose anything else, such as a password.
         """
         paths = {*self.arguments, *self.settings, *self.lost} - {"to", "name"}
         looks = all(path.rpartition(".")[2] in _THEMED for path in paths)
@@ -745,7 +745,7 @@ class Page:
     bar: Mapping[str, StyledObject | None] = field(default_factory=dict)
     #: The text at the top of the old screen, if it is the title.
     heading: ScreenObject | None = None
-    #: The items that `screen` makes from its title, ``back=`` and ``next=``, by the name of the new object.
+    #: The items that `Screen` makes from its title, ``back=`` and ``next=``, by the name of the new object.
     moved: Mapping[str, Item] = field(default_factory=dict)
     #: The old text without letters that gave the whole page its color.
     area: StyledObject | None = None
@@ -768,12 +768,12 @@ class Page:
 
     def code(self, body: str = "") -> str:
         theme = [f"theme={self.theme}"] if self.theme else []
-        head = call("screen", [str(self.number), code(self.title), *named(self.options), *theme])
+        head = call("Screen", [str(self.number), code(self.title), *named(self.options), *theme])
         said = [comment(each) for each in dict.fromkeys(self.said)]
         return with_block(head, [*said, body])
 
     def made_by_screen(self) -> set[int]:
-        """Return the `id` of each old object that `screen` makes itself: the title bar and the color of the page."""
+        """Return the `id` of each old object that `Screen` makes itself: the title bar and the color of the page."""
         return {id(obj) for obj in (*self.bar.values(), self.area)}
 
     def drawn(self) -> dict[int, StyledObject]:
@@ -803,7 +803,7 @@ class Page:
         )
 
     def objects(self, new: Screen) -> list[StyledObject]:
-        """Return the objects of the screen *new* without the text that `screen` adds to color the page."""
+        """Return the objects of the screen *new* without the text that `Screen` adds to color the page."""
         found = _styled(new)
         return found[1:] if found and found[0].name == _PAGE_NAME else found
 
@@ -1169,19 +1169,19 @@ class _Writer:
         whole = "\n".join(given.values())
         # A call that names another screen needs an empty one.
         blocks = [
-            with_block(call("screen", [str(p.number), code(p.title), "title_bar=False"]), [])
+            with_block(call("Screen", [str(p.number), code(p.title), "title_bar=False"]), [])
             for p in self.pages
             if p.number not in given and code(self.targets.get(p.old.number)) in whole
         ]
         if self.has_next and len(given) < len(self.pages):
             used = {str(x) for page in self.pages for x in (page.number, page.title)}
             free = next(str(n) for n in range(LAST_SCREEN, 0, -1) if str(n) not in used)
-            blocks.append(with_block(call("screen", [free, code(free), f"next={free}"]), []))
+            blocks.append(with_block(call("Screen", [free, code(free), f"next={free}"]), []))
         elif not self.has_next:
             alone = ("back" in p.options and "next" not in p.options for p, _ in pages)
             self.back_at_edge = self.back_at_edge or any(alone)
         blocks += given.values()
-        self.ran = flat(with_block("panel(size, look, tags=tags) as hmi", blocks))
+        self.ran = flat(with_block("Panel(size, look, tags=tags) as hmi", blocks))
         names: dict[str, Any] = {
             **self.names,
             "size": self.project.panel,
@@ -1526,7 +1526,7 @@ class _Writer:
             self.find_title_bar(page)
 
     def find_title_bar(self, page: Page) -> None:
-        """Let `screen` make the title bar of *page*, if it makes the objects that the old screen has."""
+        """Let `Screen` make the title bar of *page*, if it makes the objects that the old screen has."""
 
         def seen(obj: StyledObject) -> tuple[Any, ...]:
             text = first_text(get_field(obj, "content.text")) if hasattr(obj, "content") else None
@@ -1555,7 +1555,7 @@ class _Writer:
             page.options, page.bar = options, bar
         else:
             page.said.append(
-                "The parts of the old title bar are single objects here, because screen() makes another one."
+                "The parts of the old title bar are single objects here, because Screen() makes another one."
             )
 
     def fitted(self, page: Page) -> tuple[Screen | None, list[str]]:
@@ -1607,7 +1607,7 @@ class _Writer:
     def blamed(self, page: Page, problem: str) -> Item | None:
         """Return the item of *page*, the last screen that ran, whose line *problem* names first."""
         lines = self.ran.split("\n")
-        start = max(n for n, line in enumerate(lines) if line.startswith("    with screen("))
+        start = max(n for n, line in enumerate(lines) if line.startswith("    with Screen("))
         no_calls = ("#", "with ", "spacer(", "pass")
         calls = [
             n
@@ -2027,7 +2027,7 @@ class _Writer:
         size, note = panel_code(project, self.target.panels)
         main += [f"# {line}" for line in wrap(note, WIDTH - 2)]
         head = call(
-            "panel", [size, *(["theme"] if self.changed and self.exact else []), "tags=tags"]
+            "Panel", [size, *(["theme"] if self.changed and self.exact else []), "tags=tags"]
         )
         pages = "\n\n".join(page.code(page.write()) for page in self.pages)
         main += [with_block(f"{head} as hmi", [pages])]
@@ -2315,7 +2315,7 @@ def _uses(obj: ScreenObject) -> str:
 
 
 def _page_area(screen: Screen) -> StaticText | None:
-    """Return the lowest object of *screen* if it only gives the page a color, as that of `screen` does."""
+    """Return the lowest object of *screen* if it only gives the page a color, as that of `Screen` does."""
     first, panel = next(iter(screen.objects), None), screen.panel
     if panel is None or panel.micro or not isinstance(first, StaticText):
         return None
@@ -2350,11 +2350,11 @@ def _objects(items: Iterable[Item]) -> list[StyledObject]:
 def _hides_a_press(screen: Screen) -> bool:
     """Return whether a `stack` of *screen* can hide that a press works another object than the operator expects.
 
-    `panel` warns about each two objects with places of their own that an operator can press in the same spot. In a
+    `Panel` warns about each two objects with places of their own that an operator can press in the same spot. In a
     `stack`, it says nothing about most of them, and it has one warning for the whole stack and another object. On a
     C-more Micro, it names the objects of a stack too.
     """
-    assert screen.panel is not None  # `panel` sets it.
+    assert screen.panel is not None  # `Panel` sets it.
     # Only the lowest object of a stack has a number in `above`.
     return not screen.panel.micro and any(
         (one.in_stack or one.above or other.in_stack or other.above)

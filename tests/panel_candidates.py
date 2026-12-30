@@ -54,8 +54,8 @@ def corners(size: PanelSize) -> Any:
     """Return the panel of *size* with the screen."""
     width, height = (110, 60) if size.small else (200, 96)
     right, bottom = size.width - width, size.height - height
-    with build.panel(size, tags=TAGS) as hmi:
-        with build.screen(1, TITLE, title_bar=False):
+    with build.Panel(size, tags=TAGS) as hmi:
+        with build.Screen(1, TITLE, title_bar=False):
             build.button("Start", tag="Panel Bit", at=(0, 0, width, height), name=name(1))
             build.lamp("Running", tag="Panel Bit", at=(right, 0, width, height), name=name(2))
             build.numeric_entry("", tag="Panel Number", at=(0, bottom, width, height), name=name(3))

@@ -496,7 +496,7 @@ def finds(to: object, known_as: tuple[object, ...]) -> bool:
 
 @dataclass(frozen=True)
 class PanelContext:
-    """What `pycmore.ea9.build.panel` passes on to the calls inside its block."""
+    """What `pycmore.ea9.build.Panel` passes on to the calls inside its block."""
 
     theme: Theme
     tags: PanelTags = field(default_factory=PanelTags)
@@ -515,9 +515,9 @@ class PanelContext:
     roles: dict[tuple[int, str], str] = field(default_factory=dict)
     #: The call that made each object, by the same numbers and names.
     leaves: dict[tuple[int, str], Leaf] = field(default_factory=dict)
-    #: A `pycmore.ea9._windows.Window` for each call of `popup`.
+    #: A `pycmore.ea9._windows.Window` for each call of `Popup`.
     windows: list[Any] = field(default_factory=list)
-    #: The Python file that calls `panel`. The search for the folder of a C-more program starts there.
+    #: The Python file that calls `Panel`. The search for the folder of a C-more program starts there.
     script: str = ""
 
 
@@ -589,7 +589,7 @@ class Make:
 def _styled(obj: StyledObject, theme: Theme, role: str) -> StyledObject:
     """Return *obj* with the look of *theme*.
 
-    On a C-more Micro, a button cannot have the frame ``none``, so it gets ``simple``. `panel` warns. A text
+    On a C-more Micro, a button cannot have the frame ``none``, so it gets ``simple``. `Panel` warns. A text
     from a tag gets a KOYO font there. The theme sets nothing that the type does not have there.
     """
     if not _blocks.is_micro():
@@ -949,7 +949,7 @@ class Call:
         shapes = [is_shape for _, is_shape in obj.part_areas(NO_RECT)]
         shape, refused = any(shapes), False
         if _blocks.is_micro():
-            # *obj* has only what the call sets. `panel` checks the fonts of the theme, and `_styled`
+            # *obj* has only what the call sets. `Panel` checks the fonts of the theme, and `_styled`
             # replaces a frame that C-more Micro does not have.
             refused = self._check_micro(obj)
         # `Make` sets the look later, because the colors depend on the area below the object. The

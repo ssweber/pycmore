@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._object import ProjectContents, get_field
 from pycmore.ea9._palette import PALETTE
 from pycmore.ea9._schema import (
@@ -35,10 +36,9 @@ from pycmore.ea9._schema import (
     TagRef,
     Text,
 )
-from pycmore.ea9.build import PANEL_7IN, grid, panel, screen
+from pycmore.ea9.build import PANEL_7IN, Panel, Screen, grid
 from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.kinds.trends import LineTrendGraph, trend
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
 from tests.test_cli_live import cli, dump_tables
@@ -123,7 +123,7 @@ def build() -> Any:
     names = ("back_color", "chart_color", "axis_color", "grid_color", "number_color")
     colors = dict(zip(names, range(40, 45), strict=True))
     by_tag = {"trigger_tag": "Bit1", "trigger_state": 0, "record_tag": "Bit2", "clear_tag": "Bit3"}
-    with panel(PANEL_7IN, tags=TAGS) as hmi, screen(NUMBER, TITLE, title_bar=False), grid(3):
+    with Panel(PANEL_7IN, tags=TAGS) as hmi, Screen(NUMBER, TITLE, title_bar=False), grid(3):
         trend("Level", tag="Number1", limits=(0, 100))
         trend("Three", tags=["Number1", "Flow", "Number3"], limits=(-1.5, 2.5), settings=parts)
         tags = {f"Number{n}": f"Line {n}" for n in range(1, 17)}
@@ -142,7 +142,7 @@ def build() -> Any:
     return hmi
 
 
-def trends_of(page: Screen) -> list[LineTrendGraph]:
+def trends_of(page: objects.Screen) -> list[LineTrendGraph]:
     """Return the trends of *page* as `write_ea9` writes them."""
     contents = ProjectContents({tag.tag_name: tag for tag in TAGS}, None)
     return [obj.fitted(contents) for obj in page.objects if isinstance(obj, LineTrendGraph)]

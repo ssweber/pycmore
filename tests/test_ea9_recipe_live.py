@@ -19,10 +19,10 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9.build import PANEL_7IN, panel, recipe_button, row, screen
+from pycmore.ea9 import objects
+from pycmore.ea9.build import PANEL_7IN, Panel, Screen, recipe_button, row
 from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.kinds.recipe_buttons import Recipe
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.live import _win32
 from pycmore.live._cmore import select_target
@@ -68,9 +68,9 @@ OPTIONS = [Tag("Remote", T.DISCRETE), Tag("Loaded", T.DISCRETE), Tag("Seen", T.D
 PAGE = ListedScreen(7, "Recipes")  # The project of the import has a screen 1.
 
 
-def build_recipes() -> Screen:
+def build_recipes() -> objects.Screen:
     """Return the screen of the project."""
-    with panel(PANEL_7IN) as hmi, screen(PAGE.number, PAGE.name), row():
+    with Panel(PANEL_7IN) as hmi, Screen(PAGE.number, PAGE.name), row():
         recipe_button("Types", values={t: v[1] for t, v in zip(TYPED, VALUES, strict=True)})
         recipe_button("Many", values={tag: 100 - n for n, tag in enumerate(MANY)}, role="start")
         settings = {
@@ -133,7 +133,7 @@ class _System(es._SessionSystem):
 Found = dict[str, tuple[list[str | None], set[str]]]
 
 
-def _dialogs(s: Any, desktop: Any, page: Screen, label: str) -> Found:
+def _dialogs(s: Any, desktop: Any, page: objects.Screen, label: str) -> Found:
     """Return what the dialog of each recipe button of *page* shows in the open project."""
     recipes = [obj for obj in page.objects if isinstance(obj, Recipe)]
     return {obj.name: _dialog(s, desktop, obj, label) for obj in recipes}

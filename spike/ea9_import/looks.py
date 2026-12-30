@@ -27,6 +27,8 @@ from pycmore.screens import (
     PANEL_7IN,
     Font,
     LayoutWarning,
+    Panel,
+    Screen,
     Style,
     alarm_list,
     bar,
@@ -36,9 +38,7 @@ from pycmore.screens import (
     lamp,
     numeric_display,
     numeric_entry,
-    panel,
     qr,
-    screen,
     selector,
     slider,
     switch,
@@ -105,7 +105,7 @@ def main() -> None:
     for name, build in SCREENS.items():
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", LayoutWarning)
-            with panel(PANEL_7IN, tags=tags) as hmi, screen(1, name.title(), title_bar=False):
+            with Panel(PANEL_7IN, tags=tags) as hmi, Screen(1, name.title(), title_bar=False):
                 build()
             write_ea9(out / f"{name}.eap9", hmi)
         (out / f"{name}.svg").write_text(to_svg(hmi.screens[0], hmi.size), encoding="utf-8")

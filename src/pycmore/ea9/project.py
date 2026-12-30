@@ -200,9 +200,12 @@ def panel_contents(
         screens = screens._all_screens("write_micro" if micro else "write_ea9")
     else:
         found = _unique_tags(() if tags is None else tags)
-    pages = unique_records(screens, Screen, lambda screen: screen.number, "number")
+    expected = "one hmi, or a list of screens such as [*hmi.screens, *other.screens]"
+    pages = unique_records(
+        screens, Screen, lambda screen: screen.number, "number", expected=expected
+    )
     check_panels(pages.values(), micro=micro)
-    # With the panel block itself, the user replaces its tags on purpose, and may do so for another machine.
+    # With the Panel block itself, the user replaces its tags on purpose, and may do so for another machine.
     drawn = () if whole else pages.values()
     source = one_project(drawn, found.values(), alarms, target)
     if problems := [*machine_problems(drawn, found, alarm_uses(alarms), target)]:
@@ -224,7 +227,7 @@ def check_panels(screens: Iterable[Screen], *, micro: bool) -> None:
         elif micro:
             raise ValueError(
                 f"Screen {screen.number} does not say which panel it is for. Pass panel=PANEL_EA3_4IN or "
-                "panel=PANEL_EA3_6IN to Screen, or build the screen in a panel() block."
+                "panel=PANEL_EA3_6IN to pycmore.ea9.objects.Screen, or build the screen in a Panel() block."
             )
     if len(sizes) > 1:
         found = " and ".join(
@@ -236,12 +239,12 @@ def check_panels(screens: Iterable[Screen], *, micro: bool) -> None:
         if is_micro and not micro:
             raise ValueError(
                 "write_ea9 cannot write the screens of a C-more Micro. Use write_micro, or pass another "
-                "size to panel, such as PANEL_4IN."
+                "size to Panel, such as PANEL_4IN."
             )
         if micro and not is_micro:
             raise ValueError(
                 "write_micro writes only the screens of a C-more Micro. Pass PANEL_EA3_4IN or "
-                "PANEL_EA3_6IN to panel, or use write_ea9 for these screens."
+                "PANEL_EA3_6IN to Panel, or use write_ea9 for these screens."
             )
         if micro and (width, height) not in WRITTEN_TYPES:
             raise ValueError(
@@ -262,17 +265,17 @@ def write_ea9(
 
         write_ea9("conveyor.eap9", hmi, workspace="plant")
 
-    *screens* is the `hmi` of a `panel` block, and the file gets its tags too. These are the tags of
-    ``panel(tags=...)`` and each `Tag` that you passed to an object.
+    *screens* is the `hmi` of a `Panel` block, and the file gets its tags too. These are the tags of
+    ``Panel(tags=...)`` and each `Tag` that you passed to an object.
 
-    *tags*, a list or a dict by name, replaces the tags of ``panel(tags=...)``, so it needs each of them that
+    *tags*, a list or a dict by name, replaces the tags of ``Panel(tags=...)``, so it needs each of them that
     a screen uses. A `Tag` that the panel has only from an object stays, unless *tags* has one with its name.
     So you can add the address of a tag that the panel knows only by its name, or write the same screens for
     a second machine with other addresses. The data type and the length of a text must be those that the
     panel used. You can also pass the screens without the `hmi`, and then *tags* needs all tags. Each of them must
     then be of the same PLC as in the panel, or in the old project that the screens are from.
 
-    *screens* can be those of several `panel` blocks. If two of the panels have different tags with one name,
+    *screens* can be those of several `Panel` blocks. If two of the panels have different tags with one name,
     it is an error, whatever *tags* has.
 
     The file can have the screens and the tags of one old project, from `read_ea9` or `read_micro`, plus your own.
@@ -325,10 +328,10 @@ def write_ea9(
     panel asks for a password without a password group, which pycmore cannot set. Set the password in
     C-more after the import.
 
-    You get a warning if you made objects without a `panel` block, or read them from an old project, and they lie on
+    You get a warning if you made objects without a `Panel` block, or read them from an old project, and they lie on
     each other and can show at the same time. There is none about a shape or a `picture` below other objects, unless
     it shows a tag and a filled box hides half of it or more. There is none if two objects share only 1 or 2
-    pixels of their edges. A `panel` block warns about its own objects.
+    pixels of their edges. A `Panel` block warns about its own objects.
 
     C-more 9.03 cannot open a file with too many fonts, and each size and each style of a text counts as one. In a
     project with few screens, 90 to 190 are possible, and a font with a long name leaves room for fewer. If the
@@ -339,8 +342,8 @@ def write_ea9(
     not write. If it raises, it writes no file, and the old file stays as it was.
 
     Raises:
-        TypeError: *path* is not a path, an item of *screens* is not a `Screen`, or an item of *tags* is not a
-            `Tag`.
+        TypeError: *path* is not a path, an item of *screens* is not a screen from `hmi.screens` or from a reader, or an item
+            of *tags* is not a `Tag`.
         ValueError: The project is not valid. Each line of the message names one problem, with
             its screen and object, its tag or its PLC. Or *workspace* is no `.eap9` file and no folder
             that this version of `pycmore pull` wrote for a CM5 or an EA9 project.
@@ -426,7 +429,7 @@ def checked(
     if to_check:
         text = to_check.text
         if to_check.on_screens:
-            tip = "If you pass the tags to panel() too, index.html of save_preview() lists all of them."
+            tip = "If you pass the tags to Panel() too, index.html of save_preview() lists all of them."
             parts = tuple(each.but(each, advice=(*each.advice, tip)) for each in text.parts)
             text = text.but(text, parts=parts)
         numbers.append(text)

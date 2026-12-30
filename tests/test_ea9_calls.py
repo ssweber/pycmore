@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9 import project
 from pycmore.ea9._object import ProjectContents
 from pycmore.ea9._schema import COMPARED, DISCRETE, Condition, SoundType
@@ -23,17 +24,17 @@ from pycmore.ea9.build import (
     PANEL_7IN,
     ButtonAction,
     LayoutError,
+    Panel,
+    Popup,
+    Screen,
     button,
     lamp,
     language_button,
     numeric_display,
     numeric_entry,
     pages,
-    panel,
-    popup,
     recipe_button,
     recipe_table_button,
-    screen,
     screen_button,
     screen_list,
     selector,
@@ -42,7 +43,7 @@ from pycmore.ea9.build import (
     text_entry,
     when,
 )
-from pycmore.ea9.objects import LabelPosition, Screen, Visibility
+from pycmore.ea9.objects import LabelPosition, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
 
@@ -51,8 +52,8 @@ from .ea9_reports import report
 
 def added(fill: Any, size: Any = PANEL_7IN) -> list[Any]:
     """Return the objects that *fill* adds to a screen."""
-    with panel(size) as hmi:
-        with screen(1, "Test", title_bar=False):
+    with Panel(size) as hmi:
+        with Screen(1, "Test", title_bar=False):
             fill()
     return list(hmi.screens[0].objects[1:])
 
@@ -148,7 +149,7 @@ def test_write_ea9_checks_the_tag_of_a_condition() -> None:
         text("Fault", visible="Fault")
         text("Gone", visible="Gone")
 
-    with panel(PANEL_7IN) as hmi, screen(1):
+    with Panel(PANEL_7IN) as hmi, Screen(1):
         fill()
     tags = {"Fault": Tag("Fault", TagDataType.ASCII_STRING, data_count=2)}
 
@@ -164,7 +165,7 @@ def test_a_tag_alone_must_be_discrete(data_type: TagDataType) -> None:
         text("Compared", visible=when("N"))
         text("Too", visible=when("N", "==", 1))
 
-    with panel(PANEL_7IN) as hmi, screen(1):
+    with Panel(PANEL_7IN) as hmi, Screen(1):
         fill()
 
     (problem,) = project._screen_problems(hmi.screens, {"N": Tag("N", data_type)})  # noqa: SLF001
@@ -180,7 +181,7 @@ def test_a_replaced_condition_can_compare_a_number() -> None:
     (obj,) = added(lambda: lamp("L", tag="T", visible="B"))
     changed = replace(obj.visibility, tag="N", condition=Condition.GREATER, value=3)
     tags = {"N": Tag("N", TagDataType.SIGNED_INT_16), "T": Tag("T", TagDataType.DISCRETE)}
-    screens = [Screen(1, "S", (replace(obj, visibility=changed),))]
+    screens = [ea9_objects.Screen(1, "S", (replace(obj, visibility=changed),))]
 
     assert not list(project._screen_problems(screens, tags))  # noqa: SLF001
 
@@ -213,7 +214,7 @@ def test_a_comparison_that_never_changes_is_refused(
 ) -> None:
     (obj,) = added(lambda: text("A", visible=when("N", comparison, value)))
     tags = {"N": Tag("N", TagDataType(data_type))}
-    found = list(project._screen_problems([Screen(1, "S", (obj,))], tags))  # noqa: SLF001
+    found = list(project._screen_problems([ea9_objects.Screen(1, "S", (obj,))], tags))  # noqa: SLF001
 
     if problem is None:
         assert not found
@@ -243,7 +244,7 @@ def test_write_ea9_writes_a_comparison_with_a_bit_as_equal_to_on_or_off(
     comparison: str, value: float, bit: int
 ) -> None:
     objects = added(lambda: lamp("L", tag="T", visible=when("B", comparison, value)))
-    screens = [Screen(1, "S", tuple(objects))]
+    screens = [ea9_objects.Screen(1, "S", tuple(objects))]
     assert not list(project._screen_problems(screens, BITS))  # noqa: SLF001
 
     contents = ProjectContents(BITS, (1,))
@@ -254,7 +255,7 @@ def test_write_ea9_writes_a_comparison_with_a_bit_as_equal_to_on_or_off(
 def test_write_ea9_keeps_a_comparison_with_a_number() -> None:
     tags = BITS | {"B": Tag("B", TagDataType.SIGNED_INT_16)}
     objects = tuple(added(lambda: lamp("L", tag="T", visible=when("B", "!=", 1))))
-    fitted = project._fitted(Screen(1, "S", objects), ProjectContents(tags, (1,)))  # noqa: SLF001
+    fitted = project._fitted(ea9_objects.Screen(1, "S", objects), ProjectContents(tags, (1,)))  # noqa: SLF001
 
     assert fitted.objects == objects
 
@@ -271,7 +272,7 @@ def test_a_dataclass_cannot_compare_a_bit_with_another_comparison_than_equal(
     obj = replace(obj, visibility=Visibility(**group), focus=replace(obj.focus, **group))
     tags = BITS | {"N": Tag("N", TagDataType.SIGNED_INT_16)}
 
-    found = list(project._screen_problems([Screen(1, "S", (obj,))], tags))  # noqa: SLF001
+    found = list(project._screen_problems([ea9_objects.Screen(1, "S", (obj,))], tags))  # noqa: SLF001
     assert len(found) == 2
     for name, problem in zip(("visibility", "focus"), sorted(found, reverse=True), strict=True):
         assert (
@@ -292,7 +293,7 @@ def test_a_comparison_with_a_bit_and_no_value_counts_as_one(
     obj = replace(obj, visibility=Visibility(**group), focus=replace(obj.focus, **group))
     tags = BITS | {"N": Tag("N", TagDataType.SIGNED_INT_16)}
 
-    found = list(project._screen_problems([Screen(1, "S", (obj,))], tags))  # noqa: SLF001
+    found = list(project._screen_problems([ea9_objects.Screen(1, "S", (obj,))], tags))  # noqa: SLF001
     assert len(found) == 2
     for problem in found:
         assert "value is None, and C-more then uses 1. The tag 'B' is of the type" in problem
@@ -310,9 +311,9 @@ def test_the_comparison_of_a_focus_is_checked_while_it_is_on() -> None:
     off = replace(obj, focus=replace(obj.focus, enabled=False))
     tags = {"N": Tag("N", TagDataType.SIGNED_INT_16), "B": Tag("B", TagDataType.DISCRETE)}
 
-    (problem,) = project._screen_problems([Screen(1, "S", (obj,))], tags)  # noqa: SLF001
+    (problem,) = project._screen_problems([ea9_objects.Screen(1, "S", (obj,))], tags)  # noqa: SLF001
     assert "focus.value is 2. The tag 'B' is of the type Discrete" in problem
-    assert not list(project._screen_problems([Screen(1, "S", (off,))], tags))  # noqa: SLF001
+    assert not list(project._screen_problems([ea9_objects.Screen(1, "S", (off,))], tags))  # noqa: SLF001
 
 
 def test_two_objects_in_the_same_place_need_on_top_if_both_can_show() -> None:
@@ -547,7 +548,7 @@ def test_a_keypad_for_an_input_device_is_one_problem(
     keypad: int, kind: TagDataType, tmp_path: Path
 ) -> None:
     (obj,) = added(lambda: numeric_entry("N", tag="T", settings={"object_style": "no_keypad"}))
-    screens = [Screen(1, "One", (replace(obj, keypad=keypad),))]
+    screens = [ea9_objects.Screen(1, "One", (replace(obj, keypad=keypad),))]
     with pytest.raises(ValueError, match=f"keypad is {keypad}. It has no effect") as caught:
         write_ea9(tmp_path / "a.eap9", screens, [Tag("T", kind)])
     assert str(caught.value).count("keypad is") == 1
@@ -603,16 +604,16 @@ class Step(IntEnum):
 
 
 def _linked(first: Any, second: Any) -> None:
-    with screen(first, "A", next=second):
+    with Screen(first, "A", next=second):
         pass
-    with screen(second, "B", back=first):
+    with Screen(second, "B", back=first):
         pass
 
 
 def _window(first: Any, second: Any, *, several: bool) -> None:
-    with screen(first, "A"):
+    with Screen(first, "A"):
         pass
-    with popup(second, "B", tag="Show", over=[first] if several else first):
+    with Popup(second, "B", tag="Show", over=[first] if several else first):
         pass
 
 
@@ -623,9 +624,9 @@ def _pages(first: Any, _: Any) -> None:
 
 def _on_a_screen(add: Any) -> Any:
     def fill(first: Any, second: Any) -> None:
-        with screen(1, "A"):
+        with Screen(1, "A"):
             add(first, second)
-        with screen(2, "B"):
+        with Screen(2, "B"):
             pass
 
     return fill
@@ -659,7 +660,7 @@ WITH_NUMBERS: dict[str, Any] = {
 @pytest.mark.parametrize("name", WITH_NUMBERS)
 def test_a_member_of_an_int_enum_counts_as_its_number(name: str) -> None:
     def screens(first: Any, second: Any) -> str:
-        with panel(PANEL_7IN) as hmi:
+        with Panel(PANEL_7IN) as hmi:
             WITH_NUMBERS[name](first, second)
         return repr(hmi.screens)
 

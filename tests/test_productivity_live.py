@@ -35,12 +35,12 @@ from pycmore.screens import (  # noqa: E402
     PANEL_7IN,
     PANEL_EA3_4IN,
     LayoutWarning,
+    Panel,
+    Screen,
     button,
     lamp,
     numeric_display,
-    panel,
     row,
-    screen,
     write_ea9,
     write_micro,
 )
@@ -80,8 +80,8 @@ def write(path: Path, number: int, tags: Sequence[Tag], workspace: Path | None =
     """Write a project with an object for a CLICK and for a Productivity on the screen *number*."""
     micro = path.suffix == ".mgp"
     names = {tag.tag_name for tag in tags}
-    with panel(PANEL_EA3_4IN if micro else PANEL_7IN, tags=tags) as hmi:
-        with screen(number, f"Source {number}"), row():
+    with Panel(PANEL_EA3_4IN if micro else PANEL_7IN, tags=tags) as hmi:
+        with Screen(number, f"Source {number}"), row():
             lamp("Press", tag="PRESS_RUN")
             button("Pack", tag="PACK_RUN")
             if "PACK_SPEED" in names:

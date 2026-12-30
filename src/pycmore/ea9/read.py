@@ -157,7 +157,7 @@ def read_ea9(path: str | Path) -> ScreenProject:
 def _size_and_model(project: ProjectRecord, first: bytes) -> tuple[tuple[int, int], str | None]:
     """Return the size of the panel of *project*, and its model such as "EA9-T10CL" or None.
 
-    A file of `write_ea9` always names the EA9-T7CL, also if its screens are for another panel. But `screen` adds a
+    A file of `write_ea9` always names the EA9-T7CL, also if its screens are for another panel. But `Screen` adds a
     text in the size of the real one. The text of a popup window is smaller, and does not count. *first* is the first
     section.
     """

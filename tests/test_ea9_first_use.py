@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9 import micro, project
+from pycmore.ea9 import micro, objects, project
 from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._checks import needed_tag_problems
@@ -42,6 +42,8 @@ from pycmore.ea9.build import (
     CLASSIC,
     PANEL_EA3_4IN,
     PLANT_LIGHT,
+    Panel,
+    Screen,
     alarm_list,
     bar,
     box,
@@ -54,10 +56,8 @@ from pycmore.ea9.build import (
     line,
     numeric_display,
     numeric_entry,
-    panel,
     picture,
     row,
-    screen,
     screen_button,
     selector,
     slider,
@@ -74,7 +74,7 @@ from pycmore.ea9.build import (
 from pycmore.ea9.kinds import CLASSES, NumberFormat
 from pycmore.ea9.kinds.meters import BandSource
 from pycmore.ea9.kinds.trends import SampleBy
-from pycmore.ea9.objects import EntryStyle, PushButton, Screen
+from pycmore.ea9.objects import EntryStyle, PushButton
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
 
@@ -105,7 +105,7 @@ def single(rule: Rule) -> Rule:
 
 
 def problems(fill: Callable[[], object], size: Any = PANEL_7IN) -> tuple[str, ...]:
-    with pytest.raises(LayoutError) as caught, panel(size), screen(1, "Test"):
+    with pytest.raises(LayoutError) as caught, Panel(size), Screen(1, "Test"):
         fill()
     return caught.value.problems
 
@@ -114,7 +114,7 @@ def said_about(fill: Callable[[], object], size: Any = PANEL_7IN) -> tuple[str, 
     """Return the errors and then the warnings of a screen."""
 
     def build_screen() -> None:
-        with panel(size), screen(1, "Test"):
+        with Panel(size), Screen(1, "Test"):
             fill()
 
     errors, found = report(build_screen)
@@ -122,7 +122,7 @@ def said_about(fill: Callable[[], object], size: Any = PANEL_7IN) -> tuple[str, 
 
 
 def added(fill: Callable[[], object]) -> Any:
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         fill()
     return hmi.screens[0].objects[-1]
 
@@ -168,7 +168,7 @@ def test_each_tag_says_when_an_object_needs_it(cls: Any, prop: Prop, rule: TagRe
         obj = switched_on(cls, rule.needed)
     assert prop.path in [path for path, _, _ in obj.missing_tags()]
 
-    found = list(project._screen_problems([Screen(1, "One", (obj,))], {}))  # noqa: SLF001
+    found = list(project._screen_problems([objects.Screen(1, "One", (obj,))], {}))  # noqa: SLF001
     (problem,) = [text for text in found if f"{prop.path} is None. Pass a" in text]
     assert f"{cls.__name__} 'X'" in problem
     if isinstance(rule.needed, str):
@@ -261,7 +261,7 @@ def test_a_type_checks_a_tag_that_it_knows_with_the_layout() -> None:
     assert "N" in problem and "test_ea9_first_use.py:" in problem and "40000" in problem
     # Without the type, only `write_ea9` can know. Its message has the line of the call too.
     obj = added(lambda: numeric_entry("N", tag="Word", limits=(0, 40000)))
-    found = list(project._screen_problems([Screen(1, "One", (obj,))], {"Word": WORD}))  # noqa: SLF001
+    found = list(project._screen_problems([objects.Screen(1, "One", (obj,))], {"Word": WORD}))  # noqa: SLF001
     assert any("40000" in text and "test_ea9_first_use.py:" in text for text in found)
 
 
@@ -354,7 +354,7 @@ def test_a_plain_number_for_the_data_type_does_not_crash(add: Any) -> None:
         (problem,) = problems(fill)
         assert "wrong for every type" in problem and "data_type is 'signed'" in problem
     assert obj.data_type is NumberFormat(number)
-    found = list(project._screen_problems([Screen(1, "One", (obj,))], {tag.tag_name: tag}))  # noqa: SLF001
+    found = list(project._screen_problems([objects.Screen(1, "One", (obj,))], {tag.tag_name: tag}))  # noqa: SLF001
     assert any("data_type" in text for text in found)
 
 
@@ -363,14 +363,14 @@ def test_a_plain_number_for_the_data_type_does_not_crash(add: Any) -> None:
 
 def test_the_problems_of_all_screens_come_together() -> None:
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN) as hmi:
-            with screen(1, "One"):
+        with Panel(PANEL_7IN) as hmi:
+            with Screen(1, "One"):
                 button("A", tag=5)
-            with screen(2, "Good"):
+            with Screen(2, "Good"):
                 button("B", tag="Bit")
-            with screen(3, "Three"):
+            with Screen(3, "Three"):
                 button("C", tag=BIT, width=0)
-            with screen(3, "Again"):
+            with Screen(3, "Again"):
                 button("D", tag="Bit")
 
     one, three, again = caught.value.problems
@@ -382,14 +382,14 @@ def test_the_problems_of_all_screens_come_together() -> None:
 
 def test_a_call_in_the_wrong_place_comes_with_the_problems_before_it() -> None:
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN):
-            with screen(1):
+        with Panel(PANEL_7IN):
+            with Screen(1):
                 button("A", tag=5)
             button("B", tag="Bit")
 
     first, second = caught.value.problems
     assert "tag is 5" in first
-    assert "must be called inside a screen() block" in second
+    assert "must be called inside a Screen() block" in second
 
 
 def test_the_problems_of_the_layout_and_of_a_tag_come_together() -> None:
@@ -464,10 +464,10 @@ def test_two_mistakes_on_one_screen_come_in_one_round(first: str) -> None:
 @pytest.mark.parametrize("first", MISTAKES)
 def test_the_mistakes_of_two_screens_come_in_one_round(first: str) -> None:
     def fill(second: str) -> None:
-        with panel(PANEL_7IN):
-            with screen(1, "One"):
+        with Panel(PANEL_7IN):
+            with Screen(1, "One"):
                 MISTAKES[first][0]()
-            with screen(1, "\0", title_bar=5):  # ty: ignore[invalid-argument-type]
+            with Screen(1, "\0", title_bar=5):  # ty: ignore[invalid-argument-type]
                 MISTAKES[second][0]()
 
     for second in MISTAKES:
@@ -490,14 +490,14 @@ def test_the_mistakes_of_two_screens_come_in_one_round(first: str) -> None:
 def test_a_call_in_the_wrong_place_keeps_the_mistakes_of_its_screen(name: str) -> None:
     fill, said = MISTAKES[name]
     for blocks in ((), (row,), (lambda: grid(2), column)):
-        with pytest.raises(LayoutError) as caught, panel(PANEL_7IN), screen(1, "Test"):
+        with pytest.raises(LayoutError) as caught, Panel(PANEL_7IN), Screen(1, "Test"):
             with contextlib.ExitStack() as stack:
                 for block in blocks:
                     stack.enter_context(block())
                 fill()
-                stack.enter_context(screen(9))
+                stack.enter_context(Screen(9))
         *found, last = caught.value.problems
-        assert "must be called directly inside a panel() block" in last
+        assert "must be called directly inside a Panel() block" in last
         assert [said in problem for problem in found] == ([] if name in PLACES else [True])
 
 
@@ -505,41 +505,41 @@ def test_a_call_in_the_wrong_place_keeps_the_mistakes_of_its_screen(name: str) -
 @pytest.mark.parametrize(
     "wrong", [lambda: button("B", tag="Bit"), row, lambda: grid(2), lambda: group("G")]
 )
-@pytest.mark.parametrize("forgotten", [lambda: screen(2, "Two"), lambda: panel(PANEL_7IN)])
+@pytest.mark.parametrize("forgotten", [lambda: Screen(2, "Two"), lambda: Panel(PANEL_7IN)])
 def test_a_forgotten_with_is_the_first_problem(forgotten: Any, wrong: Any, before: bool) -> None:
-    with pytest.raises(LayoutError) as caught, panel(PANEL_7IN):
+    with pytest.raises(LayoutError) as caught, Panel(PANEL_7IN):
         if before:
-            with screen(1, "One"):
+            with Screen(1, "One"):
                 button("A", tag=5)
         forgotten()
         wrong()
     first, *others, last = caught.value.problems
     assert "() at " in first and 'was never opened. Write "with ' in first
     assert ["tag is 5" in other for other in others] == [True] * before
-    assert "must be called inside a screen() block" in last
+    assert "must be called inside a Screen() block" in last
 
 
 def test_an_error_names_the_block_of_a_generator_that_is_the_cause() -> None:
     def pages(*numbers: int) -> Any:
         for number in numbers:
-            with screen(number):
+            with Screen(number):
                 yield number
 
-    with pytest.raises(LayoutError) as caught, panel(PANEL_7IN):
+    with pytest.raises(LayoutError) as caught, Panel(PANEL_7IN):
         for _ in pages(1, 2):
             break  # The screen ends here.
         button("B", tag="Bit")
     cause, _ = caught.value.problems
     assert "was in a generator that was closed before the block ended" in cause
 
-    with pytest.raises(LayoutError) as caught, panel(PANEL_7IN):
+    with pytest.raises(LayoutError) as caught, Panel(PANEL_7IN):
         kept = pages(1, 2)
         next(kept)
-        with screen(3):
+        with Screen(3):
             pass
     (problem,) = caught.value.problems
     assert re.search(
-        r"directly inside a panel\(\) block\. It is inside screen\(\) at \S+:\d+", problem
+        r"directly inside a Panel\(\) block\. It is inside Screen\(\) at \S+:\d+", problem
     )
 
 
@@ -548,7 +548,7 @@ def test_an_error_names_the_block_of_a_generator_that_is_the_cause() -> None:
 )
 def test_the_options_of_an_open_block_are_checked(options: dict[str, Any]) -> None:
     def fill() -> None:
-        with row(**options), screen(9):
+        with row(**options), Screen(9):
             pass
 
     own, _ = problems(fill)
@@ -557,11 +557,11 @@ def test_the_options_of_an_open_block_are_checked(options: dict[str, Any]) -> No
 
 def test_a_call_in_the_wrong_place_reports_its_own_mistakes_too() -> None:
     for call in (lambda: button("A", tag=5), lambda: group(5)):  # ty: ignore[invalid-argument-type]
-        with pytest.raises(LayoutError) as caught, panel(PANEL_7IN):
+        with pytest.raises(LayoutError) as caught, Panel(PANEL_7IN):
             call()
         place, own = caught.value.problems
-        assert "must be called inside a screen() block" in place and " is 5. Pass a " in own
-    place, title = problems(lambda: screen(9, 5).__enter__())  # ty: ignore[invalid-argument-type]
+        assert "must be called inside a Screen() block" in place and " is 5. Pass a " in own
+    place, title = problems(lambda: Screen(9, 5).__enter__())  # ty: ignore[invalid-argument-type]
     assert "must be called directly inside" in place and "title is 5. Pass a string." in title
 
 
@@ -628,7 +628,7 @@ def test_a_number_that_is_too_low_can_also_be_too_small_for_a_finger() -> None:
 def test_a_theme_with_a_mistake_comes_with_the_other_mistakes() -> None:
     def fill() -> None:
         theme = replace(PLANT_LIGHT, frame=Frame.CLASSIC_2)
-        with panel(PANEL_EA3_4IN, theme), screen(1, "Test"):
+        with Panel(PANEL_EA3_4IN, theme), Screen(1, "Test"):
             button("A", tag="Bit", width=5000)
             button("B", tag=5)
 
@@ -642,15 +642,15 @@ def test_a_theme_with_a_mistake_comes_with_the_other_mistakes() -> None:
         (PANEL_EA3_4IN, font, ["gap=-1", "button_font"]),
     ):
         with pytest.raises(LayoutError) as caught:
-            panel(size, theme, gap=-1)  # ty: ignore[invalid-argument-type]
+            Panel(size, theme, gap=-1)  # ty: ignore[invalid-argument-type]
         found = caught.value.problems
         assert all(any(word in problem for problem in found) for word in words)
 
 
 def test_an_error_of_the_caller_stays_the_error() -> None:
     with pytest.raises(KeyError) as caught:
-        with panel(PANEL_7IN):
-            with screen(1):
+        with Panel(PANEL_7IN):
+            with Screen(1):
                 button("A", tag=5)
             raise KeyError("mine")
 
@@ -660,7 +660,7 @@ def test_an_error_of_the_caller_stays_the_error() -> None:
 
 def test_a_screen_button_waits_for_the_list_of_screens() -> None:
     obj = added(lambda: screen_button("Next", to=9))
-    (problem,) = project._screen_problems([Screen(1, "One", (obj,))], {})  # noqa: SLF001
+    (problem,) = project._screen_problems([objects.Screen(1, "One", (obj,))], {})  # noqa: SLF001
 
     assert problem.startswith(
         "Screen 1 'One', ChangeScreen 'SB_Next' from screen_button \"Next\" at "
@@ -670,7 +670,7 @@ def test_a_screen_button_waits_for_the_list_of_screens() -> None:
 
 
 def test_an_object_that_the_caller_builds_is_named_by_its_type() -> None:
-    (problem,) = project._screen_problems([Screen(1, "One", (PushButton("PB", RECT),))], {})  # noqa: SLF001
+    (problem,) = project._screen_problems([objects.Screen(1, "One", (PushButton("PB", RECT),))], {})  # noqa: SLF001
 
     assert problem == "Screen 1 'One', PushButton 'PB': tag is None. Pass a Discrete tag."
 
@@ -692,7 +692,7 @@ def test_the_projects_name_the_call_of_a_picture_and_of_a_font() -> None:
         picture(LOGO, height=60)
         picture(tag="Word", on=LOGO, off=LOGO, height=60)
 
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         fill()
     screens = hmi.screens
     (font,) = project._font_problems(screens, MICRO_FONTS)  # noqa: SLF001
@@ -706,7 +706,7 @@ def test_the_projects_name_the_call_of_a_picture_and_of_a_font() -> None:
     assert re.match(r"Screen 1 'Test', DynamicBitmap '\w+' from picture \(Word\) at .*:\d+", tag)
     assert "Pass a Discrete tag." in tag
 
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         picture(LOGO, height=60, settings={"angle": 180})
     turned, *_ = micro._micro_problems(hmi.screens, False)  # noqa: SLF001
     assert re.match(r"Screen 1 'Test', StaticBitmap '\w+' from picture \"logo\" at .*:\d+", turned)
@@ -728,7 +728,7 @@ def test_a_copy_of_an_object_is_named_by_its_own_name(changed: bool) -> None:
     if changed:
         other = replace(other, rect=Rect(0, 0, 60, 60))
     tags = {"P2_Start": replace(WORD, tag_name="P2_Start")}
-    (problem,) = project._screen_problems([Screen(2, "Two", (other,))], tags)  # noqa: SLF001
+    (problem,) = project._screen_problems([objects.Screen(2, "Two", (other,))], tags)  # noqa: SLF001
 
     assert problem.startswith(
         "Screen 2 'Two', PushButton 'PB_Start_2' from button \"Start\" (P1_Start) at "
@@ -768,14 +768,14 @@ def test_write_ea9_says_visible_for_a_condition_of_visible() -> None:
     def found(visible: object) -> str:
         obj = added(lambda: text("A", visible=visible))
         tags = {"Bit": BIT, "Word": WORD}
-        (problem,) = project._screen_problems([Screen(1, "One", (obj,))], tags)  # noqa: SLF001
+        (problem,) = project._screen_problems([objects.Screen(1, "One", (obj,))], tags)  # noqa: SLF001
         return problem
 
     assert "visible.value is 4." in found(when("Bit", "==", 4))
     assert "visible is 'Word', a tag of the type" in found("Word")
     assert "visible is 'Gone'. There is no tag with that name" in found("Gone")
     obj = replace(added(lambda: text("A")), visibility=Visibility(True, "Bit", None, 4))
-    (problem,) = project._screen_problems([Screen(1, "One", (obj,))], {"Bit": BIT})  # noqa: SLF001
+    (problem,) = project._screen_problems([objects.Screen(1, "One", (obj,))], {"Bit": BIT})  # noqa: SLF001
     assert "visibility.value is 4." in problem
 
 
@@ -802,7 +802,7 @@ def least_height(add: Callable[..., None], size: Any, theme: Any) -> int:
 
     def fits(height: int) -> bool:
         try:
-            with panel(small, theme), screen(1, "Test"):
+            with Panel(small, theme), Screen(1, "Test"):
                 add("N", tag="Word", height=height)
         except LayoutError as error:
             assert f"at least {height} pixels high" not in str(error)
@@ -843,7 +843,7 @@ def test_the_standard_height_has_room_for_the_number(
     if size.micro and (name != "Arial" or lines > 1):
         return
     theme = replace(CLASSIC, value_font=Font(name, 48))
-    with panel(size, theme), screen(1, "Test"):
+    with Panel(size, theme), Screen(1, "Test"):
         add("\n".join("abc"[:lines]), tag="Word")
 
 
@@ -904,7 +904,7 @@ def test_a_tag_of_a_wrong_type_is_a_problem_and_not_a_crash(name: str, size: Any
         tag = typed("Main", data_type)
         for given in ("Main", tag):
             try:
-                with panel(size) as hmi, screen(1, "Test"):
+                with Panel(size) as hmi, Screen(1, "Test"):
                     TAGGED[name](given)
             except LayoutError:
                 continue  # Of a `Tag`, or because C-more Micro does not have the type.
@@ -924,7 +924,7 @@ def test_a_tag_of_a_wrong_type_is_a_problem_and_not_a_crash(name: str, size: Any
 def test_the_projects_refuse_a_scale_of_a_tag_with_a_wrong_type(
     add: Any, data_type: TagDataType, tmp_path: Path
 ) -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, "Test"):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test"):
         add("Level", tag="Main", limits=(0, 1))
     with pytest.raises(ValueError, match="tag is 'Main', a tag of the type") as caught:
         write_ea9(tmp_path / "a.eap9", hmi.screens, [typed("Main", data_type)])
@@ -1005,7 +1005,7 @@ def test_an_odd_value_of_a_setting_is_a_problem_and_not_a_crash(name: str, size:
         tried += [{path: value} for path, value in each_value(cls, ODD)]
     for settings in tried:
         try:
-            with panel(size) as hmi, screen(1, "Test"):
+            with Panel(size) as hmi, Screen(1, "Test"):
                 CALLS[name](settings)
         except LayoutError:
             continue
@@ -1019,14 +1019,14 @@ def test_a_micro_refuses_a_type_that_it_does_not_have(function: str, form: int) 
         pytest.skip("C-more Micro has this type.")
     first = [arguments.pop(name) for name in ("text", "label", "file") if name in arguments]
     with pytest.raises(LayoutError, match="for C-more Micro") as caught:
-        with panel(PANEL_EA3_4IN), screen(1, "Test"):
+        with Panel(PANEL_EA3_4IN), Screen(1, "Test"):
             KINDS[function].function(*first, **arguments)
     assert len(caught.value.problems) == 1
 
 
 @needs_jet
 def test_write_ea9_accepts_what_the_builder_accepts(tmp_path: Path) -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, "Test"):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test"):
         button("Start", tag=BIT, press_delay=2)
         numeric_entry("Pump\nmotor\nspeed", tag=WORD, limits=(0, 100))
         thumbwheel("T", tag=COUNT)

@@ -109,7 +109,7 @@ def _look(script: str) -> Path | tuple[str, str]:
 def look_again() -> None:
     """Let the next `micro_folder` look for the program again.
 
-    `panel`, `to_svg`, `move_screens` and `write_script` call this first, because the user can change
+    `Panel`, `to_svg`, `move_screens` and `write_script` call this first, because the user can change
     `pycmore.toml` or install the program while Python runs. To look takes about 10 ms, which is too long to do
     it for each lamp.
     """

@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9 import _devices, project
+from pycmore.ea9 import _devices, objects, project
 from pycmore.ea9._blocks import LayoutWarning
 from pycmore.ea9._container import EA9, MICRO, parse_container
 from pycmore.ea9._devices import (
@@ -28,9 +28,9 @@ from pycmore.ea9._devices import (
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._source import read_source
 from pycmore.ea9._warned import Flaw
-from pycmore.ea9.build import PANEL_7IN, lamp, panel, screen
+from pycmore.ea9.build import PANEL_7IN, Panel, Screen, lamp
 from pycmore.ea9.micro import of_project, read_micro, write_micro
-from pycmore.ea9.objects import PushButton, Screen
+from pycmore.ea9.objects import PushButton
 from pycmore.ea9.project import panel_contents, protocol_list, read_devices, write_ea9
 from pycmore.ea9.read import read_ea9
 from pycmore.live._jet import JetError
@@ -76,10 +76,10 @@ def known(*plcs: tuple[int, str, int], **settings: dict[str, Any]) -> ProjectDev
     return ProjectDevices("The project of plant", False, {row.name: row for row in rows})
 
 
-def screens(*tags: Tag) -> list[Screen]:
+def screens(*tags: Tag) -> list[objects.Screen]:
     names = [tag.tag_name for tag in tags]
     buttons = [PushButton(n, Rect(10, 60 * i, 90, 50), tag=n) for i, n in enumerate(names)]
-    return [Screen(1, "Main", tuple(buttons))]
+    return [objects.Screen(1, "Main", tuple(buttons))]
 
 
 # The numbers of the PLCs
@@ -220,7 +220,7 @@ def test_another_station_on_the_serial_port_is_named(tmp_path: Path) -> None:
         warnings.simplefilter("always")
         for name, station, old in (("a.eap9", 3, None), ("b.eap9", 4, tmp_path / "a.eap9")):
             tag = Device("click serial", "PRESS", station=station).tag("Run", "C1")
-            with panel(PANEL_7IN, tags=[tag]) as hmi, screen(1, "Main"):
+            with Panel(PANEL_7IN, tags=[tag]) as hmi, Screen(1, "Main"):
                 lamp("Run", tag="Run")
             write_ea9(tmp_path / name, hmi, workspace=old)
     said = [line for each in caught for line in str(each.message).splitlines()]
@@ -416,7 +416,7 @@ def test_the_project_of_the_screens_has_the_numbers(own: bool) -> None:
     file = replace(
         known((5, "DEV001", 113), (2, "PRESS", 113), (3, "LINE2", 113)), where="plant.eap9"
     )
-    page = Screen(1, "Main", (PushButton("PB", Rect(10, 60, 90, 50), tag="RUN"),))
+    page = objects.Screen(1, "Main", (PushButton("PB", Rect(10, 60, 90, 50), tag="RUN"),))
     pages = of_project([page], file)
     tags = [
         Device("click", name, ip="192.0.2.30").tag(tag, "C1")

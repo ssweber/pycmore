@@ -39,16 +39,16 @@ from pycmore.screens import (
     PANEL_EA9_7IN,
     LayoutWarning,
     MicroAlarm,
+    Panel,
+    Screen,
     button,
     lamp,
     numeric_display,
     numeric_entry,
-    panel,
     read_ea9,
     read_micro,
     recipe_button,
     row,
-    screen,
     text_display,
     when,
     write_ea9,
@@ -574,9 +574,9 @@ def test_a_button_cannot_write_a_read_only_bit(address: str) -> None:
     tag = PACK.tag("Go", address)
     message = rf"The address {tag.address} is read-only in C-more\. Pass another tag\."
     with pytest.raises(ValueError, match=message.replace("(", r"\(")):
-        with panel(PANEL_7IN, tags=[tag]), screen(1, "Main"), row():
+        with Panel(PANEL_7IN, tags=[tag]), Screen(1, "Main"), row():
             button("Go", tag="Go")
-    with panel(PANEL_7IN, tags=[tag]), screen(1, "Main"), row():
+    with Panel(PANEL_7IN, tags=[tag]), Screen(1, "Main"), row():
         lamp("Go", tag="Go")
 
 
@@ -584,21 +584,21 @@ def test_a_button_cannot_write_a_read_only_bit(address: str) -> None:
 def test_an_entry_field_cannot_write_a_read_only_number(address: str) -> None:
     tag = PACK.tag("Level", address)
     with pytest.raises(ValueError, match="is read-only in C-more"):
-        with panel(PANEL_7IN, tags=[tag]), screen(1, "Main"), row():
+        with Panel(PANEL_7IN, tags=[tag]), Screen(1, "Main"), row():
             numeric_entry("Level", tag="Level", minimum=0, maximum=9)
-    with panel(PANEL_7IN, tags=[tag]), screen(1, "Main"), row():
+    with Panel(PANEL_7IN, tags=[tag]), Screen(1, "Main"), row():
         numeric_display("Level", tag="Level")
 
 
 @pytest.mark.parametrize("address", ["C-1", "DO-0.1.1.5", "SBRW-1", "SWRW-7/3", "AR1C-1(2)"])
 def test_a_button_writes_the_other_bits(address: str) -> None:
-    with panel(PANEL_7IN, tags=[PACK.tag("Go", address)]), screen(1, "Main"), row():
+    with Panel(PANEL_7IN, tags=[PACK.tag("Go", address)]), Screen(1, "Main"), row():
         button("Go", tag="Go")
 
 
 def test_a_recipe_cannot_write_a_word_and_its_bit() -> None:
     with pytest.raises(ValueError, match=r"write to S16000005/01 of PACK\. Pass only one"):
-        with panel(PANEL_7IN, tags=[WORD, OTHER]), screen(1, "Main"), row():
+        with Panel(PANEL_7IN, tags=[WORD, OTHER]), Screen(1, "Main"), row():
             recipe_button("Set", values={"Word": 7, "Other": 1})
 
 
@@ -606,7 +606,7 @@ def test_two_names_for_one_address_get_a_warning(tmp_path: Path) -> None:
     tags = [WORD, PACK.tag("Again", "S16-5"), BIT]
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always", LayoutWarning)
-        with panel(PANEL_7IN, tags=tags), screen(1, "Main"), row():
+        with Panel(PANEL_7IN, tags=tags), Screen(1, "Main"), row():
             numeric_display("Word", tag="Word")
             numeric_display("Again", tag="Again")
             lamp("Bit", tag="Bit")
@@ -691,8 +691,8 @@ def test_a_file_with_each_type_comes_back(tmp_path: Path, suffix: str) -> None:
     tags = [click, *_all_types(PACK), *_all_types(OVEN)]
     is_micro = suffix == ".mgp"
     write, read = (write_micro, read_micro) if is_micro else (write_ea9, read_ea9)
-    with panel(PANEL_EA3_4IN if is_micro else PANEL_7IN, tags=tags) as hmi:
-        with screen(1, "Main"), row():
+    with Panel(PANEL_EA3_4IN if is_micro else PANEL_7IN, tags=tags) as hmi:
+        with Screen(1, "Main"), row():
             lamp("Press", tag=click)
             numeric_display("Pack", tag="S16 OF PACK")
     path = tmp_path / f"a{suffix}"
@@ -710,8 +710,8 @@ def test_a_file_with_each_type_comes_back(tmp_path: Path, suffix: str) -> None:
     assert found == {"PRESS": ("192.0.2.10", 1), "PACK": ("192.0.2.11", 1), "OVEN": ("", 3)}
     # The next file for that project has the same numbers and cells.
     again = tmp_path / f"b{suffix}"
-    with panel(PANEL_EA3_4IN if is_micro else PANEL_7IN, tags=tags) as hmi:
-        with screen(2, "More"), row():
+    with Panel(PANEL_EA3_4IN if is_micro else PANEL_7IN, tags=tags) as hmi:
+        with Screen(2, "More"), row():
             lamp("Press", tag=click)
     with warnings.catch_warnings():
         warnings.simplefilter("error", LayoutWarning)
@@ -744,7 +744,7 @@ def test_a_micro_cannot_have_each_length(tmp_path: Path) -> None:
         tag = PACK.tag("NAME", "STR-1", data_count=count)
 
         def write(tag: Tag) -> None:
-            with panel(PANEL_EA3_4IN, tags=[tag]) as hmi, screen(1, "Main"), row():
+            with Panel(PANEL_EA3_4IN, tags=[tag]) as hmi, Screen(1, "Main"), row():
                 text_display("Name", tag="NAME", longest_text=8)
             write_micro(tmp_path / "a.mgp", hmi)
 
@@ -771,14 +771,14 @@ def test_one_file_of_the_suite_works_on_every_panel(tmp_path: Path) -> None:
     tags = PACK.read_tags(_basic(tmp_path, rows))
     names = {tag.tag_name for tag in tags}
     for size in (PANEL_7IN, PANEL_EA9_7IN):
-        with panel(size, tags=tags) as hmi, screen(1, "Main"), row():
+        with Panel(size, tags=tags) as hmi, Screen(1, "Main"), row():
             lamp("Run", tag="RUN")
         write_ea9(tmp_path / "a.eap9", hmi)
         old = read_ea9(tmp_path / "a.eap9").tags
         assert {name: tag.data_count for name, tag in old.items()} == {
             tag.tag_name: tag.data_count for tag in tags
         }
-    with panel(PANEL_EA3_4IN, tags=tags) as hmi, screen(1, "Main"), row():
+    with Panel(PANEL_EA3_4IN, tags=tags) as hmi, Screen(1, "Main"), row():
         lamp("Run", tag="RUN")
     with pytest.warns(LayoutWarning) as seen:
         write_micro(tmp_path / "a.mgp", hmi)
@@ -796,7 +796,7 @@ def test_one_file_of_the_suite_works_on_every_panel(tmp_path: Path) -> None:
 @windows
 def test_an_alarm_uses_a_tag_too(tmp_path: Path) -> None:
     tag = PACK.tag("N" * 41, "C-1")
-    with panel(PANEL_EA3_4IN, tags=[tag]) as hmi, screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN, tags=[tag]) as hmi, Screen(1, "Main"):
         pass
     alarm = MicroAlarm("Full", when(tag))
     with pytest.raises(ValueError, match="its name has 41 characters.*Give it a shorter name"):

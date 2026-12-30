@@ -30,24 +30,25 @@ sys.path.insert(0, str(ROOT / "devtools"))
 import cmore_desktop as cd  # noqa: E402
 import cmore_runner as cr  # noqa: E402
 
+from pycmore.ea9 import objects
 from pycmore.ea9._container import MICRO  # noqa: E402
 from pycmore.ea9._fonts import Font, _read_list  # noqa: E402
 from pycmore.ea9._records import parse_project  # noqa: E402
 from pycmore.ea9._rect import Rect  # noqa: E402
 from pycmore.ea9._script import made_script  # noqa: E402
 from pycmore.ea9.micro import read_micro, write_micro  # noqa: E402
-from pycmore.ea9.objects import Caption, ChangeScreen, PushButton, Screen, StaticText  # noqa: E402
+from pycmore.ea9.objects import Caption, ChangeScreen, PushButton, StaticText  # noqa: E402
 from pycmore.screens import (  # noqa: E402
     PANEL_EA3_4IN,
     MicroAlarm,
     MicroMessage,
+    Panel,
+    Screen,
     button,
     numeric_display,
     numeric_entry,
-    panel,
     recipe_button,
     row,
-    screen,
     screen_button,
     text_lookup,
     when,
@@ -88,7 +89,7 @@ def test_ea1_pgm_keeps_every_setting_and_tag(tmp_path: Path, kind: DeviceKind) -
 
 
 @pytest.mark.parametrize("screen", SCREENS, ids=lambda screen: screen.title)
-def test_ea1_pgm_draws_the_screen(tmp_path: Path, screen: Screen) -> None:
+def test_ea1_pgm_draws_the_screen(tmp_path: Path, screen: objects.Screen) -> None:
     # The other screens stay blank, because the screen buttons need them. The screen gets the number 1.
     others = [
         micro_screen(s.number, s.title) for s in SCREENS if s.number not in (1, screen.number)
@@ -196,16 +197,16 @@ def test_an_old_project_gets_its_screens_back_from_a_script(
         Tag("STEP", TagDataType.UNSIGNED_INT_16),
     ]
     messages = {1: MicroMessage(1, "Filling"), 7: MicroMessage(7, "Tank is full", text_color=16)}
-    with panel(PANEL_EA3_4IN, tags=tags) as hmi:
-        with screen(1, "Main"), row():
+    with Panel(PANEL_EA3_4IN, tags=tags) as hmi:
+        with Screen(1, "Main"), row():
             button("Start", tag="PUMP", visible="AUTO")
             numeric_display("Level", tag="LEVEL", digits=5)
             screen_button("Settings", to=2)
             button("Horn", tag="HORN")
-        with screen(2, "Settings"), row():
+        with Screen(2, "Settings"), row():
             numeric_entry("Level", tag="LEVEL", limits=(0, 100), digits=5)
             screen_button("Back", to=1)
-        with screen(3, "Batch"):
+        with Screen(3, "Batch"):
             text_lookup("Step", tag="STEP")
             recipe_button("Mix", values={"STEP": 7})
     write_micro("old.mgp", hmi, messages=messages)
@@ -259,12 +260,12 @@ def test_new_screens_get_the_numbers_of_the_old_ones(tmp_path: Path) -> None:
     """Take the steps of "Screen numbers" in docs/guides/screens-import.md. Every button must follow its screen."""
 
     def write(name: str, first: int) -> Path:
-        with panel(PANEL_EA3_4IN) as hmi:
-            with screen(first, f"{name} main", next=f"{name} more"), row():
+        with Panel(PANEL_EA3_4IN) as hmi:
+            with Screen(first, f"{name} main", next=f"{name} more"), row():
                 screen_button("Last", to=f"{name} last")
-            with screen(first + 1, f"{name} more", back=f"{name} main", next=f"{name} last"):
+            with Screen(first + 1, f"{name} more", back=f"{name} main", next=f"{name} last"):
                 screen_button("Home", to=f"{name} main")
-            with screen(first + 2, f"{name} last", back=f"{name} more"):
+            with Screen(first + 2, f"{name} last", back=f"{name} more"):
                 screen_button("Home", to=f"{name} main")
         write_micro(tmp_path / f"{name}.mgp", hmi)
         return tmp_path / f"{name}.mgp"

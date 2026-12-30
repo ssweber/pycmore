@@ -22,17 +22,17 @@ from pycmore.ea9.build import (
     PANEL_EA9_7IN,
     PLANT_DARK,
     PLANT_LIGHT,
+    Panel,
+    Popup,
+    Screen,
     Theme,
     box,
     button,
     circle,
     gauge,
     lamp,
-    panel,
     picture_button,
-    popup,
     recipe_button,
-    screen,
     screen_button,
     switch,
     text,
@@ -83,7 +83,7 @@ def built(fill: Callable[[], None], size: PanelSize = PANEL_7IN, theme: Theme = 
     made: list[Any] = []
 
     def run() -> None:
-        with panel(size, theme) as hmi, screen(1, "Test"):
+        with Panel(size, theme) as hmi, Screen(1, "Test"):
             fill()
         made.append(hmi)
 
@@ -95,7 +95,7 @@ def problem(fill: Callable[[], None], theme: Theme = THEME, own: Theme | None = 
     """Return the only error of a screen with the theme *own* on a panel with *theme*."""
 
     def run() -> None:
-        with panel(PANEL_7IN, theme), screen(1, "Test", theme=own):
+        with Panel(PANEL_7IN, theme), Screen(1, "Test", theme=own):
             fill()
 
     (found,), _ = report(run)
@@ -141,10 +141,10 @@ def test_a_text_on_a_box_gets_the_colors_of_the_role() -> None:
 
 
 def test_a_popup_accepts_a_role_of_the_theme() -> None:
-    with panel(PANEL_7IN, THEME) as hmi:
-        with screen(1, "Main"):
+    with Panel(PANEL_7IN, THEME) as hmi:
+        with Screen(1, "Main"):
             screen_button("CIP", to="CIP")
-        with popup(101, "CIP", tag="Show_CIP"):
+        with Popup(101, "CIP", tag="Show_CIP"):
             lamp("CIP", tag="T", role="cleaning")
     lamps = [obj for obj in hmi.screens[1].objects if isinstance(obj, IndicatorLight)]
     assert [obj.on.back_color for obj in lamps] == [60]
@@ -164,7 +164,7 @@ def test_the_file_has_the_colors_of_the_role(
     size: PanelSize, write: Any, read: Any, tmp_path: Path
 ) -> None:
     tag = Device("click").tag("CIP", "C1")
-    with panel(size, THEME) as hmi, screen(1, "Test"):
+    with Panel(size, THEME) as hmi, Screen(1, "Test"):
         lamp("CIP", tag=tag, role="cleaning")
         button("Clean", tag=tag, role="cleaning")
     path = tmp_path / ("a.mgp" if size.micro else "a.eap9")
@@ -188,7 +188,7 @@ def test_pycmore_never_takes_a_role_for_a_stop(name: str) -> None:
         theme = replace(PLANT_LIGHT, roles={name: CLEANING})
 
         def run() -> None:
-            with panel(PANEL_7IN, theme), screen(1, "Test"):
+            with Panel(PANEL_7IN, theme), Screen(1, "Test"):
                 fill(role)
 
         errors, found = report(run)
@@ -201,7 +201,7 @@ def test_pycmore_never_takes_a_role_for_a_stop(name: str) -> None:
 @pytest.mark.parametrize("own", [None, THEME], ids=["panel", "screen"])
 def test_a_stop_with_a_role_of_your_own_gets_a_warning(own: Theme | None) -> None:
     def fill() -> None:
-        with panel(PANEL_7IN, PLANT_LIGHT if own else THEME), screen(1, "Test", theme=own):
+        with Panel(PANEL_7IN, PLANT_LIGHT if own else THEME), Screen(1, "Test", theme=own):
             button("Stop", tag="Stop", role="cleaning")
 
     errors, (warning,) = report(fill)
@@ -265,7 +265,7 @@ def test_the_theme_of_the_screen_counts_before_that_of_the_panel() -> None:
     def cip() -> None:
         lamp("CIP", tag="T", role="cleaning")
 
-    with panel(PANEL_7IN, PLANT_LIGHT) as hmi, screen(1, "Test", theme=THEME):
+    with Panel(PANEL_7IN, PLANT_LIGHT) as hmi, Screen(1, "Test", theme=THEME):
         cip()
     assert last(hmi).on.back_color == 60
     assert "role is 'cleaning'. Pass one of" in problem(cip, THEME, own=PLANT_DARK)

@@ -52,7 +52,7 @@ def keep_theme_files_of_the_computer_out(
 ) -> None:
     """End the search for a ``pycmore.toml`` at the repository and at the folder of the temporary files.
 
-    Skip the ``pyproject.toml`` of the repository, because it has no theme. Without this, each `panel` that
+    Skip the ``pyproject.toml`` of the repository, because it has no theme. Without this, each `Panel` that
     gets no theme parses the whole file.
     """
     ends = (REPOSITORY, tmp_path_factory.getbasetemp().resolve())

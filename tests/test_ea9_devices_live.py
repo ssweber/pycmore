@@ -40,12 +40,12 @@ from pycmore.screens import (  # noqa: E402
     PANEL_7IN,
     PANEL_EA3_4IN,
     LayoutWarning,
+    Panel,
+    Screen,
     lamp,
-    panel,
     read_ea9,
     read_micro,
     row,
-    screen,
     write_ea9,
     write_micro,
 )
@@ -73,8 +73,8 @@ def write(path: Path, number: int, tags: Iterable[Tag]) -> None:
     """Write a project with a lamp for each of *tags* on the screen *number*."""
     micro = path.suffix == ".mgp"
     tags = list(tags)
-    with panel(PANEL_EA3_4IN if micro else PANEL_7IN, tags=tags) as hmi:
-        with screen(number, f"Source {number}"), row():
+    with Panel(PANEL_EA3_4IN if micro else PANEL_7IN, tags=tags) as hmi:
+        with Screen(number, f"Source {number}"), row():
             for tag in tags:
                 lamp(tag.tag_name[:5], tag=tag)
     (write_micro if micro else write_ea9)(path, hmi)

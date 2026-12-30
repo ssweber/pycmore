@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9 import build
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._calls import KINDS, _switch
 from pycmore.ea9._container import MICRO, parse_container
 from pycmore.ea9._convert import screen_from_record, screen_to_record
@@ -43,11 +44,11 @@ from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     PLANT_LIGHT,
     LayoutError,
+    Panel,
+    Screen,
     button,
     group,
-    panel,
     row,
-    screen,
     text,
 )
 from pycmore.ea9.kinds.selectors import RadioButton
@@ -55,7 +56,6 @@ from pycmore.ea9.kinds.strings import DynamicText
 from pycmore.ea9.kinds.texts import StaticText
 from pycmore.ea9.kinds.trends import LineTrendGraph
 from pycmore.ea9.micro import write_micro
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import _base, _font_problems, write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
@@ -198,7 +198,7 @@ def _add(size: PanelSize, function: str, form: int, settings: dict[str, object])
     first = [arguments.pop(name) for name in ("text", "label", "file") if name in arguments]
     if size.micro:
         settings = NEEDED_ON_MICRO.get(function, {}) | settings
-    with panel(size) as hmi, screen(1, "Test", title_bar=False), row():
+    with Panel(size) as hmi, Screen(1, "Test", title_bar=False), row():
         KINDS[function].function(*first, **arguments, settings=settings)
     return hmi.screens[0].objects
 
@@ -278,17 +278,17 @@ def test_each_object_names_a_font_in_the_same_way(
 def test_a_theme_can_have_only_the_fonts_of_the_panel(
     size: PanelSize, good: Font, bad: Font, problem: str
 ) -> None:
-    with panel(size, replace(PLANT_LIGHT, title_font=good)) as hmi, screen(1, "Test"):
+    with Panel(size, replace(PLANT_LIGHT, title_font=good)) as hmi, Screen(1, "Test"):
         text("A")
     (bar,) = (obj for obj in hmi.screens[0].objects if obj.name == "ST_Title")
     assert isinstance(bar, StaticText)
     assert bar.content.font == good
 
     with pytest.raises(LayoutError) as caught:
-        panel(size, replace(PLANT_LIGHT, title_font=bad, note_font=bad))
+        Panel(size, replace(PLANT_LIGHT, title_font=bad, note_font=bad))
     lines = caught.value.problems
     assert [re.sub(r"at \S+:\d+", "at HERE", line) for line in lines] == [
-        f"panel() at HERE: {name} of the theme is not valid. {bad.name!r} {problem}"
+        f"Panel() at HERE: {name} of the theme is not valid. {bad.name!r} {problem}"
         for name in ("title_font", "note_font")
     ]
 
@@ -308,7 +308,9 @@ def test_a_font_that_no_panel_has_is_read_and_written_back() -> None:
     assert add_fonts(section, [CALIBRI]) == (section, numbers)
 
     template = parse_screen(_base().screens[0])
-    record = screen_to_record(Screen(1, "", (_note(CALIBRI),)), fonts=numbers, template=template)
+    record = screen_to_record(
+        ea9_objects.Screen(1, "", (_note(CALIBRI),)), fonts=numbers, template=template
+    )
     read = screen_from_record(record, fonts=numbers)
     (note,) = read.objects
     assert isinstance(note, StaticText)
@@ -322,7 +324,7 @@ def test_a_new_ea9_project_has_only_its_own_fonts(tmp_path: Path, font: Font) ->
         f"Screen 1 'Pumps', StaticText 'Note': content.font is not valid. {font.name!r} {ON_EA9}"
     )
     with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
-        write_ea9(tmp_path / "p.eap9", [Screen(1, "Pumps", (_note(font),))], [])
+        write_ea9(tmp_path / "p.eap9", [ea9_objects.Screen(1, "Pumps", (_note(font),))], [])
     assert not list(tmp_path.iterdir())
 
 
@@ -356,7 +358,7 @@ def test_only_a_font_of_c_more_can_have_the_character_set_1(
 
 def test_a_new_project_can_have_a_c_more_font_that_only_a_file_can_name(tmp_path: Path) -> None:
     classic = stored_font("Classic", 1)
-    write_ea9(tmp_path / "p.eap9", [Screen(1, "", (_note(classic),))], [])
+    write_ea9(tmp_path / "p.eap9", [ea9_objects.Screen(1, "", (_note(classic),))], [])
     section = parse_container((tmp_path / "p.eap9").read_bytes()).sections[0]
     assert section is not None
     assert _font_map(_read_list(section)[0]) == {classic: 0}
@@ -366,7 +368,7 @@ def test_a_new_project_can_have_a_c_more_font_that_only_a_file_can_name(tmp_path
 @pytest.mark.filterwarnings("ignore:.* below the smallest")
 def test_a_micro_project_has_the_font_that_the_caller_named(tmp_path: Path, name: str) -> None:
     font = Font(name, _size(name))
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Test", title_bar=False):
         text("12.5", height=80, font=font)
     write_micro(tmp_path / "p.mgp", hmi.screens, [])
     section = parse_container((tmp_path / "p.mgp").read_bytes(), MICRO).sections[0]
@@ -378,7 +380,7 @@ def test_a_micro_project_has_the_font_that_the_caller_named(tmp_path: Path, name
 def test_a_problem_names_the_fonts_of_the_panel() -> None:
     fonts = PanelFonts("C-more Test", ("Arial", "DSEG7 Classic"))
     objects = (_note(Font("Arial", 9)), replace(_note(VERDANA), name="Other"))
-    (problem,) = _font_problems([Screen(1, "", objects)], fonts)
+    (problem,) = _font_problems([ea9_objects.Screen(1, "", objects)], fonts)
     assert problem == (
         "Screen 1 '', StaticText 'Other': content.font is not valid. "
         "'Verdana' is not a font of C-more Test. Use one of these: Arial, DSEG7 Classic."
@@ -488,7 +490,7 @@ def test_a_text_display_accepts_only_what_fits_in_its_font(
     name: str, bold: bool, italic: bool, width: int
 ) -> None:
     font = Font(name, 12, bold, italic)
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         settings = {"value.font": font}
         build.text_display("Recipe", tag="Name", width=width, height=50, settings=settings)
     obj = hmi.screens[0].objects[-1]
@@ -522,7 +524,7 @@ def test_a_group_has_room_for_a_label_in_a_wide_font() -> None:
     widths = []
     for name in ("Kino MT", "Arial", "Verdana"):
         theme = replace(PLANT_LIGHT, button_font=Font(name, 16, bold=True))
-        with panel(PANEL_7IN, theme) as hmi, screen(1, "Test", title_bar=False), row():
+        with Panel(PANEL_7IN, theme) as hmi, Screen(1, "Test", title_bar=False), row():
             with group("Conveyor motor overload"):
                 build.lamp("On", tag="A", width=40)
         title = hmi.screens[0].objects[2]
@@ -609,8 +611,8 @@ def test_which_fonts_have_the_characters() -> None:
 
 
 def test_a_panel_warns_about_characters_that_a_font_lacks() -> None:
-    with pytest.warns(build.LayoutWarning) as warned, panel(PANEL_7IN) as hmi:
-        with screen(1, "Test"):
+    with pytest.warns(build.LayoutWarning) as warned, Panel(PANEL_7IN) as hmi:
+        with Screen(1, "Test"):
             text("Next →", name="ST_Next", font=Font("Georgia", 14), height=40)
     (message,) = whole_texts(warned)
     assert message.endswith(
@@ -622,12 +624,12 @@ def test_a_panel_warns_about_characters_that_a_font_lacks() -> None:
 
 @pytest.mark.filterwarnings("error::pycmore.ea9.build.LayoutWarning")
 def test_a_font_with_unknown_characters_gives_no_warning() -> None:
-    with panel(PANEL_EA3_4IN), screen(1, "Test"):
+    with Panel(PANEL_EA3_4IN), Screen(1, "Test"):
         text("始", height=40)
     assert missing_characters(stored_font("Calibri", 12), "始") == []
 
 
 @pytest.mark.filterwarnings("error::pycmore.ea9.build.LayoutWarning")
 def test_the_standard_font_of_a_button_has_arrows() -> None:
-    with panel(PANEL_7IN, tags=[Tag("Run", TagDataType.DISCRETE)]), screen(1, "Test"):
+    with Panel(PANEL_7IN, tags=[Tag("Run", TagDataType.DISCRETE)]), Screen(1, "Test"):
         button("→", tag="Run")

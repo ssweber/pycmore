@@ -29,7 +29,7 @@ tags = [
     plc.tag("LEVEL", "DS1"),
 ]
 
-with screen(1, "Pumps", back="Main"):
+with Screen(1, "Pumps", back="Main"):
     # The title of the old screen was "SCR1".
     with row():
         button("Start", tag="P1_START", role="start", grow=1)

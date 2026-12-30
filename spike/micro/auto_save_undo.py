@@ -40,7 +40,7 @@ from pycmore.live._cmore import mark_changed, select_target
 from pycmore.live._editors import MICRO
 from pycmore.live._workspace import format_messages_json, read_workspace
 from pycmore.messages import Message
-from pycmore.screens import PANEL_EA3_4IN, MicroAlarm, button, panel, row, screen, when, write_micro
+from pycmore.screens import PANEL_EA3_4IN, MicroAlarm, Panel, Screen, button, row, when, write_micro
 from pycmore.tags import Tag, TagDataType, format_tags_csv
 from tests.test_cli_live import cli, live_system, on_desktop
 from tests.test_undo_push_live import close, open_project, read_tables, replace_file, working_database
@@ -66,8 +66,8 @@ def main() -> None:
     for name in ("backup", "scratch"):
         (out / name).mkdir()
     start, project, workspace = out / "start.mgp", out / "auto.mgp", out / "ws"
-    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi:
-        with screen(1, "Main"), row():
+    with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi:
+        with Screen(1, "Main"), row():
             button("Run", tag="RUN CMD")
     alarms = [MicroAlarm("Running", when("RUN CMD", "==", 1), backlight="yellow")]
     write_micro(start, hmi, click="ethernet", messages={1: "Idle"}, alarms=alarms)

@@ -19,7 +19,7 @@ You need Windows, Python 3.11 or later and C-more 9.03. For a C-more Micro, you 
 
 ## Install
 
-Install pycmore 0.2 or later with [uv](https://docs.astral.sh/uv/getting-started/installation/):
+Install pycmore 0.3 or later with [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```bash
 uv init --bare --python 3.13 plant-hmi
@@ -50,8 +50,8 @@ Then save this script as `conveyor.py` next to the folder `plant`, and run `uv r
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, button, lamp, numeric_display
-from pycmore.screens import panel, row, screen, write_ea9
+from pycmore.screens import PANEL_7IN, Panel, Screen, button, lamp, numeric_display, row
+from pycmore.screens import write_ea9
 
 plc = Device("click")
 tags = [
@@ -59,8 +59,8 @@ tags = [
     plc.tag("Speed", "DS1"),  # a whole number
 ]
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Conveyor"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Conveyor"):
         with row():
             button("Jog", tag="Jog")
             lamp("Jogging", tag="Jog")
@@ -104,8 +104,8 @@ This makes `conveyor.cmpv`. When you convert the file again after a change, add 
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_7IN, button, grid, group, lamp, numeric_display, numeric_entry
-from pycmore.screens import panel, row, screen, spacer
+from pycmore.screens import PANEL_7IN, Panel, Screen, button, grid, group, lamp
+from pycmore.screens import numeric_display, numeric_entry, row, spacer
 
 plc = Device("click")
 tags = [plc.tag(f"Valve{n}", f"C{n}") for n in range(1, 7)] + [
@@ -113,8 +113,8 @@ tags = [plc.tag(f"Valve{n}", f"C{n}") for n in range(1, 7)] + [
     plc.tag("Setpoint", "DS2"),
 ]
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Rows"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Rows"):
         with row():
             button("Open 1", tag="Valve1")
             button("Open 2", tag="Valve2", width=240)
@@ -123,7 +123,7 @@ with panel(PANEL_7IN, tags=tags) as hmi:
         with row(grow=1):
             button("Open 4", tag="Valve4", grow=1)
             button("Open 5", tag="Valve5", grow=2)
-    with screen(2, "Groups"):
+    with Screen(2, "Groups"):
         with row():
             with group("Tank", grow=1):
                 numeric_display("Level, mm", tag="Level")
@@ -160,8 +160,8 @@ Write your own function for what repeats. It calls the same functions. The objec
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_4IN, PANEL_7IN, button, column, grid, lamp, pages
-from pycmore.screens import panel, screen, screen_button, title_bar
+from pycmore.screens import PANEL_4IN, PANEL_7IN, Panel, Screen, button, column, grid, lamp
+from pycmore.screens import pages, screen_button, title_bar
 
 pumps = [f"Pump{n}" for n in range(1, 11)]
 pump_tags = []
@@ -182,8 +182,8 @@ def pump_tile(name):
 
 
 def pump_screens(size):
-    with panel(size, tags=pump_tags) as hmi:
-        with screen(1, "Menu"):
+    with Panel(size, tags=pump_tags) as hmi:
+        with Screen(1, "Menu"):
             screen_button("Pumps", to="Pumps")
         for part in pages("Pumps", pumps, per_screen=4, start=10):
             with title_bar():
@@ -217,21 +217,21 @@ hmi.save_preview("preview/4 inch")
 
 If a screen has several rows, also pass their number, as in `grid(4, 3)` for 12 objects on each screen. Otherwise a last screen with 2 objects has one high row, and the objects are in the middle of the screen.
 
-`to=`, `back=` and `next=` accept the title of a screen or its number. `to="Pumps"` finds the first of the screens that `pages` makes. `back="Pumps"` finds the last one if the `next=` of those `pages` leads to the screen with that `back=`. A screen still has a number, because C-more and your PLC know it by that number, and it should not change when you add a screen. A title finds only the screens of the same `panel` block, and becomes a number when the block closes. So if you leave out the screen that it names, do not give its number to another screen. If you write the screens of two `panel` blocks for the same panel into one file, use the number between them. `write_ea9` refuses a button to a screen that is not in the file.
+`to=`, `back=` and `next=` accept the title of a screen or its number. `to="Pumps"` finds the first of the screens that `pages` makes. `back="Pumps"` finds the last one if the `next=` of those `pages` leads to the screen with that `back=`. A screen still has a number, because C-more and your PLC know it by that number, and it should not change when you add a screen. A title finds only the screens of the same `Panel` block, and becomes a number when the block closes. So if you leave out the screen that it names, do not give its number to another screen. If you write the screens of two `Panel` blocks for the same panel into one file, use the number between them. `write_ea9` refuses a button to a screen that is not in the file.
 
-`role=` says what an object is for, such as `"start"`, `"stop"` or `"danger"`. [The roles](screens-objects.md#the-roles) lists them. The theme of the panel gives each role its colors. To change them on every screen, pass another theme, such as `panel(PANEL_7IN, PLANT_DARK, tags=tags)`. [Your own look](screens-look.md#your-own-look) shows how to make one.
+`role=` says what an object is for, such as `"start"`, `"stop"` or `"danger"`. [The roles](screens-objects.md#the-roles) lists them. The theme of the panel gives each role its colors. To change them on every screen, pass another theme, such as `Panel(PANEL_7IN, PLANT_DARK, tags=tags)`. [Your own look](screens-look.md#your-own-look) shows how to make one.
 
-If the screens differ in their titles or in the number of objects, write the loop yourself. `back=` and `next=` of `screen` add the same buttons:
+If the screens differ in their titles or in the number of objects, write the loop yourself. `back=` and `next=` of `Screen` add the same buttons:
 
 ```python
 areas = {"Well": pumps[:2], "Filter": pumps[2:6], "Tank": pumps[6:]}
 
-with panel(PANEL_7IN, tags=pump_tags) as hmi:
-    with screen(1, "Menu"):
+with Panel(PANEL_7IN, tags=pump_tags) as hmi:
+    with Screen(1, "Menu"):
         for area in areas:
             screen_button(area, to=f"{area} pumps")
     for number, (area, names) in enumerate(areas.items(), start=20):
-        with screen(number, f"{area} pumps", back="Menu"):
+        with Screen(number, f"{area} pumps", back="Menu"):
             with grid(4):
                 for name in names:
                     pump_tile(name)
@@ -242,8 +242,8 @@ with panel(PANEL_7IN, tags=pump_tags) as hmi:
 If something does not fit, you get a warning, and pycmore builds the screen all the same. Five lamps are too wide for a 4 inch panel:
 
 ```python
-with panel(PANEL_4IN, tags=pump_tags) as hmi:
-    with screen(1, "Pumps"):
+with Panel(PANEL_4IN, tags=pump_tags) as hmi:
+    with Screen(1, "Pumps"):
         with row():
             for name in pumps[:5]:
                 lamp(name, tag=f"{name}_Run")
@@ -252,7 +252,7 @@ hmi.save_preview("preview/too wide")
 ```
 
 ```text
-panel() at pumps.py:1: LayoutWarning: Please check these lines:
+Panel() at pumps.py:1: LayoutWarning: Please check these lines:
 pumps.py:3: layout  the row needs 582 pixels of width and has 464. Pass grow=1 to each lamp in it, and they fit
 
 layout  Make something in it smaller, or put something on another screen.
@@ -264,7 +264,7 @@ Found 1 warning. It does not stop pycmore. save_preview() explains it in index.h
 
 The warning suggests `grow=1` only if everything that the same line of your code adds then fits, on all screens of the panel, with enough room for a finger and for the texts.
 
-Python prints one `LayoutWarning` for the whole `panel` block. It has a short line for each place in your code. The word after the number of the line is the kind of the warning, and what helps is below, once for each kind. The kinds come in this order:
+Python prints one `LayoutWarning` for the whole `Panel` block. It has a short line for each place in your code. The word after the number of the line is the kind of the warning, and what helps is below, once for each kind. The kinds come in this order:
 
 | Kind | What it says |
 |---|---|
@@ -280,9 +280,9 @@ Python prints one `LayoutWarning` for the whole `panel` block. It has a short li
 | `look`, `unused` | An object gets another look than you asked for, or an argument has no effect. |
 | `file` | A writer leaves something out of the file. |
 
-If a kind has more than 10 lines, Python prints the first 10 and the number of the others. It prints every line about a Stop and every `access` line, also if there are more than 10. If several warnings share a line, the line says how many more there are. `index.html` and `hmi.warnings` have the whole text of every warning of the `panel` block. `write_ea9` and `write_micro` run after the block, so their warnings are only in the `LayoutWarning` that they give. Its attribute `texts` has the whole texts. Numbers that are too long and objects that are small are in a table there.
+If a kind has more than 10 lines, Python prints the first 10 and the number of the others. It prints every line about a Stop and every `access` line, also if there are more than 10. If several warnings share a line, the line says how many more there are. `index.html` and `hmi.warnings` have the whole text of every warning of the `Panel` block. `write_ea9` and `write_micro` run after the block, so their warnings are only in the `LayoutWarning` that they give. Its attribute `texts` has the whole texts. Numbers that are too long and objects that are small are in a table there.
 
-`warnings.simplefilter("ignore", LayoutWarning)` turns the warnings off. With `"error"`, the first `panel` block with a warning ends your program.
+`warnings.simplefilter("ignore", LayoutWarning)` turns the warnings off. With `"error"`, the first `Panel` block with a warning ends your program.
 
 The preview shows the edge of the panel as a dashed line.
 
@@ -292,15 +292,15 @@ If C-more leaves out a part of a `trend`, the outline is around the graph.
 
 A gray dashed outline at the right edge of an `alarm_list` means that some columns are hidden. That gets no warning.
 
-A wrong tag, a wrong value, a title that no screen has, or a gauge that is too small for its numbers is an error. You get it when the `panel` block ends. It lists the problems of all screens, each with the line of your code. pycmore writes no file.
+A wrong tag, a wrong value, a title that no screen has, or a gauge that is too small for its numbers is an error. You get it when the `Panel` block ends. It lists the problems of all screens, each with the line of your code. pycmore writes no file.
 
-If you pass a wrong argument to a function that adds an object, such as `lamp`, the same error names the argument to pass. A wrong argument of `panel`, `screen`, `pages`, `popup`, `row`, `column`, `grid`, `group`, `stack`, `spacer`, `title_bar`, `when`, `Font` or `Style` is a `TypeError` of Python. It ends your program at once.
+If you pass a wrong argument to a function that adds an object, such as `lamp`, the same error names the argument to pass. A wrong argument of `Panel`, `Screen`, `pages`, `Popup`, `row`, `column`, `grid`, `group`, `stack`, `spacer`, `title_bar`, `when`, `Font` or `Style` is a `TypeError` of Python. It ends your program at once.
 
 `write_ea9` checks more when it writes, such as a button with the number of a screen that does not exist. It then raises a `ValueError` and writes no file.
 
 ```python
-with panel(PANEL_4IN, tags=pump_tags) as hmi:
-    with screen(1, "Pumps"):
+with Panel(PANEL_4IN, tags=pump_tags) as hmi:
+    with Screen(1, "Pumps"):
         lamp("Pump 1", tag="Pupm1_Run")
 ```
 
@@ -325,7 +325,7 @@ If you want both objects, ignore the warning. These get none:
 - Two objects with the same label. Capitals, spaces and a unit do not count, so "Speed" and "SPEED (rpm)" are the same.
 - Buttons that do different things, such as one that turns a bit on and one that turns it off.
 - Buttons and recipe buttons that take turns with `visible=`, so that the operator never sees both.
-- Buttons that open the same `popup`.
+- Buttons that open the same `Popup`.
 - An object without a label, and an object that only shows the tag.
 
 ## What pycmore does not do

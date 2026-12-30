@@ -30,11 +30,11 @@ from pycmore.live._workspace import read_workspace
 from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
+    Panel,
+    Screen,
     lamp,
     numeric_display,
-    panel,
     row,
-    screen,
     text_lookup,
     write_ea9,
     write_micro,
@@ -66,8 +66,8 @@ def write(path: Path, number: int, tags: list[Tag], workspace: Path | None = Non
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         with (
-            panel(PANEL_EA3_4IN if micro else PANEL_7IN, tags=tags) as hmi,
-            screen(number, f"Page {number}"),
+            Panel(PANEL_EA3_4IN if micro else PANEL_7IN, tags=tags) as hmi,
+            Screen(number, f"Page {number}"),
         ):
             for some in (tags[:3], tags[3:]):
                 with row() if some else nullcontext():

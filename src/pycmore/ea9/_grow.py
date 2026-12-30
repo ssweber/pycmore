@@ -28,7 +28,7 @@ from ._rect import NO_PLACE
 
 
 class Said(NamedTuple):
-    """What `panel` says about an object in its rectangle.
+    """What `Panel` says about an object in its rectangle.
 
     `texts` are its warnings and errors, and `cut` says whether a text or a number does not fit. `tight` has a sentence
     for each text that leaves no margin, also for one that does not grow, such as a label. `types` are the data types

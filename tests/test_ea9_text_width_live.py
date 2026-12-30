@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._images import Picture, decode_picture
 from pycmore.ea9._rect import Rect
@@ -22,15 +23,15 @@ from pycmore.ea9.build import (
     PANEL_4IN,
     PANEL_7IN,
     PLANT_LIGHT,
+    Panel,
     PanelSize,
+    Screen,
     button,
     group,
-    panel,
-    screen,
     text,
 )
 from pycmore.ea9.cmpv import convert_ea9
-from pycmore.ea9.objects import Screen, StaticText
+from pycmore.ea9.objects import StaticText
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
@@ -63,7 +64,7 @@ def places(sizes: Iterable[tuple[int, int]]) -> list[tuple[int, Rect]]:
     return found
 
 
-def pictures(folder: Path, pages: Sequence[Screen]) -> dict[int, Picture]:
+def pictures(folder: Path, pages: Sequence[ea9_objects.Screen]) -> dict[int, Picture]:
     """Return the picture that C-more 9.03 shows of each of *pages*, by the number of the screen."""
     write_ea9(folder / "texts.eap9", pages, TAGS)
     with cd.CmoreLock(cd.default_lock_path(), OWNER) as lock:
@@ -101,9 +102,9 @@ def test_c_more_breaks_a_text_that_is_one_pixel_too_wide(tmp_path: Path, kerned:
     # A project with more than about 140 fonts does not open within the time limit.
     items = [(row, less) for row in sorted(rows, key=lambda row: -row[1]) for less in (1, 0)]
     spots = places((row[6] - less, 4 * row[1] + 4) for row, less in items)
-    with panel(PANEL_7IN) as hmi:
+    with Panel(PANEL_7IN) as hmi:
         for number in range(1, spots[-1][0] + 1):
-            with screen(number, f"Texts {number}", title_bar=False):
+            with Screen(number, f"Texts {number}", title_bar=False):
                 for (row, _), (page, rect) in zip(items, spots, strict=True):
                     if page != number:
                         continue
@@ -140,7 +141,7 @@ def test_a_group_shows_its_label_from_the_width_that_pycmore_says(
     """`tests/test_ea9_shapes.py` has these widths."""
     font = Font("Arial", points, bold=True)
     theme = replace(PLANT_LIGHT, button_font=font, smallest_text=11)
-    with panel(size, theme) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(size, theme) as hmi, Screen(1, "Test", title_bar=False):
         for n, width in enumerate((least - 1, least)):
             with group("Pump number one", at=(8, 8 + 68 * n, width, 60)):
                 pass
@@ -158,9 +159,9 @@ def test_each_object_leaves_the_room_that_the_table_has(tmp_path: Path) -> None:
     items = [(name, frame, least - less) for name, frame, least in cases for less in (1, 0)]
     items.sort(key=lambda item: -(ROOMS[item[0]][2] or item[2]))
     spots = places((width, ROOMS[name][2] or width) for name, _, width in items)
-    with panel(PANEL_7IN, tags=TAGS) as hmi:
+    with Panel(PANEL_7IN, tags=TAGS) as hmi:
         for number in range(1, spots[-1][0] + 1):
-            with screen(number, f"Rooms {number}", title_bar=False):
+            with Screen(number, f"Rooms {number}", title_bar=False):
                 for (name, frame, width), (page, rect) in zip(items, spots, strict=True):
                     if page == number:
                         add(name, frame, width, (rect.x, rect.y))
@@ -172,7 +173,7 @@ def test_each_object_leaves_the_room_that_the_table_has(tmp_path: Path) -> None:
         objects = [obj for obj in page.objects if obj.name != "ST_Page"]
         for (name, frame, width), obj in zip(found, objects, strict=True):
             # The preview knows the place of the first line. C-more shows the second one below it.
-            preview = ET.fromstring(to_svg(Screen(1, "", (obj,)), PANEL_7IN))
+            preview = ET.fromstring(to_svg(ea9_objects.Screen(1, "", (obj,)), PANEL_7IN))
             first = next(
                 t for t in preview.iter() if re.match(f"{WORD[:3]}|{STOP[:2]}", t.text or "")
             )

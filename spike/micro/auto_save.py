@@ -19,7 +19,7 @@ from typing import Any
 
 from save_question import TAGS, ImportDesktop, Probe, cd, cr, micro_state
 
-from pycmore.screens import PANEL_EA3_4IN, button, panel, row, screen, write_micro
+from pycmore.screens import PANEL_EA3_4IN, Panel, Screen, button, row, write_micro
 
 
 def files(out: Path) -> dict[str, str]:
@@ -56,8 +56,8 @@ def main() -> None:
     out.mkdir(parents=True)
     (out / "backup").mkdir()
     project = out / "start.mgp"
-    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi:
-        with screen(1, "Main"), row():
+    with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi:
+        with Screen(1, "Main"), row():
             button("Run", tag="RUN CMD")
     write_micro(project, hmi, click="ethernet")
     log: list[dict[str, Any]] = []

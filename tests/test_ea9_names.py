@@ -13,12 +13,12 @@ import pytest
 
 from pycmore.ea9.build import (
     PANEL_7IN,
+    Panel,
+    Screen,
     button,
     lamp,
-    panel,
     recipe_button,
     recipe_table_button,
-    screen,
     selector,
     stack,
     switch,
@@ -32,8 +32,8 @@ from pycmore.tags import Tag, TagDataType
 
 def names(fill: Callable[[], Any]) -> list[str]:
     """Return the names of the objects that *fill* adds to a screen."""
-    with panel(PANEL_7IN) as hmi:
-        with screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1, "Test", title_bar=False):
             fill()
     return [str(obj.name) for obj in hmi.screens[0].objects[1:]]
 

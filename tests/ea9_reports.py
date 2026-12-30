@@ -1,4 +1,4 @@
-"""Collect what a `panel` block says about its screens: the errors and the warnings."""
+"""Collect what a `Panel` block says about its screens: the errors and the warnings."""
 
 from __future__ import annotations
 
@@ -114,7 +114,7 @@ def warns(match: str) -> Generator[pytest.WarningsRecorder]:
 
 
 def report(fill: Callable[[], Any]) -> Report:
-    """Call *fill*, which has a `panel` block, and return what it says.
+    """Call *fill*, which has a `Panel` block, and return what it says.
 
     Leave out the warnings about objects that write the same tag, because most tests have one tag for all.
     """

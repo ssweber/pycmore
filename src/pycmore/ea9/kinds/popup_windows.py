@@ -39,7 +39,7 @@ class WindowType(IntEnum):
 
 @dataclass(frozen=True)
 class ShowPopupWindow(StyledObject):
-    """The place of a window on a screen. `pycmore.ea9.build.popup` adds it.
+    """The place of a window on a screen. `pycmore.ea9.build.Popup` adds it.
 
     While `tag` is on, the window shows the screen with the number `screen`, from its upper left corner.
     A line of 1 pixel in `frame_color` is around it, so the window shows 2 pixels less of the screen than

@@ -30,7 +30,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9.build import PANEL_7IN, panel, recipe_table_button, row, screen
+from pycmore.ea9.build import PANEL_7IN, Panel, Screen, recipe_table_button, row
 from pycmore.ea9.cmpv import convert_ea9
 from pycmore.ea9.kinds.recipe_table_buttons import CallRecipe, RecipeSheet
 from pycmore.ea9.project import write_ea9
@@ -62,7 +62,7 @@ def write(
     path: Path, page: ListedScreen, sheets: dict[str, Any], tags: list[Tag] = TAGS
 ) -> list[CallRecipe]:
     """Write a project with a button for each of *sheets*, and return the buttons."""
-    with panel(PANEL_7IN) as hmi, screen(page.number, page.name, title_bar=False), row():
+    with Panel(PANEL_7IN) as hmi, Screen(page.number, page.name, title_bar=False), row():
         for name, recipes in sheets.items():
             columns = {"sheet_columns": len(next(iter(recipes.values())))}
             recipe_table_button(

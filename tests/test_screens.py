@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import inspect
+import pydoc
 import re
 import subprocess
 import sys
@@ -24,10 +25,10 @@ from pycmore.screens import (
     LayoutError,
     Panel,
     PanelSize,
+    Popup,
+    Screen,
     button,
     lamp,
-    panel,
-    screen,
     text,
     write_ea9,
     write_micro,
@@ -46,7 +47,7 @@ ENUMS = {
 
 
 def _panel(size: Any = PANEL_7IN, tags: Any = (RUN,)) -> Any:
-    with panel(size, tags=tags) as hmi, screen(1, "Main"):
+    with Panel(size, tags=tags) as hmi, Screen(1, "Main"):
         lamp("Run", tag="Run")
     return hmi
 
@@ -95,7 +96,6 @@ def test_a_writer_reads_the_screens_and_the_tags_of_a_panel() -> None:
 
 def test_the_type_of_a_panel_has_a_public_name() -> None:
     assert type(_panel()) is Panel
-    assert inspect.signature(panel).return_annotation == "Panel"
 
 
 def test_a_panel_shows_only_what_a_user_may_use() -> None:
@@ -105,8 +105,59 @@ def test_a_panel_shows_only_what_a_user_may_use() -> None:
     for name in public[1:]:
         with pytest.raises(AttributeError):
             setattr(hmi, name, None)
-    with pytest.raises(TypeError, match=r"Call panel\(\.\.\.\) to make one\."):
-        Panel(PANEL_7IN)
+
+
+@pytest.mark.parametrize(
+    ("block", "arguments"),
+    [
+        (Panel, "size theme tags gap padding font"),
+        (Screen, "number title back next title_bar gap padding theme font"),
+        (Popup, "number title tag over modal close at width height gap padding font"),
+    ],
+)
+def test_the_help_of_a_block_shows_its_arguments(block: Any, arguments: str) -> None:
+    assert list(inspect.signature(block).parameters) == arguments.split()
+    assert pydoc.plain(pydoc.render_doc(block)).count(f"{block.__name__}(") > 0
+
+
+@pytest.mark.parametrize("block", ["Panel", "Popup", "Screen"])
+def test_an_import_of_an_old_name_says_what_to_write(block: str) -> None:
+    old = block.lower()
+    with pytest.raises(ImportError) as caught:
+        exec(f"from pycmore.screens import {old}")
+    assert str(caught.value) == (
+        f"pycmore.screens has no {old}. Write {block} instead. Three blocks have a capital: "
+        "Panel, Screen and Popup."
+    )
+    with pytest.raises(ImportError, match=f"Write {block} instead"):
+        getattr(screens, old)
+    assert old not in screens.__all__ and old not in dir(screens)
+
+
+def test_another_wrong_name_has_the_error_of_python() -> None:
+    with pytest.raises(ImportError, match="cannot import name 'paneel'"):
+        exec("from pycmore.screens import paneel")
+    assert not hasattr(screens, "paneel")
+
+
+def test_a_type_checker_finds_a_wrong_name(tmp_path: Path) -> None:
+    script = tmp_path / "script.py"
+    script.write_text(
+        "from pycmore.screens import PANEL_7IN, Panel, Screen\n"
+        "from pycmore.screens import paneel\n"
+        "from pycmore.screens import panel\n"
+        "with Panel(PANEL_7IN), Screen(1, bak=2):\n"
+        "    pass\n",
+        encoding="utf-8",
+    )
+    command = ["check", "--python", sys.prefix, "--output-format", "concise", str(script)]
+    ran = subprocess.run(
+        [sys.executable, "-m", "ty", *command], capture_output=True, text=True, cwd=tmp_path
+    )
+    found = re.findall(
+        r"script\.py:(\d+):[^`]*`(?:pycmore\.screens` has no member `)?(\w+)`", ran.stdout
+    )
+    assert found == [("2", "paneel"), ("3", "panel"), ("4", "bak")], ran.stdout + ran.stderr
 
 
 def test_tags_that_the_caller_passes_replace_those_of_the_panel() -> None:
@@ -120,7 +171,7 @@ def test_a_writer_accepts_screens_and_tags_on_their_own() -> None:
 
 
 def test_write_ea9_writes_a_panel(tmp_path: Path) -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, "Main"):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Main"):
         text("Hall 3")
     write_ea9(tmp_path / "panel.eap9", hmi)
     write_ea9(tmp_path / "screens.eap9", hmi.screens)
@@ -128,7 +179,7 @@ def test_write_ea9_writes_a_panel(tmp_path: Path) -> None:
 
 
 def test_write_micro_writes_a_panel(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Main"):
         text("Hall 3")
     write_micro(tmp_path / "panel.mgp", hmi)
     write_micro(tmp_path / "screens.mgp", hmi.screens)
@@ -137,7 +188,7 @@ def test_write_micro_writes_a_panel(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Reading the tags needs the Jet database.")
 def test_read_micro_reads_what_write_micro_wrote(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Main"):
         text("Hall 3")
     write_micro(tmp_path / "panel.mgp", hmi)
     assert [page.title for page in read_micro(tmp_path / "panel.mgp").screens] == ["Main"]
@@ -158,7 +209,7 @@ def test_each_writer_refuses_the_panel_of_the_other(tmp_path: Path) -> None:
 def test_write_micro_refuses_another_size_than_that_of_its_project(
     tmp_path: Path, width: int, height: int
 ) -> None:
-    with panel(PanelSize(width, height, micro=True)) as hmi, screen(1, "Main"):
+    with Panel(PanelSize(width, height, micro=True)) as hmi, Screen(1, "Main"):
         text("Hall 3")
     for built in (hmi, hmi.screens):
         with pytest.raises(ValueError, match=f"a C-more Micro of {width} x {height} pixels"):
@@ -167,8 +218,8 @@ def test_write_micro_refuses_another_size_than_that_of_its_project(
 
 
 def test_an_open_panel_is_not_written(tmp_path: Path) -> None:
-    with panel(PANEL_7IN, tags=[RUN]) as hmi:
-        with screen(1, "Main"):
+    with Panel(PANEL_7IN, tags=[RUN]) as hmi:
+        with Screen(1, "Main"):
             lamp("Run", tag="Run")
         with pytest.raises(LayoutError, match="Call write_ea9"):
             write_ea9(tmp_path / "a.eap9", hmi)
@@ -178,10 +229,10 @@ def test_an_open_panel_is_not_written(tmp_path: Path) -> None:
 
 
 def test_a_panel_with_an_error_is_not_written(tmp_path: Path) -> None:
-    with pytest.raises(LayoutError), panel(PANEL_7IN, tags=[RUN]) as hmi:
-        with screen(1, "Main"):
+    with pytest.raises(LayoutError), Panel(PANEL_7IN, tags=[RUN]) as hmi:
+        with Screen(1, "Main"):
             lamp("Run", tag="Run")
-        with screen(2, "Wrong"):
+        with Screen(2, "Wrong"):
             lamp("Run", tag="Rum")
     with pytest.raises(LayoutError, match="an error ended it"):
         write_ea9(tmp_path / "a.eap9", hmi)
@@ -191,10 +242,10 @@ def test_a_panel_with_an_error_is_not_written(tmp_path: Path) -> None:
 
 
 def test_the_preview_has_a_file_for_each_screen(tmp_path: Path) -> None:
-    with panel(PANEL_7IN, tags=[RUN]) as hmi:
-        with screen(1, "Main"):
+    with Panel(PANEL_7IN, tags=[RUN]) as hmi:
+        with Screen(1, "Main"):
             lamp("Run", tag="Run", on="RUNNING", off="STOPPED")
-        with screen(12, 'In/Out: "A"'):
+        with Screen(12, 'In/Out: "A"'):
             button("Run", tag="Run")
     paths = hmi.save_preview(tmp_path / "new" / "off")
     assert [path.name for path in paths] == ["1 - Main.svg", "12 - In_Out_ _A_.svg"]
@@ -206,9 +257,9 @@ def test_the_preview_has_a_file_for_each_screen(tmp_path: Path) -> None:
 
 @pytest.mark.filterwarnings("ignore::pycmore.screens.LayoutWarning")
 def test_the_preview_shortens_a_long_title(tmp_path: Path) -> None:
-    with panel(PANEL_7IN) as hmi:
+    with Panel(PANEL_7IN) as hmi:
         for number in (1, 2):
-            with screen(number, "x" * 260):
+            with Screen(number, "x" * 260):
                 text("Hall 3")
     paths = hmi.save_preview(tmp_path)
     assert [path.name for path in paths] == [f"{n} - {'x' * 60}.svg" for n in (1, 2)]
@@ -269,3 +320,29 @@ def test_the_settings_page_does_not_need_an_import_before_it() -> None:
         "assert '## Settings of switch' in found['_settings_tables']()"
     )
     subprocess.run([sys.executable, "-c", code], check=True, cwd=DOCS.parent)
+
+
+def test_an_error_about_the_panel_or_the_screens_names_what_to_write(tmp_path: Path) -> None:
+    small, large = screens.PANEL_EA3_4IN, screens.PANEL_7IN
+    for size, write, name, said in (
+        (small, screens.write_ea9, "a.eap9", "another size to Panel, such as PANEL_4IN"),
+        (large, screens.write_micro, "a.mgp", "Pass PANEL_EA3_4IN or PANEL_EA3_6IN to Panel"),
+    ):
+        with screens.Panel(size) as hmi, screens.Screen(1, "Main"):
+            pass
+        with pytest.raises(ValueError, match=said):
+            write(tmp_path / name, hmi)
+        with pytest.raises(TypeError, match="Expected one hmi, or a list of screens such as"):
+            write(tmp_path / name, [hmi])  # ty: ignore[invalid-argument-type]
+
+
+def test_an_error_names_the_block_that_a_call_is_inside() -> None:
+    with pytest.raises(screens.LayoutError, match=r"It is inside Popup\(\) at"):
+        with screens.Panel(screens.PANEL_7IN), screens.Popup(2, "Pump", tag="Show"):
+            with screens.Screen(3):
+                pass
+    with pytest.raises(screens.LayoutError, match=r"It is inside pages\(\) at"):
+        with screens.Panel(screens.PANEL_7IN):
+            for _ in screens.pages("Pumps", [1], per_screen=1, start=5):
+                with screens.Screen(3):
+                    pass

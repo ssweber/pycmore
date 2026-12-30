@@ -1,7 +1,7 @@
 """The warnings about objects that lie on each other.
 
-`_layout` uses this module for the objects of a `panel` block for a C-more Micro. `write_micro` and `write_ea9` use it
-for the objects that no `panel` block made.
+`_layout` uses this module for the objects of a `Panel` block for a C-more Micro. `write_micro` and `write_ea9` use it
+for the objects that no `Panel` block made.
 """
 
 from __future__ import annotations
@@ -107,7 +107,7 @@ def hides_state(lower: StyledObject, upper: StyledObject, size: tuple[float, flo
 
 
 def _is_plain(obj: StyledObject) -> bool:
-    """Return whether *obj* only colors an area: a text without letters, as below a page and a title bar of `screen`."""
+    """Return whether *obj* only colors an area: a text without letters, as below a page and a title bar of `Screen`."""
     if type(obj).__name__ != "StaticText" or obj.visibility.enabled:
         return False
     text = get_field(obj, "content.text") or ""
@@ -174,7 +174,7 @@ def pairs_of(objects: Mapping[int, StyledObject], *, micro: bool) -> Iterator[Pa
         if not micro and (_is_plain(lower) or is_outline(upper)):
             continue
         if lower.whole is not None and upper.whole == lower.whole:
-            continue  # The names of a trend that is far too low. `panel` already warned about its size.
+            continue  # The names of a trend that is far too low. `Panel` already warned about its size.
         if pair := pair_in(objects, low, high, size, micro=micro):
             yield pair
 
@@ -182,7 +182,7 @@ def pairs_of(objects: Mapping[int, StyledObject], *, micro: bool) -> Iterator[Pa
 def screen_warnings(screens: Iterable[Screen], *, micro: bool) -> Iterator[Warned]:
     """Yield a warning for each place where objects lie on each other.
 
-    A `panel` block has already warned about its own objects.
+    A `Panel` block has already warned about its own objects.
     """
     for screen in screens:
         objects = {n: o for n, o in enumerate(screen.objects) if isinstance(o, StyledObject)}
@@ -225,7 +225,7 @@ def place_warnings(
     warning, which names each Stop of `Pair.stops`. *names* has two functions. The first gets the number of an object and
     that first number, and returns the name of the object for the text. The second returns the `Site` of an object.
     *behind* has the advice for each shape that lies above others and could lie behind them. *stacked* has the
-    numbers of the objects in a `stack`, or is None for objects that no `panel` block made. *groups* has the numbers of
+    numbers of the objects in a `stack`, or is None for objects that no `Panel` block made. *groups* has the numbers of
     the panels that stand for a whole `group`. *kinds* has the function that added each object.
     """
     name_in, site_in = names

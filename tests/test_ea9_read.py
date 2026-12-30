@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from pycmore import Tag, TagDataType
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._code import code
 from pycmore.ea9._container import EA9, MICRO, format_container, parse_container
 from pycmore.ea9._convert import screen_pictures
@@ -43,7 +44,6 @@ from pycmore.ea9.kinds import (
 )
 from pycmore.ea9.kinds.recipe_table_buttons import RecipeSheet
 from pycmore.ea9.move import move_screens
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import ProjectContents, _fitted, protocol_list
 from pycmore.ea9.read import read_project
 from pycmore.screens import (
@@ -53,13 +53,13 @@ from pycmore.screens import (
     PANEL_EA9_12IN,
     PANEL_EA9_15IN,
     LayoutWarning,
+    Panel,
     PanelSize,
+    Popup,
+    Screen,
     ScreenProject,
     button,
-    panel,
-    popup,
     read_ea9,
-    screen,
     text,
     write_ea9,
     write_micro,
@@ -255,7 +255,7 @@ def test_write_ea9_accepts_what_read_ea9_read(tmp_path: Path) -> None:
     first, again = tmp_path / "a.eap9", tmp_path / "b.eap9"
     tags = [Tag("Level", TagDataType.FLOATING_PT_32)]
     with warns("The panel does not show the part past its edge"):
-        write_ea9(first, [Screen(1, "Old", objects)], tags)
+        write_ea9(first, [ea9_objects.Screen(1, "Old", objects)], tags)
     old = read_ea9(first)
     with pytest.warns(LayoutWarning) as caught:
         write_ea9(again, old.screens, old.tags)
@@ -278,7 +278,7 @@ def test_write_ea9_accepts_what_read_ea9_read(tmp_path: Path) -> None:
     ids=str,
 )
 def test_the_panel_is_that_of_the_screens(tmp_path: Path, size: Any) -> None:
-    with panel(size, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, screen(1, "Main"):
+    with Panel(size, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, Screen(1, "Main"):
         button("Pump", tag="PUMP")
     write_ea9(tmp_path / "a.eap9", hmi)
     new = read_ea9(tmp_path / "a.eap9")
@@ -330,11 +330,11 @@ def test_a_script_names_the_other_panels_of_the_same_size(
     tmp_path: Path, size: Any, constant: str, others: str | None
 ) -> None:
     """A file of `write_ea9` does not say which panel it is for."""
-    with panel(size, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, screen(1, "Main"):
+    with Panel(size, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, Screen(1, "Main"):
         button("Pump", tag="PUMP")
     write_ea9(tmp_path / "a.eap9", hmi)
     script = made_script(read_ea9(tmp_path / "a.eap9"), exact=False).text
-    head = f"with panel({constant}, tags=tags) as hmi:"
+    head = f"with Panel({constant}, tags=tags) as hmi:"
     assert head in script
     note = f"The old file does not say which panel it is for. {others} the same size. {head}"
     # A long comment has two lines.
@@ -359,10 +359,10 @@ def _choose_panel(path: Path, number: int, size: tuple[int, int] | None = None) 
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_10IN], ids=str)
 def test_a_window_does_not_decide_the_panel(tmp_path: Path, size: Any, number: int) -> None:
     """The file has only a popup window. `write_ea9` writes 108, and 106 is the number of an EA9-T15CL."""
-    with panel(size, tags=[Tag("SHOW", TagDataType.DISCRETE)]) as hmi:
-        with screen(1, "Main"):
+    with Panel(size, tags=[Tag("SHOW", TagDataType.DISCRETE)]) as hmi:
+        with Screen(1, "Main"):
             button("Show", tag="SHOW")
-        with popup(101, "Pump", tag="SHOW"):
+        with Popup(101, "Pump", tag="SHOW"):
             button("Stop", tag="SHOW")
     (window,) = (s for s in hmi.screens if s.number == 101)
     write_ea9(tmp_path / "a.eap9", [window], hmi.tags)
@@ -374,13 +374,13 @@ def test_a_window_does_not_decide_the_panel(tmp_path: Path, size: Any, number: i
 
 @windows
 def test_a_file_of_write_ea9_never_names_a_panel(tmp_path: Path) -> None:
-    write_ea9(tmp_path / "a.eap9", [Screen(1, "Blank", ())])
+    write_ea9(tmp_path / "a.eap9", [ea9_objects.Screen(1, "Blank", ())])
     assert read_ea9(tmp_path / "a.eap9").model is None
 
 
 @windows
 def test_the_editor_names_the_panel_also_for_screens_of_another_size(tmp_path: Path) -> None:
-    with panel(PANEL_10IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, screen(1, "Main"):
+    with Panel(PANEL_10IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, Screen(1, "Main"):
         button("Pump", tag="PUMP")
     write_ea9(tmp_path / "a.eap9", hmi)
     _choose_panel(tmp_path / "a.eap9", 106, (1024, 768))
@@ -461,7 +461,7 @@ def test_read_project_names_what_it_cannot_read(tmp_path: Path) -> None:
 
 @windows
 def test_read_project_goes_by_the_contents(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN, tags=[]) as hmi, screen(1, "Main", title_bar=False):
+    with Panel(PANEL_EA3_4IN, tags=[]) as hmi, Screen(1, "Main", title_bar=False):
         pass
     write_micro(tmp_path / "a.mgp", hmi)
     (tmp_path / "a.mgp").rename(tmp_path / "a.eap9")
@@ -476,7 +476,7 @@ def test_read_project_reads_a_project_with_many_screens(tmp_path: Path, name: st
     # The header has an entry for each screen, so the first section starts later.
     micro = name.endswith(".mgp")
     size = PANEL_EA3_4IN if micro else PANEL_7IN
-    screens = [Screen(number, f"Page {number}", panel=size) for number in range(1, 301)]
+    screens = [ea9_objects.Screen(number, f"Page {number}", panel=size) for number in range(1, 301)]
     write: Any = write_micro if micro else write_ea9
     write(tmp_path / name, screens)
     assert len(read_project(tmp_path / name).screens) == 300
@@ -489,7 +489,7 @@ def test_the_character_set_that_an_import_gives_a_font_is_no_loss(
 ) -> None:
     """The EA9 editor 6.80 gives seven of its fonts the character set 1 when it imports screens."""
     font = Font(name, 33)
-    with panel(PANEL_7IN, tags=[]) as hmi, screen(1, "Main"):
+    with Panel(PANEL_7IN, tags=[]) as hmi, Screen(1, "Main"):
         text("Hello", font=font, height=100)
     write_ea9(tmp_path / "a.eap9", hmi)
     old = read_ea9(tmp_path / "a.eap9")
@@ -536,7 +536,7 @@ def test_a_picture_that_pycmore_cannot_read_leaves_the_others_alone(
 
 @windows
 def test_an_unreadable_value_is_a_loss(tmp_path: Path) -> None:
-    with panel(PANEL_7IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, screen(1, "Main"):
+    with Panel(PANEL_7IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, Screen(1, "Main"):
         button("Pump", tag="PUMP")
     write_ea9(tmp_path / "a.eap9", hmi)
     project = parse_project((tmp_path / "a.eap9").read_bytes())

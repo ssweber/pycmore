@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._object import Label, Visibility
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Condition
@@ -18,13 +19,12 @@ from pycmore.ea9.build import (
     PLANT_DARK,
     PLANT_LIGHT,
     LayoutError,
+    Panel,
+    Screen,
     Theme,
-    panel,
     qr,
-    screen,
 )
 from pycmore.ea9.kinds.qr_codes import QR, QrCorrection
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 
@@ -81,7 +81,7 @@ def test_a_member_of_an_enum_has_the_number_of_its_label() -> None:
 
 
 def _add(text: Any = URL, theme: Theme = PLANT_LIGHT, size: Any = PANEL_7IN, **more: Any) -> QR:
-    with panel(size, theme) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(size, theme) as hmi, Screen(1, "Test", title_bar=False):
         qr(text, **more)
     obj = hmi.screens[0].objects[-1]
     assert isinstance(obj, QR)
@@ -210,7 +210,7 @@ def test_a_dark_color_around_the_code_is_a_warning() -> None:
 
 def test_the_preview_is_no_real_code() -> None:
     obj = _add()
-    picture = to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+    picture = to_svg(objects.Screen(1, "Test", (obj,)), PANEL_7IN)
     # Three corners with three squares each, the page and the frame. A code has hundreds of squares.
     assert picture.count("<rect") < 30
     assert f">{URL}</text>" in picture
@@ -229,8 +229,12 @@ def test_the_preview_is_no_real_code() -> None:
 )
 def test_an_object_that_shows_no_code_is_not_written(obj: QR, problem: str, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=problem):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (obj,))], [])
 
 
 def test_an_object_that_has_just_enough_room_is_written(tmp_path: Path, without_jet: None) -> None:
-    write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (QR("Q", Rect(0, 0, 29, 29), text="A"),))], [])
+    write_ea9(
+        tmp_path / "a.eap9",
+        [objects.Screen(1, "One", (QR("Q", Rect(0, 0, 29, 29), text="A"),))],
+        [],
+    )

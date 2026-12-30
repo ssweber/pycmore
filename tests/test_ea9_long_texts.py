@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._draw import Canvas, Face, Lines, draw_control
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import Caption, Label
@@ -20,6 +21,8 @@ from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_EA3_4IN, PanelSize
 from pycmore.ea9._rect import Rect
 from pycmore.ea9.build import (
     PLANT_LIGHT,
+    Panel,
+    Screen,
     Style,
     Theme,
     alarm_list,
@@ -31,9 +34,7 @@ from pycmore.ea9.build import (
     language_button,
     numeric_display,
     pages,
-    panel,
     recipe_button,
-    screen,
     screen_button,
     screen_list,
     selector,
@@ -52,7 +53,6 @@ from pycmore.ea9.kinds.buttons import SwitchStyle
 from pycmore.ea9.kinds.screen_buttons import ScreenListType
 from pycmore.ea9.kinds.texts import StaticText
 from pycmore.ea9.kinds.up_downs import ThumbwheelStyle, UpDownStyle
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
 from tests.ea9_reports import CUT, cut_texts, report, report_each
@@ -67,7 +67,7 @@ def flaws_of(fill: Callable[[], object], size: PanelSize = PANEL_7IN) -> str:
     screens: list[Any] = []
 
     def make() -> None:
-        with panel(size) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(size) as hmi, Screen(1, "Test", title_bar=False):
             fill()
         screens.extend(hmi.screens)
 
@@ -249,7 +249,7 @@ def test_a_text_gets_a_warning_if_a_part_of_it_gets_one(
     height = 100
 
     def fill(part: str, width: int) -> None:
-        with panel(size), screen(1, "Test", title_bar=False):
+        with Panel(size), Screen(1, "Test", title_bar=False):
             add(part, width=width, height=height)
 
     def warned(part: str, width: int) -> bool:
@@ -449,7 +449,7 @@ def test_the_warning_names_the_state_or_the_language_that_the_preview_does_not_s
     screens: list[Any] = []
 
     def fill() -> None:
-        with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
             add(settings=settings)
         screens.extend(hmi.screens)
 
@@ -463,7 +463,7 @@ def test_the_warning_names_the_state_or_the_language_that_the_preview_does_not_s
 
 
 def test_the_state_that_the_preview_shows_has_the_mark_at_the_text() -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         lamp("L", tag="Bit", on="1", off="Unconfirmed", width=60)
     off, on = (to_svg(hmi.screens[0], PANEL_7IN, state=state) for state in ("off", "on"))
     assert "While it is off, C-more breaks the word" in on and "C-more breaks" not in off
@@ -474,7 +474,7 @@ def test_a_cut_text_of_each_object_of_a_stack_has_a_mark() -> None:
     """The preview draws only the last object of a stack."""
 
     def fill() -> None:
-        with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
             with stack(width=100):
                 for word, value in (("Unconfirmed", 1), ("Run", 2), ("Maintenance", 3)):
                     shown = when("State", "==", value)
@@ -495,7 +495,7 @@ def test_a_placeholder_of_the_editor_is_not_a_text_of_the_user() -> None:
     # The editor puts "STATIC TEXT" in each language that the user did not write.
     shown = {"content.text": ("Go", *("STATIC TEXT",) * 8)}
     obj = StaticText("T", Rect(0, 0, 30, 20), frame=0, content=Caption(text=shown["content.text"]))
-    assert "#ff0000" not in to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+    assert "#ff0000" not in to_svg(objects.Screen(1, "Test", (obj,)), PANEL_7IN)
 
 
 @pytest.mark.parametrize("word", ["VOLUME", "SWITCH", "RECIPE"])
@@ -533,9 +533,9 @@ def test_the_marks_and_the_warnings_of_titles_and_groups_agree(size: PanelSize) 
             screens: list[Any] = []
 
             def fill(title: str = title, theme: Theme = theme, screens: Any = screens) -> None:
-                with panel(size, theme) as hmi:
+                with Panel(size, theme) as hmi:
                     for n, width in enumerate((80, 130, 200)):
-                        with screen(n + 1, title, back=9, next=9):
+                        with Screen(n + 1, title, back=9, next=9):
                             with group(title, width=width, padding=0):
                                 text("A", width=20)
                     for part in pages(title, [1, 2], per_screen=1, start=10):
@@ -664,7 +664,7 @@ def test_a_pop_up_list_and_an_up_down_with_one_button_break_a_word() -> None:
 def test_the_title_bar_warns_about_its_buttons_and_the_lines_of_the_title() -> None:
     def warned(title: str, theme: Theme) -> str:
         def fill() -> None:
-            with panel(PANEL_4IN, theme) as hmi, screen(2, title, back=1, next=3):
+            with Panel(PANEL_4IN, theme) as hmi, Screen(2, title, back=1, next=3):
                 pass
             shown.append(to_svg(hmi.screens[0], PANEL_4IN))
 
@@ -679,7 +679,7 @@ def test_the_title_bar_warns_about_its_buttons_and_the_lines_of_the_title() -> N
     large = replace(PLANT_LIGHT, frame="raised", button_font=Font("Arial", 18, bold=True))
     found = warned("One", large)
     assert "the back= button" in found and "C-more breaks the word 'Back'" in found
-    # `screen` has no argument for the size or the word of this button.
+    # `Screen` has no argument for the size or the word of this button.
     assert "Use a theme with a smaller button_font." in found and "Make it" not in found
 
 

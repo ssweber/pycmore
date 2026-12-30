@@ -34,6 +34,9 @@ from pycmore.screens import (
     PANEL_4IN,
     PLANT_LIGHT,
     Font,
+    Panel,
+    Popup,
+    Screen,
     alarm_list,
     bar,
     box,
@@ -47,15 +50,12 @@ from pycmore.screens import (
     language_button,
     numeric_display,
     numeric_entry,
-    panel,
     picture,
     picture_button,
-    popup,
     qr,
     recipe_button,
     recipe_table_button,
     row,
-    screen,
     screen_button,
     screen_list,
     selector,
@@ -183,7 +183,7 @@ def write_pictures(folder: Path) -> dict[str, Path]:
 
 
 def plain(number: int, title: str):
-    return screen(number, title, title_bar=False, padding=4, gap=6)
+    return Screen(number, title, title_bar=False, padding=4, gap=6)
 
 
 def build():
@@ -195,7 +195,7 @@ def build():
 def build_with(pictures: dict[str, Path]):
     """Return the `hmi`, with *pictures* on the buttons that have one."""
     size: dict[str, Any] = {"width": 108, "height": 90}
-    with panel(PANEL_4IN, PLANT_LIGHT, tags=TAGS) as hmi:
+    with Panel(PANEL_4IN, PLANT_LIGHT, tags=TAGS) as hmi:
         with plain(LIMITS, "Limits"):
             with row(gap=2):
                 marks("Percent", 0, 500, 1000)
@@ -332,23 +332,23 @@ def build_with(pictures: dict[str, Path]):
                 alarm_list(grow=1, settings={"summary": shown, **ALARM_FONTS})
 
         # The windows.
-        with popup(WINDOW_A, "Window A", tag="Show_A", modal=False, at=AT_A):
+        with Popup(WINDOW_A, "Window A", tag="Show_A", modal=False, at=AT_A):
             button("In A", tag="In_A", action="toggle", at=(2, 4, 60, 60))
             box(at=(130, 0, 48, 78), settings={"on_color": GREEN})
-        with popup(WINDOW_B, "Window B", tag="Show_B", modal=False, at=AT_B):
+        with Popup(WINDOW_B, "Window B", tag="Show_B", modal=False, at=AT_B):
             box(at=(0, 0, 48, 78), settings={"on_color": YELLOW})
         # The windows E and F open from the window D. They are here before it, so that the test of their
         # order does not pass by chance.
-        with popup(WINDOW_E, "E", tag="Show_E", close="Close E", at=AT_E):
+        with Popup(WINDOW_E, "E", tag="Show_E", close="Close E", at=AT_E):
             box(at=(0, 0, 48, 78), settings={"on_color": YELLOW})
-        with popup(WINDOW_F, "F", tag="Show_F", modal=False, close="Close F", at=AT_E):
+        with Popup(WINDOW_F, "F", tag="Show_F", modal=False, close="Close F", at=AT_E):
             box(at=(0, 0, 48, 78), settings={"on_color": GREEN})
-        with popup(WINDOW_D, "D", tag="Show_D", close="Close D", at=AT_D):
+        with Popup(WINDOW_D, "D", tag="Show_D", close="Close D", at=AT_D):
             numeric_entry("In D", tag="Number", digits=4, limits=(0, 9999), at=(4, 4, 90, 60))
             screen_button("Go", to=OTHER, at=(100, 4, 90, 60))
             screen_button("E", to=WINDOW_E, at=(4, 70, 90, 60))
             screen_button("F", to=WINDOW_F, at=(100, 70, 90, 60))
-        with popup(WINDOW_T, "T", tag="Show_T", close="Close T", at=(0, 0, 480, 272)):
+        with Popup(WINDOW_T, "T", tag="Show_T", close="Close T", at=(0, 0, 480, 272)):
             keys = ("Add", "Trend_Add"), ("On", "Trend_On"), ("Clear", "Trend_Clear")
             for n, (words, tag) in enumerate(keys):
                 button(words, tag=tag, action="toggle", at=(4 + 76 * n, 4, 72, 60))
@@ -365,7 +365,7 @@ def build_with(pictures: dict[str, Path]):
                 left, top, right, bottom = rect
                 place = left, top - TITLE_HEIGHT, right - left, bottom - top
                 trend(tag="Level", limits=(0, 100), settings=settings, at=place)
-        with popup(WINDOW_ASK, "Window Ask", tag="Ask", close="No", at=AT_ASK):
+        with Popup(WINDOW_ASK, "Window Ask", tag="Ask", close="No", at=AT_ASK):
             recipe_button("Yes", values={"Pump_Run": False, "Ask": False}, at=(4, 4, 90, 60))
         valves()
         add_controls(pictures)
@@ -382,7 +382,7 @@ VALVE_FAULT = 56
 def valves() -> None:
     """Add a window with three valves for the same two switches."""
     tags: Any = {"opened": "V_Open", "closed": "V_Closed"}
-    with popup(VALVES, "Valves", tag="Show_Valves", modal=False, at=AT_VALVES), row():
+    with Popup(VALVES, "Valves", tag="Show_Valves", modal=False, at=AT_VALVES), row():
         with column(gap=0):
             for tag in ("V_Open", "V_Closed"):
                 button(tag, tag=tag, action="toggle", width=80, height=60)
@@ -572,9 +572,9 @@ def add_held_windows() -> None:
             button("Open", tag="Show_Stop", action="set_on", **SMALL)
             recipe_button("Run", values={"Pair_Run": True}, **SMALL)
     # Each window is modal, so the finger is on a button that no longer works.
-    with popup(WINDOW_HELD, "Held", tag="Show_Held", close=None, at=AT_HELD):
+    with Popup(WINDOW_HELD, "Held", tag="Show_Held", close=None, at=AT_HELD):
         box(at=(0, 0, 60, 60), settings={"on_color": GREEN})
-    with popup(WINDOW_STOP, "Stop", tag="Show_Stop", close="Close", at=AT_STOP):
+    with Popup(WINDOW_STOP, "Stop", tag="Show_Stop", close="Close", at=AT_STOP):
         button("Stop", tag="Stop_Bit", role="stop", at=(4, 4, 90, 60))
 
 

@@ -1,4 +1,4 @@
-"""Put the windows of `pycmore.ea9.build.popup` on the screens that they open over.
+"""Put the windows of `pycmore.ea9.build.Popup` on the screens that they open over.
 
 A popup is a screen with the contents of the window, and a `ShowPopupWindow` on each screen that the
 window can open over. The panel calls `add_windows` when it closes, because a popup can name a later screen.
@@ -30,7 +30,7 @@ from .objects import Screen
 
 @dataclass(frozen=True)
 class Window:
-    """One call of `popup`. `frame` has everything except its name, its place and its screen."""
+    """One call of `Popup`. `frame` has everything except its name, its place and its screen."""
 
     block: Any  # The `_blocks.ScreenBlock` with the contents.
     frame: ShowPopupWindow
@@ -73,7 +73,7 @@ class _Windows:
 
     def report(self, window: Window, problem: str) -> None:
         block = window.block
-        self.problems.append(f"{block.said}: popup() at {block._source}: {problem}")
+        self.problems.append(f"{block.said}: Popup() at {block._source}: {problem}")
 
     def warn(
         self,

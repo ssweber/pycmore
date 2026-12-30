@@ -24,10 +24,10 @@ from pycmore.ea9._schema import Frame
 from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     PLANT_LIGHT,
+    Panel,
+    Screen,
     numeric_display,
     numeric_entry,
-    panel,
-    screen,
     thumbwheel,
 )
 from pycmore.ea9.kinds.meters import AnalogMeter
@@ -121,7 +121,7 @@ def size_errors(
         with warnings.catch_warnings():
             # Three digits are enough here, and the tag can have more.
             warnings.filterwarnings("ignore", ".* shows 3 of the 5 digits", LayoutWarning)
-            with panel(replace(size, touch=1), theme), screen(1, "Test", title_bar=False):
+            with Panel(replace(size, touch=1), theme), Screen(1, "Test", title_bar=False):
                 add(label, tag=WORD, digits=3, width=width, height=height, settings=settings)
     except LayoutError as error:
         assert "Make it at least" in str(error) or "Give its label one line" in str(error)
@@ -411,7 +411,7 @@ def test_scaling_can_give_a_number_more_digits_than_its_type() -> None:
             "scaling.display1": 0,
             "scaling.display2": 655350,
         }
-        with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
             numeric_display("N", tag=WORD, settings=settings, **options)
         obj: Any = hmi.screens[0].objects[-1]
         contents = ProjectContents({"Word": WORD}, {1})
@@ -473,7 +473,7 @@ def test_the_call_reports_a_scaled_number_of_more_than_11_digits() -> None:
     settings |= {"scaling.plc1": 0, "scaling.plc2": 65535}
     with (
         pytest.raises(LayoutError, match="the number needs 13 digits. The most is 11."),
-        panel(PANEL_7IN),
-        screen(1, "Test", title_bar=False),
+        Panel(PANEL_7IN),
+        Screen(1, "Test", title_bar=False),
     ):
         numeric_display("N", tag=WORD, settings=settings)

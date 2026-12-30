@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9 import project
+from pycmore.ea9 import objects, project
 from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._checks import needed_tag_problems
 from pycmore.ea9._draw import Canvas, hex_color
@@ -28,12 +28,12 @@ from pycmore.ea9.build import (
     CLASSIC,
     PLANT_DARK,
     PLANT_LIGHT,
+    Panel,
+    Screen,
     bar,
     gauge,
     group,
-    panel,
     row,
-    screen,
     slider,
     thumbwheel,
     up_down,
@@ -64,7 +64,7 @@ from pycmore.ea9.kinds.up_downs import (
     WheelFrame,
     WheelMark,
 )
-from pycmore.ea9.objects import Caption, Label, Screen, Visibility
+from pycmore.ea9.objects import Caption, Label, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import STATES
@@ -311,8 +311,8 @@ def test_an_object_reads_back_as_it_was_written(cls: type) -> None:
 
 def built(add: Callable[[], None], theme: Any = PLANT_LIGHT) -> Any:
     """Return the object of a screen that only *add* fills."""
-    with panel(PANEL_7IN, theme) as hmi:
-        with screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN, theme) as hmi:
+        with Screen(1, "Test", title_bar=False):
             add()
     ((_, obj),) = [each.objects for each in hmi.screens]
     return obj
@@ -1186,7 +1186,7 @@ def test_a_password_is_refused(function: Any) -> None:
 
 
 def test_a_thumbwheel_on_another_type_names_numeric_entry() -> None:
-    page = Screen(1, "Test", (Thumbwheel("T", RECT, tag="S"),))
+    page = objects.Screen(1, "Test", (Thumbwheel("T", RECT, tag="S"),))
 
     with pytest.raises(ValueError, match="tag is 'S', a tag of the type Signed.*use numeric_entry"):
         write_ea9("never.eap9", [page], [Tag("S", T.SIGNED_INT_16)])
@@ -1291,7 +1291,7 @@ def test_the_standard_size_leaves_room_for_the_scale(
 @pytest.mark.parametrize(("function", "least"), [(slider, 113), (bar, 106), (gauge, 115)])
 def test_objects_with_a_scale_grow_in_a_row_that_is_high_enough(function: Any, least: int) -> None:
     def add(height: int, **size: int) -> None:
-        with panel(PANEL_7IN), screen(1, "Test"), row(height=height):
+        with Panel(PANEL_7IN), Screen(1, "Test"), row(height=height):
             for n in range(3):
                 function(f"S{n}", tag="S", limits=(0, 100), **size)
 
@@ -1755,8 +1755,8 @@ def test_a_group_changes_the_colors_and_not_the_room_for_a_finger(
 
     alone = built(add, theme)
     # A group with the highest of these objects needs more than 480 pixels.
-    with panel(PanelSize(800, 600), theme) as hmi:
-        with screen(1, "Test", title_bar=False):
+    with Panel(PanelSize(800, 600), theme) as hmi:
+        with Screen(1, "Test", title_bar=False):
             grouped()
     obj = hmi.screens[0].objects[-1]
 
@@ -1813,7 +1813,7 @@ def test_fewer_wheels_than_the_tag_has_digits_is_a_warning(
 ) -> None:
     def build(digits: int | None, settings: dict[str, Any]) -> Callable[[], None]:
         def fill() -> None:
-            with panel(PANEL_7IN, tags=[Tag("Batch", kind)]), screen(1, "Main"):
+            with Panel(PANEL_7IN, tags=[Tag("Batch", kind)]), Screen(1, "Main"):
                 thumbwheel("Batch", tag="Batch", digits=digits, settings=settings)
 
         return fill
@@ -1847,7 +1847,7 @@ def test_the_write_warns_about_the_wheels_if_the_call_did_not_know_the_tag(
             warnings.simplefilter("always")
             obj = built(lambda: thumbwheel("Batch", tag=tag, **options))
         contents = ProjectContents({"Batch": written}, {1})
-        in_write = project._object_warnings(Screen(1, "Main", (obj,)), contents)  # noqa: SLF001
+        in_write = project._object_warnings(objects.Screen(1, "Main", (obj,)), contents)  # noqa: SLF001
         return whole_texts(in_call), [each.text for each in in_write]
 
     word, bcd = Tag("Batch", T.UNSIGNED_INT_16), Tag("Batch", T.BCD_INT_16)
@@ -1914,7 +1914,7 @@ def test_zones_of_one_role_that_touch_are_one_part() -> None:
 
 
 def _svg(obj: Any) -> str:
-    return to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+    return to_svg(objects.Screen(1, "Test", (obj,)), PANEL_7IN)
 
 
 def _texts(obj: Any) -> list[str]:

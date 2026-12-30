@@ -367,7 +367,7 @@ def run_python(page: Path, *, pyrung: bool = False) -> None:
     """
     namespace: dict[str, Any] = {}
     if page == IMPORT_PAGE:  # The page says that `hmi` is the panel of the reader.
-        with screens.panel(screens.PANEL_7IN) as hmi, screens.screen(1, "Main"):
+        with screens.Panel(screens.PANEL_7IN) as hmi, screens.Screen(1, "Main"):
             screens.text("Hello")
         namespace["hmi"] = hmi
     found = blocks(page)
@@ -537,20 +537,20 @@ def test_the_functions_of_the_examples_work_in_one_panel(
             exec(text, namespace)
             tags += namespace["tags"]
             copied |= namespace
-    with screens.panel(screens.PANEL_7IN, tags=tags) as hmi:
-        with screens.screen(1, "Pumps"), screens.row(grow=1):
+    with screens.Panel(screens.PANEL_7IN, tags=tags) as hmi:
+        with screens.Screen(1, "Pumps"), screens.row(grow=1):
             copied["pump"]("Pump1", "Well pump")
             copied["pump"]("Pump2", "Booster pump")
-        with screens.screen(2, "Tanks"), screens.row(grow=1):
+        with screens.Screen(2, "Tanks"), screens.row(grow=1):
             copied["tank"]("Tank1", "Raw water")
             copied["tank"]("Tank2", "Clean water")
-        with screens.screen(3, "Valves"), screens.row(grow=1):
+        with screens.Screen(3, "Valves"), screens.row(grow=1):
             for name in copied["valves"]:
                 copied["valve_tile"](name)
-        with screens.screen(4, "Setpoints"), screens.grid(3):
+        with screens.Screen(4, "Setpoints"), screens.grid(3):
             for name, (unit, limits) in copied["loops"].items():
                 copied["loop"](name, unit, limits)
-        with screens.screen(5, "Motors"):
+        with screens.Screen(5, "Motors"):
             for name in copied["motors"]:
                 copied["motor"](name)
     assert hmi.warnings == ()
@@ -572,14 +572,14 @@ def read_programs_of(text: str, folder: Path) -> Mapping[str, object]:
 def test_a_panel_reads_the_example_of_pycmore_toml(
     size: str, points: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`panel` refuses a file with a wrong key, so this test fails if the page shows one."""
+    """`Panel` refuses a file with a wrong key, so this test fails if the page shows one."""
     monkeypatch.chdir(tmp_path)
     (example,) = [text for language, text in blocks(LOOK_PAGE) if language == "toml"]
     (programs,) = [text for language, text in blocks(IMPORT_PAGE) if language == "toml"]
     assert read_programs_of(programs, tmp_path).keys() == {"cm5", "ea9", "micro"}
     Path("pycmore.toml").write_text(example, encoding="utf-8")
     code = f"""
-with panel({size}) as hmi, screen(1, "Main"):
+with Panel({size}) as hmi, Screen(1, "Main"):
     numeric_display("Speed", tag="Speed")
 """
     names = dict(vars(screens))

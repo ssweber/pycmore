@@ -13,6 +13,7 @@ from typing import Any, get_args
 import pytest
 
 from pycmore.ea9 import build
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._calls import Common
 from pycmore.ea9._convert import screen_fonts, screen_from_record, screen_to_record
 from pycmore.ea9._fonts import Font
@@ -30,7 +31,10 @@ from pycmore.ea9.build import (
     ActionName,
     ButtonAction,
     LayoutError,
+    Panel,
     PanelSize,
+    Popup,
+    Screen,
     box,
     button,
     circle,
@@ -42,10 +46,7 @@ from pycmore.ea9.build import (
     numeric_display,
     numeric_entry,
     pages,
-    panel,
-    popup,
     row,
-    screen,
     screen_button,
     spacer,
     stack,
@@ -63,7 +64,6 @@ from pycmore.ea9.objects import (
     NumericEntry,
     PushButton,
     Range,
-    Screen,
     StaticText,
 )
 from pycmore.ea9.svg import to_svg
@@ -93,8 +93,8 @@ def after(where: str, lines: int = 1) -> str:
 
 def one_screen(fill, *, size=PANEL_7IN, theme=PLANT_LIGHT, **options) -> Any:
     """Return the screen that *fill* fills."""
-    with panel(size, theme) as hmi:
-        with screen(1, "Test", **options):
+    with Panel(size, theme) as hmi:
+        with Screen(1, "Test", **options):
             fill()
     (result,) = hmi.screens
     return result
@@ -126,10 +126,10 @@ def problems_of(fill, **options) -> list[str]:
 # The example of the module.
 
 
-def pumps() -> tuple[Screen, ...]:
-    with panel(PANEL_7IN) as hmi:
+def pumps() -> tuple[ea9_objects.Screen, ...]:
+    with Panel(PANEL_7IN) as hmi:
         for n in range(1, 4):
-            with screen(n, f"Pump {n}"):
+            with Screen(n, f"Pump {n}"):
                 with row():
                     button("Start", tag=f"Pump{n}_Start", role="start")
                     button("Stop", tag=f"Pump{n}_Stop", role="stop")
@@ -235,7 +235,7 @@ def _template() -> ScreenRecord:
     return ScreenRecord(head, 99, "Template", "", bytes(11), ())
 
 
-def _round_trip(result: Screen) -> None:
+def _round_trip(result: ea9_objects.Screen) -> None:
     objects: list[Any] = list(result.objects)
     used = sorted({o.tag for o in objects if getattr(o, "tag", None)})
     tags = {name: number for number, name in enumerate(used, 1)}
@@ -295,8 +295,8 @@ def test_random_screens_go_to_a_record_and_back():
     rng = random.Random(20261221)
     for _ in range(100):
         theme = rng.choice([PLANT_LIGHT, PLANT_DARK, CLASSIC, PLANT_LIGHT_PLAIN_BUTTONS])
-        with panel(PanelSize(1600, 1000), theme) as hmi:
-            with screen(
+        with Panel(PanelSize(1600, 1000), theme) as hmi:
+            with Screen(
                 rng.randrange(1, 100), rng.choice(["", "Pumps"]), title_bar=rng.random() < 0.8
             ):
                 with grid(4, rows=5):
@@ -332,8 +332,8 @@ def test_a_line_break_is_written_as_the_editor_writes_it():
         numeric_entry("k\nl", tag="T", suffix="m\nn")
         text("o\np")
 
-    with panel(PANEL_7IN) as hmi:
-        with screen(1, "q\nr"):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1, "q\nr"):
             fill()
 
     (result,) = hmi.screens
@@ -527,9 +527,9 @@ def test_a_screen_button_goes_to_its_screen():
 
 
 def test_a_bar_of_screen_buttons_shows_the_open_screen():
-    with panel(PANEL_7IN) as hmi:
+    with Panel(PANEL_7IN) as hmi:
         for number in (1, 2, 5):
-            with screen(number), row():
+            with Screen(number), row():
                 for to in (1, 2, 5):
                     screen_button(f"Screen {to}", to=to)
 
@@ -643,7 +643,7 @@ def test_a_number_has_room_under_a_label_of_any_height(theme: Any, add: Any):
     assert objects[-1].rect.height > 96
     for obj in objects:
         # The preview puts a red dashed rectangle around a text that has no room.
-        assert 'stroke="#ff0000"' not in to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+        assert 'stroke="#ff0000"' not in to_svg(ea9_objects.Screen(1, "Test", (obj,)), PANEL_7IN)
 
 
 @pytest.mark.parametrize("add", [numeric_entry, numeric_display])
@@ -664,8 +664,8 @@ def test_without_a_title_bar_the_screen_starts_at_the_top():
 
 
 def test_a_screen_without_a_title_has_an_empty_bar():
-    with panel(PANEL_7IN) as hmi:
-        with screen(1):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1):
             pass
 
     empty: list[Any] = list(hmi.screens[0].objects)
@@ -727,11 +727,11 @@ def test_the_same_code_gives_the_same_names():
 def test_a_screen_that_a_helper_opens():
     @contextlib.contextmanager
     def page(number):
-        with screen(number, f"Page {number}"):
+        with Screen(number, f"Page {number}"):
             with column():
                 yield
 
-    with panel(PANEL_7IN) as hmi:
+    with Panel(PANEL_7IN) as hmi:
         with page(1):
             lamp("L", tag="T")
 
@@ -748,8 +748,8 @@ def test_the_layout_functions_are_those_of_the_layout_module():
 
 def test_an_error_names_the_screen_the_object_its_tag_and_the_line():
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN):
-            with screen(2, "Pump"):
+        with Panel(PANEL_7IN):
+            with Screen(2, "Pump"):
                 where = line()
                 button("Run", tag="Pump1_Cmd", role="go")
 
@@ -1001,8 +1001,8 @@ def test_a_value_that_cannot_be_written_or_shown_is_named_with_its_line(fill, wo
 )
 def test_a_screen_value_that_cannot_be_written_or_shown(number, title, options, words):
     with pytest.raises(LayoutError) as raised:
-        with panel(PANEL_7IN):
-            with screen(number, title, **options):
+        with Panel(PANEL_7IN):
+            with Screen(number, title, **options):
                 any_button("a", tag="T")
                 any_button("b", tag="T")
 
@@ -1013,8 +1013,8 @@ def test_a_screen_value_that_cannot_be_written_or_shown(number, title, options, 
 
 
 def test_screen_999_is_the_last():
-    with panel(PANEL_7IN) as hmi:
-        with screen(999):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(999):
             pass
 
     assert hmi.screens[0].number == 999
@@ -1026,17 +1026,17 @@ def test_an_unknown_argument():
 
 
 def test_an_object_outside_a_screen():
-    with pytest.raises(LayoutError, match="must be called inside a screen"):
+    with pytest.raises(LayoutError, match="must be called inside a Screen"):
         lamp("L", tag="T")
 
 
 def test_a_theme_that_is_not_a_theme():
     where = line()
     with pytest.raises(LayoutError) as caught:
-        panel(PANEL_7IN, "dark")  # ty: ignore[invalid-argument-type]
+        Panel(PANEL_7IN, "dark")  # ty: ignore[invalid-argument-type]
 
     assert caught.value.problems == (
-        f"panel() at {after(where, 2)} has theme='dark'. Pass a Theme.",
+        f"Panel() at {after(where, 2)} has theme='dark'. Pass a Theme.",
     )
 
 
@@ -1052,8 +1052,8 @@ def test_a_theme_that_is_not_a_theme():
 )
 def test_a_screen_that_a_project_cannot_hold(number, title, options, problem):
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN) as hmi:
-            with screen(number, title, **options):
+        with Panel(PANEL_7IN) as hmi:
+            with Screen(number, title, **options):
                 pass
 
     assert any(problem in found for found in caught.value.problems), caught.value.problems
@@ -1076,13 +1076,13 @@ def test_outside_the_area_below_the_title_bar():
 
 def test_the_panel_has_the_texts_of_its_warnings():
     def fill():
-        with panel(PANEL_7IN) as hmi:
+        with Panel(PANEL_7IN) as hmi:
             for number in (1, 2):
-                with screen(number, "Pumps"):
+                with Screen(number, "Pumps"):
                     with row(gap=16 * number):
                         for name in "ABCDE":
                             button(name, tag=name, width=160)
-            with screen(3, "Tanks"), row():
+            with Screen(3, "Tanks"), row():
                 lamp("Full", tag="Full", width=900)
         kept.append(hmi)
 
@@ -1173,12 +1173,12 @@ def test_a_group_that_is_too_narrow_is_built_with_its_label():
 
 def test_a_screen_call_without_with_names_the_line_of_the_caller():
     with pytest.raises(LayoutError) as caught:
-        with panel(PANEL_7IN):
+        with Panel(PANEL_7IN):
             where = line()
-            screen(1)
+            Screen(1)
 
     (problem,) = caught.value.problems
-    assert problem.startswith(f"screen() at {after(where)} was never opened.")
+    assert problem.startswith(f"Screen() at {after(where)} was never opened.")
 
 
 # Every argument of every function, with a value of the wrong type and a wrong value. Each
@@ -1191,27 +1191,27 @@ def _given(kw: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]:
 
 
 def _call_panel(**kw):
-    with panel(**_given(kw, {"size": PANEL_7IN})):
+    with Panel(**_given(kw, {"size": PANEL_7IN})):
         pass
 
 
 def _call_screen(**kw):
-    with panel(PANEL_7IN):
-        with screen(**_given(kw, {"number": 1})):
+    with Panel(PANEL_7IN):
+        with Screen(**_given(kw, {"number": 1})):
             pass
 
 
 def _call_pages(**kw):
-    with panel(PANEL_7IN):
+    with Panel(PANEL_7IN):
         for _ in pages(**_given(kw, {"title": "P", "items": [1], "per_screen": 1, "start": 1})):
             pass
 
 
 def _call_popup(**kw):
-    with panel(PANEL_7IN):
-        with screen(1):
+    with Panel(PANEL_7IN):
+        with Screen(1):
             pass
-        with popup(**_given(kw, {"number": 101, "title": "W", "tag": "T", "over": 1})):
+        with Popup(**_given(kw, {"number": 101, "title": "W", "tag": "T", "over": 1})):
             pass
 
 
@@ -1298,24 +1298,24 @@ _OPTIONS = {
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=str)
 def test_a_screen_can_have_another_theme(size: PanelSize) -> None:
     def add(number: int, **options: Any) -> None:
-        with screen(number, "Main", next=3, **options):
+        with Screen(number, "Main", next=3, **options):
             button("Go", tag="Go")
             with group("Values"):
                 numeric_display("Speed", tag="Speed")
 
     tags = [Tag("Go", TagDataType.DISCRETE), Tag("Speed", TagDataType.SIGNED_INT_16)]
-    with panel(size, tags=tags) as mixed:
+    with Panel(size, tags=tags) as mixed:
         add(1, theme=PLANT_DARK)
         add(2)
-        with screen(3, "Last"):
+        with Screen(3, "Last"):
             pass
-    with panel(size, PLANT_DARK, tags=tags) as dark:
+    with Panel(size, PLANT_DARK, tags=tags) as dark:
         add(1)
-        with screen(3, "Last"):
+        with Screen(3, "Last"):
             pass
-    with panel(size, tags=tags) as light:
+    with Panel(size, tags=tags) as light:
         add(2)
-        with screen(3, "Last"):
+        with Screen(3, "Last"):
             pass
     assert mixed.screens == (dark.screens[0], *light.screens)
     assert dark.screens[1] != light.screens[1]
@@ -1324,7 +1324,7 @@ def test_a_screen_can_have_another_theme(size: PanelSize) -> None:
 def test_a_theme_of_a_screen_with_a_font_that_the_panel_lacks() -> None:
     theme = replace(PLANT_LIGHT, value_font=Font("KOYO6x8LO", 6))
     with pytest.raises(LayoutError, match="value_font of the theme is not valid"):
-        with panel(PANEL_7IN), screen(1, "Main", theme=theme):
+        with Panel(PANEL_7IN), Screen(1, "Main", theme=theme):
             pass
 
 
@@ -1336,14 +1336,14 @@ _BLOCK = {**_OPTIONS, **_FONT}
 _SPACE = {"gap": ("a", -1), "padding": ("a", -1)}
 _LONG = "x" * 501
 _ARGUMENTS = {
-    "panel": {
+    "Panel": {
         "size": ((800, 480), PanelSize(40000, 480)),
         "theme": (5, "dark"),
         "tags": (5, [*[Tag("Bit", TagDataType.DISCRETE)] * 2]),
         **_SPACE,
         **_FONT,
     },
-    "screen": {
+    "Screen": {
         "number": ("1", 70000),
         "title": (None, "a\tb"),
         "back": ("2", 1000),
@@ -1363,7 +1363,7 @@ _ARGUMENTS = {
         **_SPACE,
         **_FONT,
     },
-    "popup": {
+    "Popup": {
         "number": ("1", 70000),
         "title": (None, "a\tb"),
         "tag": (5, ""),
@@ -1441,10 +1441,10 @@ _ARGUMENTS = {
     "spacer": {key: _OPTIONS[key] for key in ("width", "height", "grow")},
 }
 _CALLS = {
-    "panel": (_call_panel, 1),
-    "screen": (_call_screen, 2),
+    "Panel": (_call_panel, 1),
+    "Screen": (_call_screen, 2),
     "pages": (_call_pages, 2),
-    "popup": (_call_popup, 4),
+    "Popup": (_call_popup, 4),
     "title_bar": (build.title_bar, 0),
     "button": (_call_button, 1),
     "lamp": (_call_lamp, 1),
@@ -1472,7 +1472,8 @@ def test_the_table_of_arguments_is_complete(function):
     assert set(_ARGUMENTS) == set(_CALLS)
     # `test_ea9_feel.py` tests the arguments of every function that adds an object. `when` reports
     # nothing itself.
-    assert set(_ARGUMENTS) >= {n for n in build.__all__ if n.islower()} - {*FUNCTIONS, "when"}
+    functions = {n for n in build.__all__ if n.islower()} - {*FUNCTIONS, "when"}
+    assert set(_ARGUMENTS) >= {"Panel", "Popup", "Screen", *functions}
 
 
 @pytest.mark.parametrize(

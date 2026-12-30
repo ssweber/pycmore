@@ -29,7 +29,7 @@ If `workspace` is a project file, pycmore compares its screens with yours. You g
 
 A file can have the parts of only one old project. [`write_ea9`](../reference/api/screens.md#pycmore.screens.write_ea9) says why, and what to do if you have two.
 
-You can also pass the screens of several `panel` blocks as a list. pycmore refuses an object that would then use a tag with the same name on another PLC. This also protects the screens and the alarms of an old project. To write the same screens for a second machine, pass the `hmi` of the block and the other tags: `write_ea9("line2.eap9", hmi, tags=line2_tags)`.
+You can also pass the screens of several `Panel` blocks as a list. pycmore refuses an object that would then use a tag with the same name on another PLC. This also protects the screens and the alarms of an old project. To write the same screens for a second machine, pass the `hmi` of the block and the other tags: `write_ea9("line2.eap9", hmi, tags=line2_tags)`.
 
 Without `workspace`, `DEV001` has the number 2, as in a new project. Each other PLC has the number that follows from its name. If the screens or the tags are from an old EA9 project, the PLCs have the numbers of that project instead. Two things can then go wrong, and C-more shows no message:
 
@@ -64,7 +64,7 @@ To give the new screens the old numbers, rename them in C-more:
 3. Open screen 101 and choose Screen > Rename Screen. Under To, write 1 as the Screen Number, and press Rename. Do the same with each new screen.
 4. Look at the Start Screen Number in the Panel Manager, and at the events with the action Screen Change. Then transfer the project again.
 
-C-more then changes the number in each button to that screen too, also in Back and Next. C-more 9.03 and the EA9 editor do the same in the screen lists, the windows of `popup` and the events. If another screen has the number, C-more shows an error. We ran these steps in C-more Micro and in the EA9 editor. In C-more 9.03, we tested only Rename Screen.
+C-more then changes the number in each button to that screen too, also in Back and Next. C-more 9.03 and the EA9 editor do the same in the screen lists, the windows of `Popup` and the events. If another screen has the number, C-more shows an error. We ran these steps in C-more Micro and in the EA9 editor. In C-more 9.03, we tested only Rename Screen.
 
 Leave the numbers from 101 in your script. The next import then finds them free.
 
@@ -106,7 +106,7 @@ Do you add an EA3-T6CL beside an EA3-T4CL that works? Pass the project of the fi
 
 Use the EA9 editor 6.80. Follow [the steps for a project](#into-your-project), with these differences:
 
-- Pass the constant of your panel to `panel`, such as `PANEL_EA9_7IN`.
+- Pass the constant of your panel to `Panel`, such as `PANEL_EA9_7IN`.
 - If your project has a recipe sheet with the same name and other recipes, the editor adds yours as a second sheet, such as `Recipes(1)`. The new button opens that one.
 
 The editor shows no warning if something does not match. If you forget the tick at Tag Name Database, it makes each missing tag as an internal tag. The screens then look right, but they show no values from the PLC.
@@ -163,4 +163,4 @@ ea9 = "D:/HMI/C-more_EA9_V6"
 micro = "D:/HMI/C-more micro"
 ```
 
-`cm5` is C-more 9.03, `ea9` is the EA9 editor and `micro` is C-more Micro. Nothing uses `ea9`. Write only the lines that you need. A relative path counts from the folder of the file. A command looks for the file in the current folder, and `panel` looks in the folder of your Python file. Inside a repository or your home folder, it also looks in the folders above, up to the repository or the home folder. It reads the nearest file that has `[programs]`. In `pyproject.toml`, the header is `[tool.pycmore.programs]`. If a folder that you set does not have the program, pycmore says so and does not look anywhere else.
+`cm5` is C-more 9.03, `ea9` is the EA9 editor and `micro` is C-more Micro. Nothing uses `ea9`. Write only the lines that you need. A relative path counts from the folder of the file. A command looks for the file in the current folder, and `Panel` looks in the folder of your Python file. Inside a repository or your home folder, it also looks in the folders above, up to the repository or the home folder. It reads the nearest file that has `[programs]`. In `pyproject.toml`, the header is `[tool.pycmore.programs]`. If a folder that you set does not have the program, pycmore says so and does not look anywhere else.

@@ -25,12 +25,12 @@ from pycmore.ea9._object import ProjectContents, StyledObject, Visibility
 from pycmore.ea9.build import (
     PANEL_7IN,
     PANEL_EA3_4IN,
+    Panel,
+    Screen,
     button,
     lamp,
-    panel,
     picture,
     row,
-    screen,
     stack,
     when,
 )
@@ -77,7 +77,7 @@ def start_or_stop() -> None:
 
 def build_stacks(logo: Path) -> Any:
     """Return the `hmi` with three lamps, two lamps, two buttons, the steps and a picture in one spot each."""
-    with panel(PANEL_7IN, tags=TAGS) as hmi, screen(51, "Stacks"):
+    with Panel(PANEL_7IN, tags=TAGS) as hmi, Screen(51, "Stacks"):
         with row():
             with stack():
                 pump("Pump 1")
@@ -161,7 +161,7 @@ def test_an_import_keeps_the_places_the_order_and_the_conditions(tmp_path: Path)
 
 
 def test_ea1_pgm_keeps_a_stack_of_two_lamps(tmp_path: Path) -> None:
-    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi, screen(1, "Stacks"), row():
+    with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi, Screen(1, "Stacks"), row():
         with stack():
             two_lamps()
         with stack():

@@ -27,15 +27,15 @@ from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
     LayoutWarning,
+    Panel,
+    Screen,
     button,
     lamp,
     numeric_display,
     numeric_entry,
-    panel,
     read_ea9,
     read_micro,
     row,
-    screen,
     text_display,
     write_ea9,
     write_micro,
@@ -383,7 +383,7 @@ def test_two_names_for_one_address_get_a_warning() -> None:
     tags = [LINE.tag("Word", "V5"), LINE.tag("Again", "V5"), LINE.tag("Bit", "V5:1")]
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always", LayoutWarning)
-        with panel(PANEL_7IN, tags=tags), screen(1, "Main"), row():
+        with Panel(PANEL_7IN, tags=tags), Screen(1, "Main"), row():
             numeric_display("Word", tag="Word")
             numeric_display("Again", tag="Again")
             lamp("Bit", tag="Bit")
@@ -396,15 +396,15 @@ def test_two_names_for_one_address_get_a_warning() -> None:
 def test_a_button_cannot_write_a_read_only_bit(address: str) -> None:
     tag = LINE.tag("Go", address)
     with pytest.raises(ValueError, match=rf"The address {address} is read-only in C-more\."):
-        with panel(PANEL_7IN, tags=[tag]), screen(1, "Main"), row():
+        with Panel(PANEL_7IN, tags=[tag]), Screen(1, "Main"), row():
             button("Go", tag="Go")
-    with panel(PANEL_7IN, tags=[tag]), screen(1, "Main"), row():
+    with Panel(PANEL_7IN, tags=[tag]), Screen(1, "Main"), row():
         lamp("Go", tag="Go")
 
 
 @pytest.mark.parametrize("address", ["C1", "X1", "ST1", "MI1", "V5/3"])
 def test_a_button_writes_the_other_bits(address: str) -> None:
-    with panel(PANEL_7IN, tags=[LINE.tag("Go", address)]), screen(1, "Main"), row():
+    with Panel(PANEL_7IN, tags=[LINE.tag("Go", address)]), Screen(1, "Main"), row():
         button("Go", tag="Go")
 
 
@@ -413,7 +413,7 @@ def test_an_entry_field_and_a_read_only_number(address: str, writes: bool) -> No
     tag = LINE.tag("Level", address)
 
     def write() -> None:
-        with panel(PANEL_7IN, tags=[tag]), screen(1, "Main"), row():
+        with Panel(PANEL_7IN, tags=[tag]), Screen(1, "Main"), row():
             numeric_entry("Level", tag="Level", limits=(0, 9))
 
     if writes:
@@ -452,8 +452,8 @@ def test_a_file_with_the_tags_comes_back(tmp_path: Path, suffix: str) -> None:
     tags = [replace(t, tag_name=t.tag_name.upper()) for t in LINE.read_tags(FIXTURE)]
     path, again = tmp_path / f"a{suffix}", tmp_path / f"b{suffix}"
     for number, file in enumerate((path, again), 1):
-        with panel(PANEL_EA3_4IN if is_micro else PANEL_7IN, tags=tags) as hmi:
-            with screen(number, "Main"), row():
+        with Panel(PANEL_EA3_4IN if is_micro else PANEL_7IN, tags=tags) as hmi:
+            with Screen(number, "Main"), row():
                 lamp("Run", tag="PUMP_RUN")
         with warnings.catch_warnings(record=True) as seen:
             warnings.simplefilter("always", LayoutWarning)
@@ -477,7 +477,7 @@ def test_a_file_with_the_tags_comes_back(tmp_path: Path, suffix: str) -> None:
 @windows
 def test_a_micro_says_what_to_do_with_a_long_string(tmp_path: Path) -> None:
     tag = LINE.tag("NAME", "SS1")
-    with panel(PANEL_EA3_4IN, tags=[tag]) as hmi, screen(1, "Main"), row():
+    with Panel(PANEL_EA3_4IN, tags=[tag]) as hmi, Screen(1, "Main"), row():
         text_display("Name", tag="NAME", longest_text=8)
     with pytest.raises(ValueError) as caught:
         write_micro(tmp_path / "a.mgp", hmi)

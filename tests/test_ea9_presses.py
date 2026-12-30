@@ -22,19 +22,19 @@ from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     PANEL_EA9_8IN,
     PLANT_LIGHT,
+    Panel,
+    Popup,
+    Screen,
     box,
     button,
     group,
     lamp,
     line,
     numeric_display,
-    panel,
     picture,
     picture_button,
-    popup,
     recipe_button,
     recipe_table_button,
-    screen,
     screen_button,
     stack,
     switch,
@@ -63,9 +63,9 @@ def said(*screens: Callable[[], Any], size: PanelSize = PANEL_7IN, **options: An
     """Return the warnings of a panel with *screens*. It must have no error."""
 
     def fill() -> None:
-        with panel(size, **options):
+        with Panel(size, **options):
             for number, each in enumerate(screens, 1):
-                with screen(number, f"S{number}"):
+                with Screen(number, f"S{number}"):
                     each()
 
     errors, warnings = report(fill)
@@ -219,12 +219,12 @@ def test_a_lamp_that_the_operator_sees_gets_no_warning(add: Any) -> None:
 def test_a_toggle_in_a_popup_can_have_its_lamp_on_any_screen() -> None:
     def warned(shown: str) -> list[str]:
         def fill() -> None:
-            with panel(PANEL_7IN):
-                with screen(1, "Pumps"):
+            with Panel(PANEL_7IN):
+                with Screen(1, "Pumps"):
                     screen_button("Pump", to="Pump")
-                with screen(2, "Lamps"):
+                with Screen(2, "Lamps"):
                     lamp("Pump", tag=shown)
-                with popup(101, "Pump", tag="Show"):
+                with Popup(101, "Pump", tag="Show"):
                     button("Pump", **RUN)
 
         errors, warnings = report(fill)
@@ -244,10 +244,10 @@ def test_a_theme_can_show_the_state() -> None:
 def test_a_window_shows_the_state_of_its_own_bit() -> None:
     def fill() -> None:
         toggle = partial(button, "Pump", tag="Show", action="toggle")
-        with panel(PANEL_7IN) as hmi:
-            with screen(1, "Pumps"):
+        with Panel(PANEL_7IN) as hmi:
+            with Screen(1, "Pumps"):
                 toggle()
-            with popup(101, "Pump", tag="Show"):
+            with Popup(101, "Pump", tag="Show"):
                 toggle()
         assert hmi.warnings == ()
 
@@ -297,7 +297,7 @@ def test_another_button_with_the_role_of_a_state_gets_no_warning(add: Any) -> No
 def test_the_error_about_the_role_of_a_stop_names_stop(role: Any) -> None:
     def problem(text: str) -> str:
         def fill() -> None:
-            with panel(PANEL_7IN), screen(1, "Pumps"):
+            with Panel(PANEL_7IN), Screen(1, "Pumps"):
                 button(text, tag="Bit", role=role)
 
         (found,), _ = report(fill)
@@ -535,11 +535,11 @@ def test_a_stop_that_the_operator_can_reach_gets_no_warning(fill: Any) -> None:
 
 def test_a_start_that_never_hides_covers_the_stop_in_a_window() -> None:
     def fill() -> None:
-        with panel(PANEL_7IN):
-            with screen(1, "Pumps"):
+        with Panel(PANEL_7IN):
+            with Screen(1, "Pumps"):
                 screen_button("Pump", to="Pump")
                 ALWAYS()
-            with popup(101, "Pump", tag="Show"):
+            with Popup(101, "Pump", tag="Show"):
                 ALWAYS(at=(20, 60, 160, 80))
                 START(at=(20, 60, 160, 80), on_top=True)
 
@@ -550,10 +550,10 @@ def test_a_start_that_never_hides_covers_the_stop_in_a_window() -> None:
 
 def test_a_covered_stop_in_a_popup_gets_a_warning_without_a_stop_below() -> None:
     def fill() -> None:
-        with panel(PANEL_7IN):
-            with screen(1, "Pumps"):
+        with Panel(PANEL_7IN):
+            with Screen(1, "Pumps"):
                 screen_button("Pump", to="Pump")
-            with popup(101, "Pump", tag="Show"):
+            with Popup(101, "Pump", tag="Show"):
                 stacked(RESET, ALWAYS)()
 
     errors, (warning,) = report(fill)
@@ -656,7 +656,7 @@ def test_the_button_stop_of_a_trend_writes_its_bit() -> None:
     tags = [Tag("Record", "Discrete", address="X001", device=Device("click", "A"))]
 
     def fill(**more: Any) -> None:
-        with panel(PANEL_7IN) as hmi, screen(1, "S"):
+        with Panel(PANEL_7IN) as hmi, Screen(1, "S"):
             trend(tag="Level", limits=(0, 9), settings=settings | {"record_tag": tags[0]} | more)
         (*_, graph) = hmi.screens[0].objects
         assert isinstance(graph, LineTrendGraph) and graph.press_effect() == {}
@@ -671,7 +671,7 @@ def test_the_button_stop_of_a_trend_writes_its_bit() -> None:
 
 def problem(fill: Callable[[], Any]) -> str:
     def build() -> None:
-        with panel(PANEL_7IN), screen(1, "S"):
+        with Panel(PANEL_7IN), Screen(1, "S"):
             fill()
 
     (error,) = report(build).errors
@@ -680,7 +680,7 @@ def problem(fill: Callable[[], Any]) -> str:
 
 def test_a_stop_with_a_lamp_has_the_color_of_a_stop_all_the_time() -> None:
     def colors(**options: Any) -> list[tuple[int | None, int | None]]:
-        with panel(PANEL_7IN) as hmi, screen(1, "S"):
+        with Panel(PANEL_7IN) as hmi, Screen(1, "S"):
             button("Stop", tag="Stop", lamp="Run", **options)
         obj: Any = hmi.screens[0].objects[-1]
         return [(state.back_color, state.text_color) for state in (obj.off, obj.on)]

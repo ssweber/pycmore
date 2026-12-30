@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9 import project
+from pycmore.ea9 import objects, project
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._devices import plan_file
 from pycmore.ea9._object import ProjectContents, StyledObject, get_field, with_fields
@@ -23,18 +23,18 @@ from pycmore.ea9._schema import Number
 from pycmore.ea9._warned import near
 from pycmore.ea9.build import (
     PANEL_EA3_4IN,
+    Panel,
+    Screen,
     bar,
     gauge,
     numeric_display,
     numeric_entry,
-    panel,
-    screen,
     slider,
     when,
 )
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.numbers import Pointed
-from pycmore.ea9.objects import NumericEntry, Range, Screen
+from pycmore.ea9.objects import NumericEntry, Range
 from pycmore.ea9.project import _base, write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
@@ -63,7 +63,7 @@ def in_file(obj: Any, tag: Tag, monkeypatch: pytest.MonkeyPatch) -> dict[int, An
     monkeypatch.setattr(project, "screen_to_record", keep)
     # Jet, which writes the tags, runs only on Windows.
     monkeypatch.setattr(project, "_add_tags", lambda section, *_, **__: section)
-    page = project._fitted(Screen(1, "One", (obj,)), ProjectContents({"N": tag}, {1}))  # noqa: SLF001
+    page = project._fitted(objects.Screen(1, "One", (obj,)), ProjectContents({"N": tag}, {1}))  # noqa: SLF001
     project._build(_base(), (page,), plan_file({"N": tag}, {}))  # noqa: SLF001
     (record,) = records
     return {item.id: item.value for item in record.objects[0].properties}
@@ -297,7 +297,7 @@ def test_a_dataclass_keeps_the_numbers_of_the_file(monkeypatch: pytest.MonkeyPat
 @pytest.mark.parametrize("tag", [WORD, FLOAT, "N"])
 def test_the_preview_has_the_same_scale_for_every_type(add: Any, tag: Any) -> None:
     obj = built(lambda: add("P", tag=tag, limits=(0, 100), decimals=1))
-    picture = to_svg(Screen(1, "One", (obj,)), PANEL_7IN)
+    picture = to_svg(objects.Screen(1, "One", (obj,)), PANEL_7IN)
     numbers = re.findall(r">(-?[\d.]+)</text>", picture)
 
     assert {"0.0", "20.0", "100.0"} <= set(numbers)
@@ -347,7 +347,7 @@ SCALING = {
 
 def report_of(add: Any, tag: Any, size: Any = PANEL_7IN, **options: Any) -> tuple[str, ...]:
     def fill() -> None:
-        with panel(size), screen(1, "Test", title_bar=False):
+        with Panel(size), Screen(1, "Test", title_bar=False):
             add("N", tag=tag, **options)
 
     found = report(fill)
@@ -402,7 +402,7 @@ def test_a_number_that_no_one_has_tested_gets_one_message(
         return
     assert found == []
     contents = ProjectContents({"N": tag, "Point": POINT, "Shown": SHOWN}, {1})
-    written = Screen(1, "One", (obj,))
+    written = objects.Screen(1, "One", (obj,))
     page = project._fitted(written, contents)  # noqa: SLF001
     in_write = [each.text for each in project._object_warnings(written, contents)]  # noqa: SLF001
 
@@ -435,7 +435,7 @@ def test_write_ea9_warns_if_the_call_could_not(
     changed = with_fields(obj, SCALING)
 
     with warns("Screen 1 'One', NumericDisplay .* has scaling") as said:
-        write_ea9(tmp_path / "a.eap9", (Screen(1, "One", (changed,)),), [WORD])
+        write_ea9(tmp_path / "a.eap9", (objects.Screen(1, "One", (changed,)),), [WORD])
     assert [each.filename for each in said] == [f"write_ea9() at {near(__file__)}"]
 
 
@@ -550,7 +550,7 @@ def test_a_micro_gets_the_same_limits_without_a_warning() -> None:
             PANEL_EA3_4IN,
         )
         page = project._fitted(  # noqa: SLF001
-            Screen(1, "One", (obj,)), ProjectContents({"N": tag}, {1}, True)
+            objects.Screen(1, "One", (obj,)), ProjectContents({"N": tag}, {1}, True)
         )
         (fitted,) = page.objects
         assert isinstance(fitted, StyledObject)

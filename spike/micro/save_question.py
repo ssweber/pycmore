@@ -30,10 +30,10 @@ from pycmore.live._jet import JetDatabase, Param, Statement  # noqa: E402
 from pycmore.screens import (  # noqa: E402
     PANEL_EA3_4IN,
     MicroAlarm,
+    Panel,
+    Screen,
     button,
-    panel,
     row,
-    screen,
     when,
     write_micro,
 )
@@ -344,8 +344,8 @@ def main() -> None:
     out = args.out.resolve()
     out.mkdir(parents=True)
     project = out / "start.mgp"
-    with panel(PANEL_EA3_4IN, tags=TAGS) as hmi:
-        with screen(1, "Main"), row():
+    with Panel(PANEL_EA3_4IN, tags=TAGS) as hmi:
+        with Screen(1, "Main"), row():
             button("Run", tag="RUN CMD")
     more: dict[str, Any] = {}
     if args.full:

@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9 import project
+from pycmore.ea9 import objects, project
 from pycmore.ea9._blocks import LayoutError, LayoutWarning
 from pycmore.ea9._draw import picture_room
 from pycmore.ea9._images import Picture, PictureFile, decode_file, decode_picture, parse_images
@@ -33,6 +33,8 @@ from pycmore.ea9._schema import (
     SoundType,
 )
 from pycmore.ea9.build import (
+    Panel,
+    Screen,
     box,
     button,
     circle,
@@ -41,11 +43,9 @@ from pycmore.ea9.build import (
     group,
     line,
     numeric_display,
-    panel,
     picture,
     picture_button,
     row,
-    screen,
     stack,
     text,
     when,
@@ -59,7 +59,7 @@ from pycmore.ea9.kinds import (
     OtherValue,
     StaticBitmap,
 )
-from pycmore.ea9.objects import Rect, Screen, Visibility
+from pycmore.ea9.objects import Rect, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import BUTTONS, CLASSIC, PLANT_LIGHT, Colors, Theme
@@ -277,7 +277,7 @@ def draw(tmp_path: Path) -> Draw:
 
 def added(fill: Callable[[], None], theme: Theme = PLANT_LIGHT) -> Any:
     """Return the last object that *fill* adds to a screen."""
-    with panel(PANEL_7IN, theme) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN, theme) as hmi, Screen(1, "Test", title_bar=False):
         fill()
     return hmi.screens[0].objects[-1]
 
@@ -443,7 +443,7 @@ def test_write_ea9_accepts_an_alignment_that_has_no_effect(
     file = draw("pump.png", 40, 20, RED)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", LayoutWarning)
-        with panel(PANEL_4IN) as hmi, screen(1, "Main", title_bar=False):
+        with Panel(PANEL_4IN) as hmi, Screen(1, "Main", title_bar=False):
             picture(file, width=90, height=90, settings={"alignment": "top_left"})
     write_ea9(tmp_path / "p.eap9", hmi.screens, [])
     (written,) = parse_project((tmp_path / "p.eap9").read_bytes()).screens
@@ -765,11 +765,11 @@ def stored(path: Path) -> dict[Picture, int]:
 def test_the_project_has_each_picture_one_time(tmp_path: Path, draw: Draw) -> None:
     file, same = draw("pump.png", 30, 20, RED), draw("copy.png", 30, 20, RED)
     other = draw("tank.png", 20, 30, BLUE)
-    with panel(PANEL_7IN) as hmi:
-        with screen(1, "One"), row():
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1, "One"), row():
             picture(file)
             picture(same)
-        with screen(2, "Two"), row():
+        with Screen(2, "Two"), row():
             picture(file, width=90)
             picture(other)
 
@@ -785,7 +785,7 @@ def test_the_project_has_each_picture_one_time(tmp_path: Path, draw: Draw) -> No
 
 
 def test_a_screen_without_pictures_changes_no_picture_of_the_base(tmp_path: Path) -> None:
-    write_ea9(tmp_path / "p.eap9", [Screen(1, "Empty")], [])
+    write_ea9(tmp_path / "p.eap9", [objects.Screen(1, "Empty")], [])
 
     written = parse_project((tmp_path / "p.eap9").read_bytes())
     assert written.sections[3] == project._base().sections[3]
@@ -793,7 +793,7 @@ def test_a_screen_without_pictures_changes_no_picture_of_the_base(tmp_path: Path
 
 def problem_of(tmp_path: Path, obj: Any, *tags: Tag) -> str:
     with pytest.raises(ValueError) as caught:
-        write_ea9(tmp_path / "p.eap9", [Screen(1, "Test", (obj,))], tags or [BIT, NUMBER])
+        write_ea9(tmp_path / "p.eap9", [objects.Screen(1, "Test", (obj,))], tags or [BIT, NUMBER])
     return str(caught.value)
 
 
@@ -895,13 +895,13 @@ def test_the_project_refuses_what_does_not_work(
     ],
 )
 def test_the_project_accepts_what_works(tmp_path: Path, without_jet: None, obj: Any) -> None:
-    write_ea9(tmp_path / "p.eap9", [Screen(1, "Test", (obj,))], [])
+    write_ea9(tmp_path / "p.eap9", [objects.Screen(1, "Test", (obj,))], [])
     assert list(stored(tmp_path / "p.eap9")) == [obj.picture]
 
 
 def test_a_state_may_have_no_picture(tmp_path: Path, without_jet: None) -> None:
     obj = DynamicBitmap("P", RECT, frame=0, tag="Run", on=Image(ONE, NO_COLOR))
-    write_ea9(tmp_path / "p.eap9", [Screen(1, "Test", (obj,))], [BIT])
+    write_ea9(tmp_path / "p.eap9", [objects.Screen(1, "Test", (obj,))], [BIT])
     assert list(stored(tmp_path / "p.eap9")) == [ONE]
 
 
@@ -985,7 +985,7 @@ def test_a_picture_of_a_file_is_a_picture_file(draw: Draw) -> None:
 
 def buttons(fill: Callable[[], None], theme: Theme = PLANT_LIGHT, size: Any = PANEL_7IN) -> Any:
     """Return the last object that *fill* adds to a screen, and check that there is no warning."""
-    with panel(size, theme) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(size, theme) as hmi, Screen(1, "Test", title_bar=False):
         fill()
     assert hmi.warnings == ()
     return hmi.screens[0].objects[-1]

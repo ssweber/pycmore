@@ -711,10 +711,10 @@ def test_read_source_reads_what_write_micro_wrote(tmp_path: Path) -> None:
     from pycmore.screens import (
         PANEL_EA3_6IN,
         MicroAlarm,
+        Panel,
+        Screen,
         lamp,
-        panel,
         row,
-        screen,
         when,
         write_micro,
     )
@@ -722,7 +722,7 @@ def test_read_source_reads_what_write_micro_wrote(tmp_path: Path) -> None:
     path, tags = tmp_path / "a.mgp", [RUN, Tag("PAGE", T.SIGNED_INT_16)]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with panel(PANEL_EA3_6IN.portrait, tags=tags) as hmi, screen(3, "Main"), row():
+        with Panel(PANEL_EA3_6IN.portrait, tags=tags) as hmi, Screen(3, "Main"), row():
             lamp("Run", tag="RUN CMD")
         alarms = [MicroAlarm("Stop", when("RUN CMD", "==", 1))]
         write_micro(path, hmi, tags, messages={4: "Idle"}, alarms=alarms)

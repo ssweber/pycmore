@@ -72,7 +72,7 @@ which each screen has a button to every screen. The project that we imported int
 
 C-more also changes the numbers in a screen list. We checked this on December 22, 2026: a list of the
 screens 1, 2 and 5 had 2, 3 and 5 after the import, and still marked the open screen. The windows of
-`popup` get the new number too. `tests/test_ea9_import_live.py` imports a button, a window and a screen
+`Popup` get the new number too. `tests/test_ea9_import_live.py` imports a button, a window and a screen
 list twice into a project that has all their numbers.
 
 The EA9 editor 6.80 imports our `.eap9` file without a conversion. It treats the tags as in the first four
@@ -159,9 +159,9 @@ above. Its style follows [bootstack](https://github.com/israel-dryer/bootstack),
 library by the author of ttkbootstrap. Sam suggested it.
 
 ```python
-with panel(PANEL_7IN, tags=tags) as hmi:
+with Panel(PANEL_7IN, tags=tags) as hmi:
     for n in (1, 2, 3):
-        with screen(n, f"Pump {n}"):
+        with Screen(n, f"Pump {n}"):
             with row():
                 button("Start", tag=f"Pump{n}_Start", role="start")
                 lamp("Status", tag=f"Pump{n}_Run", on="RUNNING", off="STOPPED")
@@ -205,7 +205,7 @@ The builder has five more modules:
 | `_blocks.py` | Has the `with` blocks, such as `row`, and `place`, which adds an object to the open block. |
 | `_calls.py` | Has what the functions of the object types share, such as how they read `settings=`. |
 | `_grow.py` | Finds the size for `font="grow"`, after the layout has placed the objects. |
-| `build.py` | Has `panel`, `screen`, `pages` and `group`. It also exports the functions of `kinds/`, such as `button`. |
+| `build.py` | Has `Panel`, `Screen`, `Popup`, `pages` and `group`. It also exports the functions of `kinds/`, such as `button`. |
 
 The builder uses the schema and the objects, and never the container, the records or the project. The modules in
 `kinds/` have both the dataclass of a type and its function, so they use `_calls.py` too.
@@ -299,7 +299,7 @@ lamp and display. These have a rule of their own:
 
 Only `fit_text` decides whether C-more shows a text in full. It also judges the labels, the values, the
 titles and the label of a group. The preview puts its sentence next to the red mark that it draws. To warn,
-`panel` calls `StyledObject.text_flaws` for each finished object. That method draws the object on an empty
+`Panel` calls `StyledObject.text_flaws` for each finished object. That method draws the object on an empty
 canvas in each state and each language, and collects the sentences. `to_svg` calls it too. If only a text
 that the picture does not show is wrong, `to_svg` marks the whole object. That can be a text in another state,
 in another language or in an upper object of a `stack`. So an object has a red mark exactly if it has a

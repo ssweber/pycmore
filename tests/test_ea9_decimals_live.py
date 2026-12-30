@@ -13,22 +13,21 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9 import project
+from pycmore.ea9 import objects, project
 from pycmore.ea9._object import StyledObject
 from pycmore.ea9.build import (
     PANEL_4IN,
+    Panel,
+    Screen,
     bar,
     gauge,
     numeric_display,
     numeric_entry,
-    panel,
     row,
-    screen,
     screen_button,
     slider,
 )
 from pycmore.ea9.cmpv import convert_ea9
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.tags import Tag, TagDataType
 from tests.test_cmore_runner import cd, cr
@@ -54,7 +53,7 @@ EXPECTED = {
 }
 
 
-def build_decimals() -> tuple[Screen, ...]:
+def build_decimals() -> tuple[objects.Screen, ...]:
     """Return the two screens.
 
     On a panel, each entry must accept the two numbers of its label and refuse a number outside them. The
@@ -63,8 +62,8 @@ def build_decimals() -> tuple[Screen, ...]:
     """
     size: dict[str, Any] = {"grow": 1, "height": 60}
     scale: dict[str, Any] = {"limits": (0, 100), "digits": 4, "decimals": 1}
-    with panel(PANEL_4IN) as hmi:
-        with screen(51, "Limits with decimals"):
+    with Panel(PANEL_4IN) as hmi:
+        with Screen(51, "Limits with decimals"):
             with row(grow=1):
                 numeric_entry("0.0 to 100.0", tag="Percent", limits=(0, 100), decimals=1, **size)
                 numeric_entry("-5.00 to 5.00", tag="Offset", limits=(-5, 5), decimals=2, **size)
@@ -73,7 +72,7 @@ def build_decimals() -> tuple[Screen, ...]:
                 numeric_display("Percent, in the tag", tag="Percent", **size)
                 numeric_display("Offset, in the tag", tag="Offset", **size)
                 screen_button("Scales", to=52, **size)
-        with screen(52, "Scales with decimals", title_bar=False):
+        with Screen(52, "Scales with decimals", title_bar=False):
             with row(grow=1):
                 slider("Slider", tag="Level", grow=1, **scale)
                 start = {"bipolar.enabled": True, "bipolar.value": 50.5}

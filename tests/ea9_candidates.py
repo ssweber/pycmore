@@ -391,14 +391,14 @@ def build_ea9_messages() -> tuple[list[Screen], list[Tag]]:
 
     The tags are in fixture.cmpv too, with the same addresses.
     """
-    with ui.panel(ui.PANEL_7IN) as hmi:
-        with ui.screen(20, "Alarms"):
+    with ui.Panel(ui.PANEL_7IN) as hmi:
+        with ui.Screen(20, "Alarms"):
             ui.text_lookup("Message", tag="Speed SP")
             ui.alarm_list()
-        with ui.screen(21, "Past alarms"):
+        with ui.Screen(21, "Past alarms"):
             ui.alarm_list(history=True, grow=1)
             ui.alarm_list(settings={"summary": AlarmFilter.SHOW_ALL_ALARMS}, height=150)
-        with ui.screen(22, "Texts"):
+        with ui.Screen(22, "Texts"):
             with ui.row():
                 ui.text_display("Shown", tag="Int Text")
                 ui.text_entry("Entered", tag="Int Text")

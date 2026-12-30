@@ -6,7 +6,7 @@ You need Windows, C-more 9.03, a project for a CM5 panel and [uv](https://docs.a
 
 ## Install
 
-In a terminal, make a folder for your scripts and add pycmore to it. You need pycmore 0.2 or later:
+In a terminal, make a folder for your scripts and add pycmore to it. You need pycmore 0.3 or later:
 
 ```bash
 uv init --bare --python 3.13 plant-hmi
@@ -35,7 +35,7 @@ Save this as `pump.py` in the folder `plant-hmi`:
 
 ```python
 from pycmore import Tag
-from pycmore.screens import PANEL_7IN, button, numeric_display, panel, row, screen, write_ea9
+from pycmore.screens import PANEL_7IN, Panel, Screen, button, numeric_display, row, write_ea9
 
 tags = [
     Tag("First_Start", "Discrete"),
@@ -43,8 +43,8 @@ tags = [
     Tag("First_Speed", "Signed_int_16"),
 ]
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(101, "Pump"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(101, "Pump"):
         with row():
             button("Start", tag="First_Start", role="start")
             button("Stop", tag="First_Stop", role="stop")

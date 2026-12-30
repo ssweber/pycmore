@@ -16,17 +16,17 @@ from typing import Any
 import pytest
 
 from pycmore import LanguageKey, LanguageRow, read_language_xls, write_language_xls
+from pycmore.ea9 import objects
 from pycmore.ea9._fonts import EA9_FONTS, missing_characters
-from pycmore.ea9.objects import Screen
 from pycmore.screens import (
     PANEL_4IN,
     Font,
+    Panel,
+    Popup,
+    Screen,
     button,
     check_languages,
     language_button,
-    panel,
-    popup,
-    screen,
     text,
     write_ea9,
 )
@@ -82,8 +82,8 @@ def cell(row: int, column: int) -> tuple[int, int, int, int]:
 
 def build(sizes: dict[str, tuple[int, int]]) -> Any:
     """Return a panel. *sizes* has the size of each button of the second row."""
-    with panel(PANEL_4IN, tags=TAGS) as hmi:
-        with screen(2, "Texts", title_bar=False):
+    with Panel(PANEL_4IN, tags=TAGS) as hmi:
+        with Screen(2, "Texts", title_bar=False):
             language_button("DE", language=2, name="PB_German", at=(0, 0, 60, 60))
             for name, place in PLACES.items():
                 button(TEXTS[name][0], tag="Run", name=name, at=place)
@@ -94,11 +94,11 @@ def build(sizes: dict[str, tuple[int, int]]) -> Any:
                 text("A", name=name, font=font, at=SPOTS[name])
         for start in range(0, len(STYLES), ROWS):
             number = start // ROWS
-            with screen(FIRST + number, f"Characters {number}", title_bar=False):
+            with Screen(FIRST + number, f"Characters {number}", title_bar=False):
                 for n, font in enumerate(STYLES[start : start + ROWS], start):
                     for column, char in enumerate(CHARACTERS):
                         text(char, name=f"ST_{n}_{column}", font=font, at=cell(n, column))
-        with popup(3, tag="Open", over=[2]):  # C-more exports its rows with an empty Key1.
+        with Popup(3, tag="Open", over=[2]):  # C-more exports its rows with an empty Key1.
             text("Window", name="ST_Window")
     return hmi
 
@@ -173,7 +173,7 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Generator[dict[str, Any]]:
         found["after"] = read_language_xls(cr.export_kind(session, "after", KIND, "after"))
         found["rows"] = rows
 
-    with cs.simulate(opened, (Screen(1, "Screen 1"), *hmi.screens), TAGS, out) as sim:
+    with cs.simulate(opened, (objects.Screen(1, "Screen 1"), *hmi.screens), TAGS, out) as sim:
         sim.open(2)
         sim.press("DE")
         sim.settle()

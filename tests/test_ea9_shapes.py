@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import ProjectContents
 from pycmore.ea9._records import ObjectRecord, Property
@@ -20,7 +21,9 @@ from pycmore.ea9.build import (
     PANEL_EA3_4IN,
     PLANT_LIGHT,
     LayoutError,
+    Panel,
     PanelSize,
+    Screen,
     box,
     button,
     circle,
@@ -30,9 +33,7 @@ from pycmore.ea9.build import (
     lamp,
     line,
     numeric_display,
-    panel,
     row,
-    screen,
     stack,
     text,
     when,
@@ -46,7 +47,7 @@ from pycmore.ea9.kinds.shapes import (
     Rectangle,
     RectangleStyle,
 )
-from pycmore.ea9.objects import Caption, PushButton, Screen, StaticText, Visibility
+from pycmore.ea9.objects import Caption, PushButton, StaticText, Visibility
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import Colors
@@ -177,8 +178,8 @@ def test_an_angle_that_the_editor_does_not_offer_stays_in_extra(stored: int) -> 
 
 def shapes(fill: Any, theme: Any = LIGHT, **options: Any) -> list[Any]:
     """Return the objects of a screen that *fill* fills, without the page."""
-    with panel(PANEL_7IN, theme) as hmi:
-        with screen(1, "Test", title_bar=False, **options):
+    with Panel(PANEL_7IN, theme) as hmi:
+        with Screen(1, "Test", title_bar=False, **options):
             fill()
     return list(hmi.screens[0].objects[1:])
 
@@ -304,12 +305,12 @@ def test_a_text_with_a_condition_is_advanced() -> None:
 
 
 def test_a_text_can_be_transparent() -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         text("Tank 1", settings={"transparent": True})
     obj = hmi.screens[0].objects[-1]
     assert isinstance(obj, StaticText) and obj.transparent
     with pytest.raises(LayoutError, match="No test has shown what a C-more Micro does with it."):
-        with panel(PANEL_EA3_4IN), screen(1, "Test"):
+        with Panel(PANEL_EA3_4IN), Screen(1, "Test"):
             text("Tank 1", settings={"transparent": True})
 
 
@@ -327,7 +328,7 @@ def test_a_tag_that_is_not_a_bit_is_refused(tmp_path: Any) -> None:
     with pytest.raises(ValueError, match="tag is 'Bit', a tag of the type.*Pass a Discrete tag"):
         write_ea9(
             tmp_path / "a.eap9",
-            [Screen(1, "Test", objects)],
+            [ea9_objects.Screen(1, "Test", objects)],
             [Tag("Bit", TagDataType.SIGNED_INT_16)],
         )
 
@@ -365,7 +366,7 @@ def test_a_line_style_can_be_a_plain_number() -> None:
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["cm5", "micro"])
 def test_a_line_with_a_setting_that_the_preview_cannot_draw_has_a_mark(size: PanelSize) -> None:
     def said(**settings: Any) -> bool:
-        with panel(size) as hmi, screen(1, "Main"):
+        with Panel(size) as hmi, Screen(1, "Main"):
             line(settings=settings)
         return "Not shown" in to_svg(hmi.screens[0], size)
 
@@ -861,7 +862,7 @@ def test_a_group_is_as_wide_as_its_widest_object_or_its_label() -> None:
     assert objects[0].rect.width == 160 + 2 * 12
     assert objects[3].rect.width > 160 + 2 * 12
     # The red mark of the preview would say that the text is wider than its box.
-    assert "#ff0000" not in to_svg(Screen(1, "Test", tuple(objects)), PANEL_7IN)
+    assert "#ff0000" not in to_svg(ea9_objects.Screen(1, "Test", tuple(objects)), PANEL_7IN)
 
 
 def test_each_line_of_a_label_makes_the_group_higher() -> None:
@@ -988,12 +989,12 @@ def test_the_label_of_a_group_needs_the_width_that_c_more_showed(
 
     def warned(width: int, label: str = "Pump number one") -> str:
         def fill() -> None:
-            with panel(size, theme) as hmi, screen(1, "Test", title_bar=False):
+            with Panel(size, theme) as hmi, Screen(1, "Test", title_bar=False):
                 with group(label, width=width):
                     pass
             screens.extend(hmi.screens)
 
-        screens: list[Screen] = []
+        screens: list[ea9_objects.Screen] = []
         return " ".join(cut_texts(screens, size, report(fill).warnings).values())
 
     assert all(map(warned, cut)) and not any(map(warned, whole))
@@ -1017,7 +1018,7 @@ def test_a_blank_label_is_refused(label: Any) -> None:
 @pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["cm5", "micro"])
 def test_a_group_without_a_label_is_a_panel_around_its_objects(size: PanelSize) -> None:
     def rects(label: str) -> dict[str, Rect]:
-        with panel(size) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(size) as hmi, Screen(1, "Test", title_bar=False):
             with group(label):
                 lamp("L", tag="Bit")
         objects: Any = hmi.screens[0].objects
@@ -1060,7 +1061,7 @@ def test_a_group_has_no_visible() -> None:
 
 
 def _svg(obj: Any, state: str = "off") -> str:
-    return to_svg(Screen(1, "Test", (obj,)), PANEL_7IN, state=state)
+    return to_svg(ea9_objects.Screen(1, "Test", (obj,)), PANEL_7IN, state=state)
 
 
 def test_the_preview_shows_the_color_of_the_bit() -> None:
@@ -1229,7 +1230,7 @@ def test_an_object_with_a_corner_out_of_range_is_not_written(
 ) -> None:
     obj = Rectangle("R", Rect(0, 0, 80, 60), object_style=style, corner=corner)
     with pytest.raises(ValueError, match=re.escape(f"corner is {corner}. For a ")):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
+        write_ea9(tmp_path / "a.eap9", [ea9_objects.Screen(1, "One", (obj,))], [])
 
 
 def test_the_values_that_the_editors_write_themselves_are_no_problem() -> None:
@@ -1308,7 +1309,7 @@ def test_a_shape_that_the_panel_shows_gives_no_warning(shape: Any) -> None:
 def test_the_preview_turns_a_line_and_an_ellipse() -> None:
     line = Line("L", Rect(100, 100, 41, 1), angle=90, line_color=0)
     ellipse = Circle("C", Rect(100, 100, 41, 21), angle=30, ellipse=True)
-    svg = to_svg(Screen(1, "A", (line, ellipse)), PANEL_7IN)
+    svg = to_svg(ea9_objects.Screen(1, "A", (line, ellipse)), PANEL_7IN)
     assert 'transform="rotate(90 120.5 100.5)"' in svg
     assert 'transform="rotate(30 120.5 110.5)"' in svg
     assert "angle" not in svg

@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._draw import Lines, between_sides
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import Label, ProjectContents, ValueStyle, Visibility
@@ -21,15 +22,14 @@ from pycmore.ea9.build import (
     PANEL_7IN,
     PLANT_LIGHT,
     LayoutError,
+    Panel,
+    Screen,
     Theme,
-    panel,
-    screen,
     text_display,
     text_entry,
 )
 from pycmore.ea9.kinds.numbers import Focus
 from pycmore.ea9.kinds.strings import DynamicText, TextEntry
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import _DATABASE, _DATABASE_HEAD, _base, write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.live._jet import JetDatabase
@@ -131,7 +131,7 @@ LOOK: dict[str, Any] = {
 
 
 def test_a_text_display_has_every_argument() -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         text_display(
             "Recipe",
             tag="Name",
@@ -152,7 +152,7 @@ def test_a_text_display_has_every_argument() -> None:
 
 
 def test_a_text_entry_has_every_argument() -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         text_entry(
             "Recipe",
             tag="Name",
@@ -174,13 +174,13 @@ def test_a_text_entry_has_every_argument() -> None:
 
 def test_an_entry_for_an_input_device_can_have_a_focus() -> None:
     focus = {"focus.enabled": True, "focus.tag": "Scan"}
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         text_entry("Recipe", tag="Name", settings={"object_style": "no_keypad", **focus})
     obj: Any = hmi.screens[0].objects[1]
     assert (obj.object_style, obj.focus) == (1, Focus(True, "Scan"))
     assert not list(obj.ignored_problems())
     with pytest.raises(LayoutError, match="'keypad'.* has no effect, because object_style is"):
-        with panel(PANEL_7IN), screen(1, "Test"):
+        with Panel(PANEL_7IN), Screen(1, "Test"):
             text_entry(
                 "Recipe", tag="Name", settings={"object_style": "no_keypad", "keypad": 11005}
             )
@@ -191,7 +191,7 @@ def test_an_entry_for_an_input_device_can_have_a_focus() -> None:
 def test_a_tag_that_holds_no_text_is_refused(cls: Any, kind: TagDataType, tmp_path: Any) -> None:
     obj = cls("Text", RECT, tag="Name")
     with pytest.raises(ValueError, match="Pass a tag of the type Ascii_String"):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [Tag("Name", kind)])
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (obj,))], [Tag("Name", kind)])
 
 
 @pytest.mark.parametrize("keypad", [11001, 11401, 5, None])
@@ -199,7 +199,7 @@ def test_a_keypad_without_letters_is_refused(keypad: int | None, tmp_path: Any) 
     entry = TextEntry("Text", RECT, tag="Name", keypad=keypad)
     tags = [Tag("Name", TagDataType.ASCII_STRING, data_count=10)]
     with pytest.raises(ValueError, match=f"keypad is {keypad}.*Pass one of 11005, 11405"):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (entry,))], tags)
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (entry,))], tags)
     contents = ProjectContents({tag.tag_name: tag for tag in tags}, {1})
     assert list(replace(entry, keypad=11005).problems(contents)) == []
 
@@ -207,7 +207,7 @@ def test_a_keypad_without_letters_is_refused(keypad: int | None, tmp_path: Any) 
 @pytest.mark.parametrize("cls", FIELDS)
 def test_an_object_without_a_tag_is_refused(cls: Any, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="tag is None. Pass a tag of the type Ascii"):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (cls("Text", RECT),))], [])
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (cls("Text", RECT),))], [])
 
 
 @pytest.mark.parametrize("add", [text_display, text_entry])
@@ -215,7 +215,7 @@ def test_an_object_without_a_tag_is_refused(cls: Any, tmp_path: Path) -> None:
 @pytest.mark.filterwarnings("ignore:.* no room for one line")
 def test_a_tag_with_more_characters_than_fit_is_refused(add: Any, theme: Theme) -> None:
     def problem(count: int, **arguments: int) -> str:
-        with panel(PANEL_7IN, theme) as hmi, screen(1, "Test"):
+        with Panel(PANEL_7IN, theme) as hmi, Screen(1, "Test"):
             add("Recipe", tag="Name", **arguments)
         tags = {"Name": Tag("Name", TagDataType.ASCII_STRING, data_count=count)}
         obj = hmi.screens[0].objects[-1]
@@ -266,7 +266,7 @@ def test_a_text_object_with_no_room_for_a_line_is_refused(
     theme = replace(theme, **ARIAL_11)
 
     def problem(height: int) -> str:
-        with panel(PANEL_7IN, theme) as hmi, screen(1, "Test"):
+        with Panel(PANEL_7IN, theme) as hmi, Screen(1, "Test"):
             add("Recipe", tag="Name", height=height)
         tags = {"Name": Tag("Name", TagDataType.ASCII_STRING, data_count=1)}
         obj = hmi.screens[0].objects[-1]
@@ -296,7 +296,7 @@ def test_a_text_object_with_no_room_for_a_line_is_refused(
 def test_the_advice_for_an_object_with_no_room_names_only_what_helps(
     width: int, height: int, count: int, advice: str
 ) -> None:
-    with panel(PANEL_7IN, replace(PLANT_LIGHT, **ARIAL_11)) as hmi, screen(1, "Test"):
+    with Panel(PANEL_7IN, replace(PLANT_LIGHT, **ARIAL_11)) as hmi, Screen(1, "Test"):
         text_display("Recipe", tag="Name")
     obj = replace(hmi.screens[0].objects[-1], rect=Rect(0, 0, width, height))
     assert isinstance(obj, DynamicText)
@@ -311,7 +311,7 @@ def test_a_text_that_fits_only_in_digits_is_refused() -> None:
     capitals, digits = "MIXED WARM MARMALADE", "0" * 20
 
     def standard(theme: Theme) -> tuple[Lines, int, list[str]]:
-        with panel(PANEL_7IN, theme) as hmi, screen(1, "Test"):
+        with Panel(PANEL_7IN, theme) as hmi, Screen(1, "Test"):
             text_display("Recipe", tag="Name")
         obj = hmi.screens[0].objects[-1]
         assert isinstance(obj, DynamicText) and obj.value.font is not None
@@ -332,7 +332,7 @@ def test_a_text_that_fits_only_in_digits_is_refused() -> None:
 
 def test_a_text_that_cmore_cut_off_is_refused() -> None:
     """In this object, C-more 9.03 showed only MIXED WARM of MIXED WARM MARMALAD."""
-    with panel(PANEL_7IN, replace(PLANT_LIGHT, **ARIAL_11)) as hmi, screen(1, "Test"):
+    with Panel(PANEL_7IN, replace(PLANT_LIGHT, **ARIAL_11)) as hmi, Screen(1, "Test"):
         text_display("Recipe", tag="Name", height=54)
     obj = hmi.screens[0].objects[-1]
     assert isinstance(obj, DynamicText)
@@ -384,7 +384,7 @@ def test_every_text_display_gets_the_trigger_and_no_other() -> None:
 
     assert fitted.extra == trigger
     assert fitted.fitted(contents) == fitted
-    assert "Not shown" not in to_svg(Screen(1, "One", (fitted,)), PANEL_7IN)
+    assert "Not shown" not in to_svg(objects.Screen(1, "One", (fitted,)), PANEL_7IN)
 
 
 @pytest.mark.parametrize("item", [Property(0x3074, 30003), Property(0x26A0, 0)])
@@ -392,4 +392,4 @@ def test_another_trigger_is_refused(item: Property, tmp_path: Path) -> None:
     obj = DynamicText("Text", RECT, tag="Name", extra=(item,))
     tags = [Tag("Name", TagDataType.ASCII_STRING, data_count=10)]
     with pytest.raises(ValueError, match="pycmore sets the trigger itself"):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], tags)
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (obj,))], tags)

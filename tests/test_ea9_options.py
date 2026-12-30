@@ -10,13 +10,14 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import get_field
 from pycmore.ea9._schema import FONT as FONT_RULE
 from pycmore.ea9._schema import OPTION_OF, OPTIONS, Choice, words
-from pycmore.ea9.build import PANEL_7IN, LayoutError, button, panel, screen, screen_list, switch
-from pycmore.ea9.objects import BarStyle, Screen
+from pycmore.ea9.build import PANEL_7IN, LayoutError, Panel, Screen, button, screen_list, switch
+from pycmore.ea9.objects import BarStyle
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import LIMITS, Theme
@@ -107,7 +108,7 @@ def test_a_small_font_is_a_warning_in_every_setting_of_every_function() -> None:
         ("bar", "divisions.font"),
         ("text", "content.font"),
     } <= seen
-    # `panel` checks the fonts of a theme by this table.
+    # `Panel` checks the fonts of a theme by this table.
     assert set(LIMITS) == {field.name for field in fields(Theme) if field.name.endswith("_font")}
 
 
@@ -169,8 +170,12 @@ def test_the_argument_and_the_setting_write_the_same_bytes(
             # The two looks of a clock are two types, which have no field for it.
             assert function == "clock" or get_field(obj, OPTIONS[name][-1]) is not None
             path = tmp_path / f"{len(files)}.eap9"
-            write_ea9(path, [Screen(1, "Test", (obj,)), Screen(2, "Other")], feel._tags(obj))
-            files.append((path.read_bytes(), to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)))
+            write_ea9(
+                path,
+                [objects.Screen(1, "Test", (obj,)), objects.Screen(2, "Other")],
+                feel._tags(obj),
+            )
+            files.append((path.read_bytes(), to_svg(objects.Screen(1, "Test", (obj,)), PANEL_7IN)))
         assert files[0] == files[1], value
 
 
@@ -255,7 +260,7 @@ def test_none_in_settings_is_the_default_of_c_more() -> None:
 
 
 def test_a_reason_names_what_the_caller_wrote() -> None:
-    with pytest.raises(LayoutError) as caught, panel(PANEL_7IN), screen(1, "Test"):
+    with pytest.raises(LayoutError) as caught, Panel(PANEL_7IN), Screen(1, "Test"):
         switch("Mode", tag="A", look="rocker_up", settings={"on.text_blink": True})
         screen_list(to=(1,), look="grid", settings={"object_type": "popup", "content.text": "S"})
         button("Go", tag="A", action="toggle", press_delay=2, settings={"password": True})

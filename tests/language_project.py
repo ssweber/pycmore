@@ -13,16 +13,16 @@ from typing import Any
 from pycmore.ea9._object import get_field, with_fields
 from pycmore.screens import (
     PANEL_7IN,
+    Panel,
+    Popup,
+    Screen,
     box,
     button,
     circle,
     group,
     lamp,
     numeric_entry,
-    panel,
-    popup,
     row,
-    screen,
     selector,
     text,
     text_display,
@@ -73,8 +73,8 @@ def _in_nine_languages(obj: Any) -> Any:
 
 def build_project() -> tuple[list[Any], dict[str, Tag]]:
     """Return the screens and the tags of the project."""
-    with panel(PANEL_7IN, tags=TAGS) as hmi:
-        with screen(1, "Choices"):
+    with Panel(PANEL_7IN, tags=TAGS) as hmi:
+        with Screen(1, "Choices"):
             with row():
                 states = {1: "Slow", 2: "Medium", 4: "Fast"}
                 selector("Speed choice", tag="Mode", states=states, name="SE_Mode")
@@ -94,7 +94,7 @@ def build_project() -> tuple[list[Any], dict[str, Tag]]:
                 button("Fan off", tag="Fan", on="Fan on", label="Fan button", name="PB_Fan")
                 lamp("Light", tag="Lit", on="Light on", off="Light off", name="IL_Lit")
                 numeric_entry("Setpoint", tag="Speed", limits=(0, 9), name="NE_Speed")
-        with screen(2, "Curves"):
+        with Screen(2, "Curves"):
             trend(
                 "Levels",
                 tags={"Level": "Tank level", "Speed": "Pump speed", "Step": "Step number"},
@@ -104,7 +104,7 @@ def build_project() -> tuple[list[Any], dict[str, Tag]]:
                 name="TR_Level",
                 grow=1,
             )
-        with screen(3, "Shapes"):
+        with Screen(3, "Shapes"):
             with row():
                 box(height=60, width=60, name="BX_Plain")
                 circle(tag="Lit", height=60, width=60, name="CI_Lit")
@@ -112,11 +112,11 @@ def build_project() -> tuple[list[Any], dict[str, Tag]]:
             with group("Pumps"):
                 up_down("Faster", tag="Speed", step=1, name="UD_Speed")
         for number in (4, 5):
-            with screen(number, "Tank"):
+            with Screen(number, "Tank"):
                 states = {1: f"Drain {number}", 2: f"Hold {number}", 4: f"Fill {number}"}
                 selector(f"Tank {number}", tag="Mode", states=states, name="SE_Tank")
                 box(height=60, name="BX_Tank")
-        with popup(101, "Window", tag="Show", over=[3]):
+        with Popup(101, "Window", tag="Show", over=[3]):
             text("In the window", name="ST_Window")
     screens = [
         replace(page, objects=tuple(_in_nine_languages(obj) for obj in page.objects))

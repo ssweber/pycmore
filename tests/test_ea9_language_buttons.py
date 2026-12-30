@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._object import Caption, Visibility
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Alignment, Condition, ObjectStyle
@@ -19,14 +20,13 @@ from pycmore.ea9.build import (
     PANEL_7IN,
     PLANT_LIGHT,
     LayoutError,
+    Panel,
+    Screen,
     Theme,
     language_button,
-    panel,
-    screen,
 )
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.kinds.language_buttons import SetLanguage
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 
 from .ea9_types import (
@@ -106,7 +106,7 @@ def test_an_object_reads_back_as_it_was_written() -> None:
 
 
 def test_a_language_button_has_every_argument() -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         language_button(
             "Deutsch",
             language=3,
@@ -132,14 +132,14 @@ def test_a_language_button_has_every_argument() -> None:
 @pytest.mark.parametrize("language", [0, 10, True, 1.0, "2", None])
 def test_a_number_that_is_no_language_is_refused(language: Any) -> None:
     with pytest.raises(LayoutError, match="Pass the number of a language, 1 to 9"):
-        with panel(PANEL_7IN), screen(1, "Test"):
+        with Panel(PANEL_7IN), Screen(1, "Test"):
             language_button("Deutsch", language=language)
 
 
 @pytest.mark.parametrize("theme", [PLANT_LIGHT, CLASSIC])
 def test_a_button_with_a_label_has_room_for_a_finger(theme: Theme) -> None:
     settings = {"label": "Language"}
-    with panel(PANEL_7IN, theme) as hmi, screen(1, "Test"):
+    with Panel(PANEL_7IN, theme) as hmi, Screen(1, "Test"):
         language_button("English", language=1, settings=settings)
     obj = hmi.screens[0].objects[-1]
     assert isinstance(obj, SetLanguage)
@@ -149,4 +149,4 @@ def test_a_button_with_a_label_has_room_for_a_finger(theme: Theme) -> None:
 def test_a_button_without_a_language_is_refused(tmp_path: Path) -> None:
     obj = SetLanguage("Deutsch", RECT)
     with pytest.raises(ValueError, match="language_index is None. Pass 0 to 8"):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (obj,))], [])
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (obj,))], [])

@@ -13,11 +13,11 @@ from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._calls import Call
 from pycmore.ea9._panels import PANEL_7IN, PANEL_EA3_4IN
 from pycmore.ea9.build import (
+    Panel,
+    Screen,
     group,
     pages,
-    panel,
     row,
-    screen,
     screen_button,
     screen_list,
     stack,
@@ -37,8 +37,8 @@ SIZES = pytest.mark.parametrize("size", [PANEL_7IN, PANEL_EA3_4IN], ids=["7", "m
 
 def plant(size: Any, to: Callable[[str], Any]) -> Any:
     """Return a panel whose calls get ``to(title)`` for each screen that they lead to."""
-    with panel(size) as hmi:
-        with screen(3, "Overview", next=to("Alarms")):
+    with Panel(size) as hmi:
+        with Screen(3, "Overview", next=to("Alarms")):
             with title_bar():
                 screen_button("Home", to=to("Overview"))
             with row():
@@ -51,7 +51,7 @@ def plant(size: Any, to: Callable[[str], Any]) -> Any:
             "Pumps", ["A", "B"], per_screen=1, start=10, back=to("Overview"), next=to("Alarms")
         ):
             text(part[0])
-        with screen(7, "Alarms", back=to("Overview")):
+        with Screen(7, "Alarms", back=to("Overview")):
             screen_button("Pumps", to=to("Pumps"))
             if not size.micro:  # A C-more Micro has no list of screens.
                 screen_list(to=[to("Alarms"), 3, to("Pumps")])
@@ -72,7 +72,7 @@ def problems(fill: Callable[[], Any], size: Any = PANEL_7IN) -> list[str]:
     """Return the problems of a panel, each without the call and its line."""
 
     def build_panel() -> None:
-        with panel(size):
+        with Panel(size):
             fill()
 
     errors = report(build_panel).errors
@@ -85,9 +85,9 @@ def two_screens(call: Callable[[], None]) -> Callable[[], None]:
     """Return what adds the screens "Overview", with *call* on it, and "Pumps"."""
 
     def fill() -> None:
-        with screen(1, "Overview"):
+        with Screen(1, "Overview"):
             call()
-        with screen(2, "Pumps"):
+        with Screen(2, "Pumps"):
             pass
 
     return fill
@@ -130,8 +130,8 @@ def test_each_object_has_the_number() -> None:
 
 def test_a_button_to_its_own_screen_is_current() -> None:
     def looks(overview: Any, first: Any, second: Any) -> list[Any]:
-        with panel(PANEL_7IN) as hmi:
-            with screen(1, "Overview"):
+        with Panel(PANEL_7IN) as hmi:
+            with Screen(1, "Overview"):
                 screen_button("Overview", to=overview)
             for _ in pages("Pumps", ["A", "B"], per_screen=1, start=10):
                 screen_button("First", to=first)
@@ -155,7 +155,7 @@ def test_back_to_the_screen_itself_is_a_warning(argument: str, pumps: list[str])
 
     def fill() -> None:
         options: Any = {argument: title}
-        with panel(PANEL_7IN):
+        with Panel(PANEL_7IN):
             for _ in pages("Pumps", pumps, per_screen=1, start=10, **options):
                 pass
 
@@ -166,10 +166,10 @@ def test_back_to_the_screen_itself_is_a_warning(argument: str, pumps: list[str])
 
 def test_a_wrong_title_is_an_error_with_the_line_and_the_nearest_title() -> None:
     def fill() -> None:
-        with panel(PANEL_7IN):
-            with screen(1, "Overview"):
+        with Panel(PANEL_7IN):
+            with Screen(1, "Overview"):
                 screen_button("Pumps", to="Pmups")
-            with screen(2, "Pumps", back="overview"):
+            with Screen(2, "Pumps", back="overview"):
                 pass
 
     line = fill.__code__.co_firstlineno
@@ -235,10 +235,10 @@ def test_the_problems_of_a_list(to: Any, found: list[str]) -> None:
 
 def test_a_title_of_two_screens_is_an_error_with_their_numbers() -> None:
     def fill() -> None:
-        with screen(1, "Overview"):
+        with Screen(1, "Overview"):
             screen_button("Pumps", to="Pumps")
             screen_button("Pumps", to=2)
-        with screen(2, "Pumps"):
+        with Screen(2, "Pumps"):
             pass
         for _ in pages("Pumps", ["A", "B"], per_screen=1, start=10):
             pass
@@ -249,20 +249,20 @@ def test_a_title_of_two_screens_is_an_error_with_their_numbers() -> None:
 
 
 def test_a_text_with_digits_is_a_title() -> None:
-    with panel(PANEL_7IN) as hmi:
-        with screen(1, "2"):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1, "2"):
             screen_button("Go", to="2")
-        with screen(2, "1"):
+        with Screen(2, "1"):
             pass
     assert targets(hmi) == {(1, "SB_Go"): 1}
 
 
 @pytest.mark.parametrize("to", ["Raw\nwater", "Raw\r\nwater"])
 def test_a_line_break_in_a_title_matches_every_kind_of_line_break(to: str) -> None:
-    with panel(PANEL_7IN) as hmi:
-        with screen(1, "Overview"):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1, "Overview"):
             screen_button("Go", to=to)
-        with screen(2, "Raw\nwater", title_bar=False):
+        with Screen(2, "Raw\nwater", title_bar=False):
             screen_button("Here", to=to)
     here: Any = hmi.screens[1].objects[-1]
 
@@ -272,7 +272,7 @@ def test_a_line_break_in_a_title_matches_every_kind_of_line_break(to: str) -> No
 
 def test_the_nearest_title_has_the_line_break_of_the_caller() -> None:
     def fill() -> None:
-        with screen(1, "Raw\nwater", title_bar=False):
+        with Screen(1, "Raw\nwater", title_bar=False):
             screen_button("Go", to="Raw water")
 
     (found,) = problems(fill)
@@ -282,7 +282,7 @@ def test_the_nearest_title_has_the_line_break_of_the_caller() -> None:
 @pytest.mark.parametrize("value", [["Pumps"], ("Pumps",), True, 1.5])
 def test_a_value_of_a_wrong_type_is_refused(value: Any) -> None:
     def fill() -> None:
-        with screen(1, "Overview", back=value):
+        with Screen(1, "Overview", back=value):
             screen_button("Go", to=value)
 
     found = problems(two_screens(lambda: screen_button("Go", to=value)))
@@ -292,7 +292,7 @@ def test_a_value_of_a_wrong_type_is_refused(value: Any) -> None:
 
 
 def _in_a_panel(fill: Callable[[], None]) -> None:
-    with panel(PANEL_7IN):
+    with Panel(PANEL_7IN):
         fill()
 
 
@@ -305,7 +305,7 @@ def test_a_call_can_have_two_arguments_with_titles() -> None:
         call.place("secondary")
 
     def one_panel(to: Any, over: Any) -> tuple[Any, ...]:
-        with panel(PANEL_7IN) as hmi:
+        with Panel(PANEL_7IN) as hmi:
             two_screens(lambda: jump(to=to, over=over))()
         return hmi.screens
 
@@ -321,9 +321,9 @@ def test_a_call_can_have_two_arguments_with_titles() -> None:
 
 def test_a_screen_with_a_problem_is_still_found() -> None:
     def fill() -> None:
-        with screen(1, "Overview"):
+        with Screen(1, "Overview"):
             screen_button("Pumps", to="Pumps")
-        with screen(2, "Pumps"):
+        with Screen(2, "Pumps"):
             screen_button("Overview", to="Overview", width=0)
 
     (found,) = problems(fill)
@@ -335,9 +335,9 @@ def test_a_bad_number_of_the_other_screen_is_the_only_problem() -> None:
     for number in (bad, "2", 0, 1.5):
 
         def fill(number: Any = number) -> None:
-            with screen(1, "Overview"):
+            with Screen(1, "Overview"):
                 screen_button("Pumps", to="Pumps")
-            with screen(number, "Pumps", back="Overview"):
+            with Screen(number, "Pumps", back="Overview"):
                 pass
 
         assert [text for text in problems(fill) if "whole number" not in text] == []
@@ -345,16 +345,16 @@ def test_a_bad_number_of_the_other_screen_is_the_only_problem() -> None:
 
 def test_a_missing_screen_is_not_reported_as_a_wrong_title() -> None:
     def broken() -> None:
-        with panel(PANEL_7IN):
-            with screen(1, "Overview"):
+        with Panel(PANEL_7IN):
+            with Screen(1, "Overview"):
                 screen_button("Pumps", to="Pumps")
             for _ in pages("Pumps", ["A", "B"], per_screen=1, start=10):
                 break
-            screen(20, "Tanks")
+            Screen(20, "Tanks")
 
     def ended() -> None:
-        with panel(PANEL_7IN):
-            with screen(1, "Overview"):
+        with Panel(PANEL_7IN):
+            with Screen(1, "Overview"):
                 screen_button("Pumps", to="Pumps")
             text("In no screen")
 
@@ -364,12 +364,12 @@ def test_a_missing_screen_is_not_reported_as_a_wrong_title() -> None:
 
 
 def test_no_object_has_a_wrong_number_before_the_panel_closes(tmp_path: Path) -> None:
-    with panel(PANEL_7IN) as hmi:
-        with screen(1, "Overview"):
+    with Panel(PANEL_7IN) as hmi:
+        with Screen(1, "Overview"):
             screen_button("Pumps", to="Pumps")
         open_screens = hmi.screens
         assert targets(hmi) == {(1, "SB_Pumps"): None}
-        with screen(2, "Pumps"):
+        with Screen(2, "Pumps"):
             pass
 
     assert targets(hmi) == {(1, "SB_Pumps"): 2}
@@ -386,14 +386,14 @@ def test_settings_cannot_replace_a_title() -> None:
 
 
 def test_a_title_finds_only_screens_of_the_same_panel() -> None:
-    with panel(PANEL_7IN), screen(1, "Pumps"):
+    with Panel(PANEL_7IN), Screen(1, "Pumps"):
         pass
     with pytest.raises(LayoutError, match="There is no screen with that title"):
-        with panel(PANEL_7IN), screen(1, "Overview"):
+        with Panel(PANEL_7IN), Screen(1, "Overview"):
             screen_button("Pumps", to="Pumps")
 
 
-@pytest.mark.parametrize("function", [screen, pages])
+@pytest.mark.parametrize("function", [Screen.__init__, pages])
 def test_back_and_next_have_the_type_of_to(function: Any) -> None:
     hints = get_type_hints(function, vars(build))
 

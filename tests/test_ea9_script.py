@@ -19,6 +19,7 @@ import pytest
 
 from pycmore import Tag, TagDataType, screens
 from pycmore.ea9 import _images, _script
+from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._ea9_defaults import ea9_defaults
 from pycmore.ea9._fonts import EA9_FONTS, stored_font
 from pycmore.ea9._images import Picture, PictureFile, decode_file, held_files
@@ -69,7 +70,6 @@ from pycmore.ea9.objects import (
     NumericDisplay,
     PushButton,
     RawObject,
-    Screen,
     StaticText,
 )
 from pycmore.ea9.project import _fitted
@@ -83,14 +83,14 @@ from pycmore.screens import (
     LayoutWarning,
     MicroAlarm,
     MicroMessage,
+    Panel,
+    Screen,
     Style,
     bar,
     button,
     lamp,
     numeric_display,
-    panel,
     recipe_button,
-    screen,
     screen_button,
     stack,
     text,
@@ -223,7 +223,7 @@ from pathlib import Path
 
 from pycmore import Device, Tag
 from pycmore.screens import (
-    PANEL_EA3_4IN, Font, button, numeric_display, panel, row, screen, write_micro,
+    PANEL_EA3_4IN, Font, Panel, Screen, button, numeric_display, row, write_micro,
 )
 
 # The pictures and the new project go into the folder of this script.
@@ -240,8 +240,8 @@ tags = [
     Tag("M", "Signed_int_16"),
 ]
 
-with panel(PANEL_EA3_4IN, tags=tags) as hmi:
-    with screen(102, "Main", title_bar=False):
+with Panel(PANEL_EA3_4IN, tags=tags) as hmi:
+    with Screen(102, "Main", title_bar=False):
         with row():
             button("Start", tag="A", role="start", grow=1)
             button("Stop", tag="B", role="stop", grow=1)
@@ -250,7 +250,7 @@ with panel(PANEL_EA3_4IN, tags=tags) as hmi:
             numeric_display("Low", tag="N", digits=2, grow=1)
             numeric_display("Level", tag="M", digits=2, font=Font("Arial", 40), grow=1)
 
-    with screen(103, "Empty", title_bar=False):
+    with Screen(103, "Empty", title_bar=False):
         # The old screen has no objects.
         pass
 
@@ -271,8 +271,8 @@ def _small() -> tuple[bytes, ScreenProject]:
         for name in ("A", "B", "C")
     ]
     tags += [Tag(name, TagDataType.SIGNED_INT_16) for name in ("N", "M")]
-    with panel(PANEL_EA3_4IN, tags=tags) as hmi:
-        with screen(2, "Main", title_bar=False):
+    with Panel(PANEL_EA3_4IN, tags=tags) as hmi:
+        with Screen(2, "Main", title_bar=False):
             button("Start", tag="A", settings={"off.back_color": GREEN}, at=(8, 8, 100, 100))
             button("Stop", tag="B", role="stop", at=(120, 8, 100, 100))
             button("Reset", tag="C", settings={"off.back_color": YELLOW}, at=(230, 8, 100, 100))
@@ -284,7 +284,7 @@ def _small() -> tuple[bytes, ScreenProject]:
                 at=(230, 120, 200, 140),
                 style=Style(font=Font("Arial", 40)),
             )
-        with screen(3, "Empty", title_bar=False):
+        with Screen(3, "Empty", title_bar=False):
             pass
     with TemporaryDirectory() as folder:
         path = Path(folder) / "small.mgp"
@@ -352,8 +352,8 @@ def test_objects_that_overlap_stay_in_their_places(tmp_path: Path, exact: bool) 
 @windows
 def test_objects_that_take_turns_are_a_stack(tmp_path: Path) -> None:
     tags = [Tag(name, TagDataType.DISCRETE) for name in ("A", "B", "SHOW_A", "SHOW_B")]
-    with warns("More than one"), panel(PANEL_EA3_4IN, tags=tags) as hmi:
-        with screen(1, "Main", title_bar=False):
+    with warns("More than one"), Panel(PANEL_EA3_4IN, tags=tags) as hmi:
+        with Screen(1, "Main", title_bar=False):
             with stack():
                 button("One", tag="A", visible="SHOW_A")
                 button("Two", tag="B", visible="SHOW_B")
@@ -429,7 +429,9 @@ def push(text: str, rect: tuple[int, int, int, int], **options) -> PushButton:
     return PushButton(text[:40], Rect(*rect), **values)
 
 
-def project_of(*screens: Screen | tuple[StyledObject | RawObject, ...]) -> ScreenProject:
+def project_of(
+    *screens: ea9_objects.Screen | tuple[StyledObject | RawObject, ...],
+) -> ScreenProject:
     """Return a project with *screens*. A tuple has the objects of a screen."""
     tags = [Tag(name, TagDataType.DISCRETE) for name in ("A", "B", "C")]
     tags += [Tag("W", TagDataType.SIGNED_INT_16)]
@@ -441,12 +443,14 @@ def project_of(*screens: Screen | tuple[StyledObject | RawObject, ...]) -> Scree
     return ScreenProject(PANEL_EA3_4IN, tuple(made), known, (), path=Path("old.mgp"))
 
 
-def screen_of(number: int, objects: tuple = (), title: str | None = None, **options) -> Screen:
+def screen_of(
+    number: int, objects: tuple = (), title: str | None = None, **options
+) -> ea9_objects.Screen:
     title = f"Page {number}" if title is None else title
-    return Screen(number, title, objects, panel=PANEL_EA3_4IN, **options)
+    return ea9_objects.Screen(number, title, objects, panel=PANEL_EA3_4IN, **options)
 
 
-def screens_of(script: str | Script, project: ScreenProject) -> list[Screen]:
+def screens_of(script: str | Script, project: ScreenProject) -> list[ea9_objects.Screen]:
     """Run *script* without its last lines, which read and write files, and return its screens.
 
     The pictures of a `Script` need no files.
@@ -904,7 +908,7 @@ def test_what_a_screen_loses_is_said_at_the_screen() -> None:
     loss = Loss(2, "Group", "G1", "Its objects are on the screen without it.")
     second = screen_of(2, settings=bytes(settings), note="For the night shift")
     code = format_script(replace(project_of((), second), losses=(loss,)))
-    said = comments(code.partition("screen(102")[2])
+    said = comments(code.partition("Screen(102")[2])
     assert "Screen 1 was the background of the old screen." in said
     assert 'The description of the old screen was "For the night shift".' in said
     assert "Group 'G1': Its objects are on the screen without it." in said
@@ -947,7 +951,7 @@ def test_two_objects_with_one_name(exact: bool) -> None:
 
 
 def test_only_the_title_bar_of_pycmore_is_a_title_bar() -> None:
-    with panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi, screen(1, "Recipes"):
+    with Panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi, Screen(1, "Recipes"):
         text("Title of the recipe")
         button("Go", tag="A")
     first = hmi.screens[0]
@@ -1003,7 +1007,7 @@ def test_a_screen_with_a_password_or_an_unknown_setting_is_listed(
     top, _, rest = code.partition("\nfrom ")
     assert f'- screen 102 "Page 2": {listed}\n' in top
     assert ADVICE in " ".join(top.split())
-    assert said in comments(rest.partition("screen(102")[2])
+    assert said in comments(rest.partition("Screen(102")[2])
 
 
 def test_lines_are_short() -> None:
@@ -1058,7 +1062,7 @@ def test_no_text_of_the_project_becomes_code(separator: str, exact: bool) -> Non
     add(StaticText, bad, content=Caption(text=" "), extra=extra)
     objects.append(RawObject(ObjectRecord("TxRecipe", (1, 1, 9, 9), (Property(NAME, bad),))))
     pages = [
-        Screen(number, title, tuple(objects), note=bad, panel=PANEL_EA3_4IN)
+        ea9_objects.Screen(number, title, tuple(objects), note=bad, panel=PANEL_EA3_4IN)
         for number, title in ((1, bad), (2, "Two"))
     ]
     losses = (
@@ -1142,7 +1146,7 @@ def _broken(whole: StyledObject) -> list[StyledObject]:
 # EA9 projects
 
 
-def ea9_project(*pages: Screen, **options: Any) -> ScreenProject:
+def ea9_project(*pages: ea9_objects.Screen, **options: Any) -> ScreenProject:
     values: dict[str, Any] = {"path": Path("old.eap9"), "tags": ea9_fields.project()[1], **options}
     pages = tuple(replace(page, panel=PANEL_7IN) for page in pages)
     return ScreenProject(PANEL_7IN, pages, losses=(), **values)
@@ -1165,7 +1169,7 @@ def test_an_unfinished_ea9_object_leaves_the_others_alone(kind: str, exact: bool
     objects, tags = _objects_of_each_type()
     broken = _broken(replace(objects[kind], rect=Rect(10, 10, 300, 200), name="Whole"))
     other = push("Other", (330, 10, 100, 60), tag="Bit")
-    pages = [Screen(n, f"Page {n}", (obj, other)) for n, obj in enumerate(broken, 1)]
+    pages = [ea9_objects.Screen(n, f"Page {n}", (obj, other)) for n, obj in enumerate(broken, 1)]
     project = replace(ea9_project(*pages), tags=tags | {"Bit": Tag("Bit", TagDataType.DISCRETE)})
     script = made_script(project, exact=exact)
     new = screens_of(script, project)
@@ -1221,7 +1225,9 @@ def test_an_ea9_script_keeps_the_numbers_and_the_page_color() -> None:
         content=Caption(text="", back_color=GREEN, font=Font("Arial", 9)),
     )
     go = ChangeScreen("Go", Rect(10, 10, 90, 60), screen=7, content=Caption(text="Go"))
-    project = ea9_project(Screen(3, "Main", (page, go)), Screen(7, "Other", ()))
+    project = ea9_project(
+        ea9_objects.Screen(3, "Main", (page, go)), ea9_objects.Screen(7, "Other", ())
+    )
     new = screens_of(format_script(project, exact=True), project)
     assert [s.number for s in new] == [3, 7]
     (button,) = (o for o in new[0].objects if isinstance(o, ChangeScreen))
@@ -1240,7 +1246,9 @@ def test_an_ea9_scale_has_its_digits_or_its_scaling(cls: Any, exact: bool) -> No
     digits = {"display.shown": True, "display.total_digits": 5, "display.fractional_digits": 1}
     bare = {"display.shown": False, "divisions.tick_numbers": False}
     limits = {"range.minimum": 0.0, "range.maximum": 150.0}
-    page = Screen(1, "Main", (with_fields(raw, digits), with_fields(scaled, bare | limits)))
+    page = ea9_objects.Screen(
+        1, "Main", (with_fields(raw, digits), with_fields(scaled, bare | limits))
+    )
     project = ea9_project(page, tags={"W": Tag("W", TagDataType.SIGNED_INT_16)})
     script = made_script(project, exact=exact)
     assert script.missing == 0
@@ -1261,12 +1269,12 @@ def _mixed_project(micro: bool) -> ScreenProject:
     """Return a project with three screens that do not look like the standard theme."""
     size = PANEL_EA3_4IN if micro else PANEL_7IN
     look = replace(PLANT_LIGHT, page=Colors(text=0, back=33), frame="double")
-    with panel(size, look, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
-        with screen(3, "Main", next="5"):
+    with Panel(size, look, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
+        with Screen(3, "Main", next="5"):
             button("Start", tag="A", settings={"off.back_color": 51})
-        with screen(4, "Pumps", theme=replace(look, page=Colors(text=0, back=40)), title_bar=False):
+        with Screen(4, "Pumps", theme=replace(look, page=Colors(text=0, back=40)), title_bar=False):
             lamp("Run", tag="A", at=(20, 30, 90, 60))
-        with screen(5, "5", title_bar=False):
+        with Screen(5, "5", title_bar=False):
             button("Stop", tag="A", at=(33, 40, 100, 70))
     contents = ProjectContents(hmi.tags, {3, 4, 5}, size.micro, size)
     pages = tuple(_fitted(page, contents) for page in hmi.screens)
@@ -1319,14 +1327,18 @@ def test_exact_keeps_only_the_screens_that_it_names(micro: bool, exact: Any) -> 
 def test_exact_with_a_screen_that_is_not_there(exact: Any, says: str) -> None:
     project = _mixed_project(micro=False)
     if exact == ["Two"]:
-        more = (Screen(7, "Two", ()), Screen(8, "Two", ()))
+        more = (ea9_objects.Screen(7, "Two", ()), ea9_objects.Screen(8, "Two", ()))
         project = replace(project, screens=(*project.screens, *more))
     with pytest.raises(ValueError, match=re.escape(says)):
         made_script(project, exact=exact)
 
 
 def test_the_number_comes_before_a_title_with_only_digits() -> None:
-    pages = (Screen(1, "2", ()), Screen(2, "Two", ()), Screen(3, "9", ()))
+    pages = (
+        ea9_objects.Screen(1, "2", ()),
+        ea9_objects.Screen(2, "Two", ()),
+        ea9_objects.Screen(3, "9", ()),
+    )
     project = replace(ea9_project(*pages), tags={})
     assert '- screen 2 "Two"' in format_script(project, exact=["2"])
     assert '- screen 3 "9"' in format_script(project, exact=["9"])
@@ -1347,7 +1359,9 @@ def test_a_font_that_pycmore_cannot_write_becomes_arial(name: str, exact: Any) -
     low = NumericDisplay("Low", Rect(10, 10, 200, 90), tag="W", value=ValueStyle(font=small))
     also = replace(low, name="Also", rect=Rect(10, 110, 200, 90))
     big = replace(low, name="Big", rect=Rect(250, 10, 400, 190), value=ValueStyle(font=large))
-    project = ea9_project(Screen(1, "Main", (low, also, big)), Screen(2, "Two", ()))
+    project = ea9_project(
+        ea9_objects.Screen(1, "Main", (low, also, big)), ea9_objects.Screen(2, "Two", ())
+    )
     project = replace(project, tags={"W": Tag("W", TagDataType.SIGNED_INT_16)})
     script = made_script(project, exact=exact)
     fonts = {o.name: o.value.font for o in _objects_of(script, project)}
@@ -1364,7 +1378,7 @@ def test_classic_becomes_a_size_that_the_user_can_read(exact: Any) -> None:
     """The file has a number from 0 to 9 for the size of Classic, and Arial with that size would be too small."""
     small = ValueStyle(font=stored_font("Classic", 1))
     low = NumericDisplay("Low", Rect(10, 10, 200, 90), tag="W", value=small)
-    project = ea9_project(Screen(1, "Main", (low,)), Screen(2, "Two", ()))
+    project = ea9_project(ea9_objects.Screen(1, "Main", (low,)), ea9_objects.Screen(2, "Two", ()))
     project = replace(project, tags={"W": Tag("W", TagDataType.SIGNED_INT_16)})
     script = made_script(project, exact=exact)
     (made,) = _objects_of(script, project)
@@ -1383,7 +1397,7 @@ def test_the_size_of_classic_does_not_make_the_others_large() -> None:
         )
         for n in range(4)
     ]
-    project = ea9_project(Screen(1, "Main", tuple(objects)))
+    project = ea9_project(ea9_objects.Screen(1, "Main", tuple(objects)))
     project = replace(project, tags={"W": Tag("W", TagDataType.SIGNED_INT_16)})
     script = made_script(project)
     assert len({o.value.font for o in _objects_of(script, project)}) == 1
@@ -1394,7 +1408,7 @@ def test_a_font_that_is_too_large_gets_the_largest_size(exact: Any) -> None:
     sign = StaticText(
         "Sign", Rect(0, 0, 800, 480), content=Caption(text="I", font=stored_font("Arial", 501))
     )
-    project = ea9_project(Screen(1, "Main", (sign,)), Screen(2, "Two", ()))
+    project = ea9_project(ea9_objects.Screen(1, "Main", (sign,)), ea9_objects.Screen(2, "Two", ()))
     script = made_script(project, exact=exact)
     assert screens_of(script.text, project)
     assert ('Font("Arial", 501)' in comments(script.text)) == (exact is not False)
@@ -1466,7 +1480,9 @@ def test_a_button_of_an_ea9_project_keeps_its_delays(seconds: float, exact: bool
         push("Both", (10, 10, 100, 60), **options, **both),
         push("Off", (150, 10, 100, 60), **options, **off),
     )
-    project = ea9_project(Screen(1, "Main", page), tags={"Bit": Tag("Bit", TagDataType.DISCRETE)})
+    project = ea9_project(
+        ea9_objects.Screen(1, "Main", page), tags={"Bit": Tag("Bit", TagDataType.DISCRETE)}
+    )
     script = made_script(project, exact=exact)
     found = {o.name: o for o in _objects_of(script, project)}
     values = {n: [get_field(o, path) for path in both] for n, o in found.items()}
@@ -1486,7 +1502,7 @@ def test_a_release_delay_is_no_protection() -> None:
 @pytest.mark.parametrize("exact", [False, True])
 def test_the_empty_text_that_colors_the_page_gets_no_comment(exact: bool) -> None:
     look = replace(PLANT_LIGHT, page=Colors(text=5, back=33), label_font=Font("Verdana", 14))
-    with panel(PANEL_7IN, look, tags=[]) as hmi, screen(1, "Main"):
+    with Panel(PANEL_7IN, look, tags=[]) as hmi, Screen(1, "Main"):
         text("Hello")
     project = ea9_project(
         *(_fitted(p, ProjectContents({}, {1})) for p in hmi.screens), tags={}, model="EA9-T7CL"
@@ -1499,7 +1515,9 @@ def test_the_empty_text_that_colors_the_page_gets_no_comment(exact: bool) -> Non
 @pytest.mark.parametrize("exact", [False, True])
 def test_a_list_of_every_screen_says_what_is_lost(exact: bool) -> None:
     pages = ScreenSelector("Go", Rect(10, 10, 400, 200), all_screens=True)
-    project = ea9_project(Screen(1, "Main", (pages,)), Screen(2, "Two", ()), tags={})
+    project = ea9_project(
+        ea9_objects.Screen(1, "Main", (pages,)), ea9_objects.Screen(2, "Two", ()), tags={}
+    )
     code = format_script(project, exact=exact)
     assert "The old list showed every screen, also one that you add later." in comments(code)
     assert "all_screens" not in code
@@ -1512,7 +1530,7 @@ def test_an_ea9_script_names_what_it_cannot_make() -> None:
     assert script.missing == len(page.objects)
     said = comments(script.text)
     assert said.count("Missing:") >= len(page.objects)
-    assert "popup" in said
+    assert "Popup()" in said
 
 
 def _with_pictures(*pictures: Picture | None, **options: Any) -> ScreenProject:
@@ -1589,7 +1607,7 @@ def _files(obj: StyledObject) -> tuple[PictureFile, ...]:
 def _ea9_pictures(*objects: StyledObject) -> ScreenProject:
     tags = {name: Tag(name, TagDataType.DISCRETE) for name in ("Bit", "Lit")}
     tags["W"] = Tag("W", TagDataType.UNSIGNED_INT_16)
-    return ea9_project(Screen(1, "Main", objects), tags=tags)
+    return ea9_project(ea9_objects.Screen(1, "Main", objects), tags=tags)
 
 
 # Four colors, one of them white, in a shape that no object here has.
@@ -1990,13 +2008,13 @@ def test_two_frames_beside_each_other_have_rows() -> None:
             NumericDisplay(f"Speed {name}", Rect(x + 120, 150, 100, 60), tag="W", total_digits=3),
         )
 
-    with panel(PANEL_EA3_4IN) as hmi, screen(1, "Pumps"):
+    with Panel(PANEL_EA3_4IN) as hmi, Screen(1, "Pumps"):
         pass
     page = hmi.screens[0]
     page = replace(page, objects=(*page.objects, *station("1", 4), *station("2", 244)))
     code = format_script(project := project_of(page))
     assert "with row(" in code and OLD_PLACES not in comments(code)
-    assert 'screen(101, "Pumps"):' in code
+    assert 'Screen(101, "Pumps"):' in code
     rects = {o.name: o.rect for o in _styled(screens_of(code, project)[0])}
     for number, other in (("1", "2"), ("2", "1")):
         frame = rects[f"Frame {number}"]
@@ -2011,16 +2029,16 @@ def test_two_frames_beside_each_other_have_rows() -> None:
 @pytest.mark.parametrize("exact", [False, True])
 @pytest.mark.parametrize("links", [{"back": 2}, {"next": 2}, {"back": 2, "next": 3}], ids=str)
 def test_back_and_next_stay_in_the_title_bar(links: dict[str, Any], exact: bool) -> None:
-    with panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
-        with screen(1, "Main", **links):
+    with Panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
+        with Screen(1, "Main", **links):
             button("Go", tag="A")
         for number in (2, 3):
-            with screen(number, f"Page {number}"):
+            with Screen(number, f"Page {number}"):
                 button("Go", tag="A")
     project = project_of(*hmi.screens)
     code = format_script(project, exact=exact)
     titles = "".join(f', {name}="Page {to}"' for name, to in links.items())
-    assert f'with screen(101, "Main"{titles}):' in code
+    assert f'with Screen(101, "Main"{titles}):' in code
     assert "single objects" not in code
     new = screens_of(code, project)[0]
     assert [o.name for o in new.objects] == [o.name for o in hmi.screens[0].objects]
@@ -2029,8 +2047,8 @@ def test_back_and_next_stay_in_the_title_bar(links: dict[str, Any], exact: bool)
 
 
 def test_another_title_bar_is_named() -> None:
-    with panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
-        with screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
+        with Screen(1, "Main"):
             with title_bar():
                 lamp("", tag="A")
             button("Go", tag="A")
@@ -2057,7 +2075,7 @@ def test_unknown_bytes_of_a_screen_are_named() -> None:
     head[100] = 1
     unknown = screen_of(2, head=bytes(head))
     code = format_script(project_of(known, unknown))
-    before, _, after = code.partition("screen(102")
+    before, _, after = code.partition("Screen(102")
     assert "bytes that pycmore cannot read" not in before
     assert "bytes that pycmore cannot read" in comments(after)
 
@@ -2130,9 +2148,9 @@ def test_a_text_in_a_symbol_font(exact: bool) -> None:
 def test_an_object_with_the_name_of_a_part_of_the_title_bar(
     name: str, first: bool, exact: bool
 ) -> None:
-    with panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
+    with Panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
         for number in (1, 2):
-            with screen(number, f"Page {number}", back=3 - number):
+            with Screen(number, f"Page {number}", back=3 - number):
                 button("Go", tag="A")
     page = hmi.screens[0]
     part = next(o for o in _styled(page) if o.name == name)
@@ -2141,7 +2159,7 @@ def test_an_object_with_the_name_of_a_part_of_the_title_bar(
     objects = (*twins, *page.objects) if first else (*page.objects, *twins)
     project = project_of(replace(page, objects=objects), hmi.screens[1])
     script = made_script(project, exact=exact)
-    assert 'with screen(101, "Page 1", back="Page 2"):' in script.text
+    assert 'with Screen(101, "Page 1", back="Page 2"):' in script.text
     assert script.missing == 1
     assert len(screens_of(script.text, project)[0].objects) + script.missing == len(objects)
 
@@ -2366,7 +2384,7 @@ def test_the_texts_that_ea1_pgm_saved(exact: bool, tmp_path: Path) -> None:
     script = made_script(project, exact=exact)
     assert (script.missing, script.problems) == (0, ())
     different = ["value.font was Font"] if exact else []
-    said = comments(script.text.partition("with panel")[2])
+    said = comments(script.text.partition("with Panel")[2])
     assert re.findall(r"Different in the old project: ([\w.]+ was \w+)", said) == different
     new = run(script.text, _with_copy(old, tmp_path))
     objects = _styled(new.screens[0])
@@ -2527,7 +2545,9 @@ def test_a_wrong_band_of_a_gauge_does_not_take_the_next_one_with_it(exact: bool)
         high_high=Band(True, 24, value=90.0),
     )
     tags = {"W": Tag("W", TagDataType.SIGNED_INT_16)}
-    text = format_script(ea9_project(Screen(1, "Main", (gauge,)), tags=tags), exact=exact)
+    text = format_script(
+        ea9_project(ea9_objects.Screen(1, "Main", (gauge,)), tags=tags), exact=exact
+    )
     said = comments(text)
     assert "'high_high.value': 90" in text.replace('"', "'")
     assert said.count("About high") == 1
@@ -2600,7 +2620,7 @@ def test_messages_that_no_object_shows_are_only_counted(tag: str | None) -> None
 @pytest.mark.usefixtures("_writes")
 def test_the_new_project_has_the_messages(tmp_path: Path) -> None:
     tag = Tag("STEP", TagDataType.UNSIGNED_INT_16)
-    with panel(PANEL_EA3_4IN, tags=[tag]) as hmi, screen(1, "Batch"):
+    with Panel(PANEL_EA3_4IN, tags=[tag]) as hmi, Screen(1, "Batch"):
         text_lookup("Step", tag="STEP")
         recipe_button("Mix", values={"STEP": 2})
     good = {number: message for number, message in TEXTS.items() if number in (2, 3)}
@@ -2613,7 +2633,7 @@ def test_the_new_project_has_the_messages(tmp_path: Path) -> None:
     assert [type(o) for o in new.screens[0].objects] == [type(o) for o in hmi.screens[0].objects]
 
 
-def _styled(screen: Screen) -> list[StyledObject]:
+def _styled(screen: ea9_objects.Screen) -> list[StyledObject]:
     return [obj for obj in screen.objects if isinstance(obj, StyledObject)]
 
 
@@ -2637,8 +2657,8 @@ INNER_LINE, OUTLINE, NOBODY_KNOWS = 0x11FC, 0x1784, 0x1FFE
 
 def _displays(*extra: tuple[int, Any]) -> ScreenProject:
     """Return a project with two objects that show a number. Each of them has the settings *extra*."""
-    with panel(PANEL_EA3_4IN, tags=[Tag("W", TagDataType.SIGNED_INT_16)]) as hmi:
-        with screen(1, "Main", title_bar=False):
+    with Panel(PANEL_EA3_4IN, tags=[Tag("W", TagDataType.SIGNED_INT_16)]) as hmi:
+        with Screen(1, "Main", title_bar=False):
             numeric_display("Level", tag="W")
             numeric_display("Speed", tag="W")
     more = tuple(Property(*each) for each in extra)
@@ -2675,7 +2695,7 @@ def _target(**more: Any) -> tuple[ScreenProject, Any]:
     """Return a project with a bar that has a target line with the settings *more*, and the bar."""
     tags = [Tag(name, TagDataType.SIGNED_INT_16) for name in ("W", "GOAL")]
     settings: Any = {"target.tag": "GOAL", "target.color": 24, "target.colors_above": True, **more}
-    with panel(PANEL_EA3_4IN, tags=tags) as hmi, screen(1, "Main", title_bar=False):
+    with Panel(PANEL_EA3_4IN, tags=tags) as hmi, Screen(1, "Main", title_bar=False):
         bar("Level", tag="W", limits=(0, 100), settings=settings)
     (obj,) = (o for o in _styled(hmi.screens[0]) if isinstance(o, BarMeter))
     return replace(project_of((obj,)), tags={tag.tag_name: tag for tag in tags}), obj
@@ -2762,7 +2782,7 @@ def test_a_project_without_alarms_has_no_code_for_them() -> None:
 @pytest.mark.usefixtures("_writes")
 def test_the_new_project_has_the_alarms(tmp_path: Path) -> None:
     tags = [Tag("A", TagDataType.DISCRETE), Tag("LEVEL", TagDataType.UNSIGNED_INT_16)]
-    with panel(PANEL_EA3_4IN, tags=tags) as hmi, screen(1, "Main"):
+    with Panel(PANEL_EA3_4IN, tags=tags) as hmi, Screen(1, "Main"):
         lamp("Pump", tag="A")
     good = (OLD_ALARMS[0], MicroAlarm("Full", when("LEVEL", ">=", 90), "yellow"))
     write_micro(tmp_path / "old.mgp", hmi, alarms=good)
@@ -2773,7 +2793,7 @@ def test_the_new_project_has_the_alarms(tmp_path: Path) -> None:
     assert run(script.text, tmp_path).alarms == good
 
 
-def _places(screen: Screen, exact: bool) -> list[tuple[str, Rect | tuple[int, int]]]:
+def _places(screen: ea9_objects.Screen, exact: bool) -> list[tuple[str, Rect | tuple[int, int]]]:
     """Return the name and the place of each object. Without *exact*, one below the title bar has no size.
 
     The script gives those objects ``grow=1``, so they become larger.
@@ -2791,14 +2811,14 @@ def _places(screen: Screen, exact: bool) -> list[tuple[str, Rect | tuple[int, in
 def test_back_keeps_its_place_in_a_project_with_and_without_next(
     next_too: bool, exact: bool
 ) -> None:
-    with panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
-        with screen(1, "Main", next=2 if next_too else None):
+    with Panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
+        with Screen(1, "Main", next=2 if next_too else None):
             button("Go", tag="A")
-        with screen(2, "Page 2", back=1):
+        with Screen(2, "Page 2", back=1):
             button("Go", tag="A")
     project = project_of(*hmi.screens)
     code = format_script(project, exact=exact)
-    assert 'with screen(102, "Page 2", back="Main"):' in code
+    assert 'with Screen(102, "Page 2", back="Main"):' in code
     for new, old in zip(screens_of(code, project), hmi.screens, strict=True):
         assert _places(new, exact) == _places(old, exact)
 
@@ -2819,9 +2839,9 @@ def test_back_keeps_its_place_in_a_project_with_and_without_next(
 def test_the_title_bars_stay_what_they_are(
     pages: list[tuple[int, str, dict[str, Any]]], exact: bool
 ) -> None:
-    with panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
+    with Panel(PANEL_EA3_4IN, tags=[Tag("A", TagDataType.DISCRETE)]) as hmi:
         for number, title, options in pages:
-            with screen(number, title, **options):
+            with Screen(number, title, **options):
                 button("Go", tag="A")
                 if len(pages) == 2 and number == 1:
                     screen_button("Next", to=2)
@@ -2830,7 +2850,7 @@ def test_the_title_bars_stay_what_they_are(
     assert script.missing == 0
     for number, _, options in pages:
         (line,) = [
-            each for each in script.text.splitlines() if f"with screen({number + 100}," in each
+            each for each in script.text.splitlines() if f"with Screen({number + 100}," in each
         ]
         assert [name for name in ("back", "next") if f"{name}=" in line] == [*options]
     for new, old in zip(screens_of(script.text, project), hmi.screens, strict=True):

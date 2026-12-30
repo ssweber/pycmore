@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9.build import PANEL_4IN, panel, row, screen, valve, when
+from pycmore.ea9 import objects
+from pycmore.ea9.build import PANEL_4IN, Panel, Screen, row, valve, when
 from pycmore.ea9.kinds.valves import ValveIndicator
-from pycmore.ea9.objects import Screen
 from pycmore.tags import Tag, TagDataType
 from tests.test_ea9_popup_windows_live import imported
 from tests.test_ea9_project_live import PALETTE, object_problems, uses_of
@@ -35,7 +35,7 @@ BACK = 0xC9
 OWN = [*COLORS, *BLINKS, "texts", "text_position", "transparent"]
 
 
-def build_valves() -> Screen:
+def build_valves() -> objects.Screen:
     """Return a screen where each setting of a valve has a value that C-more does not leave out."""
     settings: Any = {
         "label.position": "bottom",
@@ -50,7 +50,7 @@ def build_valves() -> Screen:
     }
     first: Any = {"opened": "Open_1", "closed": "Closed_1"}
     second: Any = {"opened": "Open_2", "closed": "Closed_2"}
-    with panel(PANEL_4IN, tags=TAGS) as hmi, screen(2, "Valves", title_bar=False):
+    with Panel(PANEL_4IN, tags=TAGS) as hmi, Screen(2, "Valves", title_bar=False):
         with row():
             valve("V1", **first, settings=settings, visible=when("Level", ">", 5))
             valve("V2", **second, look="down")

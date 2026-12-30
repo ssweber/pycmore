@@ -12,12 +12,12 @@ DLLs, `Print.ini`, the installed samples and the help. "What EA1-PGM did" has th
 
 ```python
 from pycmore import Device
-from pycmore.screens import PANEL_EA3_4IN, button, panel, screen, write_micro
+from pycmore.screens import PANEL_EA3_4IN, Panel, Screen, button, write_micro
 
 plc = Device("click", "PLC")
 
-with panel(PANEL_EA3_4IN, tags=[plc.tag("PUMP1_START", "C1")]) as hmi:
-    with screen(1, "Pump 1"):
+with Panel(PANEL_EA3_4IN, tags=[plc.tag("PUMP1_START", "C1")]) as hmi:
+    with Screen(1, "Pump 1"):
         button("Start", tag="PUMP1_START", role="start")
 
 write_micro("pump.mgp", hmi)
@@ -64,7 +64,7 @@ characters there, and `MicroType.limits` has that number.
 These functions are errors on a C-more Micro: `selector` with a
 Discrete tag for each button and without `off=`, `switch`, `slider`, `thumbwheel`,
 `alarm_list`, `clock`, `language_button`,
-`recipe_table_button`, `popup`, `valve`, `qr`, `system_button` and
+`recipe_table_button`, `Popup`, `valve`, `qr`, `system_button` and
 `volume`. A `screen_list` that is always open is an error too.
 
 `brightness` adds an Adjust Contrast. EA1-PGM gives it no label and no frame, so `AdjustContrast.parts` adds a
@@ -110,7 +110,7 @@ On a C-more Micro, a press on the label also worked an `up_down` and a button wi
 On the CM5, the label of an `up_down` let the press through to a button below it.
 
 So pycmore builds objects that lie on each other, on each panel. An old project that runs on its panel often has such
-places. On a C-more Micro, `panel` and `write_micro` give one warning for each place. The warning names the objects, says
+places. On a C-more Micro, `Panel` and `write_micro` give one warning for each place. The warning names the objects, says
 what is known, and says which object a press works if an operator can press both. A `group` and an object outside it have
 one warning together, also if the object lies on several objects of the group. There is no warning in these cases:
 
@@ -128,7 +128,7 @@ one warning together, also if the object lies on several objects of the group. T
 A box with a condition behind other objects has a warning, because the panel must then draw it below objects that are
 already there. The simulator did it right.
 
-`write_ea9` warns about objects that no `panel` block made if the upper one hides something of the lower one. It gives no
+`write_ea9` warns about objects that no `Panel` block made if the upper one hides something of the lower one. It gives no
 warning about a line or a shape without a fill that lies above another object. If the lower object is a shape or a
 picture, there is a warning only if a filled box covers half or more of it, and it shows a tag or has a condition.
 
@@ -919,7 +919,7 @@ would be lost, `MoveError` lists it. With `allow_loss=True`, the rest moves, and
   have more lines than it had in EA1-PGM.
 - **Smaller panels:** on a panel with fewer pixels than the old one, such as `PANEL_EA9_6IN`, everything gets
   smaller. Each screen that then has a text below 12 points gets a note with the number of such objects and the
-  smallest size. `panel` warns about a font of the theme below the same size.
+  smallest size. `Panel` warns about a font of the theme below the same size.
 - **Tags:** each tag keeps its PLC and its address. The user passes `tags=` for another connection, such as a CLICK
   on Ethernet and not on the serial port. The address cells of a PLC that is not a CLICK come from the CM5 project,
   through `workspace=` of `write_ea9`. An object is lost if its tag in `tags=` is internal and was not, or the

@@ -173,7 +173,10 @@ PAGES: tuple[ReferencePage, ...] = (
 def _screen_pages() -> tuple[ReferencePage, ReferencePage]:
     """Return the page of the names in ``pycmore.screens``, and the page of the settings."""
     module = import_module(SCREENS)
-    names = tuple(sorted(module.__all__, key=str.islower, reverse=True))  # The functions first.
+    # `Panel`, `Screen` and `Popup` come first, then the functions, and then the other names.
+    blocks = ("Panel", "Screen", "Popup")
+    others = sorted({*module.__all__} - {*blocks}, key=module.__all__.index)
+    names = (*blocks, *sorted(others, key=str.islower, reverse=True))
     return (
         ReferencePage("screens", "Screens API", inspect.getdoc(module) or "", names, SCREENS),
         ReferencePage("screen-settings", "Screen settings API", _settings_tables(), (), SCREENS),
@@ -278,7 +281,7 @@ def accepted(function: str) -> dict[str, Any]:
     found = []
     for arguments in calls:
         try:
-            with warnings.catch_warnings(), module.panel(module.PANEL_7IN), module.screen(1):
+            with warnings.catch_warnings(), module.Panel(module.PANEL_7IN), module.Screen(1):
                 warnings.simplefilter("ignore")
                 call(*texts, settings=dict.fromkeys(settings), **arguments)
         except module.LayoutError as error:
@@ -513,9 +516,12 @@ def _write_reference_page(page: ReferencePage, output_dir: Path) -> Path:
             # Its other methods are for pycmore itself.
             lines.extend(["    options:", "      members: [with_fonts]"])
         elif symbol == "Panel":
-            # Most of what a user reads is from its base, which is not public. Nobody calls the class.
-            options = "inherited_members: true", "merge_init_into_class: false", "show_bases: false"
-            lines.extend(["    options:", *(f"      {option}" for option in options)])
+            # `size` and `warnings` are from its base, which is not public.
+            lines.extend(
+                ["    options:", "      inherited_members: true", "      show_bases: false"]
+            )
+        elif symbol in ("Screen", "Popup"):
+            lines.extend(["    options:", "      show_bases: false"])
         elif symbol in ("write_ea9", "write_micro"):
             # Their annotations name classes that are not public.
             lines.extend(["    options:", "      show_signature_annotations: false"])
@@ -532,7 +538,7 @@ def _write_index(output_dir: Path) -> Path:
         "[Files from Python](../guides/files.md) and "
         "[Screens from Python](../guides/screens.md) show how they work together.",
         "",
-        "In 0.1, only the names in `pycmore.__all__` are stable. If a release renames or "
+        "Only the names in `pycmore.__all__` are stable. If a release renames or "
         "removes one, the changelog lists it under Breaking changes. `pycmore.screens` can still "
         "change in any release.",
         "",

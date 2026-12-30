@@ -7,7 +7,7 @@ It works for CM5, EA9 and C-more Micro panels, with the same functions. A C-more
 ```python
 from pycmore import Device
 from pycmore.screens import PANEL_7IN, button, lamp, numeric_display, numeric_entry
-from pycmore.screens import panel, row, screen, text_display, write_ea9
+from pycmore.screens import Panel, Screen, row, text_display, write_ea9
 
 plc = Device("click")
 tags = [
@@ -19,8 +19,8 @@ tags = [
     plc.tag("Setpoint", "DS3"),
 ]
 
-with panel(PANEL_7IN, tags=tags) as hmi:
-    with screen(1, "Fill tank"):
+with Panel(PANEL_7IN, tags=tags) as hmi:
+    with Screen(1, "Fill tank"):
         with row():
             text_display(
                 "State",
@@ -62,7 +62,7 @@ pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clickn
 
 ## Install
 
-You need Python 3.11 or later, and pycmore 0.2 or later for the screens. Make a folder for your scripts, and add pycmore to it with [uv](https://docs.astral.sh/uv/getting-started/installation/):
+You need Python 3.11 or later, and pycmore 0.3 or later for the screens. Make a folder for your scripts, and add pycmore to it with [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```bash
 uv init --bare --python 3.13 plant-hmi

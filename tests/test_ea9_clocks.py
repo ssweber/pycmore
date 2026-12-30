@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import objects
 from pycmore.ea9._draw import Lines
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import Label, ValueStyle, Visibility
@@ -23,14 +24,13 @@ from pycmore.ea9.build import (
     PLANT_LIGHT,
     FrameName,
     LayoutError,
+    Panel,
+    Screen,
     Style,
     Theme,
     clock,
-    panel,
-    screen,
 )
 from pycmore.ea9.kinds.clocks import AnalogClock, ClockDate, ClockStyle, DigitalClock
-from pycmore.ea9.objects import Screen
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.svg import to_svg
 
@@ -111,7 +111,7 @@ def test_an_analog_clock_reads_back_as_it_was_written() -> None:
 
 
 def _analog(theme: Theme = PLANT_LIGHT, **common: Any) -> AnalogClock:
-    with panel(PANEL_7IN, theme) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN, theme) as hmi, Screen(1, "Test", title_bar=False):
         clock("Time", look="analog", **common)
     obj = hmi.screens[0].objects[-1]
     assert isinstance(obj, AnalogClock)
@@ -156,7 +156,7 @@ def test_the_second_hand_shows_on_every_back_color(theme: Theme) -> None:
     ],
 )
 def test_a_setting_of_the_other_look_is_refused(look: Any, settings: Any, problem: str) -> None:
-    with pytest.raises(LayoutError) as caught, panel(PANEL_7IN), screen(1, "Test"):
+    with pytest.raises(LayoutError) as caught, Panel(PANEL_7IN), Screen(1, "Test"):
         clock("Time", look=look, settings=settings)
     (found,) = caught.value.problems
     assert problem in found
@@ -164,7 +164,7 @@ def test_a_setting_of_the_other_look_is_refused(look: Any, settings: Any, proble
 
 def test_a_clock_whose_face_is_too_small_names_the_size_that_it_needs() -> None:
     def fill(width: int, height: int) -> Any:
-        with panel(PANEL_7IN), screen(1, "Test"):
+        with Panel(PANEL_7IN), Screen(1, "Test"):
             clock("Time", look="analog", width=width, height=height)
 
     errors, (warned,) = report(lambda: fill(50, 70))
@@ -179,7 +179,7 @@ def test_a_clock_whose_face_is_too_small_names_the_size_that_it_needs() -> None:
 
 def test_the_preview_of_a_clock_with_hands() -> None:
     def picture(obj: AnalogClock) -> str:
-        return to_svg(Screen(1, "Test", (obj,)), PANEL_7IN)
+        return to_svg(objects.Screen(1, "Test", (obj,)), PANEL_7IN)
 
     plain, seconds = picture(_analog()), picture(_analog(settings={"second_hand": True}))
     # Two hands, or three.
@@ -205,7 +205,7 @@ def test_a_member_of_an_enum_has_the_number_of_its_label() -> None:
 
 
 def test_a_clock_has_every_argument() -> None:
-    with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+    with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
         clock(
             "Time",
             at=(10, 20, 300, 100),
@@ -244,7 +244,7 @@ def test_a_setting_of_a_part_that_the_clock_does_not_show_is_refused(
     content: ClockStyle | None, path: str, value: Any, tmp_path: Path
 ) -> None:
     def svg(obj: DigitalClock) -> str:
-        return to_svg(Screen(1, "One", (obj,)), PANEL_7IN)
+        return to_svg(objects.Screen(1, "One", (obj,)), PANEL_7IN)
 
     plain = DigitalClock("CK", RECT, content=content)
     changed = replace(plain, **{path: value})
@@ -255,10 +255,10 @@ def test_a_setting_of_a_part_that_the_clock_does_not_show_is_refused(
     with pytest.raises(
         ValueError, match=f"{path} is {shown(value)}. It has no effect, because content"
     ):
-        write_ea9(tmp_path / "a.eap9", [Screen(1, "One", (changed,))], [])
+        write_ea9(tmp_path / "a.eap9", [objects.Screen(1, "One", (changed,))], [])
     refused = rf"settings\['{path}'\] has no effect.*, or leave {path} out\."
     with pytest.raises(LayoutError, match=refused):
-        with panel(PANEL_7IN), screen(1, "Test"):
+        with Panel(PANEL_7IN), Screen(1, "Test"):
             clock("Time", settings={"content": content, path: value})
 
 
@@ -271,7 +271,7 @@ def test_the_time_and_the_date_of_a_standard_clock_fit_on_one_line(
     theme: Theme, settings: dict[str, Any], text: str
 ) -> None:
     """In the Classic theme, C-more 9.03 cuts off a date below the time."""
-    with panel(PANEL_7IN, theme) as hmi, screen(1, "Test"):
+    with Panel(PANEL_7IN, theme) as hmi, Screen(1, "Test"):
         clock("Time", settings=settings)
     svg = to_svg(hmi.screens[0], PANEL_7IN)
     assert text in svg
@@ -285,7 +285,7 @@ def test_a_clock_never_gets_a_line_that_is_too_long(points: int) -> None:
     whole = Lines(("14:05:36 22-DEC-26",), font).text_width("14:05:36 22-DEC-26", micro=False)[0]
     for width in (whole - 1, whole):
         settings = {"content": "time_and_date", "value.font": font, "frame": "none"}
-        with panel(PANEL_7IN) as hmi, screen(1, "Test", title_bar=False):
+        with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False):
             clock("", width=int(width), height=120, settings=settings)
         svg = to_svg(hmi.screens[0], PANEL_7IN)
         assert ("14:05:36 22-DEC-26" in svg) == (width == whole)
@@ -301,6 +301,6 @@ def test_the_date_is_below_the_time_in_a_clock_that_is_too_narrow(
     frame: FrameName, least: int
 ) -> None:
     for width in (least - 1, least):
-        with panel(PANEL_7IN) as hmi, screen(1, "Test"):
+        with Panel(PANEL_7IN) as hmi, Screen(1, "Test"):
             clock("Time", width=width, style=Style(frame=frame))
         assert ("14:05:36 22-DEC-26" in to_svg(hmi.screens[0], PANEL_7IN)) == (width == least)
