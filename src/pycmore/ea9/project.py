@@ -200,7 +200,7 @@ def panel_contents(
         screens = screens._all_screens("write_micro" if micro else "write_ea9")
     else:
         found = _unique_tags(() if tags is None else tags)
-    expected = "the hmi of a Panel block, or screens such as those of hmi.screens"
+    expected = "one hmi, or a list of screens such as [*hmi.screens, *other.screens]"
     pages = unique_records(
         screens, Screen, lambda screen: screen.number, "number", expected=expected
     )

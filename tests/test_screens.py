@@ -332,10 +332,8 @@ def test_an_error_about_the_panel_or_the_screens_names_what_to_write(tmp_path: P
             pass
         with pytest.raises(ValueError, match=said):
             write(tmp_path / name, hmi)
-        with pytest.raises(
-            TypeError, match="Expected the hmi of a Panel block, or screens such as"
-        ):
-            write(tmp_path / name, [screens.Screen(1)])  # ty: ignore[invalid-argument-type]
+        with pytest.raises(TypeError, match="Expected one hmi, or a list of screens such as"):
+            write(tmp_path / name, [hmi])  # ty: ignore[invalid-argument-type]
 
 
 def test_an_error_names_the_block_that_a_call_is_inside() -> None:

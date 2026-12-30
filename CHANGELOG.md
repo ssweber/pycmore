@@ -6,7 +6,8 @@
 
 ### Breaking changes
 
-- `panel`, `screen` and `popup` of `pycmore.screens` are now `Panel`, `Screen` and `Popup`. Change these names in your scripts, in the import and in each `with`, as in `with Panel(PANEL_7IN) as hmi, Screen(1, "Pumps"):`. The arguments and the finished screens are the same as in 0.2.0. Then run `pycmore pull` or `pycmore write-script` again in a folder that has `cmore-cheatsheet.md` or `AGENTS.pycmore.md`, because the old files have the old names.
+- `panel`, `screen` and `popup` of `pycmore.screens` are now `Panel`, `Screen` and `Popup`. Change these names in your scripts, in the import and in each `with`, as in `with Panel(PANEL_7IN) as hmi, Screen(1, "Pumps"):`. The arguments and the finished screens are the same as in 0.2.0.
+  - The files `cmore-cheatsheet.md` and `AGENTS.pycmore.md` in your folder still have the old names. `pycmore pull` writes them again. So does `pycmore write-script`, if you give the script a new file name. Do not use `--force`, because it replaces the script that you have.
 
 ## 0.2.0 - 2026-12-29
 
