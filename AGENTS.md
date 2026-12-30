@@ -147,3 +147,5 @@ Before an agent runs `push` or `undo`, it needs to know these. In the first two,
 ## Writing
 
 Prose follows the `writing` skill in the bob plugin (`/bob:writing`). Read it before you write a commit message, docs, a docstring, a comment or a message.
+
+User docs (`README.md`, `docs/guides/`, `docs/getting-started/`) show the common use first, then a short list of gotchas. A gotcha is something that a normal user runs into, or that can harm a machine or a project. Say what a command does in a comment inside its code block. When a review finds a gap in the docs, first try to cut or reorder. Do not add a paragraph for a rare case. [Start from an old project](docs/guides/screens-old-project.md) is an example.
