@@ -276,6 +276,8 @@ def test_ea1_pgm_leaves_out_the_defaults(tmp_path: Path, panel_type: int) -> Non
         if name == "IncDecValue":
             # C-more Micro uses only read_tag, and both must be equal.
             needs["write_tag"] = "MOVE COUNT"
+        if name == "NumericEntry":
+            needs["tag"] = "MOVE COUNT"  # It holds 65535, the default of the highest limit.
         if text:
             needs["tag"] = "MOVE NOTE"
         if name in ("BarMeter", "AnalogMeter"):
@@ -294,8 +296,7 @@ def test_ea1_pgm_leaves_out_the_defaults(tmp_path: Path, panel_type: int) -> Non
             if value is not None and path in accepted
         }
         written[name] = defaults
-        # With the scaling on, 65535 fits the limits of an entry for a signed tag. The text of a tag shows only
-        # in a KOYO font.
+        # The text of a tag shows only in a KOYO font.
         koyo = text or name == "AdjustContrast"
         font = {"value.font": Font("KOYO8x16LO", 12)} if koyo else {}
         objects.append(with_fields(obj, defaults | font))

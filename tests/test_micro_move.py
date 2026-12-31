@@ -74,7 +74,6 @@ from pycmore.ea9.objects import (
     PushButton,
     Range,
     RawObject,
-    Scaling,
     Screen,
     StaticText,
     ValueStyle,
@@ -124,6 +123,20 @@ def _button(
     return PushButton(name, rect, tag=tag, **more)
 
 
+def _with_a_whole_limit(old: ScreenProject) -> ScreenProject:
+    """Return *old* with a whole number as the limit of "NE Full" in `fields.mgp`, as a user would correct it."""
+    screens = []
+    for screen in old.screens:
+        objects = [
+            with_fields(obj, {"range.maximum": 950.0})
+            if isinstance(obj, NumericEntry) and obj.name == "NE Full"
+            else obj
+            for obj in screen.objects
+        ]
+        screens.append(replace(screen, objects=tuple(objects)))
+    return replace(old, screens=tuple(screens))
+
+
 def _rounded(obj: Any) -> bool:
     return obj.object_style is RectangleStyle.ROUNDED
 
@@ -139,7 +152,7 @@ def _rounded(obj: Any) -> bool:
 def test_every_setting_of_the_fixture_moves_to_the_same_field(
     tmp_path: Path, name: str, least: int
 ) -> None:
-    old = read_micro(FIXTURE.with_name(f"{name}.mgp"))
+    old = _with_a_whole_limit(read_micro(FIXTURE.with_name(f"{name}.mgp")))
     new = move_screens(old, PANEL_7IN, allow_loss=True)
     assert [(s.number, s.title) for s in new.screens] == [(s.number, s.title) for s in old.screens]
     factor = 800 / 480
@@ -175,14 +188,39 @@ def test_every_setting_of_the_fixture_moves_to_the_same_field(
         "words": ["content.font", "label.font"],
         "texts": ["value.font", "label.font"],
     }
+    if name == "fields":
+        settings[name] += [
+            f"scaling.{each}" for each in ("enabled", "plc1", "plc2", "display1", "display2")
+        ]
     lost = {(None, True)} | {(setting, True) for setting in settings[name]}
     assert {(loss.setting, loss.note) for loss in new.losses} == lost
     write_ea9(tmp_path / "new.eap9", new.screens, new.tags)
 
 
 @windows
+def test_an_entry_whose_limit_was_for_the_scaled_number_is_a_loss() -> None:
+    # A Signed_int_16 tag cannot hold the limit 950.5. C-more Micro did not use the scaling of this entry.
+    with pytest.raises(MoveError) as caught:
+        move_screens(read_micro(FIXTURE), PANEL_7IN)
+    lost = [loss for loss in caught.value.losses if not loss.note]
+    assert [(loss.name, "range.maximum is 950.5." in loss.reason) for loss in lost] == [
+        ("NE Full", True)
+    ]
+
+
+@windows
+def test_no_number_of_an_old_project_starts_to_scale() -> None:
+    new = move_screens(_with_a_whole_limit(read_micro(FIXTURE)), PANEL_7IN)
+    numbers = [
+        o for s in new.screens for o in s.objects if isinstance(o, NumericDisplay | NumericEntry)
+    ]
+    assert {"NE Full", "NE Scale", "ND Full", "ND Scale"} <= {obj.name for obj in numbers}
+    assert not any(obj.scaling.enabled for obj in numbers)
+
+
+@windows
 def test_the_tags_of_the_fixture_stay() -> None:
-    old = read_micro(FIXTURE)
+    old = _with_a_whole_limit(read_micro(FIXTURE))
     new = move_screens(old, PANEL_7IN)
     assert new.tags == old.tags and any(not tag.is_internal for tag in new.tags.values())
     assert new.panel == PANEL_7IN
@@ -215,9 +253,8 @@ def _fields_of(group: str, values: dict[str, Any]) -> dict[str, Any]:
             | {"range.minimum": 0, "range.maximum": 65535, "value.back_color": 12},
         ),
         (
-            NumericDisplay("ND", Rect(0, 0, 90, 40), tag="WORD", scaling=Scaling(enabled=True)),
-            {"scaling.plc1": 0, "scaling.plc2": 65535}
-            | {"scaling.display1": 0, "scaling.display2": 65535},
+            NumericDisplay("ND", Rect(0, 0, 90, 40), tag="WORD"),
+            {"justify": Justify.LEADING_SPACES, "fractional_digits": 0},
         ),
         (
             StaticText("ST", Rect(0, 0, 90, 30), visibility=Visibility(enabled=True, tag="WORD")),
@@ -729,7 +766,7 @@ SHOWN = Visibility(enabled=True, tag="WORD")
     "obj",
     [
         NumericEntry("NE", Rect(9, 9, 200, 60), tag="WORD", total_digits=5),
-        NumericDisplay("ND", Rect(9, 9, 200, 60), tag="WORD", scaling=Scaling(enabled=True)),
+        NumericDisplay("ND", Rect(9, 9, 200, 60), tag="WORD"),
         StaticText("ST", Rect(9, 9, 90, 30), visibility=SHOWN),
     ],
     ids=lambda obj: obj.name,

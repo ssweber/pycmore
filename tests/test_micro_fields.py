@@ -1,6 +1,7 @@
 """Test that `read_micro` puts each setting of a project that EA1-PGM 4.51 saved in the right field.
 
-`devtools/micro_field_fixture.py` makes the fixture from `tests/micro_fields.py`. A reader and a writer that
+`devtools/micro_field_fixture.py` makes the fixture from `tests/micro_fields.py`. Only `fields.mgp` is older,
+and has the settings in `OLDER` there too. A reader and a writer that
 swap the same two settings agree with each other, so the fixture alone does not prove that a setting is in
 the right field. This is the proof for each setting:
 
@@ -39,7 +40,7 @@ from pycmore.ea9.kinds.pictures import _Bitmap
 from pycmore.ea9.kinds.screen_buttons import ScreenSelector
 from pycmore.ea9.kinds.system_controls import AdjustContrast
 from pycmore.ea9.kinds.trends import LineTrendGraph
-from pycmore.ea9.micro import MICRO, read_micro, write_micro
+from pycmore.ea9.micro import MICRO, ScreenProject, read_micro, write_micro
 
 from . import micro_candidates as candidates
 from . import micro_fields as fields
@@ -94,7 +95,7 @@ FULL = [obj for obj in fields.objects() if str(obj.name).endswith("Full")]
 # show in the first object of the type.
 _STYLE = frozenset({"object_style", "label.position"})
 _LABEL = frozenset({"label.alignment", "visibility.condition"})
-_DIGITS = _LABEL | {"total_digits", "scaling.display1"}
+_DIGITS = _LABEL | {"total_digits"}
 _EFFECT = frozenset({"frame", "label.back_effect"})
 _VALUE = frozenset({"alignment", "visibility.value"})
 SAME_NUMBER: dict[str, set[frozenset[str]]] = {
@@ -276,6 +277,29 @@ def _fixture(folder: Path, name: str) -> Path:
     return FIXTURES / f"{name}.mgp"
 
 
+def _scaling_notes(project: ScreenProject) -> dict[str, dict[str, Any]]:
+    """Return the scaling that `read_micro` took out of each object, with the path of each field."""
+    found: dict[str, dict[str, Any]] = {}
+    for loss in project.losses:
+        if (loss.setting or "").startswith("scaling."):
+            assert loss.note and loss.reason.startswith(_micro.NOT_USED)
+            found.setdefault(str(loss.name), {})[str(loss.setting)] = loss.value
+    return found
+
+
+@windows
+def test_the_note_about_scaling_speaks_of_the_limits_of_an_entry() -> None:
+    losses = read_micro(FIXTURES / "fields.mgp").losses
+    notes = {loss.name: loss.reason for loss in losses if loss.setting == "scaling.enabled"}
+    assert notes.keys() == fields.OLDER.keys()
+    # Only "NE Full" has limits.
+    assert {
+        name
+        for name, reason in notes.items()
+        if "If they were meant for the scaled number" in reason
+    } == {"NE Full"}
+
+
 @windows
 @pytest.mark.parametrize("source", [_written, _fixture], ids=["pycmore", "EA1-PGM"])
 @pytest.mark.parametrize("name", fields.PROJECTS)
@@ -298,8 +322,20 @@ def test_each_setting_is_in_its_field(tmp_path: Path, name: str, source: Any) ->
         for obj in screen.objects
         if source is _fixture and isinstance(obj, ScreenSelector) and obj.all_screens
     ]
-    lost = [(loss.screen, loss.name, loss.setting) for loss in project.losses]
-    assert lost == button_1 + all_screens
+    # Nobody can turn scaling on in EA1-PGM, but an older pycmore wrote it into `fields.mgp`, and EA1-PGM kept it.
+    older = fields.OLDER if (name, source) == ("fields", _fixture) else {}
+    assert _scaling_notes(project) == {
+        name: {path: value for path, value in values.items() if path.startswith("scaling.")}
+        for name, values in older.items()
+    }
+    lost = [
+        (loss.screen, loss.name, loss.setting)
+        for loss in project.losses
+        if not (loss.setting or "").startswith("scaling.")
+    ]
+    # Without the scaling, a tag that holds whole numbers cannot have the limit 950.5.
+    refused = [(3, "NE Full", None)] if older else []
+    assert sorted(lost, key=str) == sorted(button_1 + all_screens + refused, key=str)
     assert project.tags == {tag.tag_name: tag for tag in tags}
     assert [screen.title for screen in project.screens] == [s.title for s in screens]
     for wanted, screen in zip(screens, project.screens, strict=True):
@@ -309,6 +345,11 @@ def test_each_setting_is_in_its_field(tmp_path: Path, name: str, source: Any) ->
             assert obj.extra == ()
             for prop in own.SETTINGS:
                 expected, found = get_field(own, prop.path), get_field(obj, prop.path)
+                if prop.path in (others := older.get(str(own.name), {})):
+                    # The notes have the scaling, and the object is without it.
+                    expected = (
+                        others[prop.path] if prop.path == "range.maximum" else prop.rule.unset
+                    )
                 if expected is None and found in ADDED:
                     continue
                 if (

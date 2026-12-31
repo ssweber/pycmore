@@ -674,7 +674,7 @@ class _Number(Pointed):
             most, what = _digits_of(ends, 0 if whole else places), "the scaled number"
         # A tag sets the point, or a whole number of the scaling gets one. Then nobody knows the numbers here.
         by_tag = self.use_decimal_point_tag
-        known = not (by_tag or (self.scaling.enabled and (project.micro or places)))
+        known = not (by_tag or (self.scaling.enabled and places))
         if total >= most:
             return
         if by_tag:

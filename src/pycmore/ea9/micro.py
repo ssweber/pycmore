@@ -290,6 +290,7 @@ def read_micro(path: str | Path) -> ScreenProject:
     `write_micro` writes the object without it. These objects can have one:
 
     - An `up_down`: the tag that it writes, and a text on an object with two buttons.
+    - A `numeric_display` and a `numeric_entry`: scaling. Both show the number in the tag.
     - A bar: scaling, blinking, a start in the middle, and a second color of the bar or of its track.
     - A gauge: the tag of a band.
 
@@ -745,7 +746,7 @@ def _read_object(
 
     def loss(key: int, value: object, reason: str) -> Loss:
         setting = paths.get(key) or obj.setting_name(key) or f"{key:#06x}"
-        note = key in unused or reason == NOT_USED
+        note = key in unused or reason.startswith(NOT_USED)
         return Loss(None, type(obj).__name__, obj.name, reason, setting, value, note=note)
 
     def unread(key: int, value: object, reason: str) -> Unread:

@@ -157,11 +157,14 @@ def test_a_number_has_the_digits_of_the_simulator(
     micro: str,
     tmp_path: Path,
 ) -> None:
-    def fill() -> None:
+    def fill(settings: dict[str, Any]) -> None:
         numeric_display("", tag="N", digits=digits, decimals=decimals, settings=settings, width=300)
 
-    for size, expected in ((PANEL_4IN, cm5), (PANEL_EA3_4IN, micro)):
-        svg = seen(made(fill, Tag("N", data_type), size=size), tmp_path, {"N": value})
+    # The simulator of C-more Micro showed the number in the tag with the scaling on, and pycmore refuses it there.
+    plain = {path: value for path, value in settings.items() if path not in SCALED}
+    for size, given, expected in ((PANEL_4IN, settings, cm5), (PANEL_EA3_4IN, plain, micro)):
+        hmi = made(partial(fill, given), Tag("N", data_type), size=size)
+        svg = seen(hmi, tmp_path, {"N": value})
         assert texts(svg) == [expected]
         assert "Not shown" not in svg
 

@@ -86,7 +86,6 @@ from pycmore.ea9.objects import (
     NumericEntry,
     PushButton,
     Range,
-    Scaling,
     Screen,
     StaticText,
     StyledObject,
@@ -188,7 +187,6 @@ def _number(cls: type[NumericEntry] | type[NumericDisplay], short: str, **own: A
             alignment=LabelAlignment.RIGHT,
             position=LabelPosition.BOTTOM,
         ),
-        scaling=Scaling(enabled=True, plc1=12.0, plc2=3400.0, display1=5.0, display2=670.0),
         visibility=_seen(6.0),
         description=f"{short} note",
         **own,
@@ -204,16 +202,34 @@ def _number(cls: type[NumericEntry] | type[NumericDisplay], short: str, **own: A
         small(1, "Comma", total_digits=3, comma_separator=True),
         small(2, "Point", use_decimal_point_tag=True, decimal_point_tag="POINT WORD"),
         small(3, "Label", label=Label(shown=True, text="Label")),
-        small(4, "Scale", scaling=Scaling(True, plc1=2.0, plc2=30.0, display1=4.0, display2=50.0)),
+        small(4, "Scale"),  # `OLDER` says what it has in the fixture.
         small(5, "Seen", visibility=_seen(7.0)),
     ]
+
+
+def _scaled(plc1: float, plc2: float, display1: float, display2: float) -> dict[str, Any]:
+    numbers = {"plc1": plc1, "plc2": plc2, "display1": display1, "display2": display2}
+    return {"scaling.enabled": True} | {
+        f"scaling.{name}": number for name, number in numbers.items()
+    }
+
+
+# What the objects have in `fields.mgp`, and not here. Nobody can turn scaling on in EA1-PGM, but an older
+# pycmore wrote it into this project, and EA1-PGM kept it when it saved the file. `write_micro` refuses scaling, and
+# also a limit with a point for a tag that holds whole numbers and has no scaling.
+OLDER: dict[str, dict[str, Any]] = {
+    "NE Full": {"range.maximum": 950.5, **_scaled(12.0, 3400.0, 5.0, 670.0)},
+    "NE Scale": _scaled(2.0, 30.0, 4.0, 50.0),
+    "ND Full": _scaled(12.0, 3400.0, 5.0, 670.0),
+    "ND Scale": _scaled(2.0, 30.0, 4.0, 50.0),
+}
 
 
 def _entries() -> list[Any]:
     own = {
         "use_display_tag": True,
         "display_tag": "SHOWN DWORD",
-        "range": Range(enabled=True, minimum=8.0, maximum=950.5),
+        "range": Range(enabled=True, minimum=8.0, maximum=950.0),
     }
 
     def small(number: int, name: str, **values: Any) -> NumericEntry:

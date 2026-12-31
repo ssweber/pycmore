@@ -719,10 +719,11 @@ def test_the_object_on_top_stays_on_top(top: int) -> None:
 def test_a_scale_stays(exact: bool) -> None:
     scaling = Scaling(True, 0.0, 4095.0, 0.0, 150.0)
     entry = NumericEntry("Speed", Rect(10, 10, 200, 90), tag="W", total_digits=4, scaling=scaling)
-    project = project_of((entry,))
+    # A number on a C-more Micro has no scaling.
+    page = ea9_objects.Screen(1, "Main", (entry,))
+    project = ea9_project(page, tags={"W": Tag("W", TagDataType.SIGNED_INT_16)})
     code = format_script(project, exact=exact)
-    [new] = screens_of(code, project)[0].objects
-    assert isinstance(new, NumericEntry)
+    [new] = [o for o in screens_of(code, project)[0].objects if isinstance(o, NumericEntry)]
     assert (new.scaling, new.total_digits) == (scaling, 4)
 
 

@@ -2,6 +2,13 @@
 
 <!-- Entries follow the CHANGELOG rule in the bob plugin's `writing` skill. -->
 
+## Unreleased
+
+### Breaking changes
+
+- `write_micro` now refuses scaling on a `numeric_display` and a `numeric_entry`, because C-more Micro shows and writes the number in the tag without it. 0.4.0 accepted it without a warning. Scale the number in the PLC, or pass `decimals=` if only the point is wrong.
+  - `read_micro` and `move_screens` now remove such scaling from the objects of an old project and list it in `losses`. After a move, the object still shows the number that the operator saw on the C-more Micro. Check the limits of an entry that is in the list.
+
 ## 0.4.0 - 2026-12-31
 
 If you made screens for an EA9 panel with 0.2.0 or 0.3.0, upgrade and make the screens again. The old screens can show and write wrong numbers. Read the section Fixed first: it says which numbers, and what to do. You can now also change the alarms of a C-more Micro project that you have already.
