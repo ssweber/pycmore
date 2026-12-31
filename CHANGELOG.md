@@ -14,7 +14,9 @@
   - On an EA9 panel, a whole number needs up to 9 pixels more, because the last digit was missing. A `Floating_PT_32` number with the suffix " MWh" can need 65 more.
   - `font="grow"` now chooses a smaller font for a `Floating_PT_32` number, so that the exponent fits too. A `numeric_display` of 200 x 96 pixels with 1 decimal on a 7 inch CM5 gets 26 points instead of 32.
 - `numeric_display` and `numeric_entry` on an EA9 panel now refuse a `width=` at which the last digit is missing. In the simulator of the EA9 editor, -8888.888 showed as -8888.88, and 0.4.0 gave no error. Pass the width that the message names, or leave `width=` out.
-- `bar` is now up to 19 pixels wider on a 6 inch EA9 panel if you pass no `width=`. In the simulator of the EA9 editor, a bar that is a little too narrow shows no digits at all. A `bar`, a `slider` or a `thumbwheel` for which your `width=` is too small now gives a warning.
+- `bar` with `look="up"` or `look="down"` is now up to 10 pixels wider on a 6 inch EA9 panel if you pass no `width=`. With the theme `CLASSIC`, it is up to 19 pixels wider on the larger EA9 panels. In the simulator of the EA9 editor, a bar that is a little too narrow shows no digits at all.
+- `slider` with `CLASSIC` is now 10 pixels higher on a 6 inch EA9 panel if you pass neither a label nor a `height=`. With the other themes, it is 2 pixels higher. In the simulator of the EA9 editor, the slider with `CLASSIC` showed no digits.
+- `bar`, `slider` and `thumbwheel` now give a warning on an EA9 panel if your `width=` or `height=` is so small that the panel may show no digits. Pass the size that the message names, or a smaller font.
 
 ### Fixed
 

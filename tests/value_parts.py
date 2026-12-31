@@ -334,8 +334,8 @@ def framed(picture: Picture, rect: Rect) -> Rect:
         if 10 < (high := sides(left, right, top)) < 32
     ]
     assert boxes, f"no box in {rect}"
-    # The track of a slider has such lines too, and is wider.
-    return min(boxes, key=lambda box: box.width)
+    # The track of a slider and the filled part of an upright bar have such lines too, and are above the digits.
+    return max(boxes, key=lambda box: box.y)
 
 
 def bars(program: str) -> Iterator[Dial]:
