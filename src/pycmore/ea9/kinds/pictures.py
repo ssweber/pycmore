@@ -184,8 +184,9 @@ class Image:
     picture as large as the object. With `keep_ratio` too, it keeps the shape of the picture and puts
     it in the middle. Without `stretch`, the picture has its own size, and C-more cuts off what does
     not fit. With `transparent`, C-more does not draw the pixels with the color
-    `transparent_color`, a tuple of red, green and blue. Set both, because the color that C-more
-    uses for None is known only for a `StaticBitmap`. It is white.
+    `transparent_color`, a tuple of red, green and blue. Set both. In the simulator of the EA9 editor
+    6.80, each type left out white without a color, and `read_ea9` reads None as white. For C-more 9.03,
+    that is known only for a `StaticBitmap`.
     """
 
     picture: Picture | None = None
@@ -267,8 +268,8 @@ class Image:
         if self.transparent and self.transparent_color is None and not white:
             yield (
                 "transparent",
-                "is True, and the transparent color is not set. Nobody knows which color C-more "
-                "leaves out then. Set the transparent color too.",
+                "is True, and the transparent color is not set. The EA9 editor leaves out white then. "
+                "Set the transparent color to (255, 255, 255) for that, or to another color.",
             )
 
     def ignored(self) -> dict[str, str]:
@@ -618,9 +619,9 @@ class _OnePicture(_Bitmap):
         return replace(self, **{f.name: getattr(image, f.name) for f in fields(image)})
 
     def fitted(self, project: ProjectContents) -> Self:
-        if project.micro:
+        # An object from a file can lack its picture. `problems` refuses that.
+        if project.micro or self.picture is None:
             return super().fitted(project)
-        assert self.picture is not None
         width, height = drawn_size(
             self.picture,
             self.rect.width,

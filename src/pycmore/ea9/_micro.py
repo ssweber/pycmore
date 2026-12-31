@@ -32,7 +32,7 @@ from ._number_formats import number_format
 from ._object import StyledObject, get_field, with_fields
 from ._passwords import NO_PASSWORD, PasswordGroups
 from ._records import ObjectRecord, Property
-from ._schema import LABEL, Alignment, Choice, Each, FillEffect, Frame, Justify, listed
+from ._schema import LABEL, LANGUAGES, Alignment, Choice, Each, FillEffect, Frame, Justify, listed
 from ._values import cut, shown, word_list
 
 MAX_TAG_NAME = MICRO_LIMITS.tag_name
@@ -90,6 +90,13 @@ _TAGOPTION = 0x2676
 _TAGS, _RECIPE_NUMBERS, _RECIPE_TEXTS, _RECIPE_TYPES = 0xB085, 0xD57C, 0xE57E, 0xA57D
 _TEXT_VALUE = 7  # The number of a text in _RECIPE_TYPES.
 RECIPE_ZEROS: Mapping[int, float] = {_RECIPE_NUMBERS: 0.0, _RECIPE_TYPES: 0}
+_BUTTON_COUNT = 0x2675
+# The text of a button that has none in the file, by the type and the ID of the texts. # is the number of the
+# button. The EA9 editor and EA1-PGM leave these texts out of the file.
+_BUTTON_TEXTS: Mapping[str, Mapping[int, str]] = {
+    "RadioButton": {0xE2A3: "On #", 0xE2A8: "Off #"},
+    "TriStateSwitch": {0xE29E: "Button #"},
+}
 """The arrays of a `Recipe` from which both editors leave out this value."""
 # Where each value comes from, with 1 for another tag, and the numbers of these tags.
 _RECIPE_SOURCES, _RECIPE_SOURCE_TAGS = 0xA57B, 0xB095
@@ -1220,6 +1227,7 @@ def ea9_record(
         switch = ids.get(f"{path.rpartition('.')[0]}.enabled")
         if switch is None or switch in on:
             kept.append(Property(key, kind.defaults[key]))
+    kept = with_button_texts(kept, cls.__name__)
     return replace(record, type_name=cls.__name__, properties=tuple(kept)), tuple(lost)
 
 
@@ -1273,6 +1281,24 @@ def with_zeros(items: list[Property], zeros: Mapping[int, float]) -> list[Proper
         items = [item for item in items if item.id != key]
         if found:
             items.append(Property(key, tuple(sorted(found.items()))))
+    return items
+
+
+def with_button_texts(items: list[Property], type_name: str) -> list[Property]:
+    """Return *items* with the text of each button of a *type_name* that the editor left out."""
+    counts = Counter(item.id for item in items)
+    # A setting that the file has twice stays as it is, because no field can hold it.
+    values: dict[int, Any] = {item.id: item.value for item in items if counts[item.id] == 1}
+    # A TriStateSwitch always has three buttons.
+    count = values.get(_BUTTON_COUNT) if type_name == "RadioButton" else 3
+    for key, text in _BUTTON_TEXTS.get(type_name, {}).items():
+        if counts[key] > 1 or not isinstance(count, int):
+            continue
+        texts = dict(values.get(key, ()))
+        for n in range(count):
+            texts.setdefault(n, "\t".join([f"{text}{n + 1}"] * LANGUAGES))
+        items = [item for item in items if item.id != key]
+        items.append(Property(key, tuple(sorted(texts.items()))))
     return items
 
 

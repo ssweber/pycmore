@@ -749,6 +749,8 @@ class LanguageText(Rule):
         if not isinstance(stored, str):
             return UNKNOWN
         parts = tuple(stored.split("\t"))
+        if len(parts) == LANGUAGES + 1 and not parts[-1]:
+            parts = parts[:-1]  # The dialog of a Message Display adds a tab after the last text.
         if len(parts) != LANGUAGES:
             return UNKNOWN
         value = parts[0] if len(set(parts)) == 1 else parts

@@ -1449,6 +1449,11 @@ class StyledObject:
         return None
 
 
+def is_old(part: Any) -> bool:
+    """Return whether a reader made *part*, an object or an alarm, and not a call in a `Panel` block."""
+    return getattr(part, "project", None) is not None and not getattr(part, "added_by", "")
+
+
 def reason_for(path: str, reasons: Mapping[str, str]) -> str | None:
     """Return the reason that *reasons* has for the field at *path*, or for its group."""
     return reasons.get(path) or reasons.get(path.partition(".")[0])

@@ -597,8 +597,20 @@ def _set_states(call: Call, states: object) -> int | None:
             f"{', '.join(map(str, expected))}, in this order.",
         )
         return None
-    call.texts("states", states, "on_texts", "off_texts")
+    call.texts("states", states, "off_texts")
+    _set_on_texts(call, states)
     return count
+
+
+def _set_on_texts(call: Call, texts: Mapping[Any, Any]) -> None:
+    """Give a pressed button the same text as the others, unless `settings=` has another one.
+
+    *texts* has the text of each button as its values.
+    """
+    # `call.texts` reports a text that is not right.
+    held = [held_text("texts", text, []) for text in texts.values()]
+    if not any(text is None or _TEXT.check(text) for text in held):
+        call.default("on_texts", tuple(held))
 
 
 def _set_off(call: Call, tags: Any, off: object) -> int | None:
@@ -672,7 +684,8 @@ def selector(
     the PLC in a way that only one of them counts.
 
     The button whose bit is on has the look of the role ``current``. If no bit is on, no button has
-    it, except the button of *off*. Pass ``look="column"`` for a column of buttons.
+    it, except the button of *off*. Pass ``look="column"`` for a column of buttons. For another text on a button
+    that is on, pass a text for each button, such as ``settings={"on_texts": ("Hand on", "Auto on")}``.
 
     **The button of** *off* **is not a Stop.** It has the color of the other buttons, and `press_delay` delays
     it too. With ``press_delay=1``, the operator must press Off for a second. For a Stop, add a `button` with
@@ -688,7 +701,9 @@ def selector(
         count = _set_states(call, states)
         call.set("tag", tag, {"tag_option": TagOption.WORD_TAG})
     elif form == ("tags",):
-        names = call.tags(tags, "tags", "on_texts", "off_texts")
+        names = call.tags(tags, "tags", "off_texts")
+        if names is not None and tags is not None:
+            _set_on_texts(call, tags)
         call.set("tags", tags, {"tag_option": TagOption.DISCRETE_TAGS})
         if names is not None:
             count = len(names)

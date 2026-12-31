@@ -47,6 +47,7 @@ from .._object import (
     ValueStyle,
     Whole,
     get_field,
+    is_old,
     reason_for,
     with_fields,
 )
@@ -81,7 +82,7 @@ from .._schema import (
     rows,
 )
 from .._sizes import GAP, SMALL_GAP, TITLE_HEIGHT
-from .._values import shown, word_list
+from .._values import first_text, shown, word_list
 from .._warned import NAME as OBJECT
 from .._warned import Flaw
 from ._scales import LIMITS, _choices, _major, _tick_places
@@ -222,6 +223,11 @@ _MORE_ON_LIGHT, _MORE_ON_DARK = (49, 77), (31, 77)
 
 _DATA_TYPE = 0x267D
 _FLOATING = 2  # Of the other types, 0 is for signed numbers and 1 for unsigned ones.
+_KEPT_LIMITS: Mapping[Any, tuple[int, int]] = {
+    0: WHOLE_NUMBERS[TagDataType.SIGNED_INT_32],
+    1: WHOLE_NUMBERS[TagDataType.UNSIGNED_INT_32],
+}
+"""The limits that C-more does not change, by the Data Type of the graph. All of them are whole numbers."""
 # In EA1-PGM, the switch of a scale that takes its ends from two tags, and those tags.
 _DYNAMIC, _RANGE_TAGS = 0x1353, (0x3078, 0x3079)
 _MICRO_LINES = 8
@@ -607,7 +613,7 @@ class LineTrendGraph(StyledObject):
 
     def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
         if not project.micro:
-            return super().as_read(project)
+            return self._from_ea9(project)
         ids = [item.id for item in self.extra]
         fields: dict[str, Any] = {}
         notes: list[tuple[str, object, str]] = []
@@ -659,6 +665,34 @@ class LineTrendGraph(StyledObject):
                 if value not in (usual.get(prop.id), get_field(blank, prop.path)):
                     notes.append((prop.path, value, f"It has no effect, because {why}"))
         return obj, notes
+
+    def _from_ea9(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        """Return what `as_read` does for an EA9 panel."""
+        obj, notes = super().as_read(project)
+        # The editor stores 16 names and styles, also for one line.
+        count = len(obj.tags or ())
+        lines = {
+            path: values[:count]
+            for path in ("line_names", "line_styles", "point_styles")
+            if count and (values := getattr(obj, path)) is not None
+        }
+        if any(map(first_text, (obj.line_names or ())[count:])):
+            notes = [*notes, ("line_names", obj.line_names, f"The trend has only {count} lines.")]
+        obj = replace(obj, **lines)
+        found = [item for item in obj.extra if item.id == _DATA_TYPE]
+        kind = found[0].value if len(found) == 1 else None
+        ends = [end for end in (obj.range.minimum, obj.range.maximum) if end is not None]
+        lowest, highest = _KEPT_LIMITS.get(kind, (1, 0))
+        if len(ends) < 2 or any(end % 1 or not lowest <= end <= highest for end in ends):
+            return obj, notes
+        # C-more keeps these limits, and shows no decimals.
+        why = "pycmore writes 2, for floating point. The graph looks the same."
+        notes = [*notes, (self.EXTRA_NAMES[_DATA_TYPE], kind, why)]
+        if obj.decimals:
+            why = "It has no effect, because the numbers of the scale are whole."
+            notes.append(("decimals", obj.decimals, why))
+        extra = tuple(item for item in obj.extra if item.id != _DATA_TYPE)
+        return replace(obj, extra=extra, decimals=0), notes
 
     def moved_to_cm5(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
         types, count = self._types(project), len(self.tags or ())
@@ -851,8 +885,8 @@ class LineTrendGraph(StyledObject):
             return
         whole = all(kind in WHOLE_NUMBERS for kind in types)
         limits = self.range.minimum or 0, self.range.maximum or 0
-        if project.micro and self.from_call is None:
-            # An old project can have 100.00 or a rounded number on its scale. `number_warnings` tells the user.
+        if self._may_round(project):
+            # An old project can have 100.00 or a rounded number on its scale. `in_file` tells the user.
             return
         if whole and self.decimals:
             low, high = (shown(_in_tag(limit, self.decimals)) for limit in limits)
@@ -870,6 +904,10 @@ class LineTrendGraph(StyledObject):
         elif rounded := self._rounded(types):
             yield rounded
 
+    def _may_round(self, project: ProjectContents) -> bool:
+        """Return whether C-more may round the numbers of the scale, because an old project can have that."""
+        return (project.micro and self.from_call is None) or is_old(self)
+
     def _rounded(self, types: Sequence[str]) -> TextFlaw | None:
         """Return that C-more would round the numbers of the scale, or None. The range must be complete."""
         obj = self.completed(types)
@@ -886,8 +924,8 @@ class LineTrendGraph(StyledObject):
     def in_file(self, project: ProjectContents) -> tuple[Self, list[str], list[str]]:
         obj, problems, warnings = super().in_file(project)
         types = self._types(project)
-        if project.micro and self.from_call is None and types:
-            # `problems` refuses this on a CM5.
+        if self._may_round(project) and types:
+            # `problems` refuses this for a call.
             if not [*range_problems(self.range, None)] and (rounded := self._rounded(types)):
                 text = f"shows rounded numbers, because {rounded}"
                 short = f"{OBJECT} shows rounded numbers, because {rounded.short}"

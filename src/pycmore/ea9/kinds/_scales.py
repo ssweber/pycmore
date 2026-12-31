@@ -37,6 +37,7 @@ from .._object import (
     Shows,
     ValueStyle,
     get_field,
+    is_old,
     with_fields,
 )
 from .._panels import PANEL_7IN, PanelSize
@@ -599,7 +600,7 @@ class Scale(Pointed):
         yield from found
         if found or tag is None:
             return
-        if [*self._shown_problems(tag, (), rounded=not self.micro)]:
+        if [*self._shown_problems(tag, (), rounded=not self._may_round())]:
             yield from self._shown_problems(tag, self._ways_out(tag))
         elif self.placed and self.given is not None and tag.data_type in TYPE_DIGITS:
             # The layout has checked the size without the data type of the tag.
@@ -620,14 +621,18 @@ class Scale(Pointed):
             warnings = [*self._rounding(project)]
         return obj, problems, warnings
 
-    def _rounding(self, project: ProjectContents) -> Iterator[str]:
-        """Yield that a C-more Micro rounds the numbers next to the divisions, if it does.
+    def _may_round(self) -> bool:
+        """Return whether C-more may round the numbers next to the divisions, because an old project can have that."""
+        return self.micro or is_old(self)
 
-        `problems` refuses that on a CM5. On a C-more Micro it is a warning, because old projects have such objects.
+    def _rounding(self, project: ProjectContents) -> Iterator[str]:
+        """Yield that C-more rounds the numbers next to the divisions, if it does.
+
+        For a call on a CM5 or an EA9 panel, `problems` refuses that. Otherwise it is a warning.
         """
         self = self.on_panel(project.micro)
         tag = self.known_tag(project, "tag")
-        if not self.micro or tag is None or self.limits() is None or self.scaling.enabled:
+        if not self._may_round() or tag is None or self.limits() is None or self.scaling.enabled:
             return
         if [*self._shown_problems(tag, (), rounded=False)]:
             return
@@ -720,7 +725,9 @@ class Scale(Pointed):
             path = self._said("display.fractional_digits")
             yield f"{path} is {given}. Pass at most {_MOST_DECIMALS}."
             return
-        if (ticks or digits) and not whole and len(places) > 1:
+        # An object of an old project keeps both. The simulator of the EA9 editor 6.80 showed the digits with one of
+        # them and the scale with the other.
+        if (ticks or digits) and not whole and len(places) > 1 and not is_old(self):
             yield (
                 f"divisions.decimals is {obj.divisions.decimals}, and display.fractional_digits is "
                 f"{obj.display.fractional_digits}. C-more uses one of them for both. Pass only one."

@@ -817,7 +817,7 @@ def problem_of(tmp_path: Path, obj: Any, *tags: Tag) -> str:
         (replace(STATIC, extra=(Property(0x21FB, 16),)), "0x21fb, FRAME. C-more draws no frame"),
         (
             AnimationBitmap("P", RECT, picture=ONE, transparent=True),
-            "transparent is True, and the transparent color is not set. Nobody knows which color",
+            "transparent is True, and the transparent color is not set. The EA9 editor leaves out white",
         ),
         (
             AnimationBitmap("P", RECT, picture=ONE, count=3),

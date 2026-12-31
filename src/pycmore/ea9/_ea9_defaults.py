@@ -12,11 +12,11 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from ._micro import RECIPE_ZEROS, with_zeros
-from ._object import StyledObject, get_field
+from ._micro import RECIPE_ZEROS, with_button_texts, with_zeros
+from ._object import ProjectContents, StyledObject, get_field, with_fields
 from ._records import ObjectRecord, Property
 from ._schema import Alignment, Each, FillEffect, Frame, Justify, One
-from .kinds.messages import ALARM_BUTTONS, YearDate
+from .kinds.messages import ALARM_BUTTONS, RESET_COUNT, AlarmView, YearDate
 
 # By the path of the field, or by the last part of the path.
 _DEFAULTS: Mapping[str, Any] = {
@@ -37,6 +37,7 @@ _DEFAULTS: Mapping[str, Any] = {
     "fill": True,
     "on_color": 16,
     "off_color": 23,
+    "transparent_color": (255, 255, 255),
 }
 _DIVISIONS = {
     "divisions.shown": True,
@@ -233,7 +234,6 @@ _CONTENTS = {
 _TEXTS = {"on.text": "On", "off.text": "Off", "x_axis.title": "X Axis", "y_axis.title": "Y Axis"}
 # The defaults in an array: one for each part, or a single one for all of them.
 _ENTRIES: Mapping[str, Mapping[str, Any]] = {
-    "TriStateSwitch": {"texts": ("Button #1", "Button #2", "Button #3")},
     "ValveIndicator": {
         "texts": ("OPEN", "CLOSE", "IN TRAVEL"),
         "text_colors": (0, 0, 0),
@@ -266,16 +266,20 @@ _PARTS = {
 # `write_ea9` needs these arrays, also where the editor leaves out every entry.
 _NEEDED_ARRAYS = {
     *("texts", "numbers", "values", "text_colors", "back_colors", "line_colors", "keep_ratio"),
-    "stretch",
+    *("stretch", "transparent_colors"),
 }
 
-# `write_ea9` refuses an object without these. One in a group with a switch, such as `range.enabled`, is needed only
-# if the switch is on.
+# `write_ea9` refuses an object without these. One that has a `_switch`, such as `range.enabled`, is needed only if
+# the switch is on.
 _NEEDED = {
-    *("screen", "language_index", "number_type", "button_count", "all_screens", "bipolar.value"),
-    *("range.minimum", "range.maximum", "content"),
+    *("transparent_color", "on.transparent_color", "off.transparent_color"),
+    *("screen", "language_index", "button_count", "all_screens", "bipolar.value", "content"),
+    *("range.minimum", "range.maximum"),
     *(f"scaling.{side}{end}" for side in ("plc", "display") for end in (1, 2)),
 }
+# `write_ea9` writes the number for the type of the tag here. In the simulator of the editor, the object works the
+# same without it.
+_BY_TAG = {"data_type"}
 # The arrays from which the editor leaves out this value, by the ID.
 _ZEROS: Mapping[str, Mapping[int, float]] = {"Recipe": RECIPE_ZEROS}
 
@@ -305,6 +309,35 @@ def ea9_defaults(obj: StyledObject) -> dict[str, Any]:
         )
 
     return {path: value for path, value in found.items() if used(path)}
+
+
+def _switch(path: str) -> str:
+    """Return the path of the flag without which the setting at *path* has no effect. A type can lack the flag."""
+    start, color, _ = path.partition("_color")
+    return (
+        start if color and start.endswith("transparent") else f"{path.rpartition('.')[0]}.enabled"
+    )
+
+
+def with_defaults(obj: StyledObject, project: ProjectContents) -> StyledObject:
+    """Return *obj* with each default of the EA9 editor for which `write_ea9` would write another value.
+
+    *obj* is an object of a file, without the settings that the editor left out. For a new object, `write_ea9`
+    chooses some of them itself, such as as many digits as the tag can have.
+    """
+    unused, elsewhere = obj.ignored(), {item.id for item in obj.extra}
+    while True:
+        written, found = obj.fitted(project), {}
+        for prop in obj.SETTINGS:
+            if prop.path in unused or prop.id in elsewhere or get_field(obj, prop.path) is not None:
+                continue
+            chosen, usual = get_field(written, prop.path), _default(type(obj), prop.path)
+            if None not in (chosen, usual) and prop.path not in _BY_TAG and chosen != usual:
+                found[prop.path] = prop.rule.decode(prop.rule.encode(usual))
+        if not found:
+            return obj
+        # `fitted` can choose another setting by one of these. A gauge takes the decimals of its digits from its scale.
+        obj = with_fields(obj, found)
 
 
 def _default(cls: type[StyledObject], path: str) -> Any:
@@ -349,21 +382,25 @@ def without_calculated(
         )
     ]
     ids = {prop.path: prop.id for prop in cls.SETTINGS}
-    on = {item.id for item in kept if item.value is True}
+    # A `One` is an array with one entry.
+    on = {item.id for item in kept if item.value is True or item.value == ((0, True),)}
     for prop in cls.SETTINGS:
-        switch = ids.get(f"{prop.path.rpartition('.')[0]}.enabled")
+        switch = ids.get(_switch(prop.path))
         if prop.path not in _NEEDED or counts[prop.id] or (switch and switch not in on):
             continue
         if (value := _default(cls, prop.path)) is not None:
             kept.append(Property(prop.id, prop.rule.encode(value)))
-    kept = with_zeros(kept, _ZEROS.get(cls.__name__, {}))
+    kept = with_button_texts(with_zeros(kept, _ZEROS.get(cls.__name__, {})), cls.__name__)
     kept = _with_entries([item for item in kept if not _is_calculated(cls, item, properties)], cls)
     values: dict[int, Any] = {item.id: item.value for item in kept}
     key = ids.get("buttons.each")
     if key and counts[key] < 2 and values.get(ids["buttons.shown"]) is not False:
-        # The editor leaves out each button that shows, and the first three, which it does not offer.
+        # The editor leaves out each button that shows, and the first three, which it does not offer. It leaves
+        # out Reset Count in each view, but only one view shows that button.
+        in_count = values.get(ids["view"]) == AlarmView.ALARM_COUNT
+        off = {0, 1, 2} if in_count else {0, 1, 2, RESET_COUNT}
         shown = dict(values.get(key, ()))
-        each = tuple((n, shown.get(n, n > 2)) for n in range(len(ALARM_BUTTONS)))
+        each = tuple((n, shown.get(n, n not in off)) for n in range(len(ALARM_BUTTONS)))
         kept = [*(item for item in kept if item.id != key), Property(key, each)]
     return replace(record, properties=tuple(kept)), ()
 
@@ -385,9 +422,9 @@ def _is_calculated(
     if cls.__name__ == "QR" and item.id == _QR_TEXTS:
         text = next((prop.id for prop in cls.SETTINGS if prop.path == "text"), None)
         texts = [str(each.value).partition("\t")[0] for each in all_items if each.id == text]
-        return (
-            texts == [value for _, value in item.value] if isinstance(item.value, tuple) else False
-        )
+        return isinstance(item.value, tuple) and texts == [
+            str(value).partition("\t")[0] for _, value in item.value
+        ]
     if cls.__name__ == "MultiStateBitmap" and item.id == _NO_EFFECTS:
         return True
     if cls.__name__ == "MultiStateBitmap" and item.id in _OF_PICTURES:
@@ -413,6 +450,8 @@ def _with_entries(items: list[Property], cls: type[StyledObject]) -> list[Proper
         )
         found = dict(arrays.get(prop.id, ()))
         if not count or not (found or prop.path in _NEEDED_ARRAYS):
+            continue
+        if (switch := ids.get(_switch(prop.path))) is not None and switch not in arrays:
             continue
         for n in range(min(count, len(default)) if several else count):
             found.setdefault(n, prop.rule.rule.encode(default[n] if several else default))

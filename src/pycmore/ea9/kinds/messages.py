@@ -6,7 +6,7 @@ import math
 from collections.abc import Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any, ClassVar, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Self, Unpack
 
 from ...tags import TagDataType
 from .._calls import Call, Common, adds
@@ -27,7 +27,7 @@ from .._draw import (
     stroke_element,
 )
 from .._fonts import Font
-from .._object import Label, ProjectContents, StyledObject, ValueStyle
+from .._object import Label, ProjectContents, StyledObject, ValueStyle, with_fields
 from .._schema import (
     COLOR,
     END,
@@ -63,6 +63,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ALARM_BUTTONS",
+    "RESET_COUNT",
     "AlarmButtons",
     "AlarmColors",
     "AlarmColumn",
@@ -362,9 +363,9 @@ ALARM_BUTTONS = (
     "Clear All",
 )
 """The buttons of an alarm list, in the order of `AlarmButtons.each`."""
-_RESET_COUNT, _CLEAR_ALL = 8, 9
+RESET_COUNT, _CLEAR_ALL = 8, 9
 # The order on the screen. Clear All is next to Details.
-_BUTTON_ORDER = (3, 4, 5, _CLEAR_ALL, 6, 7, _RESET_COUNT)
+_BUTTON_ORDER = (3, 4, 5, _CLEAR_ALL, 6, 7, RESET_COUNT)
 # A list with room for fewer alarms gets a warning. One with room for none is refused.
 _ROWS = 3
 # The fields of `AlarmColumns` by the number of each `AlarmColumn`. The message has no field.
@@ -596,6 +597,19 @@ class AlarmMessage2(StyledObject):
             "columns.deactivated": past,
         }
 
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        obj, notes = super().as_read(project)
+        each = obj.buttons.each or ()
+        if (
+            len(each) <= RESET_COUNT
+            or not each[RESET_COUNT]
+            or obj._view() == AlarmView.ALARM_COUNT
+        ):
+            return obj, notes
+        without = (*each[:RESET_COUNT], False, *each[RESET_COUNT + 1 :])
+        why = f"[{RESET_COUNT}], the button Reset Count, has no effect. Only the view 'alarm_count' has it."
+        return with_fields(obj, {"buttons.each": without}), [*notes, ("buttons.each", each, why)]
+
     def problems(self, project: ProjectContents) -> Iterator[str]:
         order = self.column_order
         if order is not None and sorted(order) != list(range(len(_COLUMNS))):
@@ -801,7 +815,7 @@ class AlarmMessage2(StyledObject):
             # C-more shows a button that has no value.
             if each.get(number) is False:
                 continue
-            if number == _RESET_COUNT and self._view() != AlarmView.ALARM_COUNT:
+            if number == RESET_COUNT and self._view() != AlarmView.ALARM_COUNT:
                 continue
             name = ALARM_BUTTONS[number]
             up = name.removesuffix("/Down")
@@ -996,9 +1010,9 @@ def _button_problem(each: tuple[bool | None, ...] | None, view: AlarmView) -> st
         )
     if any(each[:3]):
         return "The first three must be False, because the editor does not offer these buttons."
-    if each[_RESET_COUNT] and view != AlarmView.ALARM_COUNT:
+    if each[RESET_COUNT] and view != AlarmView.ALARM_COUNT:
         return (
-            f"[{_RESET_COUNT}] is the button Reset Count. It is only for the view 'alarm_count', "
+            f"[{RESET_COUNT}] is the button Reset Count. It is only for the view 'alarm_count', "
             "which alarm_list() does not show. Pass False for it."
         )
     return None
