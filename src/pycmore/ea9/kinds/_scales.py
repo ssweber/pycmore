@@ -641,15 +641,17 @@ class Scale(Pointed):
         widest = obj.widest(data_type)
         assert widest is not None
         line = Lines((widest.text,), self.display.font or DEFAULT_FONT)
-        room = self.ea9_room(line.number_width(widest.text, micro=False, ea9=True) + 6)
-        if room is None:
+        beside = self.ea9_beside(widest.text, line.number_width("8", micro=False, ea9=True))
+        if beside is None:
             return 0
-        return text_edges(self.shown_frame(), self.shown_label(), groove=False)[0] + room
+        box = line.number_width(widest.text, micro=False, ea9=True) + 6
+        return text_edges(self.shown_frame(), self.shown_label(), groove=True)[0] + box + beside
 
-    def ea9_room(self, box: int) -> int | None:
-        """Return the width inside the frame at which an EA9 panel shows digits whose box is *box* pixels wide.
+    def ea9_beside(self, number: str, digit: int) -> int | None:
+        """Return the width that an EA9 panel needs beside the box of *number*, inside the frame, to show it.
 
-        None means that it shows them at every width that a CM5 needs. A gauge did in the simulator of 6.80.
+        *digit* is the width of a digit. None means that it shows the number at every width that a CM5 needs. A gauge
+        and a ring did in the simulator of 6.80.
         """
         return None
 

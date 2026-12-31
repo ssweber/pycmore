@@ -8,7 +8,7 @@ from __future__ import annotations
 import itertools
 import re
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from functools import partial, partialmethod
 from pathlib import Path
 from typing import Any
@@ -462,25 +462,35 @@ def test_no_object_with_the_standard_width_may_show_no_digits(
     if kind == "thumbwheel":
         tags = [(CODE, None)]
 
-    def messages(size: Any, place: Any, tag: Tag, limits: Any) -> list[str]:
-        options: Any = {} if limits is None else {"limits": limits}
+    cases = dict(enumerate(((place, *each) for place in several for each in tags), 1))
+
+    def with_a_message(panel: str, numbers: Collection[int] = cases.keys()) -> set[int]:
+        """Return those of *numbers* whose case has an error or a warning. Each case is on a screen of its own."""
 
         def build() -> None:
-            with Panel(size, THEMES[theme], tags=[tag]), Screen(1, "Main", title_bar=False):
-                place(lambda label: DIALS[kind](label, tag=tag, **options))
+            with Panel(EA9_PANELS[panel], THEMES[theme], tags=[SHORT, LONG, CODE]):
+                for number in numbers:
+                    place, tag, limits = cases[number]
+                    options: Any = {} if limits is None else {"limits": limits}
+                    with Screen(number, f"Case {number}", title_bar=False):
+                        place(partial(DIALS[kind], tag=tag, **options))
 
         made = report(build)
-        return [*made.errors, *made.warnings]
+        if made.errors and len(numbers) > 1:
+            # An error can hide the warnings about the other screens.
+            return {number for number in numbers if with_a_message(panel, [number])}
+        said = [re.search(r'Screen (\d+) "', text) for text in (*made.errors, *made.warnings)]
+        assert all(said), made
+        return {int(number[1]) for number in said if number}
 
-    cases = [(name, place, *each) for name in EA9_PANELS for place in several for each in tags]
-    found = {case: said for case in cases if (said := messages(EA9_PANELS[case[0]], *case[1:]))}
+    found = {panel: numbers for panel in EA9_PANELS if (numbers := with_a_message(panel))}
     # Two of these objects can be too wide for the 320 pixels of the smallest panel.
-    assert {name for name, *_ in found} <= {"PANEL_EA9_6IN"}
+    assert found.keys() <= {"PANEL_EA9_6IN"}
     monkeypatch.setattr(Scale, "_ea9_width", lambda *_: 0)
     monkeypatch.setattr(
         Thumbwheel, "_least_width", partialmethod(_without_ea9, Thumbwheel._least_width)
     )  # noqa: SLF001
-    assert [case for case in found if not messages(EA9_PANELS[case[0]], *case[1:])] == []
+    assert {panel: with_a_message(panel) for panel in found} == found
 
 
 def _without_ea9(self: Any, least: Any, *args: Any, ea9: bool = False) -> int:
