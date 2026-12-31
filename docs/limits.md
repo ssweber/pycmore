@@ -34,6 +34,7 @@ AutomationDirect did not make pycmore and does not support it.
 - **On the other panels and in portrait**, only the places and the sizes of a few objects were checked, in the programs.
 - **Nobody has tried an import** into a project for an EA9-T8CL, an EA9-T12CL or a panel whose name ends in `-R`.
 - **A C-more Micro shows only 7 digits** of a `Floating_PT_32` number, and the decimals count too. With `decimals=1`, 1,234,567.8 shows as 234567.8. From 10,000,000 on, it shows 0. pycmore warns only from `decimals=3` on. This is from the simulator of the EA3-T4CL.
+- **An EA9 panel also shows only the last 7 digits** if you pass `exponents=False` to `Panel`. With `decimals=1`, 12,345,678 shows as 345678.0. Here too, pycmore warns only from `decimals=3` on. A CM5 shows `#######`. This is from the simulators.
 
 ## What the command does not write
 

@@ -9,12 +9,17 @@
 - `write_micro` now refuses scaling on a `numeric_display` or a `numeric_entry`, and a `display_tag` on a `numeric_entry`. C-more Micro ignores both, so it shows and writes the number in the tag without the scaling, and an entry shows the tag that it writes. 0.4.0 accepted them without a warning.
   - Scale the number in the PLC, or pass `decimals=` if only the point is wrong. For a `display_tag`, put a `numeric_display` with that tag next to the entry.
   - `read_micro` and `move_screens` now remove these settings from an old project and list them in `losses`. After a move, the objects still show what the operator saw on the C-more Micro. Check the limits of each entry in the list, because somebody may have meant them for the scaled number.
-- `numeric_display` and `numeric_entry` are now wider if you pass no `width=`, so a full row may no longer fit. C-more shows a very small or a very large `Floating_PT_32` number with an exponent, such as -0.004 as -4.0e-03, and at the old width the operator saw almost nothing of it. If a row has no room, pass the real range of the tag as `limits=`, or fewer `decimals=`.
+- `numeric_display` and `numeric_entry` are now wider if you pass no `width=`, so a full row may no longer fit. C-more shows a very small or a very large `Floating_PT_32` number with an exponent, such as -0.004 as -4.0e-03, and at the old width the operator saw almost nothing of it. If a row has no room, pass the real range of the tag as `limits=`, or fewer `decimals=`. `Panel(..., exponents=False)` brings the old widths back, except where a last digit was missing.
   - On a 4 inch panel, a `Floating_PT_32` number with a label and 0 to 3 decimals needs 120, 139, 152 and 165 pixels instead of 110. With a suffix, larger panels are affected too. On a 7 inch CM5, 2 decimals and " bar" need 238 pixels instead of 200.
   - On an EA9 panel, a whole number needs up to 9 pixels more, because the last digit was missing. A `Floating_PT_32` number with the suffix " MWh" can need 65 more.
   - `font="grow"` now chooses a smaller font for a `Floating_PT_32` number, so that the exponent fits too. In an object of 200 x 96 pixels on a 7 inch CM5, 1 decimal gets 32 points instead of 40.
 - `numeric_display` and `numeric_entry` on an EA9 panel now refuse a `width=` at which the last digit is missing. In the simulator of the EA9 editor, -8888.888 showed as -8888.88, and 0.4.0 gave no error. Pass the width that the message names, or leave `width=` out.
 - `bar` is now up to 19 pixels wider on a 6 inch EA9 panel if you pass no `width=`. In the simulator of the EA9 editor, a bar that is a little too narrow shows no digits at all. A `bar`, a `slider` or a `thumbwheel` for which your `width=` is too small now gives a warning.
+
+### Added
+
+- `Panel(..., exponents=False)` makes screens on which a `Floating_PT_32` number shows without an exponent, such as 0.0 instead of 2.0e-02. After the import, check Disable Exponent Notation in the Panel Manager of your project, because an import does not bring it. On an EA9 panel, a number that is too long then shows without its first digits. [Guide](https://pyrung.com/pycmore/guides/screens-objects/#numbers-without-an-exponent)
+  - `read_ea9` and `pycmore write-script` keep the setting of an old EA9 project. 0.4.0 only listed it as a section that pycmore does not decode.
 
 ### Fixed
 

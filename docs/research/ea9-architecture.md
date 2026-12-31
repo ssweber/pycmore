@@ -826,6 +826,47 @@ More about numbers in the simulator:
 - With the same scaling and one decimal, a Signed_int_16 tag with 1000 showed 10.0. A Floating_PT_32 tag showed
   100.0.
 
+## Disable Exponent Notation
+
+The Panel Manager has the box Disable Exponent Notation. In the `.eap9` file, it is the bit 0x20 of byte 67 of the
+second section, which starts with ``EA-ATR``. The bit is 0 in the base of pycmore and in the samples of the EA9 editor.
+Runs in December 2026 set it only in the file, never in the dialog. Both editors open such a file, and keep the bit when
+they save.
+
+`tests/test_simulator_exponents_live.py` compares the numbers of a CM5-T4W and an EA9-T7CL with the preview, in the
+simulators of C-more 9.03 and of the EA9 editor 6.80. With the box checked, these rules hold for a Floating_PT_32 tag:
+
+- A small number is rounded to its decimals. With decimals, a negative one keeps its minus sign, as in -0.0. Without
+  decimals it shows as 0. Only the digits of a bar and of a slider show -0 there, in the simulator of 6.80.
+- If a number has more digits than TOTALDIGITS, C-more 9.03 shows `#` for each digit of TOTALDIGITS, without the prefix
+  and the suffix. The EA9 editor 6.80 shows the last digits, so 12345678 with one decimal shows as 345678.0.
+- For 1e20, 6.80 showed 8000000. A float of 32 bits holds 100000002004087734272 there. So 6.80 seems to know only 15
+  digits and to put zeros after them.
+- The width for the longest number without an exponent is enough.
+
+One run in each simulator showed the rest. No test repeats it.
+
+- With the box checked, the numbers next to the scale of a bar, a gauge and a slider are rounded in 9.03, and `#` stands
+  for each digit of one that is too long. In 6.80, they show in full.
+- With the box clear, only the scale of a gauge has exponents in 6.80. In 9.03, those of all three have them.
+- In 9.03, the digits of a slider round a small number also with the box clear.
+- The scale of a trend never has an exponent.
+
+**An import keeps the box of the project.** A run in each program imported a file into a project, for each of the four
+pairs of boxes. The box of the project decided how the imported screen and the old one showed their numbers. The dialog
+of the import names nothing of the Panel Manager. `spike/exponent/imported.py` makes these runs. The live test repeats
+one pair: the box is checked in the project and clear in the file.
+
+**pycmore can read the box only in an `.eap9` file.** C-more 9.03 encrypts a `.cmpv` file. In its working folder, the
+file `CMRun.atr` has the same bit, but only after an import or a save in that session. The working folder of 6.80 has no
+such file. `spike/exponent/folder.py` compares these files. So `write_ea9` compares the box only if `workspace=` is an
+`.eap9` file.
+
+The user has no such setting for a C-more Micro 4.51, whose simulator never showed an exponent.
+
+Not tested: a real panel, the box in the dialog, `up_down`, `thumbwheel`, scaling, a display tag and a tag that sets
+the point.
+
 ## Popup windows
 
 A `ShowPopupWindow` shows a screen of the project in a window over the screen that has the object. On

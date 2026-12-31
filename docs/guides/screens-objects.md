@@ -342,12 +342,32 @@ In your code, some arguments are what the operator reads, and others are the num
 - **Pass the same `decimals=` to every object of a tag.**
 - **In a new project, use a floating point tag** for a number with a point, such as a DF register. The tag then holds 50.5, and you write 50.5 in your code. Still pass `decimals=1`, or the panel shows 51. `when` cannot compare such a tag, so let the PLC do that.
 
+### Numbers without an exponent
+
+C-more shows a floating point number near 0 with an exponent, such as `2.0e-02` for 0.02 with `decimals=1`. With `exponents=False`, it shows `0.0`, and each number needs less width:
+
+```python
+from pycmore import Device
+from pycmore.screens import PANEL_4IN, Panel, Screen, numeric_display
+
+tags = [Device("click").tag("Temp", "DF1")]
+
+with Panel(PANEL_4IN, tags=tags, exponents=False) as hmi:
+    with Screen(1, "Oven"):
+        numeric_display("Temperature", tag="Temp", decimals=1)
+```
+
+**Set this in your project too**, because an import does not bring it. Open Home > Panel Manager in C-more 9.03, or Setup > Panel Manager in the EA9 editor, and check Disable Exponent Notation. `write_ea9` prints a line about it.
+
+A number with too many digits then shows as `####` on a CM5. **An EA9 panel leaves out the first digits**, so 12345 can show as 2345. A C-more Micro never shows an exponent.
+
 ### My number is wrong on the panel
 
 - **It shows 505 or 5.05 instead of 50.5.** `decimals=` is missing or different. Pass `decimals=1` to each object of the tag.
 - **It shows 51 instead of 50.5.** The tag is a floating point tag, and `decimals=` is missing.
 - **A recipe, a trend or `visible=` is wrong by a factor of 10.** It uses the number in the PLC. Write 505 or `Decimal("50.5")`.
 - **It shows `####` or `1e+04`.** The number is longer than `digits=`. Pass more digits, or leave `digits=` out.
+- **It shows `2.0e-02` instead of 0.0.** Pass [`exponents=False`](#numbers-without-an-exponent) to `Panel`.
 - **An EA9 panel shows 2345 instead of 12345.** The number is longer than `digits=` there too.
 - **It is the value of something else.** Look at the PLC and the address of the tag in the Tag Name Database. If there is a second tag such as `Speed(1)`, read [Before you transfer](screens-import.md#before-you-transfer).
 - **It never changes.** Look in the Tag Name Database whether the tag is an internal one. An import without the tick at Tag Name Database makes such tags. Start again with a copy from before the import, and tick it.
