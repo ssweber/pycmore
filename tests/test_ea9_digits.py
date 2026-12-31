@@ -453,6 +453,20 @@ def test_a_narrow_number_gives_one_warning_about_its_exponent(add: Any) -> None:
     assert exponent_warnings(partial(fill, limits=(1, 9)), PANEL_EA9_6IN) == []
 
 
+@pytest.mark.parametrize("add", NUMBERS)
+@pytest.mark.parametrize("part", ["prefix", "suffix"])
+def test_a_prefix_or_a_suffix_adds_to_the_width_on_every_panel(add: Any, part: str) -> None:
+    """In the simulator of C-more 9.03, a number for a 7 inch panel with " bar" was cut at its old width of 200."""
+
+    def fill(tag: Tag) -> None:
+        add("N", tag=tag, decimals=2, settings={part: " bar"})
+
+    for size, least in ((PANEL_4IN, 165), (PANEL_7IN, 200)):
+        assert built(partial(fill, FLOAT), size).rect.width > least
+        assert exponent_warnings(partial(fill, FLOAT), size) == []
+    assert built(partial(fill, WORD), PANEL_7IN).rect.width == 200
+
+
 def test_a_large_number_below_0_needs_more_room_than_one_near_0() -> None:
     """In the simulator of C-more 9.03, the plus sign in -9.0e+09 made it wider than -4.0e-03."""
 

@@ -12,6 +12,7 @@
 ### Changed
 
 - `numeric_display` and `numeric_entry` with a `Floating_PT_32` tag are now wider on 4 inch panels if you pass no width: 120, 139, 152 and 165 pixels for 0 to 3 decimals, instead of 110. C-more shows a very small or a very large number with an exponent, such as -0.004 as -4.0e-03, and at 110 pixels the operator saw almost nothing of it. If a row no longer fits, pass fewer `decimals=` or `digits=`.
+  - With a prefix or a suffix, such as `suffix=" bar"`, they are also wider on larger panels. On a 7 inch CM5, 2 decimals and " bar" need 238 pixels instead of 200. These are the widths with the standard theme. A theme with a larger font, such as `CLASSIC`, needs more.
   - If you pass a width that is too small, it stays, and you get a warning. The same holds for a tag that the call knows only by its name.
 
 ## 0.4.0 - 2026-12-31
