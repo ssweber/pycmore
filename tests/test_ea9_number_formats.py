@@ -5,6 +5,7 @@ Without the setting, the simulator of the EA9 editor 6.80 shows 12.5 as 1.3 and 
 
 from __future__ import annotations
 
+import sys
 import warnings
 from collections.abc import Callable, Iterable
 from dataclasses import replace
@@ -54,6 +55,7 @@ WHOLE, FLOAT, OTHER = (
     Tag("Other", T.FLOATING_PT_32),
 )
 MIXED = "only one of its two tags is of the type Floating_PT_32"
+writes_tags = pytest.mark.skipif(sys.platform != "win32", reason="write_ea9 needs Jet for tags")
 
 
 def written(path: Path, fill: Callable[[], object], tags: Iterable[Tag]) -> Any:
@@ -68,6 +70,7 @@ def data_types(record: Any) -> list[object]:
     return [item.value for item in record.properties if item.id == DATATYPE]
 
 
+@writes_tags
 @pytest.mark.parametrize("add", [numeric_display, numeric_entry])
 @pytest.mark.parametrize(("data_type", "expected"), FORMATS.items())
 def test_the_file_has_the_data_type_of_the_tag(
@@ -84,6 +87,7 @@ def test_the_file_has_the_data_type_of_the_tag(
     assert "extra" not in made_script(project, exact=False).text
 
 
+@writes_tags
 def test_a_display_tag_decides_the_data_type(tmp_path: Path) -> None:
     settings: Any = {"use_display_tag": True, "display_tag": "Other"}
     tags = [FLOAT, OTHER]
@@ -98,6 +102,7 @@ def test_a_display_tag_decides_the_data_type(tmp_path: Path) -> None:
     assert data_types(record) == [0]
 
 
+@writes_tags
 def test_the_data_type_of_the_caller_stays(tmp_path: Path) -> None:
     tag = Tag("N", T.UNSIGNED_INT_16)
     with Panel(PANEL_EA9_7IN, tags=[tag]) as hmi, Screen(1, "Main", title_bar=False):
