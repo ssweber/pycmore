@@ -23,7 +23,7 @@
 
 ### Fixed
 
-- `numeric_display` and `numeric_entry` now give a warning if a number with an exponent does not fit in your `width=`. At such a width, the simulator of the EA9 editor showed -8.89e+09 as -8.89e+0.
+- `numeric_display` and `numeric_entry` now give a warning if a number with an exponent does not fit in your `width=`. At such a width, the simulator of the EA9 editor showed -8.89e+09 as -8.89e+0. A `bar` gives the same warning on a CM5.
 - `numeric_display` and `numeric_entry` with 3 or more decimals on a `Floating_PT_32` tag now give a warning on a C-more Micro, which has only 7 digits for such a number. In the simulator of an EA3-T4CL, 12345.678 with `decimals=3` showed as 2345.678. Pass fewer `decimals=`, or, on a `numeric_display`, the real range as `limits=`.
 - `selector` with `states=` on a 32-bit tag now gives a warning on a C-more Micro, because a press changes only the lower 16 bits of the tag. In the simulator of an EA3-T4CL, the button for 2 wrote -65534 into a tag that held -1. Use a 16-bit tag. It is fine if nothing else writes the tag.
 - `pycmore write-script` now names, in a comment, each setting of an old C-more Micro project that had no effect there, such as the scaling of a number. The script leaves these settings out.

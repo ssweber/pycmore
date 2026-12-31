@@ -35,6 +35,7 @@ from pycmore.screens import (
     PANEL_EA3_4IN,
     PANEL_EA9_7IN,
     PLANT_LIGHT,
+    Font,
     Panel,
     Screen,
     bar,
@@ -449,6 +450,44 @@ def test_a_micro_never_shows_an_exponent(
     assert capsys.readouterr() == ("", "")
     moved = move_screens(read_micro(path), PANEL_7IN)
     assert [loss.note for loss in moved.losses if loss.kind == "Numbers"] == [True]
+
+
+COURIER, ARIAL = Font("Courier New", 10, bold=True), Font("Arial", 12)
+LARGE = Font("Courier New", 14, bold=True)
+
+
+def bar_warnings(size: Any = CM5, *, exponents: bool = True, **kw: Any) -> str:
+    """Return what `Panel` says about the exponent in a bar with 7 digits."""
+    settings: dict[str, Any] = {"display.total_digits": 7, "display.font": kw.pop("font", COURIER)}
+    settings["divisions.shown"] = False
+
+    def build() -> None:
+        with Panel(size, PLANT_LIGHT, tags=[FLOAT], exponents=exponents), Screen(1, "A"):
+            bar("", tag="Float", limits=(0, 100), decimals=0, settings=settings, **kw)
+
+    said = report(build)
+    assert not said.errors
+    return " ".join(each for each in said.warnings if "an exponent" in each)
+
+
+@pytest.mark.parametrize("look", ["right", "up", "down"])
+@pytest.mark.parametrize(("font", "least"), [(COURIER, 101), (LARGE, 140)])
+def test_a_narrow_bar_of_a_cm5_cuts_an_exponent(look: Any, font: Font, least: int) -> None:
+    """In the simulator of C-more 9.03, a bar of the *least* width showed the exponent whole."""
+    at: Any = {"height": 110, "look": look, "font": font}
+    assert f"Make it at least {least} pixels wide" in bar_warnings(width=least - 1, **at)
+    assert bar_warnings(width=least, **at) == ""
+
+
+def test_other_bars_give_no_warning_about_an_exponent() -> None:
+    narrow: Any = {"height": 110, "width": 80}
+    assert bar_warnings(**narrow, look="right")
+    # In the simulator, a bar that grows to the left showed the exponent whole.
+    assert bar_warnings(**narrow, look="left") == ""
+    assert bar_warnings(**narrow, look="right", exponents=False) == ""
+    assert bar_warnings(**narrow, look="right", font=ARIAL) == ""
+    assert bar_warnings(look="right") == ""
+    assert bar_warnings(EA9, height=110, width=110, look="right") == ""
 
 
 def test_exponents_is_true_or_false() -> None:

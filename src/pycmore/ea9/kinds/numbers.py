@@ -533,13 +533,39 @@ def _is_whole(tag: Tag) -> bool:
     return tag.data_type in WHOLE_NUMBERS
 
 
-class _Exponent(NamedTuple):
+class Exponent(NamedTuple):
     """A number that C-more shows with an exponent."""
 
     #: The width of an object that shows it whole.
     needs: int
     number: Fraction
     text: str
+
+
+CUT_EXPONENT = "the operator does not see its last digits, so the number looks like another one"
+
+
+def exponent_flaw(width: int, found: Sequence[Exponent], sees: str) -> Flaw | None:
+    """Return the `Flaw` that an object of *width* cuts one of the numbers *found*, or None.
+
+    *sees* says what the operator sees of such a number.
+    """
+    needed = max((each.needs for each in found), default=0)
+    if width >= needed:
+        return None
+    _, number, text = next(each for each in found if width < each.needs)
+    said = (
+        f"is {width} pixels wide. C-more shows a very small or a very large number with an exponent, such as "
+        f"{shown(float(number))} as {text}. At this width, {sees}. Make it at least "
+        f"{needed} pixels wide."
+    )
+    advice = (
+        "C-more shows a very small or a very large number with an exponent. "
+        f"If it does not fit, {sees}.",
+        "Make the object wider. Fine if the PLC never sends such a number.",
+    )
+    short = f"{OBJECT} is {width} pixels wide, and needs {needed} for a number such as {text}"
+    return Flaw(said, kind="digits", short=short, advice=advice)
 
 
 @dataclass(frozen=True)
@@ -814,7 +840,7 @@ class _Number(Pointed):
         found = self._exponents(project)
         return max((each.needs for each in found), default=0)
 
-    def _exponents(self, project: ProjectContents) -> list[_Exponent]:
+    def _exponents(self, project: ProjectContents) -> list[Exponent]:
         """Return the longest numbers that C-more shows with an exponent: one near 0, and a large one.
 
         The list is empty if there is none, or if *project* does not have the tag.
@@ -847,32 +873,18 @@ class _Number(Pointed):
         for number in numbers:
             text = number_text(number, tag.data_type, 0, places, None, micro=False, ends=ends)
             needed = line.number_width(text, micro=False, ea9=project.panel.ea9)
-            found.append(_Exponent(side + spaces + needed, number, text))
+            found.append(Exponent(side + spaces + needed, number, text))
         return found
 
     def _exponent_flaw(self, project: ProjectContents) -> Flaw | None:
         """Return the `Flaw` that a number with an exponent does not fit in the width of the object, or None."""
-        width, found = self.rect.width, self._exponents(project)
-        needed = max((each.needs for each in found), default=0)
         # An object that waits for its place has no width yet. `with_placed_warnings` asks again.
-        if width >= needed or self.rect == NO_RECT:
+        if self.rect == NO_RECT:
             return None
-        _, number, text = next(each for each in found if width < each.needs)
         sees = "the operator sees almost nothing of it"
         if project.panel.ea9:
-            sees = "the operator does not see its last digits, so the number looks like another one"
-        said = (
-            f"is {width} pixels wide. C-more shows a very small or a very large number with an exponent, such as "
-            f"{shown(float(number))} as {text}. At this width, {sees}. Make it at least "
-            f"{needed} pixels wide."
-        )
-        advice = (
-            "C-more shows a very small or a very large number with an exponent. "
-            f"If it does not fit, {sees}.",
-            "Make the object wider. Fine if the PLC never sends such a number.",
-        )
-        short = f"{OBJECT} is {width} pixels wide, and needs {needed} for a number such as {text}"
-        return Flaw(said, kind="digits", short=short, advice=advice)
+            sees = CUT_EXPONENT
+        return exponent_flaw(self.rect.width, self._exponents(project), sees)
 
     def _width_problem(self, width: int, project: ProjectContents) -> str | None:
         """Return why the longest number does not fit in an object that is *width* pixels wide, or None."""

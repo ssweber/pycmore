@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, fields, replace
 from decimal import Decimal
 from enum import IntEnum
+from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
 from ...tags import TagDataType
@@ -14,6 +15,7 @@ from .. import _blocks
 from .._arguments import in_build
 from .._calls import Call, Common, adds, current_theme
 from .._draw import (
+    DEFAULT_FONT,
     WHITE,
     Box,
     Canvas,
@@ -21,6 +23,7 @@ from .._draw import (
     decimal,
     hex_color,
     rect_element,
+    text_edges,
 )
 from .._object import ProjectContents, Shows, get_field, with_fields
 from .._palette import contrast
@@ -62,7 +65,16 @@ from ._scales import (
     least_size,
     set_scale,
 )
-from .numbers import LIMITS_WANTED, SCALING, are_limits, number_problem
+from .numbers import (
+    CUT_EXPONENT,
+    LIMITS_WANTED,
+    SCALING,
+    Exponent,
+    are_limits,
+    exponent_flaw,
+    number_problem,
+    number_text,
+)
 
 if TYPE_CHECKING:
     from .._settings import BarSettings, GaugeSettings
@@ -465,8 +477,47 @@ class BarMeter(Scale):
 
     def _digits_text(self) -> str:
         text = super()._digits_text()
-        # In C-more's simulator, only the box of a bar that grows to the left was as narrow as its number.
-        return text.strip() if self.object_style == BarStyle.LEFT and not self.micro else text
+        return text.strip() if self._has_narrow_digits() else text
+
+    def _has_narrow_digits(self) -> bool:
+        """Return whether the box of the digits is as narrow as the number.
+
+        In the simulator of C-more 9.03, only that of a bar that grows to the left was.
+        """
+        return self.object_style == BarStyle.LEFT and not self.micro
+
+    def number_warnings(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().number_warnings(project)
+        # A call adds its object with a height of 1, and the layout sets the real size later.
+        if self.placed and self.rect.height > 1:
+            if flaw := exponent_flaw(self.rect.width, self._exponents(project), CUT_EXPONENT):
+                yield flaw
+
+    def _exponents(self, project: ProjectContents) -> list[Exponent]:
+        """Return a small and a large number that a CM5 shows with an exponent.
+
+        C-more 9.03 puts a space for each digit beside the exponent, and centers this text in the bar. A narrower bar
+        cuts both of its ends. `spike/exponent/bars.py` measured this with three fonts and the frame of the themes. The
+        EA9 editor 6.80 showed the exponent whole.
+        """
+        tag = self.known_tag(project, "tag")
+        if tag is None or tag.data_type != TagDataType.FLOATING_PT_32 or not project.exponents:
+            return []
+        if project.panel.ea9 or not self._shows_digits() or self._is_ring():
+            return []
+        display = self.completed(tag.data_type).display
+        total, places = display.total_digits or 0, display.fractional_digits or 0
+        edges = text_edges(self.shown_frame(), self.shown_label(), groove=False)[0]
+        found = []
+        for number in (-Fraction(1, 25 * 10**places), -(Fraction(10) ** (total - places))):
+            text = number_text(number, tag.data_type, total, places, None, micro=False)
+            wide = text.strip() if self._has_narrow_digits() else text
+            line = Lines((wide,), display.font or DEFAULT_FONT)
+            found.append(Exponent(edges + int(line.width(wide)[0]), number, text.strip()))
+        return found
+
+    def _is_ring(self) -> bool:
+        return self.object_style is not None and self.object_style > BarStyle.LEFT
 
     def _minus_zero(self) -> bool | None:
         return True if self.ea9 else None
@@ -521,8 +572,7 @@ class BarMeter(Scale):
         return ways
 
     def _ways_larger(self) -> list[str]:
-        ring = self.object_style is not None and self.object_style > BarStyle.LEFT
-        if not ring or self.bar_width == _BUILD_RING_WIDTH:
+        if not self._is_ring() or self.bar_width == _BUILD_RING_WIDTH:
             return []
         return [f"set bar_width to {_BUILD_RING_WIDTH} and make it larger"]
 

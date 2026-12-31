@@ -853,6 +853,14 @@ One run in each simulator showed the rest. No test repeats it.
 - In 9.03, the digits of a slider round a small number also with the box clear.
 - The scale of a trend never has an exponent.
 
+**With the box clear, a narrow bar cuts an exponent in 9.03.** C-more 9.03 puts a space for each digit beside an
+exponent, and draws the box of the digits around both. For -1e-06 with 7 digits, the box was 107 pixels wide in Courier
+New 10 bold, 78 in Arial 12 and 146 in Courier New 14 bold. The preview calculates the same widths. The box is in the
+middle of the bar, which cuts both sides of a wider box. The box has 3 free pixels on each side, so a bar of 101 or 140
+pixels still showed the exponent whole in the two Courier fonts. A bar of 78 pixels showed -1e-0 in the first font. Only
+a bar that grows to the left has no such spaces. A `slider` cuts its box in the same way. A `gauge` that pycmore accepts was
+wide enough in these fonts. `spike/exponent/bars.py` makes this run, with the frame of the themes only.
+
 **An import keeps the box of the project.** A run in each program imported a file into a project, for each of the four
 pairs of boxes. The box of the project decided how the imported screen and the old one showed their numbers. The dialog
 of the import names nothing of the Panel Manager. `spike/exponent/imported.py` makes these runs. The live test repeats
