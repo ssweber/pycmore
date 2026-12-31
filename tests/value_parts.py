@@ -345,7 +345,10 @@ def bars(program: str) -> Iterator[Dial]:
     # narrow, so these have the least width without a warning.
     for look in ("right", "left", "up", "down"):
         for data_type in (T.SIGNED_INT_32, T.FLOATING_PT_32):
-            size = (60, 150 if look in ("up", "down") else 78)
+            # C-more 9.03 makes the box of the digits wider for an exponent. At 78 pixels, which pycmore accepts, the
+            # last digit of -1e-06 was missing.
+            wide = 120 if program == vm.CM5 and data_type == T.FLOATING_PT_32 else 60
+            size = (wide, 150 if look in ("up", "down") else 78)
             yield narrowest(Dial("bar", data_type, size, settings=colors, look=look), program)
 
 
