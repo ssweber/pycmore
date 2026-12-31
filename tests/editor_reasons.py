@@ -445,7 +445,8 @@ EA9: Mapping[tuple[str, str], Reason] = {
     ),
     ("AlarmMessage2", "buttons.each"): Reason(
         _K.OPERATOR,
-        "C-more shows each button for which the file has no value. pycmore shows only Page Up, Page Down, Up and Down.",
+        "C-more shows each button for which the file has no value. pycmore shows only Page Up/Down, "
+        "Line Up/Down, Details and Confirm.",
         (None, tuple((n, 3 <= n <= 6) for n in range(10))),
     ),
     ("QR", "text"): _OWN,
