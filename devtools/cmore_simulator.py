@@ -277,8 +277,8 @@ class Simulator:
         return [int(item.partition(" - ")[0]) for item in items], chosen
 
     def _row_of(self, number: int) -> int:
-        """Scroll a Screen List that is a list box to the screen *number*, and return the row where it is."""
-        numbers, _ = self._rows()
+        """Turn the mouse wheel over the Screen List until the screen *number* is in view. Return its row."""
+        numbers = self._rows()[0] if self.program.list_box else list(self.screens)
         index, exe = numbers.index(number), self.program.control_exe
         for _ in range(len(numbers) + 1):
             first = self.desktop.top_row(self._list) or 0
@@ -299,6 +299,11 @@ class Simulator:
         """
         numbers, rows = list(self.screens), self.program.rows
         picture = self._list_picture()
+        if self.program.wheel:
+            # A press chooses only a row in view, and the list then stays where it is.
+            first = self.desktop.top_row(self._list) or 0
+            yield numbers[first : first + rows], picture
+            return
         if len(numbers) <= rows or self.program.bar_ends is None:
             yield numbers[:rows], picture
             return
@@ -358,7 +363,8 @@ class Simulator:
             raise SimulatorError(f"The project has {len(numbers)} screens {screen!r}.")
         # `shown` can scroll the list, so ask it before the list scrolls to the row.
         before = self.picture().rows if self.shown != numbers[0] else None
-        row = (self._row_of if self.program.list_box else self._drawn_row_of)(numbers[0])
+        scrolls = self.program.list_box or self.program.wheel
+        row = (self._row_of if scrolls else self._drawn_row_of)(numbers[0])
         x, y = self.program.first_row
         with self._pressed(self._list, (x, y + row * self.program.row_height)):
             time.sleep(0.15)
