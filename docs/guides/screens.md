@@ -2,7 +2,7 @@
 
 Write the screens of a panel as Python code, look at the pictures, and import them into your C-more project. If you have never used pycmore, start with [Your first screen](../getting-started/first-screen.md).
 
-**Try your screens on a copy of the project first.** Our test screens ran in the simulators of C-more 9.03 and C-more Micro, and some of them on a CM5-T4W panel, but on [no other panel](../limits.md). Read the [changelog](https://github.com/ssweber/pycmore/blob/main/CHANGELOG.md) before you upgrade.
+**Try your screens on a copy of the project first.** Our test screens ran in the simulators of C-more 9.03, the EA9 editor and C-more Micro, and some of them on a CM5-T4W panel, but on [no other panel](../limits.md). Read the [changelog](https://github.com/ssweber/pycmore/blob/main/CHANGELOG.md) before you upgrade.
 
 ## Install
 

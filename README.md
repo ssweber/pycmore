@@ -76,7 +76,7 @@ Without uv, run `pip install "pycmore[click]"`. If you only want the `pycmore` c
 
 pycmore works with C-more Programming Software 9.03, the EA9 editor 6.80 and C-more Micro 4.51 on Windows. It makes the tags of a CLICK, a Productivity and a Do-more. For another PLC, it uses [the tags that your project has](https://pyrung.com/pycmore/guides/screens-tags/#a-modbus-device-or-another-plc). You need Windows. Only the preview and [the files from Python](https://pyrung.com/pycmore/guides/files/) work on any system.
 
-**Try your screens on a copy of the project first.** Our test screens ran in the simulators of C-more 9.03 and C-more Micro, and some of them on a CM5-T4W panel, but on no other panel. The [known limits](https://pyrung.com/pycmore/limits/) say what does not work and what nobody has tested. Read the [changelog](https://github.com/ssweber/pycmore/blob/main/CHANGELOG.md) before you upgrade.
+**Try your screens on a copy of the project first.** Our test screens ran in the simulators of C-more 9.03, the EA9 editor and C-more Micro, and some of them on a CM5-T4W panel, but on no other panel. The [known limits](https://pyrung.com/pycmore/limits/) say what does not work and what nobody has tested. Read the [changelog](https://github.com/ssweber/pycmore/blob/main/CHANGELOG.md) before you upgrade.
 
 pycmore is an independent project, not affiliated with or endorsed by AutomationDirect.
 
