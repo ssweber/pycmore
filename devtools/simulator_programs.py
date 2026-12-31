@@ -57,8 +57,8 @@ class Program:
     color_bits: int = 0xFF  # The bits of each part of a color that the panel shows.
     # Whether the Screen List is a list box of Windows. Then its rows are read, and the mouse wheel scrolls it.
     list_box: bool = False
-    # The class of the window in the one with the panel that takes the touches, or None if that one takes them.
-    touch_class: str | None = None
+    # The text of the window in the one with the panel that takes the touches, or None if that one takes them.
+    touch_text: str | None = None
     # Whether C-more opens each keypad, each of its menus and each popup window as a window of Windows.
     opens_windows: bool = False
 
@@ -116,6 +116,12 @@ CM5 = Program(
         "alarms Activated": (430, 97),  # The name of the column.
         "past Activated": (260, 97),
         "alarms Confirm": (437, 248),
+        "slider start": (316, 85),  # Of the slider with the limits 0 and 100.
+        "slider end": (465, 85),
+        "trend pause": (182, 252),
+        "trend newest": (278, 252),
+        "trend clear": (312, 252),
+        "trend stop": (344, 252),
     }
     | _CM5_PASSWORD,
     alarm_height=18,
@@ -132,7 +138,7 @@ EA9 = replace(
     rows=5,
     bar_ends=None,
     list_box=True,
-    touch_class="AfxFrameOrView100u",
+    touch_text="Child",
     opens_windows=True,
     keypads={(250, 120): 0},  # In its title.
     keys={str(n): (259 + 40 * ((n - 1) % 3), 232 - 40 * ((n - 1) // 3)) for n in range(1, 10)}
@@ -146,7 +152,30 @@ EA9 = replace(
     points={
         "wheels last +": (485, 145),  # In the window of a thumbwheel with 4 wheels.
         "wheels Enter": (340, 315),
+        "table menu": (755, 466),
+        "table page down": (667, 426),
+        "table Load": (425, 427),
+        "table OK": (358, 265),
+        "table close": (43, 466),
+        # The key CAP can turn on Caps Lock on the computer, so no test may press it.
+        "letters a": (259, 192),
+        "letters b": (299, 192),
+        "letters 1": (339, 312),
+        "letters 2": (379, 312),
+        "letters Enter": (539, 152),
+        "alarms first row": (150, 122),
+        "alarms Activated": (407, 100),
+        "past Activated": (252, 100),
+        "alarms Confirm": (437, 238),
+        "slider start": (303, 110),
+        "slider end": (480, 110),
+        "trend older": (22, 114),
+        "trend newest": (145, 114),
+        "trend pause": (258, 114),
+        "trend clear": (298, 114),
+        "trend stop": (338, 114),
     },
+    alarm_height=20,
 )
 # The keypad for a text of an EA3-T4CL. It fills the panel.
 _LETTERS = {

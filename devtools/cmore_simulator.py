@@ -200,7 +200,7 @@ class Simulator:
         """Save a picture of the panel as ``name.png`` in the out folder, and return its pixels."""
         (x, y), (left, top) = self.program.origin, self.program.panel_at
         picture = self._shot(self._panel, name, (x + left, y + top))
-        for number, window in reversed([*enumerate(self._opened()[1:], 1)]):
+        for number, window in enumerate(self._opened()[1:], 1):
             # Another one can close a window meanwhile.
             with suppress(SimulatorError):
                 over = self._shot(window.hwnd, f"{name}-window{number}", (0, 0))
@@ -503,15 +503,30 @@ class Simulator:
         if hwnd != self._panel:
             return _Target(self.program.control_exe, hwnd, (0, 0))
         for window in reversed(self._opened()):
-            if window.hwnd != self._panel:
-                x, y = self._on_panel(window)
-                left, top, right, bottom = window.rect
-                if not (x <= at[0] < x + right - left and y <= at[1] < y + bottom - top):
-                    continue
+            if window.hwnd == self._panel:
+                if not window.enabled:
+                    return None
+                continue
+            left, top = window.rect[:2]
+            x, y = self._on_panel(window)
+            point = left + at[0] - x, top + at[1] - y  # On the desktop.
+            if not _holds(window.rect, point):
+                continue
             if not window.enabled:
                 return None
-            if window.hwnd != self._panel:
-                return _Target(self.program.exe, window.hwnd, (-x, -y))
+            # A question of the EA9 simulator has buttons of Windows.
+            for c in self.desktop.controls(window.hwnd):
+                if c.visible and c.enabled and _holds(c.rect, point):
+                    return _Target(
+                        self.program.exe, c.hwnd, (left - x - c.rect[0], top - y - c.rect[1])
+                    )
+            return _Target(self.program.exe, window.hwnd, (-x, -y))
+        inside = {c.hwnd: c for c in self.desktop.controls(self._panel)}
+        hwnd = self._touched
+        while (control := inside.get(hwnd)) is not None:
+            if not control.enabled:
+                return None  # The EA9 simulator disables one while a modal popup window is open.
+            hwnd = control.parent
         return _Target(self.program.exe, self._touched, self.program.panel_at)
 
     def _mouse(
@@ -532,6 +547,11 @@ class Simulator:
             opens = self.program.opens_windows and target is not None
             if not (opens and self.desktop.window_pid(target.hwnd) is None):
                 self._mouse(target, WM_LBUTTONUP, end or at)
+
+
+def _holds(rect: tuple[int, int, int, int], point: Point) -> bool:
+    left, top, right, bottom = rect
+    return left <= point[0] < right and top <= point[1] < bottom
 
 
 def _texts(obj: StyledObject) -> set[str]:
@@ -572,8 +592,8 @@ def start(
             lists = [c for c in desktop.controls(control) if c.cls == program.list_class]
             control = lists[0].hwnd if lists else None
         touched = panel
-        if panel and program.touch_class:
-            inside = [c for c in desktop.controls(panel) if c.cls == program.touch_class]
+        if panel and program.touch_text:
+            inside = [c for c in desktop.controls(panel) if c.text == program.touch_text]
             touched = inside[0].hwnd if inside else None
         if panel and control and touched:
             return (panel, control), touched
