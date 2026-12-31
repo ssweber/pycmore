@@ -124,7 +124,6 @@ class Slider(Scale):
     # `PRESSABLE` stays False, because no size of the slider makes its handle large enough for a
     # finger. `size_problem` checks the track.
     SUNKEN: ClassVar[bool] = False
-    MINUS_ZERO: ClassVar[bool] = True
     DRAWN: ClassVar[frozenset[str]] = Scale.DRAWN | {"object_style", "input_type", "track_color"}
 
     _: KW_ONLY
@@ -155,6 +154,9 @@ class Slider(Scale):
         lying = self.object_style in (SliderStyle.RIGHT, SliderStyle.LEFT)
         forward = self.object_style in (SliderStyle.RIGHT, SliderStyle.DOWN)
         return self.track(box, lying=lying, forward=forward, slider=True), buttons
+
+    def _minus_zero(self) -> bool | None:
+        return self.ea9
 
     def ea9_room(self, box: int) -> int:
         return box + 4

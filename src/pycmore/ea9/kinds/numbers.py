@@ -281,7 +281,7 @@ def number_text(
     micro: bool,
     ea9: bool = False,
     exponents: bool = True,
-    minus_zero: bool = False,
+    minus_zero: bool | None = None,
     commas: bool = False,
     ends: tuple[str, str] = ("", ""),
 ) -> str:
@@ -289,9 +289,9 @@ def number_text(
 
     If a number has more than *total* digits, a CM5 shows ``####``, and an EA9 panel only the last digits. For a
     Floating_PT_32 tag, both show an exponent, also if a number that is not 0 has only zeros in its *places*. Without
-    *exponents*, they treat it as any other number, and round the small one. It keeps its minus sign, as in ``-0.0``,
-    but without *places* only if *minus_zero* is True. A C-more Micro shows the last digits, and 0 for a Floating_PT_32
-    tag with 10,000,000 or more. It has no spaces for unused digits.
+    *exponents*, they treat it as any other number, and round the small one. *minus_zero* says whether it then keeps its
+    minus sign, as in ``-0.0``. None stands for a number that keeps it only with *places*. A C-more Micro shows the last
+    digits, and 0 for a Floating_PT_32 tag with 10,000,000 or more. It has no spaces for unused digits.
     """
     whole, sign, number = data_type in WHOLE_NUMBERS, "-" if value < 0 else "", abs(value)
     if not whole:
@@ -309,8 +309,10 @@ def number_text(
         if not ea9:
             return "#" * total
         digits = digits[-total:]
-    elif digits == "0" and (whole or not (exponents or places or minus_zero)):
+    elif digits == "0" and whole:
         sign = ""
+    elif digits == "0" and not exponents:
+        sign = sign if (places if minus_zero is None else minus_zero) else ""
     tiny = 0 < number < Fraction(1, 10**places)
     if micro or whole or not exponents or (len(digits) <= total and not tiny):
         digits = digits.zfill(total if justify == Justify.LEADING_ZEROS else places + 1)

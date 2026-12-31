@@ -244,7 +244,6 @@ class BarMeter(Scale):
     `bar_width` is the thickness of a ring in percent of its radius. The digits stand in the hole.
     """
 
-    MINUS_ZERO: ClassVar[bool] = True
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,
@@ -468,6 +467,9 @@ class BarMeter(Scale):
         text = super()._digits_text()
         # In C-more's simulator, only the box of a bar that grows to the left was as narrow as its number.
         return text.strip() if self.object_style == BarStyle.LEFT and not self.micro else text
+
+    def _minus_zero(self) -> bool | None:
+        return True if self.ea9 else None
 
     def ea9_room(self, box: int) -> int | None:
         style = BarStyle.UP if self.object_style is None else self.object_style

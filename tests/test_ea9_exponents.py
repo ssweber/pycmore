@@ -262,17 +262,20 @@ def test_the_preview_shows_what_the_panel_shows(add: Any) -> None:
     assert preview(EA9, digits, 9999999, exponents=False) == ["999999.0"]
 
 
-def test_only_the_digits_of_a_bar_and_a_slider_keep_the_minus_sign_of_a_zero() -> None:
-    """The simulator of the EA9 editor showed ``-0`` for them, and that of C-more 9.03 showed 0."""
+@pytest.mark.parametrize(
+    ("size", "places", "digits"),
+    [(CM5, 0, "0 0 0"), (CM5, 1, "-0.0 0.0 -0.0"), (EA9, 0, "-0 -0 0"), (EA9, 1, "-0.0 -0.0 -0.0")],
+)
+def test_the_minus_sign_of_a_zero_differs(size: PanelSize, places: int, digits: str) -> None:
+    """The digits are those of a bar, a slider and a gauge for -0.004 in the simulators."""
 
-    def shown(size: Any, add: Any) -> list[str]:
+    def shown(add: Any) -> str:
         def scale() -> None:
-            add("N", tag="Float", limits=(-50, 50), decimals=0)
+            add("N", tag="Float", limits=(-50, 50), decimals=places)
 
-        return preview(size, scale, -0.4, exponents=False)
+        return preview(size, scale, -0.004, exponents=False)[0]
 
-    assert [shown(EA9, add) for add in (bar, slider, gauge)] == [["-0"], ["-0"], ["0"]]
-    assert [shown(CM5, add) for add in (bar, slider, gauge)] == [["0"], ["0"], ["0"]]
+    assert [shown(add) for add in (bar, slider, gauge)] == digits.split()
 
 
 @pytest.mark.parametrize("cls", [BarMeter, AnalogMeter, Slider])

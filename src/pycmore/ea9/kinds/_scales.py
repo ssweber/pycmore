@@ -456,8 +456,6 @@ class Scale(Pointed):
     )
     SUNKEN: ClassVar[bool] = True
     """True if the 3D frame has a groove, as on an object that only shows a number."""
-    MINUS_ZERO: ClassVar[bool] = False
-    """True if the digits show -0.4 as ``-0`` without decimals and exponents, as in the simulator of the EA9 editor."""
     # Scaling changes the number, not how it is drawn.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(prop.path for prop in SCALING)
 
@@ -979,10 +977,8 @@ class Scale(Pointed):
         low, high = self.limits() or (0, 100)
         places = display.fractional_digits or 0
         tag = self.known_tags.get(self.tag or "")
-        minus_zero = self.MINUS_ZERO and self.ea9
-        text = self.value_text(
-            tag, display.total_digits, places, display.justify, minus_zero=minus_zero
-        )
+        zero = self._minus_zero()
+        text = self.value_text(tag, display.total_digits, places, display.justify, minus_zero=zero)
         if text is not None:
             return text
         middle = low + (high - low) / 2
@@ -995,6 +991,10 @@ class Scale(Pointed):
         if display.justify == Justify.TRAILING_SPACES:
             return text.ljust(length)
         return text.rjust(length)
+
+    def _minus_zero(self) -> bool | None:
+        """Return the `minus_zero` of `number_text`, as measured in the simulators of C-more 9.03 and of 6.80."""
+        return None
 
     def _looks_whole(self) -> bool:
         """Return True if the preview takes the tag for one that holds whole numbers.

@@ -210,10 +210,17 @@ def read(program: str, picture: cs.Picture, obj: Any, reader: vm.Reader) -> str:
     """Return the digits of *obj* in *picture*, without spaces."""
     if isinstance(obj, _Number):
         return reader.read(picture, vm.inside(obj, program))
+    return reader.read(picture, box(picture, obj))
+
+
+def box(picture: cs.Picture, obj: Any) -> Rect:
+    """Return the inside of the box with the digits of a scale. Leave out the parts that can look like such a box."""
     rect = obj.rect
-    # The filled part of a bar and the handle of a slider can look like the box of the digits, which is below them.
-    top = rect.y if isinstance(obj, AnalogMeter) else rect.bottom - 30
-    return reader.read(picture, framed(picture, Rect(rect.x, top, rect.width, rect.bottom - top)))
+    if isinstance(obj, AnalogMeter):
+        # The middle of the needle is below the digits.
+        return framed(picture, Rect(rect.x, rect.y, rect.width, rect.height - 18))
+    # The filled part of a bar and the handle of a slider are above the digits.
+    return framed(picture, Rect(rect.x, rect.bottom - 30, rect.width, 30))
 
 
 def preview(obj: Any, value: float) -> str:
