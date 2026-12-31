@@ -158,6 +158,14 @@ def test_a_wrong_value_for_one_type_of_tag_is_a_problem(
         ("AlarmMessage2 active.back_color", 14, False),
         ("AlarmMessage2 inactive.text_color", 14, False),
         ("AlarmMessage2 buttons.each", None, False),
+        # A lamp and a switch that say OFF while they are on, and a valve that says CLOSED while it is open.
+        *[("IndicatorLight on.text", "\t".join(["OFF"] * 9), micro) for micro in (False, True)],
+        ("Switch on.text", "\t".join(["OFF"] * 9), False),
+        (
+            "ValveIndicator texts",
+            tuple((n, "\t".join([t] * 9)) for n, t in enumerate(("CLOSED", "OPEN", "MOVING"))),
+            False,
+        ),
     ],
 )
 def test_a_wrong_value_that_an_operator_sees_is_a_problem(

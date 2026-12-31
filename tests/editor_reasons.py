@@ -127,6 +127,17 @@ _BEHIND = Reason(
     _K.LOOK, "It is the color behind a picture. The pictures show the state.", (255, 12)
 )
 
+
+def _state_text(editor: str | None, *texts: str) -> Reason:
+    """Return the row for the texts of states. A file has each text once for each of the 9 languages."""
+    each = tuple("\t".join([text] * 9) for text in texts)
+    return Reason(
+        _K.OPERATOR,
+        "The text shows a state. The caller did not pass one, so pycmore writes its own.",
+        (editor, each[0] if len(each) == 1 else tuple(enumerate(each))),
+    )
+
+
 EVERY_TYPE: Mapping[str, Reason] = {
     "name": _NAMES,
     **dict.fromkeys(("label.shown", "label.text", "LABELTEXT", "content.text"), _OWN),
@@ -355,6 +366,12 @@ EA9: Mapping[tuple[str, str], Reason] = {
     ("MultiStateIndicator", "text_colors"): _state((None, ((0, 0),))),
     ("ValveIndicator", "back_colors"): _state((None, ((0, 15), (1, 8), (2, 24)))),
     ("ValveIndicator", "text_colors"): _state((None, ((0, 2), (1, 2), (2, 2)))),
+    ("ValveIndicator", "texts"): _state_text(None, "OPEN", "CLOSED", "MOVING"),
+    **{
+        (name, f"{state.lower()}.text"): _state_text("\t".join([state.title()] * 9), state)
+        for name in ("IndicatorLight", "Switch")
+        for state in ("ON", "OFF")
+    },
     ("Switch", "on.text_color"): _state((35, 0)),
     ("Switch", "off.text_color"): _state((16, 0)),
     ("ScreenSelector", "on.back_color"): _state((12, 4)),
@@ -493,6 +510,10 @@ MICRO: Mapping[tuple[str, str], Reason] = {
             "F32": ("?", 5),
         }
     ),
+    **{
+        ("IndicatorLight", f"{state.lower()}.text"): _state_text(state.title() + "\t" * 8, state)
+        for state in ("ON", "OFF")
+    },
     ("DynamicText", "0x26a0"): _trigger((None, 0)),
     ("DynamicText", "0x3074"): _trigger((1, 30002)),
     ("NumericEntry", "total_digits"): _MICRO_DIGITS,
@@ -577,7 +598,7 @@ def problems(objects: Iterable[Both], micro: bool) -> list[str]:
         ]
         colors = []
         for setting in DIFFERENT_COLORS.get(obj.type_name, ()):
-            color = obj.pycmore[setting]
+            color = obj.pycmore.get(setting)
             colors += [each for _, each in color] if isinstance(color, tuple) else [color]
         if len(set(colors)) < len(colors):
             found.append(f"{obj.type_name}: two states have the same color: {colors}")
