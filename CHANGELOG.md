@@ -8,6 +8,8 @@
 
 - `write_micro` now refuses scaling on a `numeric_display` and a `numeric_entry`, because C-more Micro shows and writes the number in the tag without it. 0.4.0 accepted it without a warning. Scale the number in the PLC, or pass `decimals=` if only the point is wrong.
   - `read_micro` and `move_screens` now remove such scaling from the objects of an old project and list it in `losses`. After a move, the object still shows the number that the operator saw on the C-more Micro. Check the limits of an entry that is in the list.
+- `numeric_display` and `numeric_entry` on an EA9 panel now refuse some widths that 0.4.0 accepted, because the last digit was missing there. In the simulator of the EA9 editor, -8888.888 showed as -8888.88. If a script stops with this error, pass the width that the message names, or leave `width=` out.
+  - This is only about the constants of the EA9 panels, such as `PANEL_EA9_7IN`. The old width is a few pixels too small. An old project still passes `read_ea9` and `write_ea9`, and `write_script` chooses a smaller font for such a number.
 
 ### Changed
 
@@ -17,8 +19,9 @@
 
 ### Fixed
 
-- `numeric_display` and `numeric_entry` now have room for the last digit on an EA9 panel. With a `width=` that 0.4.0 accepted, the simulator of the EA9 editor could show -8888.888 as -8888.88 and -8.89e+09 as -8.89e+0. A width that is up to 7 pixels too small is now an error, or a warning if only numbers with an exponent do not fit. If you pass no width, some objects are up to 7 pixels wider.
-  - Pass the constant of the EA9 panel to `Panel`, such as `PANEL_EA9_7IN`. A CM5 and a C-more Micro are not affected.
+- `numeric_display` and `numeric_entry` now have room for the last digit on an EA9 panel if you pass no width. Some are up to 7 pixels wider than in 0.4.0.
+  - If only a number with an exponent does not fit in your `width=`, you now get a warning. At such a width, the simulator of the EA9 editor showed -8.89e+09 as -8.89e+0.
+- `numeric_display` and `numeric_entry` with `decimals=` on a `Floating_PT_32` tag now give a warning on a C-more Micro, which has only 7 digits for such a number. In the simulator of an EA3-T4CL, 12345.678 with `decimals=3` showed as 2345.678. Pass fewer `decimals=`, or, on a `numeric_display`, the real range as `limits=`.
 
 ## 0.4.0 - 2026-12-31
 

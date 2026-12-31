@@ -33,6 +33,7 @@ AutomationDirect did not make pycmore and does not support it.
 - **Most imports were for** a CM5-T4W, a CM5-T7W or an EA3-T4CL.
 - **On the other panels and in portrait**, only the places and the sizes of a few objects were checked, in the programs.
 - **Nobody has tried an import** into a project for an EA9-T8CL, an EA9-T12CL or a panel whose name ends in `-R`.
+- **A C-more Micro shows 0** for a `Floating_PT_32` number of 10,000,000 or more in a `numeric_display` without decimals. This is from the simulator of the EA3-T4CL.
 
 ## What the command does not write
 

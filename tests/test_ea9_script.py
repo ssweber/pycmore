@@ -78,6 +78,7 @@ from pycmore.ea9.svg import to_svg
 from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
+    PANEL_EA9_7IN,
     PLANT_LIGHT,
     Colors,
     Font,
@@ -1287,6 +1288,29 @@ def test_an_ea9_scale_has_its_digits_or_its_scaling(cls: Any, exact: bool) -> No
     assert (first.display.total_digits, first.display.fractional_digits) == (5, 1)
     assert (first.scaling.enabled, second.scaling) == (False, scaling)
     assert (second.display.shown, second.divisions.tick_numbers) == (False, False)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize(("width", "size"), [(98, 16), (105, 17), (107, 18)])
+def test_a_number_that_is_too_narrow_on_an_ea9_panel_gets_a_smaller_font(
+    width: int, size: int, exact: bool
+) -> None:
+    """At 105 pixels, the EA9 editor leaves out the last digit of -8888.888 in this font. At 107, it shows them all."""
+    font = Font("Arial", 18, bold=True)
+    tags = [Tag("Flow", TagDataType.FLOATING_PT_32)]
+    with Panel(PANEL_EA9_7IN, PLANT_LIGHT, tags=tags) as hmi, Screen(1, "Main", title_bar=False):
+        numeric_display("", tag="Flow", decimals=3, at=(20, 60, 300, 40), style=Style(font=font))
+    page = _fitted(hmi.screens[0], ProjectContents(hmi.tags, {1}))
+    narrow = [replace(o, rect=replace(o.rect, width=width)) for o in _styled(page)]
+    page = replace(page, objects=tuple(narrow))
+    project = replace(ea9_project(page, tags=hmi.tags), panel=PANEL_EA9_7IN, screens=(page,))
+    script = made_script(project, exact=exact)
+    assert script.missing == 0
+    # Without the smaller font, the script would stop here with an error.
+    (made,) = [o for o in _styled(screens_of(script.text, project)[0]) if o.name != "ST_Page"]
+    assert isinstance(made, NumericDisplay)
+    # Without *exact*, the only object of a row gets the whole width of the row, so it needs no smaller font.
+    assert not exact or (made.rect.width, made.value.font) == (width, replace(font, size=size))
 
 
 def _mixed_project(micro: bool) -> ScreenProject:

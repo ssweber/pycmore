@@ -2175,6 +2175,25 @@ def test_too_few_digits_in_a_loop_give_one_table_that_names_each_tag() -> None:
     assert re.findall(r"  numeric_display \((\w+)\)  -99 to 99", text) == ["Level", "Speed"]
 
 
+@pytest.mark.parametrize(("places", "highest"), [(1, "999999.9"), (2, "99999.99"), (3, "9999.999")])
+def test_a_micro_warns_that_it_cuts_the_first_digits_of_a_large_float(
+    places: int, highest: str
+) -> None:
+    """In the simulator of an EA3-T4CL, 12345.678 with 3 decimals showed as 2345.678."""
+    call = partial(numeric_display, "", tag="Flow", decimals=places)
+    (warning,) = said(call, size=PANEL_EA3_4IN)
+    assert (
+        f"Above {highest} or below -{highest}, the operator does not see the first digits."
+        in warning
+    )
+    # A CM5 shows such a number with an exponent, and without decimals the number is whole.
+    assert said(call) == ()
+    assert said(partial(numeric_display, "", tag="Flow"), size=PANEL_EA3_4IN) == ()
+    # The limits say that no longer number comes.
+    limits = (0, 5000)
+    assert said(partial(call, limits=limits), size=PANEL_EA3_4IN) == ()
+
+
 def test_too_few_digits_for_the_shown_tag_of_an_entry_name_that_tag() -> None:
     settings = {"use_display_tag": True, "display_tag": "Speed"}
     (warning,) = said(partial(numeric_entry, "Setpoint", tag="Level", digits=2, settings=settings))
