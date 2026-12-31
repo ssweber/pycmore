@@ -148,6 +148,8 @@ class ProjectDevices:
     screens: tuple[Screen, ...] = field(default=(), compare=False, repr=False)
     #: `OldAlarms.fingerprint` of the alarms, if `read_micro` read the project.
     alarms: str = field(default="", compare=False, repr=False)
+    #: Whether the project shows exponents, if it is the `.eap9` file of ``workspace=``. Otherwise nobody knows.
+    exponents: bool | None = field(default=None, compare=False, repr=False)
 
     @property
     def key(self) -> object:

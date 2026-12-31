@@ -244,6 +244,7 @@ class BarMeter(Scale):
     `bar_width` is the thickness of a ring in percent of its radius. The digits stand in the hole.
     """
 
+    MINUS_ZERO: ClassVar[bool] = True
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
         *NAME,
         *FRAME_TYPE,

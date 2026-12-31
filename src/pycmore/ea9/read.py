@@ -42,7 +42,17 @@ from .micro import (
     read_tags,
     table_losses,
 )
-from .project import _DATABASE, _PICTURES, PANEL_HEIGHT, PANEL_WIDTH, _base, protocol_list
+from .project import (
+    _DATABASE,
+    _PICTURES,
+    PANEL_HEIGHT,
+    PANEL_MANAGER,
+    PANEL_WIDTH,
+    _base,
+    protocol_list,
+    shows_exponents,
+    with_exponents,
+)
 
 __all__ = ["read_ea9", "read_project"]
 
@@ -91,7 +101,9 @@ def read_ea9(path: str | Path) -> ScreenProject:
     `model` is the panel of the project, such as ``EA9-T10CL``. A file of `write_ea9` does not say it, so `model` is
     then None. It is also None for an EA9-T7CL project of the editor 6.52, because that file looks the same. For a
     file of `write_ea9`, `panel` is the size of the screens. It can be wrong if the file has only popup windows. If a
-    CM5 and an EA9 panel have that size, `panel` is that of the CM5, such as `PANEL_7IN`.
+    CM5 and an EA9 panel have that size, `panel` is that of the CM5, such as `PANEL_7IN`. If Disable Exponent
+    Notation is checked in the project, `panel.exponents` is False. `write_ea9` then checks the box for these screens
+    too.
 
     `messages` has the messages of the project as `pycmore.Message`. The `text_size` is the number in the file.
 
@@ -118,6 +130,8 @@ def read_ea9(path: str | Path) -> ScreenProject:
         panel = _PANELS.get(size) or PanelSize(*size)
         if model is not None:
             panel = replace(panel, ea9=True)
+        if not shows_exponents(sections):
+            panel = replace(panel, exponents=False)
         images = sections[_PICTURES]
         _, pictures, unread = (b"", {}, {}) if images is None else read_images(images, EA9)
         sheets = parse_sheets(sections[SHEETS] or bytes(2))
@@ -229,6 +243,7 @@ def read_target(path: Path) -> ProjectDevices:
         messages={n: each for n, each in messages.items() if str(n) not in unknown},
         screens=screens,
         notes=notes,
+        exponents=None if micro else shows_exponents(container.sections),
     )
 
 
@@ -291,9 +306,12 @@ def _section_losses(sections: Sequence[bytes | None]) -> Iterator[Loss]:
 def _undecoded(number: int, section: bytes | None) -> bytes:
     """Return the bytes of section *number* that say something about the project and that pycmore does not decode.
 
-    They are not the version, the dates, the backup folder, the drivers of the PLCs and the size of the panel.
+    They are not the version, the dates, the backup folder, the drivers of the PLCs, the size of the panel and the
+    box Disable Exponent Notation.
     """
     section = section or b""
+    if number == PANEL_MANAGER and section:
+        section = with_exponents(section, True)
     if number:
         return section[60:] if section.startswith(b"EA-") else section
     _, at = protocol_list(section, EA9)

@@ -456,6 +456,8 @@ class Scale(Pointed):
     )
     SUNKEN: ClassVar[bool] = True
     """True if the 3D frame has a groove, as on an object that only shows a number."""
+    MINUS_ZERO: ClassVar[bool] = False
+    """True if the digits show -0.4 as ``-0`` without decimals and exponents, as in the simulator of the EA9 editor."""
     # Scaling changes the number, not how it is drawn.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(prop.path for prop in SCALING)
 
@@ -472,9 +474,13 @@ class Scale(Pointed):
     label: Label = field(default_factory=Label)
     scaling: Scaling = field(default_factory=Scaling)
 
-    def on_panel(self, micro: bool) -> Self:
-        """Return the object with its numbers and its size as on a C-more Micro, or as on a CM5."""
-        return self if self.micro == micro else replace(self, micro=micro)
+    def on_panel(self, project: ProjectContents) -> Self:
+        """Return the object with its numbers and its size as on the panel of *project*."""
+        same = self.micro == project.micro and self.exponents == project.panel.exponents
+        if same and (self.exponents or self.ea9 == project.panel.ea9):
+            return self
+        panel = project.panel
+        return replace(self, micro=project.micro, ea9=panel.ea9, exponents=panel.exponents)
 
     def tick_font(self) -> Font:
         """Return the font of the numbers next to the divisions."""
@@ -581,7 +587,7 @@ class Scale(Pointed):
         return max(0, min(needed, room - _whole_digits(low, high) - 1))
 
     def fitted(self, project: ProjectContents) -> Self:
-        tag, self = project.tags.get(self.tag or ""), self.on_panel(project.micro)
+        tag, self = project.tags.get(self.tag or ""), self.on_panel(project)
         return self if tag is None else self.completed(tag.data_type)
 
     def compared(self, tag: Tag | None) -> Tag | None:
@@ -592,7 +598,7 @@ class Scale(Pointed):
         return None if self.scaling.enabled else tag
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
-        self = self.on_panel(project.micro)
+        self = self.on_panel(project)
         tag = self.known_tag(project, "tag")
         found = [
             *range_problems(self.range, self.compared(tag), self.said),
@@ -665,7 +671,7 @@ class Scale(Pointed):
 
         `problems` refuses that on a CM5. On a C-more Micro it is a warning, because old projects have such objects.
         """
-        self = self.on_panel(project.micro)
+        self = self.on_panel(project)
         tag = self.known_tag(project, "tag")
         if not self.micro or tag is None or self.limits() is None or self.scaling.enabled:
             return
@@ -872,8 +878,12 @@ class Scale(Pointed):
         low, high = self.limits() or (0, 100)
         total, decimals = self.display.total_digits or 0, self.divisions.decimals or 0
         if (length := _whole_digits(low, high) + decimals) > total:
-            whole = tag.data_type in WHOLE_NUMBERS
-            instead = "#" * total if whole else "a number with an exponent, such as 1.00e+02,"
+            instead = "#" * total
+            if tag.data_type not in WHOLE_NUMBERS:
+                if self.exponents:
+                    instead = "a number with an exponent, such as 1.00e+02,"
+                elif self.ea9:
+                    return  # The simulator of the EA9 editor shows each number of a scale in full.
             yield (
                 f"display.total_digits is {total}. The numbers next to the divisions, from "
                 f"{self.said_range()}, need {length} digits, and C-more shows {instead} "
@@ -913,14 +923,14 @@ class Scale(Pointed):
         elif not chosen and not part and total <= _whole_digits(low, high):
             yield (
                 f"{digits} is {total}. A number above the range, {shown(low)} to "
-                f"{shown(high)}, can need more digits. {_LONGER} "
+                f"{shown(high)}, can need more digits. {self._longer()} "
                 f"{_choices(*ways, 'pass a smaller range')}{in_build('limits')}"
             )
         elif not chosen and total - part <= _whole_digits(low, high):
             yield (
                 f"{digits} is {total}, with {part} after the point. A number above the "
                 f"range, {shown(low)} to {shown(high)}, can need more digits before the point. "
-                f"{_LONGER} {_choices(*ways, 'pass a range with fewer digits')}{in_build('limits')}"
+                f"{self._longer()} {_choices(*ways, 'pass a range with fewer digits')}{in_build('limits')}"
             )
         elif Fraction(1, 10**part) > (_exact(high) - _exact(low)) / 10:
             yield (
@@ -928,6 +938,14 @@ class Scale(Pointed):
                 f"the range, {shown(low)} to {shown(high)}. "
                 f"{_choices(*ways, 'pass a larger range')}{in_build('limits')}"
             )
+
+    def _longer(self) -> str:
+        """Return what the panel shows for a Floating_PT_32 number with too many digits."""
+        if self.exponents:
+            return _LONGER
+        if self.ea9:
+            return "An EA9 panel then leaves out the first digits, so 12345 can show as 2345."
+        return f"C-more then shows {'#' * (self.display.total_digits or 4)}."
 
     # Without a value, the preview shows the number in the middle of the range.
 
@@ -961,7 +979,10 @@ class Scale(Pointed):
         low, high = self.limits() or (0, 100)
         places = display.fractional_digits or 0
         tag = self.known_tags.get(self.tag or "")
-        text = self.value_text(tag, display.total_digits, places, display.justify)
+        minus_zero = self.MINUS_ZERO and self.ea9
+        text = self.value_text(
+            tag, display.total_digits, places, display.justify, minus_zero=minus_zero
+        )
         if text is not None:
             return text
         middle = low + (high - low) / 2
@@ -1080,7 +1101,7 @@ class Scale(Pointed):
 
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         # If the layout does not know the data type of the tag, `problems` checks the size again.
-        self = self.on_panel(project.micro)
+        self = self.on_panel(project)
         tag, problem = self.known_tag(project, "tag"), self.room_problem(rect, None, project.panel)
         if tag is None or tag.data_type not in TYPE_DIGITS:
             return problem
@@ -1148,7 +1169,7 @@ class Scale(Pointed):
         return all(room.fits(side) for room in self._rooms(*both, data_type))
 
     def standard_width(self, width: int, project: ProjectContents) -> int:
-        self = self.on_panel(project.micro)
+        self = self.on_panel(project)
         # With a width of 1, the layout asks for the least one. That takes long to find for a scale, and
         # `room_problem` names it if the object gets too little.
         if width == 1:
@@ -1158,7 +1179,7 @@ class Scale(Pointed):
         return needed if needed <= project.panel.width else width
 
     def ways_narrower(self, width: int, project: ProjectContents, fits: int) -> list[str]:
-        self = self.on_panel(project.micro)
+        self = self.on_panel(project)
         tag = self.known_tag(project, "tag")
         data_type = TagDataType.SIGNED_INT_32 if tag is None else tag.data_type
 
@@ -1172,7 +1193,7 @@ class Scale(Pointed):
         return self._ways_smaller(works)
 
     def standard_height(self, height: int, project: ProjectContents) -> int:
-        self = self.on_panel(project.micro)
+        self = self.on_panel(project)
         return self._standard(1, super().standard_height(height, project), project)
 
     def _standard(self, side: int, size: int, project: ProjectContents) -> int:
@@ -1219,9 +1240,15 @@ class Scale(Pointed):
             # C-more puts the point of the digits into these numbers too.
             places = self.display.fractional_digits or 0
             low, high = low / 10**places, high / 10**places
+        # Without exponents, a CM5 shows `#` for a number of a Floating_PT_32 tag that is too long. An EA9 panel shows
+        # it in full.
+        total = self.display.total_digits
+        hides = not (self.exponents or self.micro or self.ea9 or self._looks_whole())
         for n in range(major * minor + 1):
             at = n / (major * minor)
             number = f"{low + at * (high - low):.{places}f}" if n % minor == 0 else None
+            if number and hides and total and sum(map(str.isdigit, number)) > total:
+                number = "#" * total
             yield at, number
 
     def _inside(self, canvas: Canvas, rect: Rect, rest: int | None = None) -> Box:
@@ -1241,7 +1268,7 @@ class Scale(Pointed):
         return box.inset(4, 4, 4, 4)
 
     def draw(self, canvas: Canvas, state: str) -> None:
-        self = self.on_panel(canvas.micro)
+        self = self if self.micro == canvas.micro else replace(self, micro=canvas.micro)
         obj = replace(self, extra=()).completed(self._known_type())
         obj.draw_inside(canvas, self._inside(canvas, self.rect, self.MICRO_REST))
 

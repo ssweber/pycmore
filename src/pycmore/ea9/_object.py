@@ -209,6 +209,22 @@ class ProjectContents:
     panel: PanelSize = PANEL_7IN
     windows: Collection[int] = ()
 
+    @property
+    def exponents(self) -> bool:
+        """Whether the panel shows a very small or a very large Floating_PT_32 number with an exponent.
+
+        Every check asks this, and `StyledObject.exponents` is the same for the preview.
+        """
+        return self.panel.exponents and not self.micro
+
+    @property
+    def cuts_numbers(self) -> bool:
+        """Whether the panel leaves out the first digits of a Floating_PT_32 number that is too long.
+
+        A CM5 shows ``####`` instead.
+        """
+        return self.micro or (self.panel.ea9 and not self.panel.exponents)
+
 
 # Each new object reads all its fields by their paths, so a path is split only once.
 _getter = cache(operator.attrgetter)
@@ -433,6 +449,11 @@ class StyledObject:
     """True if the object is on a screen of a C-more Micro. The file does not hold it."""
     ea9: bool = field(default=False, compare=False, repr=False)
     """True if a function added the object to a screen of an EA9 panel. The file does not hold it."""
+    exponents: bool = field(default=True, compare=False, repr=False)
+    """False if the object is on a panel that shows no exponents, as `PanelSize.exponents` says.
+
+    An object does not hold it in the file. The file has one setting for all screens.
+    """
     in_stack: bool = field(default=False, compare=False, repr=False)
     """True if the object lies above another one in a `stack`. The preview then leaves it out."""
     above: int = field(default=0, compare=False, repr=False)

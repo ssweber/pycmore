@@ -1,0 +1,453 @@
+"""Check ``Panel(exponents=False)`` and the box Disable Exponent Notation in an `.eap9` file.
+
+`tests/test_simulator_exponents_live.py` compares the same numbers with C-more's simulators.
+"""
+
+from __future__ import annotations
+
+import sys
+import warnings
+from collections.abc import Callable
+from dataclasses import replace
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from pycmore.ea9._blocks import LayoutError
+from pycmore.ea9._container import MICRO, parse_container
+from pycmore.ea9._devices import ProjectDevices
+from pycmore.ea9._object import ProjectContents
+from pycmore.ea9._panels import PanelSize
+from pycmore.ea9._rect import Rect
+from pycmore.ea9._schema import Justify
+from pycmore.ea9._script import made_script
+from pycmore.ea9.kinds._scales import DigitalDisplay, Divisions
+from pycmore.ea9.kinds.meters import AnalogMeter, BarMeter
+from pycmore.ea9.kinds.numbers import Pointed, Range, number_text
+from pycmore.ea9.kinds.sliders import Slider
+from pycmore.ea9.move import move_screens
+from pycmore.ea9.project import _base
+from pycmore.screens import (
+    PANEL_4IN,
+    PANEL_7IN,
+    PANEL_EA3_4IN,
+    PANEL_EA9_7IN,
+    PLANT_LIGHT,
+    Panel,
+    Screen,
+    bar,
+    gauge,
+    numeric_display,
+    numeric_entry,
+    read_ea9,
+    read_micro,
+    slider,
+    write_ea9,
+    write_micro,
+)
+from pycmore.tags import Tag, TagDataType
+
+from .ea9_reports import report
+
+FLOAT = Tag("Float", TagDataType.FLOATING_PT_32)
+CM5, EA9 = PANEL_7IN, PANEL_EA9_7IN
+writes_tags = pytest.mark.skipif(sys.platform != "win32", reason="write_ea9 needs Jet for tags")
+
+VALUES = ["0", "0.02", "-0.004", "0.5", "12.7", "999999", "12345678", "1e20", "0.00006", "-0.4"]
+VALUES += ["99.96", "1234.567", "-12.7", "9999999", "0.05"]
+
+# What a display with some digits and decimals showed for VALUES with the box checked, in the simulator of C-more 9.03 for
+# a CM5-T7W and in that of the EA9 editor 6.80 for an EA9-T7CL.
+SHOWN: list[tuple[int, int, dict[str, Any], str, str]] = [
+    (
+        7,
+        0,
+        {},
+        "0 0 0 1 13 999999 ####### ####### 0 0 100 1235 -13 9999999 0",
+        "0 0 0 1 13 999999 2345678 8000000 0 0 100 1235 -13 9999999 0",
+    ),
+    (
+        7,
+        1,
+        {},
+        "0.0 0.0 -0.0 0.5 12.7 999999.0 ####### ####### 0.0 -0.4 100.0 1234.6 -12.7 ####### 0.1",
+        "0.0 0.0 -0.0 0.5 12.7 999999.0 345678.0 000000.0 0.0 -0.4 100.0 1234.6 -12.7 999999.0 0.1",
+    ),
+    (
+        7,
+        2,
+        {},
+        "0.00 0.02 -0.00 0.50 12.70 ####### ####### ####### 0.00 -0.40 99.96 1234.57 -12.70 ####### 0.05",
+        "0.00 0.02 -0.00 0.50 12.70 99999.00 45678.00 00000.00 0.00 -0.40 99.96 1234.57 -12.70 99999.00 0.05",
+    ),
+    (
+        7,
+        3,
+        {},
+        "0.000 0.020 -0.004 0.500 12.700 ####### ####### ####### 0.000 -0.400 99.960 1234.567 -12.700 ####### 0.050",
+        "0.000 0.020 -0.004 0.500 12.700 9999.000 5678.000 0000.000 0.000 -0.400 99.960 1234.567 -12.700 9999.000 "
+        "0.050",
+    ),
+    (
+        3,
+        0,
+        {},
+        "0 0 0 1 13 ### ### ### 0 0 100 ### -13 ### 0",
+        "0 0 0 1 13 999 678 000 0 0 100 235 -13 999 0",
+    ),
+    (
+        4,
+        2,
+        {},
+        "0.00 0.02 -0.00 0.50 12.70 #### #### #### 0.00 -0.40 99.96 #### -12.70 #### 0.05",
+        "0.00 0.02 -0.00 0.50 12.70 99.00 78.00 00.00 0.00 -0.40 99.96 34.57 -12.70 99.00 0.05",
+    ),
+    (
+        2,
+        1,
+        {},
+        "0.0 0.0 -0.0 0.5 ## ## ## ## 0.0 -0.4 ## ## ## ## 0.1",
+        "0.0 0.0 -0.0 0.5 2.7 9.0 8.0 0.0 0.0 -0.4 0.0 4.6 -2.7 9.0 0.1",
+    ),
+    (
+        7,
+        1,
+        {"commas": True},
+        "0.0 0.0 -0.0 0.5 12.7 999,999.0 ####### ####### 0.0 -0.4 100.0 1,234.6 -12.7 ####### 0.1",
+        "0.0 0.0 -0.0 0.5 12.7 999,999.0 345,678.0 000,000.0 0.0 -0.4 100.0 1,234.6 -12.7 999,999.0 0.1",
+    ),
+    (
+        7,
+        1,
+        {"justify": Justify.LEADING_ZEROS},
+        "000000.0 000000.0 -000000.0 000000.5 000012.7 999999.0 ####### ####### 000000.0 -000000.4 000100.0 001234.6 "
+        "-000012.7 ####### 000000.1",
+        "000000.0 000000.0 -000000.0 000000.5 000012.7 999999.0 345678.0 000000.0 000000.0 -000000.4 000100.0 "
+        "001234.6 -000012.7 999999.0 000000.1",
+    ),
+    (
+        7,
+        1,
+        {"ends": ("x", "k")},
+        "x0.0k x0.0k x-0.0k x0.5k x12.7k x999999.0k ####### ####### x0.0k x-0.4k x100.0k x1234.6k x-12.7k ####### x0.1k",
+        "x0.0k x0.0k x-0.0k x0.5k x12.7k x999999.0k x345678.0k x000000.0k x0.0k x-0.4k x100.0k x1234.6k x-12.7k "
+        "x999999.0k x0.1k",
+    ),
+]
+
+
+@pytest.mark.parametrize("ea9", [False, True], ids=["CM5", "EA9"])
+@pytest.mark.parametrize(("total", "places", "options", "cm5", "ea9_text"), SHOWN)
+def test_a_number_shows_as_in_the_simulators(
+    total: int, places: int, options: dict[str, Any], cm5: str, ea9_text: str, ea9: bool
+) -> None:
+    more: dict[str, Any] = {"justify": None, **options}
+    found = [
+        number_text(
+            Fraction(value),
+            TagDataType.FLOATING_PT_32,
+            total,
+            places,
+            micro=False,
+            ea9=ea9,
+            exponents=False,
+            **more,
+        ).strip()
+        for value in VALUES
+    ]
+    assert found == (ea9_text if ea9 else cm5).split()
+
+
+def screens(size: Any, *adds: Callable[[], object], number: int = 1, **options: Any) -> Any:
+    """Return the panel with a screen that has the objects of *adds*, without a warning."""
+    with warnings.catch_warnings(), Panel(size, PLANT_LIGHT, tags=[FLOAT], **options) as hmi:
+        warnings.simplefilter("ignore")
+        with Screen(number, f"Page {number}", title_bar=False):
+            for add in adds:
+                add()
+    return hmi
+
+
+def objects(hmi: Any) -> list[Any]:
+    """Return the objects of the first screen that show a number."""
+    return [obj for obj in hmi.screens[0].objects if isinstance(obj, Pointed)]
+
+
+def width(size: Any, **options: Any) -> int:
+    hmi = screens(size, lambda: numeric_display("N", tag="Float", decimals=1), **options)
+    return objects(hmi)[0].rect.width
+
+
+def test_the_numbers_need_no_room_for_an_exponent() -> None:
+    assert [width(PANEL_4IN), width(PANEL_4IN, exponents=False)] == [139, 110]
+    # A C-more Micro never shows one.
+    assert width(PANEL_EA3_4IN) == width(PANEL_EA3_4IN, exponents=False)
+
+
+def test_a_grown_font_uses_the_room_of_the_exponent() -> None:
+    def size(**options: Any) -> int:
+        def add() -> None:
+            numeric_display("", tag="Float", decimals=1, font="grow", at=(8, 8, 200, 96))
+
+        return objects(screens(CM5, add, **options))[0].value.font.size
+
+    assert [size(), size(exponents=False)] == [26, 32]
+
+
+@pytest.mark.parametrize("size", [CM5, EA9], ids=["CM5", "EA9"])
+def test_a_narrow_number_gives_no_warning_about_an_exponent(size: Any) -> None:
+    def said(**options: Any) -> list[str]:
+        def build() -> None:
+            with Panel(size, PLANT_LIGHT, tags=[FLOAT], **options), Screen(1, "A", title_bar=False):
+                numeric_display("", tag="Float", decimals=2, at=(8, 8, 130, 60))
+
+        return list(report(build).warnings)
+
+    assert any("with an exponent" in text for text in said())
+    assert said(exponents=False) == []
+
+
+def warned(size: Any, **options: Any) -> list[str]:
+    """Return the warnings about a display with *options* on a panel without exponents."""
+
+    def build() -> None:
+        with Panel(size, PLANT_LIGHT, tags=[FLOAT], exponents=False), Screen(1, "A"):
+            numeric_display("N", tag="Float", **options)
+
+    return [text for text in report(build).warnings if "an exponent" in text or "digits" in text]
+
+
+def test_the_warnings_about_too_few_digits_say_what_the_panel_shows() -> None:
+    (cm5,) = warned(CM5, digits=4, decimals=1)
+    assert "the operator sees ####" in cm5
+    (ea9,) = warned(EA9, digits=4, decimals=1)
+    assert "the operator sees only the last 4 digits. The first ones are missing." in ea9
+    assert "an exponent" not in cm5 + ea9
+
+
+def test_an_ea9_panel_warns_as_a_micro_does() -> None:
+    for places in range(3):
+        assert warned(EA9, decimals=places) == []
+        assert warned(PANEL_EA3_4IN, decimals=places) == []
+    for size in (EA9, PANEL_EA3_4IN):
+        (text,) = warned(size, decimals=3)
+        assert (
+            "Above 9999.999 or below -9999.999, the operator does not see the first digits." in text
+        )
+    # A CM5 shows ####, so the operator sees that the number is wrong.
+    assert warned(CM5, decimals=3) == []
+
+
+def preview(size: Any, add: Callable[[], object], value: float, **options: Any) -> list[str]:
+    """Return the texts of the digits that a preview with *value* has."""
+    hmi = screens(size, add, **options)
+    (obj,) = objects(hmi)
+    given = replace(obj, seen={"Float": value})
+    if hasattr(given, "_digits_text"):
+        return [given._digits_text().strip()]
+    tag = given.known_tags["Float"]
+    return [given.value_text(tag, given.total_digits, given.fractional_digits or 0, None).strip()]
+
+
+@pytest.mark.parametrize("add", [numeric_display, numeric_entry])
+def test_the_preview_shows_what_the_panel_shows(add: Any) -> None:
+    def digits() -> None:
+        add("N", tag="Float", decimals=1)
+
+    assert preview(CM5, digits, 0.02) == ["2.0e-02"]
+    assert preview(CM5, digits, 0.02, exponents=False) == ["0.0"]
+    assert preview(CM5, digits, 9999999, exponents=False) == ["#######"]
+    assert preview(EA9, digits, 9999999, exponents=False) == ["999999.0"]
+
+
+def test_only_the_digits_of_a_bar_and_a_slider_keep_the_minus_sign_of_a_zero() -> None:
+    """The simulator of the EA9 editor showed ``-0`` for them, and that of C-more 9.03 showed 0."""
+
+    def shown(size: Any, add: Any) -> list[str]:
+        def scale() -> None:
+            add("N", tag="Float", limits=(-50, 50), decimals=0)
+
+        return preview(size, scale, -0.4, exponents=False)
+
+    assert [shown(EA9, add) for add in (bar, slider, gauge)] == [["-0"], ["-0"], ["0"]]
+    assert [shown(CM5, add) for add in (bar, slider, gauge)] == [["0"], ["0"], ["0"]]
+
+
+@pytest.mark.parametrize("cls", [BarMeter, AnalogMeter, Slider])
+def test_the_numbers_of_a_scale(cls: Any) -> None:
+    def said(size: PanelSize, *, exponents: bool = True) -> list[str]:
+        panel = replace(size, exponents=exponents)
+        contents = ProjectContents({"Float": FLOAT}, None, panel=panel)
+        display = DigitalDisplay(shown=False)
+        scale = Range(minimum=0, maximum=1000.0625)
+        rect = Rect(8, 8, 400, 400)
+        obj = cls("S", rect, tag="Float", range=scale, display=display)
+        return [*obj.problems(contents)]
+
+    (text,) = said(CM5)
+    assert "need 8 digits, and C-more shows a number with an exponent" in text
+    (text,) = said(CM5, exponents=False)
+    assert "need 8 digits, and C-more shows ####### for a longer number" in text
+    # The simulator of the EA9 editor showed each of these numbers in full.
+    assert said(EA9, exponents=False) == []
+
+
+def test_the_preview_of_a_scale() -> None:
+    def numbers(size: PanelSize, *, exponents: bool) -> list[str | None]:
+        display = DigitalDisplay(shown=False, total_digits=3)
+        divisions = Divisions(shown=True, major=2, minor=1, decimals=0)
+        obj = BarMeter(
+            "S",
+            Rect(8, 8, 400, 200),
+            tag="Float",
+            range=Range(minimum=0, maximum=1000),
+            divisions=divisions,
+            display=display,
+            known_tags={"Float": FLOAT},
+        )
+        contents = ProjectContents({"Float": FLOAT}, None, panel=replace(size, exponents=exponents))
+        return [number for _, number in obj.on_panel(contents).ticks()]
+
+    assert numbers(CM5, exponents=True) == ["0", "500", "1000"]
+    assert numbers(CM5, exponents=False) == ["0", "500", "###"]
+    assert numbers(EA9, exponents=False) == ["0", "500", "1000"]
+
+
+# The file.
+
+
+def box(path: Path) -> bool:
+    """Return whether Disable Exponent Notation is checked in the file *path*."""
+    section = parse_container(path.read_bytes()).sections[1]
+    assert section is not None and section.startswith(b"EA-ATR")
+    return bool(section[67] & 0x20)
+
+
+def number() -> None:
+    numeric_display("N", tag="Float", decimals=1)
+
+
+IMPORT = (
+    "a.eap9: If you import these screens, check Disable Exponent Notation in the Panel Manager of your project. An "
+    "import does not bring it.\n"
+)
+
+
+def write(path: Path, *args: Any, **options: Any) -> Path:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        write_ea9(path, *args, **options)
+    return path
+
+
+@writes_tags
+def test_the_file_has_the_box(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    plain = write(tmp_path / "plain.eap9", screens(CM5, number))
+    assert capsys.readouterr() == ("", "")
+    on = write(tmp_path / "a.eap9", screens(CM5, number, exponents=False))
+    assert capsys.readouterr() == ("", IMPORT)
+    assert [box(plain), box(on)] == [False, True]
+    # The project differs only in the box, and in the width of the number.
+    old, new = (parse_container(p.read_bytes()).sections for p in (plain, on))
+    assert old[1] == _base().sections[1]
+    first, second = old[1], new[1]
+    assert first is not None and second is not None
+    assert [n for n, pair in enumerate(zip(first, second, strict=True)) if pair[0] != pair[1]] == [
+        67
+    ]
+
+
+@writes_tags
+def test_reading_keeps_the_box(tmp_path: Path) -> None:
+    path = write(tmp_path / "a.eap9", screens(CM5, number, exponents=False))
+    old = read_ea9(path)
+    assert not old.panel.exponents and not any(s.panel.exponents for s in old.screens if s.panel)
+    assert not [loss for loss in old.losses if loss.kind == "Section"]
+    assert box(write(tmp_path / "b.eap9", old.screens, old.tags))
+    plain = read_ea9(write(tmp_path / "c.eap9", screens(CM5, number)))
+    assert plain.panel.exponents
+
+
+def test_two_panels_must_agree(tmp_path: Path) -> None:
+    pages = [
+        *screens(CM5, lambda: None, exponents=False).screens,
+        *screens(CM5, lambda: None, number=2).screens,
+    ]
+    with pytest.raises(
+        ValueError,
+        match="The Panel of screen 1 has exponents=False, and the Panel of screen 2 does",
+    ):
+        write_ea9(tmp_path / "a.eap9", pages)
+
+
+@writes_tags
+@pytest.mark.parametrize("was", [False, True])
+def test_an_old_screen_in_a_file_with_the_other_setting(tmp_path: Path, was: bool) -> None:
+    old = read_ea9(write(tmp_path / "old.eap9", screens(CM5, number, exponents=was)))
+    own = screens(CM5, number, number=2, exponents=not was).screens
+    with pytest.warns(UserWarning) as caught:
+        write_ea9(tmp_path / "a.eap9", [*own, *old.screens], old.tags)
+    text = str(caught[0].message)
+    assert "old project of screen 1 does" in text
+    assert f"Pass exponents={was} to Panel to keep the numbers of the old screens." in text
+    assert box(tmp_path / "a.eap9") is was
+
+
+@writes_tags
+def test_the_note_compares_the_project_of_workspace(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = {
+        shows: write(tmp_path / f"{shows}.eap9", screens(CM5, number, exponents=shows))
+        for shows in (True, False)
+    }
+    capsys.readouterr()
+
+    def said(shows: bool, there: bool) -> str:
+        hmi = screens(CM5, number, exponents=shows)
+        write(tmp_path / "a.eap9", hmi, workspace=project[there])
+        return capsys.readouterr().err
+
+    assert said(True, True) == said(False, False) == ""
+    assert said(False, True) == (
+        "a.eap9: Check Disable Exponent Notation in the Panel Manager of True.eap9. An import does not bring it.\n"
+    )
+    assert said(True, False) == (
+        "a.eap9: Disable Exponent Notation is checked in False.eap9, so your screens show no exponents there. Pass "
+        "exponents=False to Panel.\n"
+    )
+    assert ProjectDevices("a folder of pull", False, {}).exponents is None
+
+
+@writes_tags
+def test_write_script_keeps_the_box(tmp_path: Path) -> None:
+    def script(exponents: bool) -> str:
+        path = tmp_path / f"{exponents}.eap9"
+        write(path, screens(CM5, number, exponents=exponents))
+        return made_script(read_ea9(path), target=tmp_path / "made.py").text
+
+    assert "exponents" not in script(True)
+    assert ", tags=tags, exponents=False) as hmi:" in script(False)
+
+
+@writes_tags
+def test_a_micro_never_shows_an_exponent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    found = []
+    for exponents in (True, False):
+        path = tmp_path / f"{exponents}.mgp"
+        write_micro(path, screens(PANEL_EA3_4IN, number, exponents=exponents))
+        sections = parse_container(path.read_bytes(), MICRO).sections
+        found.append([each for n, each in enumerate(sections) if n != 6])
+    assert found[0] == found[1]
+    assert capsys.readouterr() == ("", "")
+    moved = move_screens(read_micro(path), PANEL_7IN)
+    assert [loss.note for loss in moved.losses if loss.kind == "Numbers"] == [True]
+
+
+def test_exponents_is_true_or_false() -> None:
+    with pytest.raises((LayoutError, ValueError), match="exponents=0. Pass True or False."):
+        Panel(CM5, exponents=0)  # ty: ignore[invalid-argument-type]

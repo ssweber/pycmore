@@ -124,6 +124,7 @@ class Slider(Scale):
     # `PRESSABLE` stays False, because no size of the slider makes its handle large enough for a
     # finger. `size_problem` checks the track.
     SUNKEN: ClassVar[bool] = False
+    MINUS_ZERO: ClassVar[bool] = True
     DRAWN: ClassVar[frozenset[str]] = Scale.DRAWN | {"object_style", "input_type", "track_color"}
 
     _: KW_ONLY

@@ -21,6 +21,10 @@ class PanelSize:
 
     `ea9` says that the panel is an EA9 panel, for the texts about what the operator sees. Two sizes that differ
     only in it are equal.
+
+    `exponents` is False if the panel shows no number with an exponent. `Panel` sets it from its argument, and
+    `read_ea9` from the file. Two sizes that differ only in it are equal. A C-more Micro never shows an exponent,
+    whatever it says.
     """
 
     width: int
@@ -29,6 +33,7 @@ class PanelSize:
     micro: bool = False
     small: bool = False
     ea9: bool = field(default=False, compare=False, repr=False)
+    exponents: bool = field(default=True, compare=False, repr=False)
 
     @property
     def portrait(self) -> PanelSize:
