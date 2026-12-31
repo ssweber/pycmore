@@ -99,6 +99,12 @@ _BCD = (TagDataType.BCD_INT_16, TagDataType.BCD_INT_32)
 
 MAX_DIGITS = 11
 """The most digits that the editor allows for a number."""
+_CUT_DECIMALS = 3
+"""From how many decimals on pycmore warns that a C-more Micro cuts a large Floating_PT_32 number.
+
+It shows 7 digits with those after the point, so with 3 decimals already 10,000 is too large. A call with 1 or 2 decimals
+is common, and few of its numbers are that large.
+"""
 
 
 @dataclass(frozen=True)
@@ -260,6 +266,8 @@ _KEYPADS = (*range(11001, 11005), *range(11401, 11405))
 _FLOAT_KEYPAD = 11404
 LIMITS_IN_TAG = {"range.minimum": "tag", "range.maximum": "tag"}
 LIMITS_ARGUMENT = dict.fromkeys(LIMITS_IN_TAG, "limits")
+_SAMPLE_LIMITS = (0, 100)
+"""The ``limits=`` in the advice to pass some."""
 
 
 def number_text(
@@ -646,8 +654,9 @@ class _Number(Pointed):
         places = self.fractional_digits or 0
         most = TYPE_DIGITS.get(tag.data_type, 0)
         plain = not (self.use_decimal_point_tag or self.scaling.enabled)
-        # A CM5 and an EA9 panel show an exponent instead.
-        if project.micro and tag.data_type == TagDataType.FLOATING_PT_32 and places and plain:
+        # A CM5 and an EA9 panel show an exponent instead. `docs/limits.md` has the cases with fewer decimals.
+        cut = places >= _CUT_DECIMALS and plain
+        if project.micro and tag.data_type == TagDataType.FLOATING_PT_32 and cut:
             if total is None or total >= most:
                 yield _cut_float(
                     most, places, promise=isinstance(self, NumericDisplay) and most > places
@@ -755,6 +764,31 @@ class _Number(Pointed):
         side, needed, _ = self._widths(project, any_type=True)
         return max(width, side + needed, self._exponent_width(project))
 
+    def ways_narrower(self, width: int, project: ProjectContents, fits: int) -> list[str]:
+        if not self._exponents(project):
+            return []
+        given = self.fractional_digits or 0
+
+        def most(obj: _Number) -> int | None:
+            """Return the most decimals with which *obj* fits."""
+            each = ((n, replace(obj, fractional_digits=n)) for n in range(given, -1, -1))
+            return next((n for n, o in each if o.standard_width(width, project) <= fits), None)
+
+        ways, plain = [], most(self)
+        if self._limits() is None and (within := most(self._within(_SAMPLE_LIMITS))) is not None:
+            ways = [f"limits= with the range of its tag, such as limits={_SAMPLE_LIMITS}"]
+            if within < given:
+                ways = (
+                    [f"{ways[0]}, and decimals={within}"] if plain is None or within > plain else []
+                )
+        if plain is not None:
+            ways.append(f"decimals={plain}")
+        return [f"pass {way}" for way in ways]
+
+    def _within(self, limits: tuple[float, float]) -> Self:
+        """Return the object as its function makes it with the argument *limits*."""
+        raise NotImplementedError
+
     def spare_width(self, project: ProjectContents) -> int:
         side, needed, _ = self._widths(project)
         return max(0, self._exponent_width(project) - side - needed)
@@ -808,17 +842,17 @@ class _Number(Pointed):
         if width >= needed or self.rect == NO_RECT:
             return None
         _, number, text = next(each for each in found if width < each.needs)
-        sees = "almost nothing of it"
+        sees = "the operator sees almost nothing of it"
         if project.panel.ea9:
-            sees = "not its last digits, so it looks like another number"
+            sees = "the operator does not see its last digits, so the number looks like another one"
         said = (
             f"is {width} pixels wide. C-more shows a very small or a very large number with an exponent, such as "
-            f"{shown(float(number))} as {text}. At this width, the operator sees {sees}. Make it at least "
+            f"{shown(float(number))} as {text}. At this width, {sees}. Make it at least "
             f"{needed} pixels wide."
         )
         advice = (
             "C-more shows a very small or a very large number with an exponent. "
-            f"If it does not fit, the operator sees {sees}.",
+            f"If it does not fit, {sees}.",
             "Make the object wider. Fine if the PLC never sends such a number.",
         )
         short = f"{OBJECT} is {width} pixels wide, and needs {needed} for a number such as {text}"
@@ -832,9 +866,11 @@ class _Number(Pointed):
         fewer = self.or_thinner_frame()
         if self.total_digits is None:
             fewer += ", or pass digits= if the number is always shorter"
+        # A width between the two would only lead to the warning about an exponent.
+        least = max(side + needed, self._exponent_width(project))
         return (
             f"Its frame leaves {max(0, width - side)} pixels of width for the number, which needs {needed} "
-            f"for {number}. C-more would show only a part of it. Make it at least {side + needed} pixels "
+            f"for {number}. C-more would show only a part of it. Make it at least {least} pixels "
             f"wide{fewer}."
         )
 
@@ -1082,6 +1118,9 @@ class NumericEntry(_Number):
         ends = -math.inf if low is None else low, math.inf if high is None else high
         return ends if self.range.enabled else None
 
+    def _within(self, limits: tuple[float, float]) -> Self:
+        return replace(self, range=Range(True, *limits))
+
     def ignored(self) -> dict[str, str]:
         if self.object_style != EntryStyle.NO_KEYPAD:
             return {"focus": FOCUS_NEEDS_NO_KEYPAD}
@@ -1167,6 +1206,9 @@ class NumericDisplay(_Number):
 
     def _limits(self) -> tuple[float, float] | None:
         return self.promised_limits
+
+    def _within(self, limits: tuple[float, float]) -> Self:
+        return replace(self, promised_limits=limits)
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         yield from super().problems(project)

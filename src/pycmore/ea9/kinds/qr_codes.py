@@ -212,7 +212,7 @@ class QR(StyledObject):
     def standard_height(self, height: int, project: ProjectContents) -> int:
         return max(height, self._needs(_PIXELS, _QUIET * _PIXELS)[1])
 
-    def ways_narrower(self, width: int, project: ProjectContents) -> list[str]:
+    def ways_narrower(self, width: int, project: ProjectContents, fits: int) -> list[str]:
         return ["pass a shorter text"]
 
     def _larger(self, pixels: int) -> str:

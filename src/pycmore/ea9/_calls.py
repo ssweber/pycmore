@@ -621,7 +621,7 @@ class _Measured(NamedTuple):
     size: Size
     least: int
     any_type: bool
-    narrower: Callable[[], list[str]] | None
+    narrower: Callable[[int], list[str]] | None
     inside: Callable[[int, int], tuple[int, int]] | None
     circle_way: str | None
 

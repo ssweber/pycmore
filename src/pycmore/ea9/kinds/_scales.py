@@ -1117,7 +1117,7 @@ class Scale(Pointed):
         # For an object wider than the panel, the advice of `room_problem` helps more.
         return needed if needed <= project.panel.width else width
 
-    def ways_narrower(self, width: int, project: ProjectContents) -> list[str]:
+    def ways_narrower(self, width: int, project: ProjectContents, fits: int) -> list[str]:
         self = self.on_panel(project.micro)
         tag = self.known_tag(project, "tag")
         data_type = TagDataType.SIGNED_INT_32 if tag is None else tag.data_type

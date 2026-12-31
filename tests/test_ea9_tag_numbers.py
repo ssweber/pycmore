@@ -2175,17 +2175,16 @@ def test_too_few_digits_in_a_loop_give_one_table_that_names_each_tag() -> None:
     assert re.findall(r"  numeric_display \((\w+)\)  -99 to 99", text) == ["Level", "Speed"]
 
 
-@pytest.mark.parametrize(("places", "highest"), [(1, "999999.9"), (2, "99999.99"), (3, "9999.999")])
-def test_a_micro_warns_that_it_cuts_the_first_digits_of_a_large_float(
-    places: int, highest: str
-) -> None:
+def test_a_micro_warns_that_it_cuts_the_first_digits_of_a_large_float() -> None:
     """In the simulator of an EA3-T4CL, 12345.678 with 3 decimals showed as 2345.678."""
-    call = partial(numeric_display, "", tag="Flow", decimals=places)
+    call = partial(numeric_display, "", tag="Flow", decimals=3)
     (warning,) = said(call, size=PANEL_EA3_4IN)
     assert (
-        f"Above {highest} or below -{highest}, the operator does not see the first digits."
-        in warning
+        "Above 9999.999 or below -9999.999, the operator does not see the first digits." in warning
     )
+    # With fewer decimals, only a number above 99999.99 loses a digit. `docs/limits.md` says so.
+    for places in (1, 2):
+        assert said(partial(call, decimals=places), size=PANEL_EA3_4IN) == ()
     # A CM5 shows such a number with an exponent, and without decimals the number is whole.
     assert said(call) == ()
     assert said(partial(numeric_display, "", tag="Flow"), size=PANEL_EA3_4IN) == ()

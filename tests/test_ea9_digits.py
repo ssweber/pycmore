@@ -30,6 +30,7 @@ from pycmore.ea9.build import (
     PLANT_LIGHT,
     Panel,
     Screen,
+    Style,
     bar,
     column,
     gauge,
@@ -510,6 +511,87 @@ def test_a_large_number_below_0_needs_more_room_than_one_near_0() -> None:
 
     (warning,) = exponent_warnings(fill)
     assert "such as -1000000.0 as -1.0e+06. " in " ".join(warning.split())
+
+
+def beside(count: int, **options: Any) -> Callable[[], None]:
+    """Return a function that adds *count* displays of a Floating_PT_32 tag beside each other."""
+
+    def fill() -> None:
+        with row():
+            for n in range(count):
+                numeric_display(f"N{n}", tag=FLOAT, **options)
+
+    return fill
+
+
+def in_a_grid(**options: Any) -> None:
+    with grid(columns=3):
+        for n in range(3):
+            numeric_display(f"N{n}", tag=FLOAT, **options)
+
+
+def in_groups(**options: Any) -> None:
+    with row():
+        for n in range(3):
+            with group(f"G{n}"):
+                numeric_display(f"N{n}", tag=FLOAT, **options)
+
+
+LIMITS = "limits= with the range of its tag, such as limits=(0, 100)"
+
+
+@pytest.mark.parametrize(
+    ("fill", "decimals", "said", "cures"),
+    [
+        (partial(beside, 4), 0, LIMITS, [{"limits": (0, 100)}]),
+        (partial(beside, 3), 2, f"{LIMITS}, or pass decimals=1", [{"limits": (0, 100)}, {"decimals": 1}]),
+        (
+            partial(beside, 3),
+            3,
+            f"{LIMITS}, and decimals=2, or pass decimals=1",
+            [{"limits": (0, 100), "decimals": 2}, {"decimals": 1}],
+        ),
+        (
+            lambda **options: partial(in_a_grid, **options),
+            3,
+            f"{LIMITS}, and decimals=2, or pass decimals=1",
+            [{"limits": (0, 100), "decimals": 2}, {"decimals": 1}],
+        ),
+        (
+            lambda **options: partial(in_groups, **options),
+            1,
+            f"{LIMITS}, or pass decimals=0",
+            [{"limits": (0, 100)}, {"decimals": 0}],
+        ),
+    ],
+)  # fmt: skip
+def test_the_cure_for_numbers_without_room_gives_no_other_warning(
+    fill: Any, decimals: int, said: str, cures: list[dict[str, Any]]
+) -> None:
+    def warned(**options: Any) -> list[str]:
+        with warnings.catch_warnings(record=True) as found:
+            warnings.simplefilter("always")
+            with Panel(PANEL_4IN) as hmi, Screen(1, "Test", title_bar=False):
+                fill(**{"decimals": decimals, **options})()
+        assert bool(found) == bool(hmi.warnings)
+        return [*hmi.warnings]
+
+    (warning,) = warned()
+    assert f"narrower, pass {said}." in warning
+    for cure in cures:
+        assert warned(**cure) == []
+
+
+def test_the_width_in_an_error_is_enough_for_an_exponent_too() -> None:
+    style = Style(font=Font("Arial", 18, bold=True))
+
+    def fill(width: int) -> Callable[[], None]:
+        return lambda: numeric_display("N", tag=FLOAT, decimals=3, width=width, style=style)
+
+    (problem,) = problems(fill(105), size=PANEL_EA9_6IN)
+    (least,) = map(int, re.findall(r"Make it at least (\d+) pixels wide", problem))
+    assert exponent_warnings(fill(least), PANEL_EA9_6IN) == []
+    assert exponent_warnings(fill(least - 1), PANEL_EA9_6IN) != []
 
 
 def test_a_known_type_gets_no_advice_to_name_it() -> None:
