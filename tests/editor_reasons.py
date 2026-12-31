@@ -285,7 +285,9 @@ BOTH: Mapping[tuple[str, str], Reason] = {
         for setting in ("x_axis.major", "y_axis.major", "y_axis.minor")
     },
     ("Recipe", "numbers"): Reason(
-        _K.CALL, "The value of the call is 0. In the EA9 editor nobody typed one, and C-more Micro leaves out a typed 0.", (None, ((0, 0.0),))
+        _K.CALL,
+        "The value of the call is 0. In the EA9 editor nobody typed one, and C-more Micro leaves out a typed 0.",
+        (None, ((0, 0.0),)),
     ),
 }
 """The reasons for a setting of one type, in the EA9 editor and in C-more Micro."""
