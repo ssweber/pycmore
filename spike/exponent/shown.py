@@ -91,7 +91,13 @@ def scales(function: str, program: str) -> Iterator[Placed]:
     yield from (cell(*each) for each in (*SEVEN, (3, 0), (4, 1)))
 
 
-TICKS = [((0, 0.04), 2, 7), ((0, 0.04), 0, 7), ((0, 0.04), 1, 7), ((0, 1e8), 0, 7), ((0, 1000), 0, 3)]
+TICKS = [
+    ((0, 0.04), 2, 7),
+    ((0, 0.04), 0, 7),
+    ((0, 0.04), 1, 7),
+    ((0, 1e8), 0, 7),
+    ((0, 1000), 0, 3),
+]
 """The limits of a scale with 4 divisions, and the decimals and the digits that the file then has."""
 
 
@@ -171,7 +177,9 @@ def build(program: str) -> tuple[Any, ...]:
             for n, page in enumerate(pages, 1):
                 with sc.Screen(number, f"{part} {n}", **plain):
                     for i, value in enumerate(VALUES):
-                        sc.recipe_button(LETTERS[i], values={"F": value}, at=(2 + 30 * i, 2, 28, 26))
+                        sc.recipe_button(
+                            LETTERS[i], values={"F": value}, at=(2 + 30 * i, 2, 28, 26)
+                        )
                     for add, rect in page:
                         add(rect)
                 number += 1
