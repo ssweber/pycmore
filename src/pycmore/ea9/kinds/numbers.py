@@ -662,7 +662,9 @@ class _Number(Pointed):
         # A CM5 and an EA9 panel show an exponent instead.
         if project.micro and tag.data_type == TagDataType.FLOATING_PT_32 and places and plain:
             if total is None or total >= most:
-                yield _cut_float(most, places, promise=isinstance(self, NumericDisplay) and most > places)
+                yield _cut_float(
+                    most, places, promise=isinstance(self, NumericDisplay) and most > places
+                )
                 return
         if total is None:
             return
@@ -1247,7 +1249,9 @@ def _cut_float(total: int, places: int, *, promise: bool) -> Flaw:
     )
     long = "The operator does not see the first digits of a longer number."
     longer = "its tag can hold any number", "any number"
-    return too_long(text, f"-{highest} to {highest}", longer, FewerDecimals(), long, promise=promise)
+    return too_long(
+        text, f"-{highest} to {highest}", longer, FewerDecimals(), long, promise=promise
+    )
 
 
 def too_long(

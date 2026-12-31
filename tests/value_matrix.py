@@ -127,7 +127,9 @@ class Scale(NamedTuple):
     display: tuple[float, float]
 
     def settings(self) -> dict[str, Any]:
-        ends = dict(zip(("plc1", "plc2", "display1", "display2"), (*self.plc, *self.display), strict=True))
+        ends = dict(
+            zip(("plc1", "plc2", "display1", "display2"), (*self.plc, *self.display), strict=True)
+        )
         return {"scaling.enabled": True, **{f"scaling.{name}": end for name, end in ends.items()}}
 
     def of(self, value: Fraction) -> Fraction:
@@ -245,7 +247,9 @@ def load_buttons(program: str) -> None:
         sc.recipe_button(name, values=values, at=(2 + 30 * n, 2, 28, LOAD_HEIGHT), style=style)
 
 
-def flow(cells: Iterable[Cell], size: PanelSize, top: int) -> Iterator[list[tuple[Cell, tuple[int, int]]]]:
+def flow(
+    cells: Iterable[Cell], size: PanelSize, top: int
+) -> Iterator[list[tuple[Cell, tuple[int, int]]]]:
     """Yield the cells of each screen with their places, from the left to the right and from the top down."""
     placed: list[tuple[Cell, tuple[int, int]]] = []
     x, y, high = 2, top, 0
@@ -262,7 +266,15 @@ def flow(cells: Iterable[Cell], size: PanelSize, top: int) -> Iterator[list[tupl
 
 
 KNOWN = (
-    *("0123456789", "9876543210", "2468013579", "7531908642", "-0817263549", "-3690258147", "85.20741963"),
+    *(
+        "0123456789",
+        "9876543210",
+        "2468013579",
+        "7531908642",
+        "-0817263549",
+        "-3690258147",
+        "85.20741963",
+    ),
     *("-.,+e#xk", "k.-x,#+e", "e+9-6k.#", "x-1.5e+06k", "6,284.9e+0", "#x.6+-8.e", "-6e8.0-k.x"),
 )
 """Texts that the `Reader` learns from."""
@@ -297,10 +309,15 @@ class Reader:
             glyphs = letters(picture, Rect(*text_at(n)))
             letter = words.replace(" ", "")
             assert len(glyphs) == len(letter), (words, len(glyphs))
-            known |= dict.fromkeys(zip(letter, (glyph._replace(top=0) for glyph in glyphs), strict=True))
+            known |= dict.fromkeys(
+                zip(letter, (glyph._replace(top=0) for glyph in glyphs), strict=True)
+            )
         halves = (0, 0.5)
         self._known = [
-            (letter, shifted(glyph.ink(), right, down)) for letter, glyph in known for right in halves for down in halves
+            (letter, shifted(glyph.ink(), right, down))
+            for letter, glyph in known
+            for right in halves
+            for down in halves
         ]
         self._read: dict[Glyph, str] = {}
         for n, words in enumerate(CHECKED, len(KNOWN)):
@@ -316,7 +333,9 @@ class Reader:
         if glyph not in self._read:
             best = self.near(glyph)
             first, second = sorted(best, key=best.__getitem__)[:2]
-            self._read[glyph] = first if best[first] < 0.35 and best[first] < 0.8 * best[second] else "?"
+            self._read[glyph] = (
+                first if best[first] < 0.35 and best[first] < 0.8 * best[second] else "?"
+            )
         return self._read[glyph]
 
     def near(self, glyph: Glyph) -> dict[str, float]:
@@ -336,7 +355,9 @@ class Glyph(NamedTuple):
     def ink(self) -> Ink:
         """Return the points of the letter as if its darkest one were black. Texts and numbers have other colors."""
         darkest = max(map(max, self.rows))
-        return {(x, y): v / darkest for y, row in enumerate(self.rows) for x, v in enumerate(row) if v}
+        return {
+            (x, y): v / darkest for y, row in enumerate(self.rows) for x, v in enumerate(row) if v
+        }
 
 
 Ink = dict[tuple[int, int], float]
