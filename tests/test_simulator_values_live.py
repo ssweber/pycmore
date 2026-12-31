@@ -142,8 +142,8 @@ def test_a_button_copies_a_number_of_each_type(run: Run) -> None:
     for n, load in enumerate(vm.LOADS):
         run.sim.press(load)
         run.sim.press("Copy")
-        faults += [run.got(page, t, vm.VALUES[t][n]) for t in vm.TYPES]
-    assert not any(faults), faults
+        faults += [(t, wrong) for t in vm.TYPES if (wrong := run.got(page, t, vm.VALUES[t][n]))]
+    assert faults == []
 
 
 # ---------------------------------------------------------------- written numbers
@@ -210,5 +210,6 @@ def test_each_button_of_a_selector_writes_its_number(run: Run, data_type: TagDat
     for button in range(count):
         run.load(other, data_type)
         run.sim.press(vm.short(data_type), part=((button + 0.5) / count, 0.7))
-        faults.append(run.got(page, data_type, 2**button))
-    assert not any(faults), faults
+        if wrong := run.got(page, data_type, 2**button):
+            faults.append((button, wrong))
+    assert faults == []

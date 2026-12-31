@@ -149,13 +149,11 @@ class Dial:
     function: str
     data_type: TagDataType
     size: tuple[int, int]
-    #: The band of a gauge that ends at the number of the tag, or "".
-    band: str = ""
     settings: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def name(self) -> str:
-        return " ".join(filter(None, (self.function, vm.short(self.data_type), self.band)))
+        return f"{self.function} {vm.short(self.data_type)}"
 
     def part(self, load: int) -> float:
         """Return which part of the range is below the number of *load*."""
@@ -396,10 +394,13 @@ def formats(program: str) -> Iterator[vm.Cell]:
 # ---------------------------------------------------------------- writing
 
 
-def result(data_type: TagDataType, tag: str = "", width: int = 156) -> vm.Cell:
-    """Return the display that a test reads after an object wrote into a tag of *data_type*."""
+def result(data_type: TagDataType, tag: str = "", width: int = 156, places: int = 3) -> vm.Cell:
+    """Return the display that a test reads after an object wrote into a tag of *data_type*.
+
+    *places* is for a Floating_PT_32 tag.
+    """
     short = vm.short(data_type)
-    places = 0 if data_type in vm.WHOLE_NUMBERS else 3
+    places = 0 if data_type in vm.WHOLE_NUMBERS else places
     return vm.Cell(
         f"got {short}", "numeric_display", data_type, tag or short, (width, 44), places=places
     )
@@ -458,9 +459,11 @@ def stepped() -> Iterator[vm.Part]:
         yield result(t, width=118)
 
 
-def copied() -> Iterator[vm.Part]:
+def copied(program: str) -> Iterator[vm.Part]:
     yield Copy()
-    yield from (result(t, f"C {vm.short(t)}") for t in vm.TYPES)
+    # A C-more Micro shows 7 digits, so 999999.000 has no room there.
+    places = 1 if program == vm.MICRO else 3
+    yield from (result(t, f"C {vm.short(t)}", places=places) for t in vm.TYPES)
 
 
 CHOICES = (T.SIGNED_INT_16, T.SIGNED_INT_32, T.UNSIGNED_INT_16, T.UNSIGNED_INT_32)
@@ -539,7 +542,7 @@ PARTS: dict[str, Callable[[str], Sequence[vm.Part]]] = {
     "formats": lambda program: tuple(formats(program)),
     "typed": lambda program: tuple(typed()),
     "stepped": lambda program: tuple(stepped()),
-    "copied": lambda program: tuple(copied()),
+    "copied": lambda program: tuple(copied(program)),
     "chosen": lambda program: tuple(chosen()),
 }
 

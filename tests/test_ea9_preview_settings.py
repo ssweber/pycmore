@@ -170,6 +170,7 @@ def _objects(folder: Path, size: Any) -> dict[str, StyledObject]:
 
 
 ONLY_CM5 = (
+    "entry with display_tag",
     "states",
     "circle",
     "box",
@@ -231,9 +232,9 @@ SAME_ON_A_MICRO = {
     # In the simulator of C-more Micro, a line with this setting looked like any other. Nobody has tested a CM5 or an
     # EA9 panel, so the preview of those marks it.
     "Line": {"fixed"},
-    # pycmore refuses the scaling itself there. While it is off, its numbers have no effect.
+    # pycmore refuses the scaling and the switch of the display tag there. While both are off, the rest has no effect.
     "NumericDisplay": _SCALING,
-    "NumericEntry": _SCALING,
+    "NumericEntry": _SCALING | {"display_tag"},
     # C-more Micro shows no frame. The numbers of a scale always have the font KOYO6x8LO.
     "BarMeter": {"frame", "divisions.font"},
     "AnalogMeter": {"divisions.font"},
