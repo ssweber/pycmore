@@ -117,7 +117,7 @@ def scales(program: str) -> Iterator[Cell]:
     """Yield a bar, a gauge and a slider with digits, for each of some formats."""
     dial = (198, 180) if program == vm.EA9 else (158, 118)
     for function, size in zip(SCALES, ((200, 78), dial, (200, 100)), strict=True):
-        for digits, places in ((7, 0), (7, 1), (3, 0)):
+        for digits, places in ((7, 0), (7, 1), (7, 2), (3, 0)):
 
             def add(
                 at: tuple[int, int, int, int],
