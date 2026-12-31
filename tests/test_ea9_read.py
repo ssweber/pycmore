@@ -22,7 +22,13 @@ from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._code import code
 from pycmore.ea9._container import EA9, MICRO, format_container, parse_container
 from pycmore.ea9._convert import screen_pictures
-from pycmore.ea9._ea9_defaults import _OPERATE, _default, ea9_defaults, without_calculated
+from pycmore.ea9._ea9_defaults import (
+    _ENTRIES,
+    _OPERATE,
+    _default,
+    ea9_defaults,
+    without_calculated,
+)
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._images import Picture, read_images
 from pycmore.ea9._number_formats import number_format
@@ -146,7 +152,10 @@ def test_each_setting_of_the_fixture_is_in_its_field(saved: ScreenProject) -> No
         assert isinstance(old, tuple) and isinstance(new, tuple)
         whole = (*new, *[None] * (len(old) - len(new)))
         assert old == tuple(n > 2 if one is None else one for n, one in enumerate(whole))
-    assert [each for each in found if each not in lists] == []
+    # C-more shows the same texts with each type of number, so the reader always returns the one of pycmore.
+    kinds = [each for each in found if each[1] == "number_type"]
+    assert {new for _, _, _, new in kinds} == {1}
+    assert [each for each in found if each not in lists + kinds] == []
 
 
 @windows
@@ -417,6 +426,57 @@ def test_the_editor_names_the_panel_also_for_screens_of_another_size(tmp_path: P
 
 
 # The defaults of the editor
+
+_NONE = "Without it, the object has none."
+_SAME = "Nobody has measured the default. write_ea9 leaves the setting out too, so C-more uses the same one."
+_NEEDED = "write_ea9 refuses an object without it."
+_CALCULATED = "The editor and write_ea9 calculate it."
+_ELSEWHERE = "Another table has it: _BUTTON_TEXTS, _ZEROS or RESET_COUNT."
+NO_DEFAULT = {
+    **dict.fromkeys(("description", "prefix", "suffix", "line_names", "screens", "sheet"), _NONE),
+    **dict.fromkeys(("label.text", "content.text"), _NONE),
+    **dict.fromkeys(("angle", "back_color", "display.back_color", "keypad"), _SAME),
+    **dict.fromkeys(("start_angle", "sweep", "column_order", "notification.timeout"), _SAME),
+    **{f"{band}.value": _SAME for band in ("low_low", "low", "high", "high_high")},
+    **{
+        f"target.{name}": _SAME
+        for name in ("enabled", "value", "color", "colors_above", "bar_color", "track_color")
+    },
+    **dict.fromkeys(("range.maximum", "text"), _NEEDED),
+    **dict.fromkeys(("count", "drawn_width", "drawn_height"), _CALCULATED),
+    **dict.fromkeys(("on_texts", "off_texts", "numbers", "buttons.each"), _ELSEWHERE),
+    ("TriStateSwitch", "texts"): _ELSEWHERE,
+    ("MultiStateIndicator", "texts"): _NEEDED,
+    ("Recipe", "texts"): _NONE,
+    ("Recipe", "data_types"): _NONE,
+}
+"""Why `_ea9_defaults.py` has no default for a setting, by its path or by its type and its path."""
+
+
+def test_a_setting_has_a_default_or_a_reason() -> None:
+    """The editor leaves out a setting with its default, so a reader must know what a missing one means.
+
+    If this test names a setting, save an object with the default in the editor and see what the file lacks. Add the value
+    to `_ea9_defaults.py`.
+    """
+    unknown = {
+        (name, prop.path)
+        for name, cls in CLASSES.items()
+        for prop in cls.SETTINGS
+        # The editor always writes a font. A missing tag or picture is none.
+        if prop.path != "name" and prop.rule.unset is not False and not prop.rule.refers
+        if not isinstance(prop.rule, Each) or isinstance(prop.rule, One)
+        if _default(cls, prop.path) is None
+    } | {
+        (name, prop.path)
+        for name, cls in CLASSES.items()
+        for prop in cls.SETTINGS
+        if isinstance(prop.rule, Each) and not isinstance(prop.rule, One) and not prop.rule.refers
+        if prop.path not in _ENTRIES.get(name, {})
+    }
+    keys = {key: key if key in NO_DEFAULT else key[1] for key in unknown}
+    assert {key for key, row in keys.items() if row not in NO_DEFAULT} == set()
+    assert NO_DEFAULT.keys() - set(keys.values()) == set()
 
 
 @pytest.mark.parametrize("name", ea9_fields.TYPES)

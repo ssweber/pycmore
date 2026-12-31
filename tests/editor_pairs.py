@@ -22,23 +22,35 @@ from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import UNKNOWN, Maps
 from pycmore.ea9.kinds import CLASSES
 from pycmore.ea9.objects import Screen
-from pycmore.screens import read_ea9, write_ea9
+from pycmore.screens import PANEL_4IN, PANEL_7IN, Panel, PanelSize, read_ea9, write_ea9
+from pycmore.screens import Screen as Block
 
 from . import editor_differences as found
 from . import editor_objects as made
 
 NAME = 0x61F6
 TRIGGER = 0x3074
-WIDTH, HEIGHT = 800, 410
-"""The part of a screen for the pairs. The buttons that set the tags are below."""
-GAP = 4
 COLORS = (
     *((255, 255, 0), (255, 255, 255), (0, 0, 0), (255, 0, 255)),
-    *((255, 0, 0), (192, 192, 192), (0, 255, 0), (0, 0, 255)),
+    *((255, 0, 0), (192, 192, 192), (0, 255, 0), (0, 0, 255), (255, 255, 255), (0, 0, 0)),
 )
 """The colors of `PICTURE`, from the left to the right. The first one is at the top left corner."""
-_BAND = 5
-PICTURE = Picture(_BAND * len(COLORS), 20, b"".join(bytes(color) * _BAND for color in COLORS) * 20)
+_BAND = 2
+PICTURE = Picture(20, 20, b"".join(bytes(color) * _BAND for color in COLORS) * 20)
+"""It has the size of the picture in the fixture, because the file of the editor has sizes that depend on it."""
+
+@dataclass(frozen=True)
+class Room:
+    """The part of a screen for the pairs. The buttons that set the tags are below."""
+
+    panel: PanelSize
+    height: int
+    gap: int
+
+
+EA9_ROOM = Room(PANEL_7IN, 410, 4)
+CM5_ROOM = Room(PANEL_4IN, 240, 0)
+"""The simulator of C-more 9.03 runs a CM5-T4W. Four objects of the EA9 editor are as wide as its panel."""
 
 Change = Mapping[int | str, Any]
 """What differs from the object of the editor: the value in the file by its ID, or that of a field by its path. None
@@ -114,34 +126,34 @@ def variant(name: str, type_name: str, tag: str | None, change: Change) -> Pair:
     raise LookupError(f"The editor made no {type_name} with {tag}.")
 
 
-def placed(items: Iterable[Pair]) -> Iterator[list[tuple[Pair, Rect, Rect]]]:
+def placed(items: Iterable[Pair], room: Room) -> Iterator[list[tuple[Pair, Rect, Rect]]]:
     """Yield the pairs for each screen, with the places of the two objects."""
     page: list[tuple[Pair, Rect, Rect]] = []
-    x = y = GAP
+    gap = room.gap
+    x = y = gap
     high = 0
     for pair in sorted(items, key=lambda pair: pair.obj.rect.height):
         width, height = pair.obj.rect.width, pair.obj.rect.height
-        across = 2 * (width + GAP)
-        if x + across > WIDTH:
-            x, y, high = GAP, y + high + GAP, 0
-        if y + height > HEIGHT:
+        across = 2 * (width + gap)
+        if x + across > room.panel.width:
+            x, y, high = gap, y + high + gap, 0
+        if y + height > room.height:
             yield page
-            page, x, y, high = [], GAP, GAP, 0
-        at = Rect(x, y, width, height), Rect(x + width + GAP, y, width, height)
+            page, x, y, high = [], gap, gap, 0
+        at = Rect(x, y, width, height), Rect(x + width + gap, y, width, height)
         page.append((pair, *at))
         x, high = x + across, max(high, height)
     if page:
         yield page
 
 
-def screens_of(items: Iterable[Pair], first: int, below: Callable[[], None]) -> list[Screen]:
+def screens_of(
+    items: Iterable[Pair], first: int, below: Callable[[], None], room: Room = EA9_ROOM
+) -> list[Screen]:
     """Return the screens with *items*. *below* adds the objects at the bottom of each one."""
-    from pycmore.screens import PANEL_7IN, Panel
-    from pycmore.screens import Screen as Block
-
     result = []
-    for number, page in enumerate(placed(items), first):
-        with Panel(PANEL_7IN, tags=made.TAGS) as hmi, Block(number, f"S{number}", title_bar=False):
+    for number, page in enumerate(placed(items, room), first):
+        with Panel(room.panel, tags=made.TAGS) as hmi, Block(number, f"S{number}", title_bar=False):
             below()
         (screen,) = hmi.screens
         twins = (

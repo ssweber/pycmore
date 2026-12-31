@@ -574,7 +574,7 @@ _ONE_TEXT = "C-more shows no text of these buttons."
 _TYPE_OF_TAG = "pycmore writes the type of the tag. The buttons work the same without it."
 _SAME_TREND = "The numbers of the scale and the lines are the same with 2."
 _NO_DECIMALS = "With the data type of the editor, C-more shows no decimals."
-_NINE_TEXTS = "The editor stores the text nine times. C-more shows a code for one of them."
+_NINE_TEXTS = "The editor stores the text once for each language, and here the nine texts are the same."
 _BELOW_ZERO = "Only numbers below 0 look different on the scale, and a note says it."
 _NO_COUNT = (
     "The editor left out the defaults. Reset Count is off, because this view does not have it."
