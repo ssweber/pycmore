@@ -463,12 +463,23 @@ def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
     sim.press("Level 20")
     wait_for_points(sim, project.TREND_RECT, 60)
     low = wait_for_20(sim)
+    if is_ea9(sim):
+        # A button goes back by half of the 10 seconds. Then the line stays 5 seconds late.
+        press_in_trend(sim, "older")
+        sim.press("Level 80")
+        time.sleep(2)
+        assert line(sim, project.SCROLL_RECT)[-1] == low
+        time.sleep(7)
+        assert line(sim, project.SCROLL_RECT)[-1] > 1.4 * low
+        sim.press("Level 20")
+        time.sleep(2)
+        assert line(sim, project.SCROLL_RECT)[-1] > 1.4 * low
+        press_in_trend(sim, "newest")
+        assert line(sim, project.SCROLL_RECT)[-1] == low
+        return
     for left, top, right, bottom in (project.TREND_RECT, project.SCROLL_RECT):
         middle = (top + bottom) // 2
         sim.drag((left + 30, middle), (right - 30, middle))
-    if is_ea9(sim):
-        # A finger does not drag the lines there, and only the trend with buttons shows the past.
-        press_in_trend(sim, "older")
     dragged = line(sim, project.SCROLL_RECT)
     sim.press("Level 80")
     time.sleep(4)
@@ -482,7 +493,22 @@ def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
     sim.open(project.TREND)
     time.sleep(1)
     assert line(sim, project.SCROLL_RECT)
-    assert (line(sim, project.TREND_RECT) == []) != is_ea9(sim)
+    assert line(sim, project.TREND_RECT) == []
+
+
+def test_a_finger_does_not_drag_the_lines_of_a_trend_of_an_ea9_panel(sim: cs.Simulator) -> None:
+    if not is_ea9(sim):
+        pytest.skip("In 9.03, a finger drags them.")
+    sim.open(project.TREND)
+    sim.press("Level 20")
+    low = wait_for_20(sim)
+    for left, top, right, bottom in (project.TREND_RECT, project.SCROLL_RECT):
+        middle = (top + bottom) // 2
+        sim.drag((left + 30, middle), (right - 30, middle))
+    sim.press("Level 80")
+    time.sleep(3)
+    for rect in (project.TREND_RECT, project.SCROLL_RECT):
+        assert line(sim, rect)[-1] > 1.4 * low, rect
 
 
 def test_pause_stops_only_the_picture_of_a_trend(sim: cs.Simulator) -> None:
@@ -656,6 +682,26 @@ def test_the_alarm_lists_of_a_project(sim: cs.Simulator) -> None:
             sim.tap(header)
         assert alarms(sim, screen) == rows("", 4, 3, 2, 1)
 
+    if is_ea9(sim):
+        # There, all lists share their confirmations.
+        confirm(sim, ACTIVE, 2)
+        for screen in (ACTIVE, EVERY):
+            assert alarms(sim, screen) == rows("2", 4, 3, 2, 1)
+        assert alarms(sim, CONFIRMED) == rows("2", 2)
+        assert alarms(sim, UNCONFIRMED) == rows("", 4, 3, 1)
+        # The past alarms have a row for each thing that happened.
+        assert alarms(sim, PAST) == [(2, True), *rows("", 4, 3, 2, 1)]
+        confirm(sim, EVERY, 0)
+        assert alarms(sim, ACTIVE) == rows("24", 4, 3, 2, 1)
+        sim.press("2")
+        sim.press("4")
+        assert alarms(sim, ACTIVE) == rows("", 3, 1)
+        assert alarms(sim, ENDED) == rows("24", 4, 2)
+        assert alarms(sim, CONFIRMED) == rows("24", 4, 2)
+        confirm(sim, UNCONFIRMED, 0)
+        assert alarms(sim, ACTIVE) == rows("3", 3, 1)
+        return
+
     # The other lists do not learn about a confirmation in the list of active alarms.
     confirm(sim, ACTIVE, 2)
     assert alarms(sim, ACTIVE) == rows("2", 4, 3, 2, 1)
@@ -698,12 +744,22 @@ def test_the_limits_of_an_entry_with_decimals_are_what_the_operator_sees(sim: cs
     assert sim.value("Percent") == 1000
 
 
+def drag_slider(sim: cs.Simulator, start: cs.Point, end: cs.Point) -> None:
+    """Move a finger from *start* past the end of the track of a slider.
+
+    The simulator of 6.80 ignores the finger past the end. The slider keeps the last number before that, so only a slow
+    finger gets to the limit.
+    """
+    way = max(abs(a - b) for a, b in zip(start, end, strict=True))
+    sim.drag(start, end, steps=way if is_ea9(sim) else 12)
+
+
 def test_a_slider_with_decimals_writes_its_highest_limit_at_its_end(sim: cs.Simulator) -> None:
     sim.open(project.LIMITS)
     assert sim.value("Slide") == 0
     # The finger goes from the handle past the end of the track. In 6.80, the track is lower than in the preview.
     points = sim.program.points
-    sim.drag(points["slider start"], points["slider end"], steps=40)
+    drag_slider(sim, points["slider start"], points["slider end"])
     assert sim.value("Slide") == 1000
 
 
@@ -818,7 +874,8 @@ def test_the_zones_of_a_gauge_with_decimals_are_what_the_operator_sees(sim: cs.S
 
 def test_a_bar_with_decimals_is_as_long_as_its_number(sim: cs.Simulator) -> None:
     sim.open(project.BARS)
-    # The inside of the bars. In 6.80, they have a line around them.
+    # The inside of the bars. In 6.80, they have a line around them, and From 25 is up to 3 pixels longer.
+    near = 3 if is_ea9(sim) else 2
     if is_ea9(sim):
         first, last, wide, rows, high_pixels, base = 34, 195, 161, range(33, 139), 1.03, 136
     else:
@@ -844,7 +901,7 @@ def test_a_bar_with_decimals_is_as_long_as_its_number(sim: cs.Simulator) -> None
             column = [y for y in rows if is_dark(picture.at(left + 70, top + y))]
             # -50 is at the lower end of the scale.
             high_part = high_pixels * (ends[0] - ends[1])
-            assert len(column) == pytest.approx(high_part, abs=2), (name, number)
+            assert len(column) == pytest.approx(high_part, abs=near), (name, number)
             if column:
                 lowest = base - high_pixels * (ends[1] + 50)
                 assert column[-1] == pytest.approx(lowest, abs=2), name
@@ -863,7 +920,7 @@ def test_a_slider_with_decimals_writes_both_limits(sim: cs.Simulator) -> None:
         for end, number in ((high, 500), (low, -500)):
             sim.press("Middle")
             assert sim.value(tag) == 0
-            sim.drag(start, end, steps=40)
+            drag_slider(sim, start, end)
             assert sim.value(tag) == number
 
 
