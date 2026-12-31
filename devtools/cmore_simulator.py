@@ -112,8 +112,8 @@ class Picture:
         for y in range(len(other.rows) // other._stride):
             start = self._start(at[0], at[1] + y)
             if first < last and 0 <= start - left - 1 < len(pixels):
-                line = other.rows[y * other._stride + 1 :][first:last]
-                pixels[start + first : start + last] = line
+                line = y * other._stride + 1
+                pixels[start + first : start + last] = other.rows[line + first : line + last]
         self.rows = bytes(pixels)
 
 
@@ -502,6 +502,9 @@ class Simulator:
         """
         if hwnd != self._panel:
             return _Target(self.program.control_exe, hwnd, (0, 0))
+        panel = _Target(self.program.exe, self._touched, self.program.panel_at)
+        if not self.program.opens_windows:
+            return panel
         for window in reversed(self._opened()):
             if window.hwnd == self._panel:
                 if not window.enabled:
@@ -527,7 +530,7 @@ class Simulator:
             if not control.enabled:
                 return None  # The EA9 simulator disables one while a modal popup window is open.
             hwnd = control.parent
-        return _Target(self.program.exe, self._touched, self.program.panel_at)
+        return panel
 
     def _mouse(
         self, target: _Target | None, message: int, at: Point, *, held: bool = False

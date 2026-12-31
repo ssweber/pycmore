@@ -27,7 +27,7 @@ sys.path.insert(0, str(DEVTOOLS))
 
 import cmore_desktop as cd  # noqa: E402
 import cmore_simulator as cs  # noqa: E402
-from simulator_programs import T4CL  # noqa: E402
+from simulator_programs import EA9, T4CL  # noqa: E402
 
 PANEL, CONTROL, OTHER = 1, 2, 3
 TAGS = [Tag("Count", TagDataType.SIGNED_INT_16), Tag("Run", TagDataType.DISCRETE)]
@@ -250,6 +250,109 @@ def test_type_uses_the_keypad_where_it_opens(desktop: FakeSimulator, sim: cs.Sim
     desktop.keypad_at = {}
     with pytest.raises(cs.SimulatorError, match="No keypad"):
         sim.type("Start now", "1")
+
+
+class FakeWindows:
+    """The simulator of 6.80 with the windows that C-more opened. The first one of `shown` is on top."""
+
+    POPUP, QUESTION, OK, VIEW, CHILD = 11, 12, 13, 14, 15
+
+    def __init__(self) -> None:
+        self.panel = cd.Window(PANEL, "EA9-Run", EA9.panel_title, 0, True, (100, 50, 916, 569))
+        self.shown: list[cd.Window] = [self.panel]
+        self.view_enabled, self.closes = True, False
+        self.sent: list[tuple[int, int, cs.Point]] = []
+
+    def window_pid(self, hwnd: int) -> int | None:
+        return 10 if hwnd in {PANEL, self.CHILD, self.OK, *(w.hwnd for w in self.shown)} else None
+
+    def windows(self, pid: int) -> list[cd.Window]:
+        return self.shown
+
+    def controls(self, hwnd: int) -> list[cd.Control]:
+        if hwnd == self.QUESTION:
+            return [cd.Control(self.OK, hwnd, "Button", 1, "OK", True, True, (320, 260, 380, 280))]
+        if hwnd != PANEL:
+            return []
+        rect = (108, 81, 908, 561)
+        view = cd.Control(self.VIEW, PANEL, "View", 0, "", True, self.view_enabled, rect)
+        return [view, cd.Control(self.CHILD, self.VIEW, "Child", 0, "Child", True, True, rect)]
+
+    def screenshot(self, hwnd: int, path: Path) -> bool:
+        left, top, right, bottom = next(w.rect for w in self.shown if w.hwnd == hwnd)
+        size = (right - left) * (bottom - top)
+        path.write_bytes(_png(right - left, bottom - top, bytes([hwnd, hwnd, hwnd, 255]) * size))
+        return True
+
+    def mouse(self, exe: str, hwnd: int, message: int, at: cs.Point, *, held: bool = False) -> None:
+        assert exe == EA9.exe
+        self.sent.append((hwnd, message, at))
+        if self.closes:
+            self.shown = [self.panel]
+
+
+@pytest.fixture
+def ea9(tmp_path: Path) -> tuple[FakeWindows, cs.Simulator]:
+    fake: Any = FakeWindows()
+    windows = PANEL, CONTROL
+    return fake, cs.Simulator(fake, EA9, screens(), tmp_path, windows, FakeWindows.CHILD)
+
+
+# It starts at the point (180, 60) of the panel.
+POPUP = cd.Window(FakeWindows.POPUP, "#32770", "", 0, True, (288, 141, 468, 281))
+
+
+def test_a_touch_reaches_the_window_on_top_at_that_point(
+    ea9: tuple[FakeWindows, cs.Simulator],
+) -> None:
+    fake, sim = ea9
+    fake.shown = [POPUP, fake.panel]
+    sim.tap((200, 100), hold=0)
+    sim.tap((179, 100), hold=0)
+    down, up = cs.WM_LBUTTONDOWN, cs.WM_LBUTTONUP
+    popup, child = FakeWindows.POPUP, FakeWindows.CHILD
+    assert fake.sent == [
+        (popup, down, (20, 40)),
+        (popup, up, (20, 40)),
+        (child, down, (179, 100)),
+        (child, up, (179, 100)),
+    ]
+    picture = sim.picture()
+    assert (picture.at(180, 60), picture.at(359, 199)) == ((popup,) * 3, (popup,) * 3)
+    assert (picture.at(179, 60), picture.at(360, 199)) == ((PANEL,) * 3, (PANEL,) * 3)
+
+
+def test_a_disabled_window_gets_no_touch(ea9: tuple[FakeWindows, cs.Simulator]) -> None:
+    fake, sim = ea9
+    # A modal popup window disables the window around `CHILD`, and the popup windows below it.
+    fake.view_enabled = False
+    fake.shown = [replace(POPUP, enabled=False), fake.panel]
+    for at in ((10, 10), (200, 100)):
+        sim.tap(at, hold=0)
+    assert fake.sent == []
+
+
+def test_a_touch_on_a_button_of_a_question_goes_to_that_button(
+    ea9: tuple[FakeWindows, cs.Simulator],
+) -> None:
+    fake, sim = ea9
+    question = replace(POPUP, hwnd=FakeWindows.QUESTION, title="12.Recipe 12")
+    fake.shown = [question, replace(fake.panel, enabled=False)]
+    sim.tap((222, 189), hold=0)
+    button = FakeWindows.OK
+    assert fake.sent == [
+        (button, cs.WM_LBUTTONDOWN, (10, 10)),
+        (button, cs.WM_LBUTTONUP, (10, 10)),
+    ]
+
+
+def test_a_window_that_the_press_closed_gets_no_release(
+    ea9: tuple[FakeWindows, cs.Simulator],
+) -> None:
+    fake, sim = ea9
+    fake.shown, fake.closes = [POPUP, replace(fake.panel, enabled=False)], True
+    sim.tap((200, 100), hold=0)
+    assert fake.sent == [(FakeWindows.POPUP, cs.WM_LBUTTONDOWN, (20, 40))]
 
 
 class OwnerDesktop(cs.SimulatorDesktop):
