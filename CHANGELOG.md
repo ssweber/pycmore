@@ -15,6 +15,11 @@
   - With a prefix or a suffix, such as `suffix=" bar"`, they are also wider on larger panels. On a 7 inch CM5, 2 decimals and " bar" need 238 pixels instead of 200. These are the widths with the standard theme. A theme with a larger font, such as `CLASSIC`, needs more.
   - If you pass a width that is too small, it stays, and you get a warning. The same holds for a tag that the call knows only by its name.
 
+### Fixed
+
+- `numeric_display` and `numeric_entry` now have room for the last digit on an EA9 panel. With a `width=` that 0.4.0 accepted, the simulator of the EA9 editor could show -8888.888 as -8888.88 and -8.89e+09 as -8.89e+0. A width that is up to 7 pixels too small is now an error, or a warning if only numbers with an exponent do not fit. If you pass no width, some objects are up to 7 pixels wider.
+  - Pass the constant of the EA9 panel to `Panel`, such as `PANEL_EA9_7IN`. A CM5 and a C-more Micro are not affected.
+
 ## 0.4.0 - 2026-12-31
 
 If you made screens for an EA9 panel with 0.2.0 or 0.3.0, upgrade and make the screens again. The old screens can show and write wrong numbers. Read the section Fixed first: it says which numbers, and what to do. You can now also change the alarms of a C-more Micro project that you have already.

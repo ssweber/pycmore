@@ -274,6 +274,41 @@ def test_the_calculated_width_is_never_too_small(
     assert Lines((text,), font).number_width(text, micro=micro) >= real
 
 
+# The least width at which the simulator of the EA9 editor 6.80 showed these numbers whole. One pixel less, and the
+# last digit was gone.
+EA9_TEXTS = ("-8888.888", "-8.89e+09", "-8.89e+09 bar")
+EA9_WIDTHS = [
+    (Font("Arial", 12, bold=True), (72, 72, 101)),
+    (Font("Arial", 14), (81, 82, 113)),
+    (Font("Arial", 18, bold=True), (106, 107, 151)),
+    (Font("Arial", 22, bold=True), (130, 131, 184)),
+]
+
+
+@pytest.mark.parametrize(("font", "widths"), EA9_WIDTHS)
+def test_a_number_on_an_ea9_panel_keeps_its_last_digit(font: Font, widths: tuple[int, ...]) -> None:
+    line = Lines(("0",), font)
+    found = [line.number_width(text, micro=False, ea9=True) for text in EA9_TEXTS]
+    # With a letter in the text, the result can be a pixel larger.
+    assert found[0] == widths[0]
+    assert all(0 <= got - least <= 1 for got, least in zip(found, widths, strict=True))
+
+
+# Of the simulator of 6.80 too, for -8888.888. Windows makes the bold characters of the last two without a file.
+@pytest.mark.parametrize(
+    ("font", "least"),
+    [
+        (Font("Times New Roman", 14, bold=True), 74),
+        (Font("Verdana", 11), 75),
+        (Font("Verdana", 24, bold=True), 188),
+        (Font("Arial Black", 18, bold=True), 137),
+        (Font("Impact", 24, bold=True), 143),
+    ],
+)
+def test_other_fonts_on_an_ea9_panel_have_room_for_the_last_digit(font: Font, least: int) -> None:
+    assert Lines(("0",), font).number_width("-8888.888", micro=False, ea9=True) >= least
+
+
 def test_the_width_counts_the_commas_the_point_and_the_suffix() -> None:
     commas = {"comma_separator": True}
 
@@ -397,7 +432,7 @@ def exponent_warnings(fill: Callable[[], object], size: PanelSize = PANEL_4IN) -
     ("size", "widths"),
     [
         (PANEL_4IN, [120, 139, 152, 165]),
-        (PANEL_EA9_6IN, [110, 110, 110, 120]),
+        (PANEL_EA9_6IN, [110, 110, 110, 123]),
         (PANEL_7IN, [200, 200, 200, 200]),
         (PANEL_EA3_4IN, None),
     ],

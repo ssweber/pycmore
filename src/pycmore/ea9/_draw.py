@@ -133,6 +133,8 @@ _NUMBER_WIDTHS = {
     "Trebuchet MS": ((525, 368, 368, 601), (586, 368, 368, 733)),
     "Verdana": ((636, 455, 364, 1077), (711, 480, 362, 1272)),
 }
+# The fonts of `_NUMBER_WIDTHS` that have no file for bold. Windows draws each bold character a pixel wider.
+_NO_BOLD_FILE = {"Arial Black", "Impact", "Kino MT"}
 # The width of the characters 32 to 126 in the widest of these fonts, and of some characters of units.
 _WIDEST = dict(
     zip(
@@ -550,10 +552,10 @@ class Lines:
                 parts += word if _breaks_anywhere(word) else [word]
         return max(math.ceil(self.text_width(part, micro=micro)[0]) for part in parts)
 
-    def number_width(self, number: str, *, micro: bool) -> int:
+    def number_width(self, number: str, *, micro: bool, ea9: bool = False) -> int:
         """Return the pixels that *number*, with its prefix and suffix, needs at most.
 
-        *micro* is for EA1-PGM 4.51. It rounds a font size to the nearest pixel.
+        *micro* is for EA1-PGM 4.51. It rounds a font size to the nearest pixel. *ea9* is for an EA9 panel.
         """
         # The result can be too large, but never too small. C-more 9.03 draws some fonts with less space, but
         # that does not count here. A character whose width in this font is not
@@ -566,6 +568,10 @@ class Lines:
         known, koyo = _NUMBER_WIDTHS.get(name), cell(name) is not None
         size = self.size if koyo or not micro else round(self.font.size * 4 / 3)
         total: float = 0
+        # The simulator of the EA9 editor gives each character a whole number of pixels, and drops the last digit
+        # of a number that is wider than its room.
+        # A letter can be a pixel wider than in the font file.
+        rounded = int(any(char not in "0123456789-.," for char in number))
         for char in number:
             key = "0" if "0" <= char <= "9" else char.replace(",", ".")
             if known and key in "0-.%":
@@ -575,13 +581,15 @@ class Lines:
             else:
                 part = 2000 if koyo else _WIDEST.get(char, 2000)
             pixels = part * size / 1000
+            rounded += int(part * self.font.size * 4 / 3000 + 0.5)
+            rounded += self.font.bold and name in _NO_BOLD_FILE
             if micro:
                 pixels = int(pixels + 0.5) + (bold and known is None)
                 pixels += 0 if koyo or key in "0-." else 2 + size // 24
             total += pixels
         if not micro and not koyo:
             total *= max(drawn(name, self._style, self.font.size)[1], 100) / 100
-        return math.ceil(total - 1e-6)
+        return max(math.ceil(total - 1e-6), rounded if ea9 else 0)
 
 
 @cache

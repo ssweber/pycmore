@@ -772,7 +772,7 @@ class _Number(Pointed):
         # If the number needs more than the rest, C-more 9.03 and EA1-PGM 4.51 break it into two lines.
         # EA1-PGM leaves out the second line if the object is low.
         side = self._edges(micro=project.micro)[0]
-        needed = self._line().number_width(number, micro=project.micro)
+        needed = self._line().number_width(number, micro=project.micro, ea9=project.panel.ea9)
         return side, needed, number
 
     def standard_width(self, width: int, project: ProjectContents) -> int:
@@ -820,9 +820,8 @@ class _Number(Pointed):
         found = []
         for number in numbers:
             text = number_text(number, tag.data_type, 0, places, None, micro=False, ends=ends)
-            found.append(
-                _Exponent(side + spaces + line.number_width(text, micro=False), number, text)
-            )
+            needed = line.number_width(text, micro=False, ea9=project.panel.ea9)
+            found.append(_Exponent(side + spaces + needed, number, text))
         return found
 
     def _exponent_flaw(self, project: ProjectContents) -> Flaw | None:
