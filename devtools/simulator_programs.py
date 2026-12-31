@@ -6,8 +6,9 @@ and an EA3-T6CL, which run only from a temporary copy of the program folder. The
 
 `EA9` is the simulator of the EA9 editor 6.80 for an EA9-T7CL, which has 800 x 480 pixels. It also runs only from a
 temporary copy. Each keypad and each popup window is a window of its own there, but the points of `EA9` count from the panel.
-The program can set the volume of Windows and press keys of the computer. So no test may open a screen with a `volume`
-there, or press the key CAP of the keypad for texts.
+The program can set the volume of Windows and press keys of the computer. So `simulate` refuses a screen with a `volume`
+there, and the key CAP of the keypad for texts can press Caps Lock of the computer. That keypad takes a press only on a
+point of `points` whose name starts with ``letters``. Never add CAP to them.
 """
 
 from __future__ import annotations
@@ -66,6 +67,8 @@ class Program:
     touch_text: str | None = None
     # Whether C-more opens each keypad, each of its menus and each popup window as a window of Windows.
     opens_windows: bool = False
+    # The title of the keypad for texts, if a press there may go only to the points ``letters ...`` of `points`.
+    letters_title: str | None = None
 
 
 _DIGITS = {str(n): (99 + 41 * ((n - 1) % 3), 127 - 40 * ((n - 1) // 3)) for n in range(1, 10)}
@@ -154,6 +157,7 @@ EA9 = replace(
     list_box=True,
     touch_text="Child",
     opens_windows=True,
+    letters_title="Text Entry",
     keypads={(250, 120): 0},  # In its title.
     keys={str(n): (259 + 40 * ((n - 1) % 3), 232 - 40 * ((n - 1) // 3)) for n in range(1, 10)}
     | {

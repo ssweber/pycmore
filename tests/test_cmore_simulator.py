@@ -358,6 +358,23 @@ def test_a_touch_on_a_button_of_a_question_goes_to_that_button(
     ]
 
 
+def test_no_press_reaches_the_key_cap_of_the_ea9_simulator(
+    ea9: tuple[FakeWindows, cs.Simulator],
+) -> None:
+    """CAP can press Caps Lock of the computer."""
+    fake, sim = ea9
+    keypad = replace(POPUP, title=EA9.letters_title, rect=(345, 187, 671, 456))
+    fake.shown = [keypad, replace(fake.panel, enabled=False)]
+    cap = (500, 311)
+    with pytest.raises(cs.SimulatorError, match="keypad for texts"):
+        sim.tap(cap, hold=0)
+    assert fake.sent == []
+    letters = [at for name, at in EA9.points.items() if name.startswith("letters ")]
+    assert not [at for at in letters if abs(at[0] - cap[0]) < 20 and abs(at[1] - cap[1]) < 20]
+    sim.tap(EA9.points["letters a"], hold=0)
+    assert len(fake.sent) == 2
+
+
 def test_a_window_that_the_press_closed_gets_no_release(
     ea9: tuple[FakeWindows, cs.Simulator],
 ) -> None:

@@ -514,6 +514,9 @@ def test_pause_stops_only_the_picture_of_a_trend(sim: cs.Simulator) -> None:
     sim.open(project.TREND)
     sim.press("Level 20")
     low = wait_for_20(sim)
+    if is_ea9(sim):  # With a full memory, each new point moves the past on.
+        press_in_trend(sim, "clear")
+        time.sleep(16)
     press_in_trend(sim, "pause")
     paused = line(sim, project.SCROLL_RECT)
     sim.press("Level 80")
@@ -522,7 +525,11 @@ def test_pause_stops_only_the_picture_of_a_trend(sim: cs.Simulator) -> None:
     sim.press("Level 20")
     time.sleep(2 if is_ea9(sim) else 3)
     press_in_trend(sim, "pause")
-    if is_ea9(sim):  # There, the picture stays in the past until somebody presses this button.
+    if is_ea9(
+        sim
+    ):  # There, the picture stays in the past until somebody presses the button for the newest point.
+        time.sleep(2)
+        assert line(sim, project.SCROLL_RECT) == paused
         press_in_trend(sim, "newest")
     time.sleep(1)
     heights = line(sim, project.SCROLL_RECT)
@@ -759,8 +766,13 @@ def test_a_slider_with_decimals_writes_its_highest_limit_at_its_end(sim: cs.Simu
     sim.open(project.LIMITS)
     assert sim.value("Slide") == 0
     # The finger goes from the handle past the end of the track. In 6.80, the track is lower than in the preview.
-    points = sim.program.points
-    drag_slider(sim, points["slider start"], points["slider end"])
+    start, end = (sim.program.points[f"slider {name}"] for name in ("start", "end"))
+    if is_ea9(sim):
+        sim.drag(start, end)
+        assert (
+            sim.value("Slide") is None
+        )  # Neither 0 nor 1000, but the last number before the finger left the track.
+    drag_slider(sim, start, end)
     assert sim.value("Slide") == 1000
 
 
@@ -1263,14 +1275,11 @@ def test_a_stop_in_a_window_stops(sim: cs.Simulator) -> None:
 
 def test_an_operator_types_a_text(sim: cs.Simulator) -> None:
     sim.open(project.TEXTS)
-    sim.press("ab12")
+    sim.press("AB12" if is_ea9(sim) else "ab12")  # The keypad of 6.80 writes capital letters.
     sim.press("Typed")
     for key in ("a", "b", "1", "2", "Enter"):
         sim.tap(sim.program.points[f"letters {key}"])
     assert inks(sim, "Shows Same_Typed") > 0
-    if is_ea9(sim):  # Its keypad writes capital letters.
-        assert inks(sim, "Shows Typed") > 0
-        return
     assert sim.pixels("Shows Typed") == sim.pixels("Shows Same_Typed")
 
 
@@ -1469,11 +1478,13 @@ def test_a_round_button_takes_a_touch_in_its_corner(sim: cs.Simulator) -> None:
     sim.open(project.LANGUAGES)
     sim.press("1")
     before = sim.pixels("Translated")
-    sim.press("3", part=corner)
-    # The project for the EA9 editor has no translations.
-    assert (sim.pixels("Translated") != before) != is_ea9(sim)
-    sim.press("1", part=corner)
-    assert sim.pixels("Translated") == before
+    if not is_ea9(
+        sim
+    ):  # The project for the EA9 editor has no translations that could show the language.
+        sim.press("3", part=corner)
+        assert sim.pixels("Translated") != before
+        sim.press("1", part=corner)
+        assert sim.pixels("Translated") == before
     for text, close in (
         ("Off", sim.place("Command")),
         ("Table", sim.program.points["table close"]),

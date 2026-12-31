@@ -524,6 +524,8 @@ class Simulator:
                 continue
             if not window.enabled:
                 return None
+            if window.title == self.program.letters_title and at not in self._letters():
+                raise SimulatorError(f"No press may go to {at} of the keypad for texts.")
             # A question of the EA9 simulator has buttons of Windows.
             for c in self.desktop.controls(window.hwnd):
                 if c.visible and c.enabled and _holds(c.rect, point):
@@ -538,6 +540,10 @@ class Simulator:
                 return None  # The EA9 simulator disables one while a modal popup window is open.
             hwnd = control.parent
         return panel
+
+    def _letters(self) -> set[Point]:
+        """Return the points of the keypad for texts that a test may press."""
+        return {at for name, at in self.program.points.items() if name.startswith("letters ")}
 
     def _mouse(self, target: _Target, message: int, at: Point, *, held: bool = False) -> None:
         (left, top), hwnd = target.start, target.hwnd

@@ -610,6 +610,7 @@ def add_texts() -> None:
         with row():
             for tag in ("Digits", "Digits_Float"):
                 numeric_display("4 digits", tag=tag, digits=4, name=tag, width=160)
+            recipe_button("AB12", values={"Same_Typed": "AB12"}, **SMALL)
 
 
 def add_states(pictures: dict[str, Path]) -> None:
