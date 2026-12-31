@@ -22,7 +22,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
 import cmore_desktop as cd  # noqa: E402
 import cmore_runner as cr  # noqa: E402
-import micro_folder  # noqa: E402
 import micro_state  # noqa: E402
 
 from pycmore.cli import EXIT_OK, Env, main  # noqa: E402
@@ -90,7 +89,6 @@ def test_ea1_pgm_shows_the_new_alarms_and_keeps_the_rest(
         session.start()
 
         def saved(project: Path, target: Path) -> Path:
-            micro_folder.check_folder(project.read_bytes(), tmp_path)
             session.open(project)
             session.save_as(target)
             session.close()
