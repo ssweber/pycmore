@@ -39,6 +39,7 @@ _BAND = 2
 PICTURE = Picture(20, 20, b"".join(bytes(color) * _BAND for color in COLORS) * 20)
 """It has the size of the picture in the fixture, because the file of the editor has sizes that depend on it."""
 
+
 @dataclass(frozen=True)
 class Room:
     """The part of a screen for the pairs. The buttons that set the tags are below."""
