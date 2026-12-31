@@ -403,11 +403,14 @@ def letters(picture: Picture, rect: Rect) -> list[Glyph]:
         if dark and start is None:
             start = x
         elif not dark and start is not None:
+            # Letters that touch part near each multiple of their width, where a column has the least ink.
+            wide = x - start
+            parts = round(wide / CHARACTER) if wide > 1.5 * CHARACTER else 1
             ends = [start, x]
-            if x - start > 1.5 * CHARACTER:
-                # Two letters touch. They part where a column has the least ink.
-                middle = range(start + CHARACTER // 2 + 1, x - CHARACTER // 2)
-                ends.insert(1, min(middle, key=lambda at: sum(line[at] for line in lines)))
+            for n in range(1, parts):
+                near = start + wide * n // parts
+                middle = range(near - 3, near + 4)
+                ends.insert(n, min(middle, key=lambda at: sum(line[at] for line in lines)))
             found += [_glyph([line[a:b] for line in lines]) for a, b in pairwise(ends)]
             start = None
     return found
