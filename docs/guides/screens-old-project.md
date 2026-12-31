@@ -89,7 +89,7 @@ Then write `workspace="plant"` in the last line of the script. Otherwise a butto
 - **Keep the old project file and the saved pictures.** The script reads them at each run.
 - **Keep `workspace=`** in the last line of the script. Without it, the import can add every tag a second time.
 - **Events of an EA9 project** are not in the script. They stay in the project.
-- **From EA9 to a CM5**, C-more itself changes two things at the import. The number of a gauge or a bar with a `Floating_PT_32` tag gets the decimals of its scale, and a number with too many digits shows as `#####` instead of its last digits.
+- **From EA9 to a CM5**, C-more itself changes two things at the import. The number of a gauge or a bar with a `Floating_PT_32` tag gets the decimals of its scale, and a whole number with too many digits shows as `#####` instead of its last digits.
 
 ## Messages of an old Micro project
 

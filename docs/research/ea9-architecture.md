@@ -238,12 +238,22 @@ So pycmore can read a screen with settings that it does not know, and they survi
 The EA9 editor leaves a setting out of the file if it has its default, and C-more then uses that default. For a new
 object, `write_ea9` can choose another value, such as ten digits for a Signed_int_32 tag where the default is five. So
 `with_defaults` in `src/pycmore/ea9/_ea9_defaults.py` puts the default into the field of each object that `read_ea9`
-reads, if `write_ea9` would write another value.
+reads, if `write_ea9` would write another value. The `choices` of a type name the settings for which `write_ea9` chooses
+one. `tests/test_ea9_sweep.py` checks that none is missing. An object can have a problem, so `with_defaults` never calls
+`fitted`, which needs a valid one.
 
-The tables of that file are the only place for these defaults. `devtools/ea9_settings.json` has none, because the tool
+The tables of that file have these defaults, except those that `read_micro` needs too: the texts of buttons and the
+zeros of a recipe are in `src/pycmore/ea9/_micro.py`. `devtools/ea9_settings.json` has none, because the tool
 that writes it finds no defaults in the DLLs. The values come from projects that the editor 6.80 opened and saved. Keep
 them apart from what the dialog stores in a new object, such as the keypad 11001 of an entry. If a type has a setting
 without a default in the tables, `tests/test_ea9_read.py` asks for the default or for a reason.
+
+### An old object keeps its look
+
+`problems` refuses some objects because the numbers next to the divisions are wrong, such as a bar with five digits for
+the limits 0 to 100000. An old project can have such a bar, and the operator knows how it looks. So `problems` leaves these
+faults out if `read_ea9` made the object (`is_from_ea9`), and `old_warnings` has them as warnings of `write_ea9`. If you
+add a check of what an object shows, decide there which of the two it is for an old one.
 
 ### References are names
 
@@ -1170,20 +1180,23 @@ These are the facts from the runs of 2026-12-31:
 
 `tests/test_editor_defaults_live.py` puts objects of the EA9 editor next to those that `read_ea9` and `write_ea9` make of
 them, in the simulators of the EA9 editor 6.80 and of C-more 9.03. C-more 9.03 gets them by an import. pycmore writes the
-default as a value there, so two equal pictures show that C-more uses it:
+default as a value there, so two equal pictures show that C-more uses it. That test has no trend, no QR code with nine
+different texts and no scale with too few digits. We saw these in runs of their own.
 
 - **Digits:** an entry, a display and the digits of a slider, a bar and a gauge have five. For 123456, 6.80 showed 23456 and
   9.03 showed `#####`. An entry with five digits on a Signed_int_32 tag accepted 1234567.
+- **Scale:** with five digits, 6.80 showed 1000.00 and 100000 in full next to the divisions of a gauge, a bar or a slider.
+  9.03 showed 1.00e+03 and `#####` there.
 - **Decimals:** the scale of a bar and of a gauge on a Floating_PT_32 tag has two, and the digits have none. For 12.5, 6.80
   showed the digits 13 beside 20.00 on the scale. 9.03 showed 12.50, because it uses the decimals of the scale for both.
-  So an import into C-more 9.03 changes such an object, also without pycmore.
+  So an import into C-more 9.03 changes such an object, also without pycmore. For 0.25, 6.80 showed 3e-01.
 - **Thumbwheel:** it has four wheels, also on an Unsigned_int_16 tag.
 - **Pictures:** a transparent picture without a color leaves out white, also inside the drawing.
 - **Texts of buttons:** a selector shows "On #1" and "Off #1", and a selector with a button for off shows "Button #1".
 - **QR code:** the file has a text for each language. With nine different texts, the code changed with the language in 6.80.
 - **Dynamic Text:** while its trigger is off, only the text disappears. The frame stays. In 9.03, the text also shows
   before anything has written the trigger.
-- **Message Display:** its number type can be 0 to 3. All four showed the same texts.
+- **Message Display:** its number type can be 0 to 3. All four showed the same texts for a Signed_int_16 tag.
 - **Trend:** with the data types 0 and 1, the scale has no decimals. For the same whole limits, the data type 2 with 0
   decimals looked the same.
 

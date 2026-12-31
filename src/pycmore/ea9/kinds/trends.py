@@ -47,7 +47,7 @@ from .._object import (
     ValueStyle,
     Whole,
     get_field,
-    is_old,
+    is_from_ea9,
     reason_for,
     with_fields,
 )
@@ -687,6 +687,8 @@ class LineTrendGraph(StyledObject):
             return obj, notes
         # C-more keeps these limits, and shows no decimals.
         why = "pycmore writes 2, for floating point. The graph looks the same."
+        if kind == 1:
+            why = "pycmore writes 2, for floating point. Only numbers below 0 can look different."
         notes = [*notes, (self.EXTRA_NAMES[_DATA_TYPE], kind, why)]
         if obj.decimals:
             why = "It has no effect, because the numbers of the scale are whole."
@@ -865,6 +867,10 @@ class LineTrendGraph(StyledObject):
     def fitted(self, project: ProjectContents) -> Self:
         return super().fitted(project).completed(self._types(project))
 
+    def choices(self, project: ProjectContents) -> Mapping[str, Any]:
+        obj = replace(self, extra=()).completed(self._types(project))
+        return {"y_axis.major": obj.y_axis.major, "decimals": obj.decimals}
+
     def problems(self, project: ProjectContents) -> Iterator[str]:
         found = [*range_problems(self.range, None)]
         yield from found
@@ -906,7 +912,7 @@ class LineTrendGraph(StyledObject):
 
     def _may_round(self, project: ProjectContents) -> bool:
         """Return whether C-more may round the numbers of the scale, because an old project can have that."""
-        return (project.micro and self.from_call is None) or is_old(self)
+        return self.from_call is None if project.micro else is_from_ea9(self)
 
     def _rounded(self, types: Sequence[str]) -> TextFlaw | None:
         """Return that C-more would round the numbers of the scale, or None. The range must be complete."""

@@ -69,7 +69,7 @@ REFUSED: Mapping[bool, Mapping[str, Sequence[str]]] = {
 wrong. The settings and the reasons of the losses match these patterns."""
 NOTES: Mapping[bool, Mapping[tuple[str, str], str]] = {
     False: {
-        ("LineTrendGraph", "DATATYPE"): "The graph looks the same",
+        ("LineTrendGraph", "DATATYPE"): "pycmore writes 2, for floating point.",
         ("ScreenSelector", "screens"): "It has no effect",
     },
     True: {
@@ -321,6 +321,7 @@ def test_an_object_of_the_editor_stays_as_it_is(micro: bool, tmp_path: Path) -> 
     assert not rows.keys() - there
 
 
+@WRITES_TAGS
 @pytest.mark.parametrize("name", ["AnalogMeter", "BarMeter"])
 def test_the_digits_and_the_scale_keep_their_own_decimals(name: str) -> None:
     """In the simulator of the EA9 editor, such an object showed 12.5 as 13 beside a scale with 20.00."""
@@ -330,12 +331,14 @@ def test_the_digits_and_the_scale_keep_their_own_decimals(name: str) -> None:
     assert [get_field(pair.obj, path) for path in paths] == [2, 0, 5]
 
 
+@WRITES_TAGS
 def test_each_of_sixteen_buttons_has_a_text() -> None:
     selector: Any = pairs.variant("16", "RadioButton", "U16", {"button_count": 16}).obj
     assert selector.on_texts == tuple(f"On #{n}" for n in range(1, 17))
     assert selector.off_texts == tuple(f"Off #{n}" for n in range(1, 17))
 
 
+@WRITES_TAGS
 def test_a_qr_code_with_another_text_for_each_language_is_refused() -> None:
     """In the simulator of the EA9 editor, the code changed with the language."""
     texts = "\t".join(f"https://192.0.2.1/{n}" for n in range(9))

@@ -281,9 +281,7 @@ _NEEDED = {
     *("range.minimum", "range.maximum"),
     *(f"scaling.{side}{end}" for side in ("plc", "display") for end in (1, 2)),
 }
-# `write_ea9` writes the number for the type of the tag here. In the simulators of the EA9 editor and of C-more 9.03, the
-# buttons wrote the same numbers without it.
-_BY_TAG = {"data_type"}
+_TOTAL, _FRACTION = "total_digits", "fractional_digits"
 # The arrays from which the editor leaves out this value, by the ID.
 _ZEROS: Mapping[str, Mapping[int, float]] = {"Recipe": RECIPE_ZEROS}
 
@@ -323,24 +321,38 @@ def _switch(path: str) -> str:
     )
 
 
-def with_defaults(obj: StyledObject, project: ProjectContents) -> StyledObject:
-    """Return *obj* with each default of the EA9 editor for which `write_ea9` would write another value.
+def with_defaults(
+    obj: StyledObject, project: ProjectContents
+) -> tuple[StyledObject, list[tuple[str, object, str]]]:
+    """Return *obj* with each default of the EA9 editor for which `write_ea9` would write another value, and notes.
 
     *obj* is an object of a file, without the settings that the editor left out. For a new object, `write_ea9`
-    chooses some of them itself, such as as many digits as the tag can have.
+    chooses some of them itself, such as as many digits as the tag can have. *obj* can have problems, so this uses only
+    its `choices`, and never `fitted`.
     """
     unused, elsewhere = obj.ignored(), {item.id for item in obj.extra}
+    ids = {prop.path: prop.id for prop in obj.SETTINGS}
+    notes: dict[str, tuple[str, object, str]] = {}
     while True:
-        written, found = obj.fitted(project), {}
-        for prop in obj.SETTINGS:
-            if prop.path in unused or prop.id in elsewhere or get_field(obj, prop.path) is not None:
+        found = {}
+        for path, chosen in obj.choices(project).items():
+            usual = _default(type(obj), path)
+            left_out = get_field(obj, path) is None and ids[path] not in elsewhere
+            if path in unused or not left_out or usual in (None, chosen):
                 continue
-            chosen, usual = get_field(written, prop.path), _default(type(obj), prop.path)
-            if None not in (chosen, usual) and prop.path not in _BY_TAG and chosen != usual:
-                found[prop.path] = prop.rule.decode(prop.rule.encode(usual))
+            part = get_field(obj, _FRACTION.join(path.rsplit(_TOTAL, 1))) if _TOTAL in path else 0
+            if part is not None and part > usual:
+                why = f"The file does not name it. C-more uses {usual} then, which is less than the {part} decimals."
+                notes[path] = (
+                    path,
+                    None,
+                    f"{why} write_ea9 writes as many digits as the tag can have.",
+                )
+                continue
+            found[path] = usual
         if not found:
-            return obj
-        # `fitted` can choose another setting by one of these. A gauge takes the decimals of its digits from its scale.
+            return obj, [*notes.values()]
+        # The object can choose another setting by one of these. A gauge takes the decimals of its digits from its scale.
         obj = with_fields(obj, found)
 
 

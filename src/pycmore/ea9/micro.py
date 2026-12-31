@@ -789,7 +789,8 @@ def _read_object(
     obj, notes = obj.as_read(contents)
     without_effect += notes
     if not micro:
-        obj = with_defaults(obj, contents)
+        obj, notes = with_defaults(obj, contents)
+        without_effect += notes
     for path, value, reason in without_effect:
         losses.append(Loss(None, type(obj).__name__, obj.name, reason, path, value, note=True))
         kept.append(Unread(path, value, reason, held(obj, path), no_effect=True))

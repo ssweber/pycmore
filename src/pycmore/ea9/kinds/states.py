@@ -133,7 +133,7 @@ class MultiStateIndicator(StyledObject):
     - a number two times, or one that the tag cannot hold
     - a Floating_PT_32 tag, because C-more finds no text for a number such as 1.5
     - a `number_type` other than 1. In the simulators of the EA9 editor 6.80 and of C-more 9.03, 0 to 3 showed the
-      same texts, so `read_ea9` always returns 1.
+      same texts for a Signed_int_16 tag, so `read_ea9` always returns 1.
 
     C-more Micro does not have the type. `parts` has the objects that take its place there.
     """
