@@ -442,41 +442,45 @@ def in_a_grid(add: Callable[[str], object]) -> None:
             add(name)
 
 
+LOOKS = ("up", "down", "right", "left", "circle_1", "circle_3")
+DIALS = {
+    **{f"bar {look}": partial(bar, look=look) for look in LOOKS},
+    "gauge": gauge,
+    "slider": slider,
+    "thumbwheel": thumbwheel,
+}
+
+
 @pytest.mark.parametrize("theme", THEMES)
-@pytest.mark.parametrize("kind", [bar, gauge, slider, thumbwheel])
+@pytest.mark.parametrize("kind", DIALS)
 def test_no_object_with_the_standard_width_may_show_no_digits(
-    kind: Any, theme: str, monkeypatch: pytest.MonkeyPatch
+    kind: str, theme: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The width for an EA9 panel gives no message in a screen that has none without it."""
     several: list[Any] = [alone, in_a_row, in_a_column, in_a_grid]
-    tags = {CODE: None} if kind is thumbwheel else {SHORT: (0, 100), LONG: (0, 1_000_000)}
+    tags: list[tuple[Tag, Any]] = [(SHORT, (0, 100)), (LONG, (0, 100)), (LONG, (0, 1_000_000))]
+    if kind == "thumbwheel":
+        tags = [(CODE, None)]
 
-    def found() -> dict[tuple[str, ...], list[str]]:
-        """Return the errors and the warnings of each case that has some."""
-        each = {}
-        for (name, size), place, (tag, limits) in itertools.product(
-            EA9_PANELS.items(), several, tags.items()
-        ):
-            options: Any = {} if limits is None else {"limits": limits}
+    def messages(size: Any, place: Any, tag: Tag, limits: Any) -> list[str]:
+        options: Any = {} if limits is None else {"limits": limits}
 
-            def build(
-                size: Any = size, place: Any = place, tag: Tag = tag, options: Any = options
-            ) -> None:
-                with Panel(size, THEMES[theme], tags=[tag]), Screen(1, "Main", title_bar=False):
-                    place(lambda label: kind(label, tag=tag, **options))
+        def build() -> None:
+            with Panel(size, THEMES[theme], tags=[tag]), Screen(1, "Main", title_bar=False):
+                place(lambda label: DIALS[kind](label, tag=tag, **options))
 
-            made = report(build)
-            if made.errors or made.warnings:
-                each[name, place.__name__, tag.tag_name] = [*made.errors, *made.warnings]
-        return each
+        made = report(build)
+        return [*made.errors, *made.warnings]
 
-    now = found()
+    cases = [(name, place, *each) for name in EA9_PANELS for place in several for each in tags]
+    found = {case: said for case in cases if (said := messages(EA9_PANELS[case[0]], *case[1:]))}
     # Two of these objects can be too wide for the 320 pixels of the smallest panel.
-    assert {name for name, *_ in now} <= {"PANEL_EA9_6IN"}
+    assert {name for name, *_ in found} <= {"PANEL_EA9_6IN"}
     monkeypatch.setattr(Scale, "_ea9_width", lambda *_: 0)
     monkeypatch.setattr(
         Thumbwheel, "_least_width", partialmethod(_without_ea9, Thumbwheel._least_width)
     )  # noqa: SLF001
-    assert now == found()
+    assert [case for case in found if not messages(EA9_PANELS[case[0]], *case[1:])] == []
 
 
 def _without_ea9(self: Any, least: Any, *args: Any, ea9: bool = False) -> int:

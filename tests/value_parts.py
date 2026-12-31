@@ -11,7 +11,7 @@ import operator
 import re
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from itertools import count
 from typing import Any, ClassVar, NamedTuple
@@ -176,10 +176,12 @@ class Dial:
     data_type: TagDataType
     size: tuple[int, int]
     settings: Mapping[str, Any] = field(default_factory=dict)
+    #: The direction of a bar, or None for that of a call without `look=`, which is to the right.
+    look: str | None = None
 
     @property
     def name(self) -> str:
-        return f"{self.function} {vm.short(self.data_type)}"
+        return " ".join(filter(None, (self.function, vm.short(self.data_type), self.look)))
 
     def part(self, load: int) -> float:
         """Return which part of the range is below the number of *load*. A larger number stays at the end."""
@@ -197,6 +199,7 @@ class Dial:
             limits=ends_of(self.data_type),
             name=self.name,
             at=(*at, *self.size),
+            **({"look": self.look} if self.look else {}),
             settings={
                 "divisions.tick_numbers": False,
                 "back_color": BACK,
@@ -229,16 +232,21 @@ class Dial:
 
     def _filled(self, look: vm.Look) -> float:
         rect, picture = look.obj.rect, look.picture
-        rows = [
+        lines: Iterable[Sequence[tuple[int, ...]]] = [
             [picture.at(x, y) for x in range(rect.x, rect.right)]
             for y in range(rect.y, rect.bottom)
         ]
+        if self.look in ("up", "down"):
+            lines = [*zip(*lines, strict=True)]
         colors = look.color(FILLED), look.color(TRACK)
-        # The row in the middle of the bar has the most points in the two colors.
-        best = max(rows, key=lambda row: sum(point in colors for point in row))
+        # The line in the middle of the bar has the most points in the two colors.
+        best = max(lines, key=lambda line: sum(point in colors for point in line))
         lit = [point == colors[0] for point in best if point in colors]
-        assert len(lit) > rect.width // 2, self.name
-        assert sorted(lit, reverse=True) == lit, f"{self.name} is not filled from the left"
+        if self.look in ("up", "left"):
+            lit.reverse()
+        # The test accepts an error of 3 %, so a point must be less than that.
+        assert len(lit) > 40, self.name
+        assert sorted(lit, reverse=True) == lit, f"{self.name} is not filled from its start"
         return sum(lit) / len(lit)
 
     def _handle(self, look: vm.Look) -> float:
@@ -330,9 +338,32 @@ def framed(picture: Picture, rect: Rect) -> Rect:
     return min(boxes, key=lambda box: box.width)
 
 
-def bars() -> Iterator[Dial]:
-    look = {"bar_color": FILLED, "track_color": TRACK}
-    yield from (Dial("bar", t, (236, 78), settings=look) for t in vm.TYPES)
+def bars(program: str) -> Iterator[Dial]:
+    colors = {"bar_color": FILLED, "track_color": TRACK}
+    yield from (Dial("bar", t, (236, 78), settings=colors) for t in vm.TYPES)
+    # The longest number and one with an exponent, in each direction. An EA9 panel shows no digits in a bar that is too
+    # narrow, so these have the least width without a warning.
+    for look in ("right", "left", "up", "down"):
+        for data_type in (T.SIGNED_INT_32, T.FLOATING_PT_32):
+            size = (60, 150 if look in ("up", "down") else 78)
+            yield narrowest(Dial("bar", data_type, size, settings=colors, look=look), program)
+
+
+_SIZE = re.compile(r"at least (?:(\d+) x \d+|(\d+) pixels wide)")
+
+
+def narrowest(dial: Dial, program: str) -> Dial:
+    """Return *dial* with the least width that pycmore accepts without a warning. It is not below that of its size."""
+    while True:
+        try:
+            texts = vm.said(dial, program)
+        except sc.LayoutError as error:
+            texts = (str(error),)
+        if not texts:
+            return dial
+        width = max(int(n) for text in texts for found in _SIZE.findall(text) for n in found if n)
+        assert width > dial.size[0], texts
+        dial = replace(dial, size=(width, dial.size[1]))
 
 
 def gauges(program: str) -> Iterator[Dial]:
@@ -569,7 +600,7 @@ PARTS: dict[str, Callable[[str], Sequence[vm.Part]]] = {
     "entry": lambda program: vm.numbers("numeric_entry", program),
     "visible": lambda program: tuple(conditions()),
     "states": lambda program: tuple(states()),
-    "bar": lambda program: tuple(bars()),
+    "bar": lambda program: tuple(bars(program)),
     "gauge": lambda program: tuple(gauges(program)),
     "slider": lambda program: () if program == vm.MICRO else tuple(sliders()),
     # On a C-more Micro, these numbers have a font of their own, which the `Reader` does not know.
