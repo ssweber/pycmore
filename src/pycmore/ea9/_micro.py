@@ -415,10 +415,11 @@ TYPES: Mapping[str, MicroType] = {
             | {0x141B, 0x141C, 0x241D, 0x2673}
         ),
         # The fill effect of the label changed nothing in the simulator of an EA3-T4CL.
-        ignored=frozenset({0x11FA, 0x325B}),
-        # These changed nothing there either: the texts, their colors, fonts and blinking, and the back color.
+        ignored=frozenset({0x325B}),
+        # These changed nothing there either: the texts, their colors, fonts and blinking, the back color, and
+        # EXTENSION, which EA1-PGM turns on in each object that it makes.
         calculated=frozenset(
-            {0x30DB, 0x312E, 0x6290, 0x1291, 0x30DD, 0x312F, 0x6295, 0x1296, 0x30C9}
+            {0x30DB, 0x312E, 0x6290, 0x1291, 0x30DD, 0x312F, 0x6295, 0x1296, 0x30C9, 0x11FA}
         ),
         defaults={_FRAME: Frame.NONE, _STYLE: 0},
         unusual_defaults={_FRAME: Frame.NONE},
@@ -444,8 +445,9 @@ TYPES: Mapping[str, MicroType] = {
         # another one.
         same_as={_WRITETAG: _READTAG},
         defaults={
+            # There is no default for the data type. In the simulator, an object without one added to and
+            # subtracted from all seven types of number like one with the type of its tag.
             _ROLLOVER: False,
-            _DATATYPE: 0,  # Signed, whatever the type of the tag is.
             0x567F: 1.0,  # The number that a press adds, and the one that it subtracts.
             0x5680: 1.0,
             0x5354: 0.0,  # The lowest number that the buttons can set.
