@@ -2,6 +2,15 @@
 
 <!-- Entries follow the CHANGELOG rule in the bob plugin's `writing` skill. -->
 
+## Unreleased
+
+### Fixed
+
+- `write_micro` and `move_screens` now accept an up and down button and a lamp with a drawing that somebody made in C-more Micro. 0.4.0 refused such a button if its tag was unsigned, BCD or floating point, and it refused every such lamp.
+- `pycmore write-script` no longer writes a note that the data type of an up and down button was signed, if the old project does not name a type. The old button counted in the type of its tag.
+- `write_ea9` now accepts all eight number keypads of the EA9 editor for a `Floating_PT_32` tag. 0.4.0 refused the one that the EA9 editor gives to each new entry.
+- `read_micro` no longer reports a Tab Index in another order than the screen just because the screen has a trend. A trend has no Tab Index.
+
 ## 0.4.0 - 2026-12-31
 
 If you made screens for an EA9 panel with 0.2.0 or 0.3.0, upgrade and make the screens again. The old screens can show and write wrong numbers. Read the section Fixed first: it says which numbers, and what to do. You can now also change the alarms of a C-more Micro project that you have already.

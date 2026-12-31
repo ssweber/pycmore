@@ -829,15 +829,6 @@ def test_a_read_button_cannot_go_to_another_target(
             "ChangeScreen 'Go': screen is None",
         ),
         *(
-            (
-                _screens(replace(ENTRY, tag="Level", keypad=n)),
-                [FLOAT],
-                f"^Screen 4 'Pumps', NumericEntry 'NE': keypad is {n}. The tag 'Level' is of the "
-                "type Floating_PT_32. Pass one of 11004, 11404.$",
-            )
-            for n in (11001, 11002, 11003, 11402, 11403)
-        ),
-        *(
             (_screens(replace(ENTRY, keypad=n)), [WORD], f"NumericEntry 'NE': keypad is {n}")
             for n in (0, 1, 11000, 11005, 11006, 11400, 11405)
         ),
@@ -1060,13 +1051,14 @@ def test_the_buttons_between_screens_keep_their_targets(tmp_path: Path) -> None:
 
 @windows
 def test_an_entry_on_a_float_tag_gets_the_keypad_for_it(tmp_path: Path) -> None:
-    given = {"A": 11401, "B": None, "C": 11404, "D": 11004}
+    kept = {f"K{n}": n for n in (11001, 11002, 11003, 11004, 11402, 11403, 11404)}
+    given = {"A": 11401, "B": None, **kept}
     entries = [replace(ENTRY, name=n, tag="Level", keypad=k) for n, k in given.items()]
     other = [replace(ENTRY, name="E"), replace(ENTRY, name="F", keypad=None)]
     write_ea9(tmp_path / "a.eap9", _screens(*entries, *other), [WORD, FLOAT])
     (screen,) = _read(tmp_path / "a.eap9", [WORD, FLOAT])
     keypads = {obj.name: obj.keypad for obj in screen.objects if isinstance(obj, NumericEntry)}
-    assert keypads == {"A": 11404, "B": 11404, "C": 11404, "D": 11004, "E": 11401, "F": None}
+    assert keypads == {"A": 11404, "B": 11404, **kept, "E": 11401, "F": None}
 
 
 def test_the_corners_of_the_panel_are_inside_it(tmp_path: Path) -> None:

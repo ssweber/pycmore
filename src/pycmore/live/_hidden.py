@@ -157,6 +157,7 @@ _BORLAND_CLASSES = {
     "button": {"tbutton", "tcheckbox", "tradiobutton"},
     "combobox": {"tcombobox"},
     "edit": {"tedit"},
+    "syslistview32": {"tlistview"},
 }
 
 

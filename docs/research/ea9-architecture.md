@@ -1122,6 +1122,38 @@ A script then changed one text in such a file and imported it:
 - A text of pycmore without a translation stayed the same.
 - A message with a text only in language 1 showed that text in the languages 3 and 9 too.
 
+## What the editors write by themselves
+
+pycmore 0.3.0 left out the data type of a number, and an EA9 panel showed 12.5 as 1.3. No sample project had shown that
+the setting matters. So `devtools/editor_objects.py` lets the hidden EA9 editor 6.80 and EA1-PGM 4.51 make an object of
+each type that pycmore writes: it double-clicks the type in the Object List, chooses the tag and presses OK. An object
+with a number is there once for each type of tag. The saved projects are the fixtures `editor_numbers` and
+`editor_others`, and `editor_recipes` for C-more Micro.
+
+`tests/test_editor_objects.py` writes the same objects with the simplest call of pycmore and compares every setting.
+`tests/editor_reasons.py` has the reason for each difference, and says whether an operator can notice it. If an operator
+can, the row has the value of the editor and that of pycmore. The test fails if a difference has no reason, or if a row
+is wrong for one object of its type in one of the two programs. It also reads the projects of the editors and writes
+their objects again. The test needs tags, so it runs only on Windows, and CI skips it.
+
+These are the facts from the runs of 2026-12-31:
+
+- **Keypad:** the editor gives an entry the keypad 11001, which C-more 9.03 calls "System Default", and pycmore writes
+  11401. In the simulator of the EA9 editor, both had the same keys and the same limits for each type of tag.
+  In another run, seven entries on an internal `Floating_PT_32` tag had the keypads 11001 to 11004 and 11402 to 11404. In
+  the simulators of C-more 9.03 and of the EA9 editor, each keypad had the keys for the sign and for the point. 11001 to
+  11004 looked the same, and so did 11402 to 11404.
+- **Range and scaling:** the editor writes the largest number of the tag, although both functions are off. In the same
+  simulator, the entries of the editor and those of pycmore took and refused the same numbers. In the Property List of
+  C-more 9.03, the rows are gray.
+- **Up and down:** the object of the EA9 editor has a rollover and no data type. In its simulator, one press changed
+  32767 to -32768. An object of pycmore stops there. Before the end, both added and subtracted alike.
+- **Trend:** both editors write the data type "unsigned" for every type of tag.
+- **Recipe:** the EA9 editor accepts a tag without a value. C-more Micro refuses it with "Error OBJ-106 : Value is not
+  within range", and leaves a typed 0 out of the file. Both write the data type that pycmore writes for each type of
+  number.
+- **Pictures in C-more Micro:** EA1-PGM loaded no picture on the hidden desktop, not even one of its own folder.
+
 ## One runner, two editors
 
 `devtools/cmore_desktop.py` has an `Editor` profile for each version: the path, file version,
