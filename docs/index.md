@@ -22,7 +22,7 @@ pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clickn
 
 | | |
 |---|---|
-| [Screens from Python](guides/screens.md) | Write screens as Python code, look at a preview and import them. The first page lists the others, such as [Into your project](guides/screens-import.md). Early work |
+| [Screens from Python](guides/screens.md) | Write screens as Python code, look at a preview and import them. The first page lists the others, such as [Into your project](guides/screens-import.md) |
 | [Cheat sheet for AI agents](guides/cheatsheet.md) | The panels, every object with a short call, and what costs time, on one page |
 | [Screen examples](guides/examples.md) | Input and output pages, pumps, tanks, valves and more, to copy and change |
 | [The pycmore command](guides/command.md) | Every command, and the workspace files |
