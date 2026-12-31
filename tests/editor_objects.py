@@ -39,7 +39,7 @@ NUMBERS = (*WHOLE, "F32")
 # The tags that the Tag Name Database of C-more Micro shows for a box, in its order.
 # Two system tags are bits.
 _BITS = ("SYS DISABLE SYSTEM", "SYS GO TO SETUP MENU", *BITS)
-_GROUPS = (_BITS, BINARY, WHOLE, NUMBERS, ("TEXT_1",), (*_BITS, *NUMBERS))
+_GROUPS = (_BITS, BINARY, WHOLE, NUMBERS, ("TEXT_1",), (*_BITS, *WHOLE))
 
 # The titles of the dialogs that are not the names in the Object List.
 TITLES = {
@@ -73,7 +73,6 @@ _EA9 = {
         *_each("BarMeter", NUMBERS),
         *_each("Thumbwheel", ("U16", "B16")),
         *_each("RadioButton", BINARY),
-        *_each("MultiStateIndicator", WHOLE),
         *_each("LookupText", WHOLE),
     ],
     "others": [

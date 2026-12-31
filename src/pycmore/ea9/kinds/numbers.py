@@ -258,7 +258,6 @@ _FORMAT_DIGITS = {
 _KEYPADS = (*range(11001, 11005), *range(11401, 11405))
 # The help of the editor (CM098) says that the keypad for floating point tags ends in 4.
 _FLOAT_KEYPAD = 11404
-_FLOAT_KEYPADS = (11004, _FLOAT_KEYPAD)
 LIMITS_IN_TAG = {"range.minimum": "tag", "range.maximum": "tag"}
 LIMITS_ARGUMENT = dict.fromkeys(LIMITS_IN_TAG, "limits")
 
@@ -940,15 +939,17 @@ class NumericEntry(_Number):
     C-more 9.03 converted. The role `reading` changes only how the object looks.
 
     Both editors accept a file with a `keypad` that is not one of their keypads for numbers, or with a
-    `range` that the data type of the tag cannot hold. `write_ea9` refuses both. C-more 9.03 converted a file
-    with keypad 11403 on a Floating_PT_32 tag. Nobody has tested whether the editors accept more digits than
-    their property list allows.
+    `range` that the data type of the tag cannot hold. `write_ea9` refuses both. Nobody has tested whether the
+    editors accept more digits than their property list allows.
 
     A number in the PLC that is outside the limits of `scaling` can have more digits than `total_digits`, and
     pycmore does not count them.
 
-    An entry on a Floating_PT_32 tag needs another keypad than the default (11401). If its keypad
-    is the default or None, `write_ea9` writes the keypad 11404.
+    The help of the editor names the keypads 11004 and 11404 for a Floating_PT_32 tag. If the keypad of
+    such an entry is the default (11401) or None, `write_ea9` writes 11404. It writes every other keypad as it
+    is, because the editor gives an entry on such a tag the keypad 11001. In the simulators of C-more 9.03
+    and of the EA9 editor, each of 11001 to 11004 and 11402 to 11404 had the keys for the sign and for the point
+    on such a tag.
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (
@@ -1042,15 +1043,11 @@ class NumericEntry(_Number):
         if self.keypad is None or self.object_style == EntryStyle.NO_KEYPAD:
             return
         if self.keypad not in _KEYPADS:
-            why, choices = "The project has only the editor's keypads.", _KEYPADS
-        elif self._is_on_float(project) and self.keypad not in (
-            *_FLOAT_KEYPADS,
-            NumericEntry.keypad,
-        ):
-            why, choices = f"The tag {self.tag!r} is of the type Floating_PT_32.", _FLOAT_KEYPADS
-        else:
-            return
-        yield f"keypad is {self.keypad}. {why} Pass one of {', '.join(map(str, choices))}."
+            choices = ", ".join(map(str, _KEYPADS))
+            yield (
+                f"keypad is {self.keypad}. The project has only the editor's keypads. "
+                f"Pass one of {choices}."
+            )
 
     def _limit_problems(self, project: ProjectContents) -> Iterator[str]:
         """Yield that the digits that `fitted` sets are too few for the limits, if they are."""
