@@ -15,8 +15,9 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9._container import format_container, parse_container
 from pycmore.ea9._number_formats import DATATYPE
-from pycmore.ea9._records import Property, parse_project
+from pycmore.ea9._records import ObjectRecord, Property, format_screen, parse_project, parse_screen
 from pycmore.ea9._script import made_script
 from pycmore.ea9.kinds.numbers import number_text
 from pycmore.screens import (
@@ -32,6 +33,7 @@ from pycmore.screens import (
     numeric_display,
     numeric_entry,
     read_ea9,
+    text_display,
     trend,
     write_ea9,
 )
@@ -54,7 +56,6 @@ WHOLE, FLOAT, OTHER = (
     Tag("Float", T.FLOATING_PT_32),
     Tag("Other", T.FLOATING_PT_32),
 )
-MIXED = "only one of its two tags is of the type Floating_PT_32"
 writes_tags = pytest.mark.skipif(sys.platform != "win32", reason="write_ea9 needs Jet for tags")
 
 
@@ -85,6 +86,50 @@ def test_the_file_has_the_data_type_of_the_tag(
     assert project.losses == ()
     assert project.screens[0].objects[-1].extra == ()
     assert "extra" not in made_script(project, exact=False).text
+
+
+@writes_tags
+def test_the_reader_says_that_the_writer_adds_a_missing_data_type(tmp_path: Path) -> None:
+    """pycmore 0.3.0 wrote files without the setting."""
+    path = tmp_path / "a.eap9"
+    written(path, lambda: numeric_display("N", tag=FLOAT), [FLOAT])
+    container = parse_container(path.read_bytes())
+    screen = parse_screen(container.screens[0])
+    *others, last = screen.objects
+    assert isinstance(last, ObjectRecord)
+    kept = tuple(item for item in last.properties if item.id != DATATYPE)
+    old = replace(screen, objects=(*others, replace(last, properties=kept)))
+    path.write_bytes(format_container(replace(container, screens=(format_screen(old),))))
+
+    project: Any = read_ea9(path)
+    (loss,) = project.losses
+    assert (loss.kind, loss.setting, loss.value, loss.note) == (
+        "NumericDisplay",
+        "DATATYPE",
+        None,
+        True,
+    )
+    assert loss.reason == "write_ea9 writes 5, the number for the data type of the tag."
+    write_ea9(path, project.screens, project.tags)
+    assert data_types(parse_project(path.read_bytes()).screens[0].objects[-1]) == [5]
+    assert read_ea9(path).losses == ()
+
+
+@writes_tags
+def test_the_reader_says_what_c_more_shows_or_writes_wrong(tmp_path: Path) -> None:
+    path, bcd = tmp_path / "a.eap9", Tag("Mode", TagDataType.BCD_INT_16)
+
+    def fill() -> None:
+        text_display("Mode", tag=bcd, states={1: "a", 60: "b", 96: "c"})
+        settings: Any = {"use_display_tag": True, "display_tag": WHOLE}
+        numeric_entry("N", tag=FLOAT, decimals=1, settings=settings)
+        numeric_display("Right", tag=WHOLE)
+
+    written(path, fill, [bcd, FLOAT, WHOLE])
+    states, entry = read_ea9(path).losses
+    assert (states.kind, entry.kind) == ("MultiStateIndicator", "NumericEntry")
+    assert states.note and "it shows the state 96 for 60." in states.reason
+    assert entry.note and "only one of its two tags is of the type Floating_PT_32" in entry.reason
 
 
 @writes_tags
@@ -171,23 +216,6 @@ def test_the_warning_about_digits_says_what_the_panel_shows(
             for name in "AB":  # Two of them have a table.
                 numeric_display(name, tag="Whole", digits=2)
     assert long in hmi.warnings[0]
-
-
-def test_an_entry_with_two_kinds_of_tags_gets_a_warning_on_an_ea9_panel() -> None:
-    def said(size: Any, tag: str, display_tag: str, tags: Any) -> str:
-        settings: Any = {"use_display_tag": True, "display_tag": display_tag}
-        with warnings.catch_warnings(record=True) as found:
-            warnings.simplefilter("always")
-            with Panel(size, tags=tags), Screen(1, "Main"):
-                numeric_entry("N", tag=tag, settings=settings)
-        return " ".join(whole_texts(found))
-
-    tags = [WHOLE, FLOAT, OTHER]
-    assert MIXED in said(PANEL_EA9_7IN, "Whole", "Float", tags)
-    assert MIXED in said(PANEL_EA9_7IN, "Float", "Whole", tags)
-    assert MIXED not in said(PANEL_EA9_7IN, "Float", "Other", tags)
-    assert MIXED not in said(PANEL_EA9_7IN, "Float", "Whole", None)  # Nobody knows the types.
-    assert MIXED not in said(PANEL_7IN, "Float", "Whole", tags)
 
 
 def test_a_trend_without_scroll_buttons_stays_in_the_past_only_after_pause_on_an_ea9_panel() -> (

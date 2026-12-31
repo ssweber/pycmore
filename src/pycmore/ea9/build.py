@@ -1534,7 +1534,7 @@ def _said(node: _layout.Leaf, rect: Rect, size: PanelSize, *, grown: bool) -> Sa
     refused, warned = _layout.size_messages(
         node, rect.width, rect.height, touch=size.touch, micro=size.micro
     )
-    styled = make(rect)
+    styled = replace(make(rect), ea9=size.ea9)
     margin, cut = styled.grow_margin(), bool(refused)
     found, tight = [*refused, *warned], []
     for obj in styled.parts():

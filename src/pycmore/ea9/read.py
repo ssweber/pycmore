@@ -46,10 +46,10 @@ from .project import _DATABASE, _PICTURES, PANEL_HEIGHT, PANEL_WIDTH, _base, pro
 
 __all__ = ["read_ea9", "read_project"]
 
-# The panels of two programs with the same pixels are equal, so it does not matter which one is here.
+# If a CM5 and an EA9 panel have the same pixels, this has the one of the CM5.
 _PANELS = {
     (size.width, size.height): size
-    for panel in (*CM5_PANELS, *EA9_PANELS.values())
+    for panel in (*EA9_PANELS.values(), *CM5_PANELS)
     for size in (panel, panel.portrait)
 }
 # What the sections without a name of their own hold, and those whose names say too little.
@@ -90,7 +90,8 @@ def read_ea9(path: str | Path) -> ScreenProject:
 
     `model` is the panel of the project, such as ``EA9-T10CL``. A file of `write_ea9` does not say it, so `model` is
     then None. It is also None for an EA9-T7CL project of the editor 6.52, because that file looks the same. For a
-    file of `write_ea9`, `panel` is the size of the screens. It can be wrong if the file has only popup windows.
+    file of `write_ea9`, `panel` is the size of the screens. It can be wrong if the file has only popup windows. If a
+    CM5 and an EA9 panel have that size, `panel` is that of the CM5, such as `PANEL_7IN`.
 
     `messages` has the messages of the project as `pycmore.Message`. The `text_size` is the number in the file.
 
@@ -115,6 +116,8 @@ def read_ea9(path: str | Path) -> ScreenProject:
         width, height = _panel(first)
         size, model = _size_and_model(project, first)
         panel = _PANELS.get(size) or PanelSize(*size)
+        if model is not None:
+            panel = replace(panel, ea9=True)
         images = sections[_PICTURES]
         _, pictures, unread = (b"", {}, {}) if images is None else read_images(images, EA9)
         sheets = parse_sheets(sections[SHEETS] or bytes(2))

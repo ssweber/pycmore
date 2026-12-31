@@ -50,6 +50,7 @@ from .._schema import (
     tag_row,
 )
 from .._values import shown
+from .._warned import Flaw
 from ..themes import STATES
 from .texts import LABEL_SPACE, StaticText, label_height, label_text, without_label
 
@@ -159,6 +160,7 @@ class MultiStateIndicator(StyledObject):
         *END,
     )
     ROLES: ClassVar[tuple[str, ...]] = ("reading", *STATES)
+    BCD_STATES: ClassVar[tuple[str, str, str] | None] = ("numbers", "other_number", "text")
     MICRO_ADVICE: ClassVar[str] = (
         "Add a StaticText for each number, with a `visibility` that compares the tag with that number. "
         "text_display() in a `Panel` block does that."
@@ -214,6 +216,10 @@ class MultiStateIndicator(StyledObject):
         if tag is None or tag.data_type != TagDataType.UNSIGNED_INT_32:
             return obj, notes
         return replace(obj, numbers=self.numbers and tuple(n % 2**32 for n in self.numbers)), notes
+
+    def wrong_numbers(self, project: ProjectContents) -> Iterator[Flaw]:
+        # On a C-more Micro, the conditions of the `parts` compare the number, and not the bits of a BCD tag.
+        return iter(()) if project.micro else super().wrong_numbers(project)
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         if self.number_type != NUMBER_TYPE:

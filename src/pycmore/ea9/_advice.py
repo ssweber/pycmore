@@ -254,7 +254,9 @@ def _fonts(leaves: Sequence[Leaf]) -> Iterable[tuple[str, frozenset[_Call], _Cha
     kinds = word_list(dict.fromkeys(leaf.kind for leaf in growing))
     tried: set[Font] = set()
     for height in range(TOUCH, 20, -1):
-        fonts = {number.lower_font(height) for number in numbers.values()}
+        fonts = {
+            number.lower_font(height, ea9=_blocks.open_size().ea9) for number in numbers.values()
+        }
         (font, *others) = fonts
         if others or font is None or font in tried:
             continue

@@ -921,9 +921,9 @@ without a change. No one has tried the differences on a panel:
 | --- | --- | --- |
 | A whole number with more digits than TOTALDIGITS | #### | Only its last digits, such as 2345 for 12345 |
 | An entry or a display on a Floating_PT_32 tag, without Data Type (0x267D) | Right, because the conversion adds the setting | Shows 12.5 as 1.3 with one decimal. The keypad has no `+/-` and no point, and 1, 2, 5 writes 125 |
-| An entry with a display tag, one decimal, and only one of the two tags of the type Floating_PT_32 | Writes -125 for -12.5, which is right only for a whole number. It can show the limits wrong | No Data Type is right for both tags. The keypad has no `+/-` and no point, or the panel writes another number |
-| The number of an entry or a display that is less high than a line of its font | Shows, if there is room for the digits | Shows nothing |
-| The wheels of a `Thumbwheel` on the screen | Show the digits | Are empty |
+| The minus sign of an entry with a display tag and one decimal, if only one of the two tags is of the type Floating_PT_32 | The keys for -12.5 write -125 into a float tag | The keypad of a float tag has no `+/-`. The section below has the other faults |
+| One line of text or a number in an object that has less room than the height of a line of its font | Shows, if there is room for the digits | Shows nothing |
+| The wheels of a `Thumbwheel` that is too low | Show the digits | Are empty |
 | A quick finger past the end of a slider | Writes the limit | Writes the last number before the end, such as 48.9 for 50.0 |
 | The table of recipes | A finger drags it | The menu has buttons for the pages. The button for Write is Load |
 | The lines of a trend | A finger drags them | Only the arrow buttons go to the past |
@@ -935,10 +935,40 @@ without a change. No one has tried the differences on a panel:
 | A momentary button that opens a modal window | The window stays until the operator lets go | The window closes after about 0.1 s |
 | `back_blink` behind a `ScreenSelector` | Blinks | Does not blink |
 
-On 2026-12-30, a `MultiStateIndicator` with a BCD tag compared the BCD code of the number in both simulators. It had
-texts for 15, 21, 60, 96, 1234 and 4660. The number 60 showed the text for 96, which is hexadecimal 60, and 1234 that for
-4660. For 21, 96 and 4660, it showed no text. For 15, that of 6.80 showed the text for 21. That of 9.03 showed the text
-for 15 or for 21, whichever came first in the list. BITDATATYPE (0x26A3) with 0 to 5 changed none of this.
+`Lines.ea9_height` has the height of a line in 6.80. It rests on runs with 38 fonts on 2026-12-31, and it can be up to
+three pixels too large. For an EA9 panel, the standard sizes and all messages about a height use it. No run measured a
+round object, an alarm list or the scale of a trend.
+
+### States and a BCD tag
+
+A `MultiStateIndicator` and a `MultiStateBitmap` compare the BCD code of the number in the tag. So 60 shows the state 96,
+because 96 is hexadecimal 60. For 0 to 9, the number and its code are equal. `bcd_state` in `_number_formats.py` has the
+rule for each program. BITDATATYPE (0x26A3) with 0 to 5 changed none of this.
+
+| Program | What the simulator does for 10 to 15 | What else is special |
+| --- | --- | --- |
+| C-more 9.03 | 10 shows the state 10 or the state 16, whichever is first in the list | It reads the bits of a state as BCD too. So 30 shows the state 42, which is hexadecimal 2A |
+| EA9 editor 6.80 | 10 shows the state 16 | |
+| C-more Micro 4.51 | A `MultiStateBitmap` shows the state 16 for 10 | A `MultiStateIndicator` compares the number itself. EA1-PGM shows "Project conversion error" for a `MultiStateBitmap` with a state such as 10 or 60, whose hexadecimal digits have a letter |
+
+`tests/test_simulator_numbers_live.py` checks the states, a display and an entry with a BCD tag in the simulators of 9.03
+and 6.80. Single runs on 2026-12-31 showed that these are right too: a condition, `LookupText`, the limits of an entry,
+the buttons for up and down, a bar, a gauge, a trend and a slider. The results for C-more Micro are from single runs.
+
+### An entry with two types of tags
+
+The same test checks which number the simulators of 9.03 and 6.80 write for a float with a signed number and for an
+unsigned with a BCD number, in both directions. Everything else here is from single runs on 2026-12-31: what the keypad
+shows, the other pairs, and what a C-more Micro does.
+
+| TAGID and DISPLAYTAGID | C-more 9.03 and 6.80 | C-more Micro 4.51 |
+| --- | --- | --- |
+| A float and a whole number, with one decimal | The keys 1, 2 and 5 write 125 | The keypad shows 1.2 for 1 and 2, and writes 12 |
+| A whole number and a float, with one decimal | The keypad shows 12 for 1 and 2, and writes 12, which is 1.2 | The same |
+| A float and a whole number, without decimals | Right | Right |
+| Unsigned or BCD, and a float | As for each whole number | The keypad has a minus sign, and -12 writes another number, such as 65524 |
+| Unsigned and BCD | The keypad shows C for 12, and writes 12 | Right |
+| Two other types of whole numbers | Right | Right for BCD and unsigned. No run tried others |
 
 No test there opens the screen with the volume, because that simulator has code that sets the volume of Windows. No run has
 imported translations into the EA9 editor.

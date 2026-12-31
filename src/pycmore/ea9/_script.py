@@ -2254,10 +2254,10 @@ def panel_code(project: ScreenProject, panels: Mapping[str, PanelSize]) -> tuple
     if not others:
         return first, ""
     same = "has" if len(others) == 1 else "have"
-    return (
-        first,
-        f"The old file does not say which panel it is for. {word_list(others)} {same} the same size.",
-    )
+    note = f"The old file does not say which panel it is for. {word_list(others)} {same} the same size."
+    if not panels[first].ea9 and any(panels[name].ea9 for name in others):
+        note += " For an EA9 panel, pass that one, because pycmore then warns about what an EA9 panel shows differently."
+    return first, note
 
 
 _SAME_NUMBERS = (
