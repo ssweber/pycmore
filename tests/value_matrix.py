@@ -100,7 +100,7 @@ VALUES: dict[TagDataType, tuple[float, ...]] = {
         *(12_345_678, 16_777_217, 9999, 10_000, 65_536),
     ),
     T.FLOATING_PT_32: (
-        *(0, 999_999, -999_999, 12_345_678, -0.000001, -12.7, 0.125, 99.96, -0.256),
+        *(0, 999_999, 1_000_567.75, 12_345_678, -0.000001, -12.7, 0.125, 99.96, -0.256),
         # With 0, 2 and 3 decimals, each of these has 7 digits and a minus sign. So it fills the narrowest object.
         *(-8_888_888, -88_888.8, -8888.88),
     ),
@@ -424,6 +424,8 @@ class Meant:
 
     def _cut(self) -> str:
         """Return the text with only the last digits. A C-more Micro shows 0 for a float of 10,000,000 or more."""
+        # Otherwise a warning names a number that the panel shows right.
+        assert len(self.digits()) > self.total, self
         if self.data_type not in WHOLE_NUMBERS and abs(self.number) >= 10**7:
             return self._text("0" * (self.places + 1), minus=False)
         return self._text(self.digits()[-self.total :], self.number < 0)

@@ -582,6 +582,25 @@ def test_the_cure_for_numbers_without_room_gives_no_other_warning(
         assert warned(**cure) == []
 
 
+@pytest.mark.parametrize("decimals", [1, 2])
+def test_equal_numbers_in_a_grid_get_the_same_advice(decimals: int) -> None:
+    """The columns of this grid are 246, 245 and 245 pixels wide, and a number with 1 decimal needs 246."""
+
+    def warned(decimals: int) -> list[str]:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False), grid(columns=3):
+                for name in "ABC":
+                    numeric_display(name, tag=FLOAT, decimals=decimals, suffix=" MWh")
+        return [*hmi.warnings]
+
+    (warning,) = warned(decimals)
+    names = ", ".join(f'numeric_display "{name}" ({FLOAT.tag_name})' for name in "AB")
+    names += f' and numeric_display "C" ({FLOAT.tag_name})'
+    assert f"To make {names} narrower, pass {LIMITS}, or pass decimals=0." in warning
+    assert warned(0) == []
+
+
 def test_the_width_in_an_error_is_enough_for_an_exponent_too() -> None:
     style = Style(font=Font("Arial", 18, bold=True))
 

@@ -278,6 +278,14 @@ def test_a_number_that_a_c_more_micro_cuts_keeps_its_commas_and_zeros() -> None:
     assert zero.warned(()) == "000000.0"
 
 
+def test_a_warning_that_names_too_many_numbers_is_an_error() -> None:
+    meant = vm.Meant(Fraction("1234.5"), F32, vm.MICRO, 3)
+    said = "Above {}, the operator does not see the first digits."
+    assert meant.warned([said.format("9999.999")]) is None
+    with pytest.raises(AssertionError):
+        meant.warned([said.format("999.999")])
+
+
 def test_a_slider_of_a_cm5_shows_only_a_large_number_with_an_exponent() -> None:
     meant = vm.Meant(Fraction(1, 8), F32, vm.CM5)
     assert meant.right("1e-01") and not meant.right("0")
@@ -346,11 +354,8 @@ def test_the_numbers_without_a_warning_are_in_the_docs() -> None:
     }
     assert found == {
         (0, 12_345_678),
-        *((1, n) for n in (12_345_678, -8_888_888)),
-        (2, 999_999),
-        (2, -999_999),
-        (2, 12_345_678),
-        (2, -8_888_888),
+        *((1, n) for n in (1_000_567.75, 12_345_678, -8_888_888)),
+        *((2, n) for n in (999_999, 1_000_567.75, 12_345_678, -8_888_888)),
     }
     limits = Path(__file__).parents[1] / "docs" / "limits.md"
     text = " ".join(limits.read_text(encoding="utf-8").split())
