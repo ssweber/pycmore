@@ -11,7 +11,7 @@ You need Windows, C-more 9.03 and [uv](https://docs.astral.sh/uv/getting-started
 ```bash
 uv init --bare --python 3.13 plant-hmi  # a folder for your scripts
 cd plant-hmi
-uv add "pycmore[click]"  # version 0.3 or later
+uv add "pycmore[click]"  # version 0.4 or later
 ```
 
 Without uv, run `pip install "pycmore[click]"`. Then write `python conveyor.py` for `uv run conveyor.py`, and `pycmore` for `uv run pycmore`. Do not use `uv tool install`: your scripts cannot import pycmore then.

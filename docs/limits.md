@@ -74,6 +74,7 @@ A Productivity has [its own limits for strings](formats/tags.md#strings). C-more
 
 ## What nobody has tested
 
+- `volume`, `brightness`, `qr`, translations, and a `system_button` that turns the screen off, in the simulator of the EA9 editor.
 - A panel with a C-more Micro project whose alarms `push --alarms` or `write_micro_alarms` changed. C-more Micro opens such a project.
 - What C-more does with a tag CSV that has two names which differ only in case. `push` refuses such a name.
 - `push` with a new event in a project that has a Mail or FTP action.

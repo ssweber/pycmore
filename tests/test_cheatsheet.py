@@ -228,7 +228,7 @@ Run `pycmore add-screens pump.eap9 plant` and `pycmore push plant`.
 They add the tags that your project lacks.
     tests/test_cli_add_screens_live.py: def test_an_import_does_what_add_screens_said
 Save the project.
-    docs/guides/recovery.md: pycmore never saves your project.
+    docs/guides/recovery.md: pycmore does not save the project that you have open.
 Only for a CM5, run `pycmore convert-screens pump.eap9`.
     test_the_commands_exist
     docs/research/ea9-architecture.md: C-more refuses an `.eap9` there

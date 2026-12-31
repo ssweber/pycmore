@@ -45,7 +45,7 @@ write_ea9("tank.eap9", hmi)
 
 Run the script, and open `preview/index.html` in your browser. When you like the screen, `pycmore convert-screens tank.eap9` makes a file that C-more 9.03 imports. [Your first screen](https://pyrung.com/pycmore/getting-started/first-screen/) goes from the install to the imported screen, and [Into your project](https://pyrung.com/pycmore/guides/screens-import/) up to the running panel.
 
-You stay in charge: pycmore never saves your project and never transfers one to a panel. You check the changes in C-more, and save when you're happy. But [C-more may save a change by itself](https://pyrung.com/pycmore/guides/recovery/#c-more-can-save-by-itself), so work on a copy of your project.
+You stay in charge: pycmore never transfers a project to a panel, and it does not save the project that you have open. You check the changes in C-more, and save when you're happy. Only `pycmore push --alarms` changes a saved project file, and it copies the file first. But [C-more may save a change by itself](https://pyrung.com/pycmore/guides/recovery/#c-more-can-save-by-itself), so work on a copy of your project.
 
 Documentation: https://pyrung.com/pycmore/
 
@@ -62,7 +62,7 @@ pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clickn
 
 ## Install
 
-You need Python 3.11 or later, and pycmore 0.3 or later for the screens. Make a folder for your scripts, and add pycmore to it with [uv](https://docs.astral.sh/uv/getting-started/installation/):
+You need Python 3.11 or later, and pycmore 0.4 or later for the screens. Make a folder for your scripts, and add pycmore to it with [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```bash
 uv init --bare --python 3.13 plant-hmi
