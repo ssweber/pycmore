@@ -87,7 +87,7 @@ _MESSAGE = (("tab", "Message"), ("press", "Add New"))
 _IMAGE = (("tab", "Image"), ("add picture",))
 _RECIPE = (
     *(("tab", "Recipe"), ("press", "Add"), ("dialog", "Add/Edit Recipe")),
-    *(("tag",), ("number", "1"), ("press", "Add"), ("leave", "Close")),
+    *(("tag",), ("press", "Add"), ("leave", "Close")),
 )
 
 
@@ -197,7 +197,9 @@ def picture() -> bytes:
     pixels = b"\x20\x20\xc0" * 20 * 20
     size = 54 + len(pixels)
     head = struct.pack("<2sIHHI", b"BM", size, 0, 0, 54)
-    return head + struct.pack("<IiiHHIIiiII", 40, 20, 20, 1, 24, 0, len(pixels), 0, 0, 0, 0) + pixels
+    return (
+        head + struct.pack("<IiiHHIIiiII", 40, 20, 20, 1, 24, 0, len(pixels), 0, 0, 0, 0) + pixels
+    )
 
 
 def write_blank(path: Path, micro: bool) -> None:

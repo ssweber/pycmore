@@ -2,6 +2,7 @@
 
     uv run python devtools/editor_objects.py run --project numbers --editor ea9 --out DIR [TYPE ...]
     uv run python devtools/editor_objects.py store --project numbers --editor ea9 --out DIR
+    uv run python devtools/editor_objects.py resave --project numbers --editor ea9 --out DIR
 
 `run` needs Windows and the EA9 editor 6.80 or C-more Micro 4.51, and it takes the C-more lock. It writes a
 project with tags and an almost empty screen, and opens it. For each entry of `tests/editor_objects.py`, it does what
@@ -23,6 +24,10 @@ command besides those of the runner. Any window that it does not expect stops th
 
 `store` starts no program. It copies the saved project to the fixtures, and refuses one that names the user, the
 computer or a folder of a user. `tests/test_editor_objects.py` compares the objects in it with those of pycmore.
+
+`resave` is for a project that `store` refuses. The database in a project has unused places, and Windows leaves pieces of
+memory there, such as a part of a name. `resave` lets the editor open the project and save it again, and checks that
+the objects are the same. Then try `store` again.
 """
 
 from __future__ import annotations
@@ -31,6 +36,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sys
 import time
 from collections.abc import Callable, Sequence
@@ -47,6 +53,8 @@ import micro_state
 from ea9_base import private_texts
 from ea9_sheet import SheetDesktop, _OnDesktop, _SessionSystem
 
+from pycmore.ea9._container import EA9, MICRO
+from pycmore.ea9._records import parse_project
 from pycmore.live._session import RunnerError
 from pycmore.live._win32 import System
 from tests import editor_objects as wanted
@@ -202,7 +210,9 @@ class Maker:
         found = [
             c
             for c in self.desktop.controls(dialog.hwnd)
-            if c.visible and cd.is_class(c.cls, "button") and (c.text or "").replace("&", "") == text
+            if c.visible
+            and cd.is_class(c.cls, "button")
+            and (c.text or "").replace("&", "") == text
         ]
         return sorted(found, key=lambda c: c.rect[0])[number]
 
@@ -255,13 +265,6 @@ class Maker:
                 self._choose_picture(here, self._button(here, "Disk", int(value or 0)))
             elif name == "list":
                 self._choose_item(here, value)
-            elif name == "number":
-                boxes = [
-                    c
-                    for c in self.desktop.controls(here.hwnd)
-                    if c.visible and c.enabled and cd.is_class(c.cls, "edit") and not c.text
-                ]
-                self.desktop.set_text(boxes[0].hwnd, value)
             elif name == "dialog":
                 dialogs.append(self._dialog("dialog", lambda text, title=value: text == title))
             elif name == "leave":
@@ -412,9 +415,24 @@ def store(project: str, editor: cd.Editor, out: Path) -> None:
     print(f"Wrote {fixture.relative_to(ROOT)}: {len(data)} bytes.")
 
 
+def resave(editor: cd.Editor, out: Path) -> None:
+    """Let *editor* open the saved project in *out* and save it again."""
+    saved, again = out / f"saved{editor.suffix}", out / "again"
+    name = f"again{editor.suffix}"
+    shutil.rmtree(again, ignore_errors=True)
+    result = cr.open_project(saved, again, save_as=name, editor=editor)
+    if result["status"] != "ok":
+        raise SystemExit(f"The editor did not save the project again: {result['error']}")
+    form = MICRO if editor == cd.MICRO else EA9
+    old, new = (parse_project(path.read_bytes(), form).screens for path in (saved, again / name))
+    if [screen.objects for screen in old] != [screen.objects for screen in new]:
+        raise SystemExit("The editor changed an object when it saved the project again.")
+    shutil.copyfile(again / name, saved)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
-    parser.add_argument("step", choices=("run", "store"))
+    parser.add_argument("step", choices=("run", "store", "resave"))
     parser.add_argument("types", nargs="*")
     parser.add_argument("--project", choices=wanted.PROJECTS, required=True)
     parser.add_argument("--editor", choices=EDITORS, required=True)
@@ -423,6 +441,9 @@ def main() -> int:
     out = args.out.resolve()
     if args.step == "store":
         store(args.project, EDITORS[args.editor], out)
+        return 0
+    if args.step == "resave":
+        resave(EDITORS[args.editor], out)
         return 0
     result = run(args.project, EDITORS[args.editor], out, args.types)
     print(json.dumps({key: result[key] for key in ("status", "error", "refused")}, indent=1))
