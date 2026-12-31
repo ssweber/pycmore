@@ -10,6 +10,7 @@ C-more 9.03. The two programs treat a button to a screen with a taken number in 
 from __future__ import annotations
 
 import sys
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,9 @@ import cmore_runner as cr  # noqa: E402
 import import_screens as imports  # noqa: E402
 
 from pycmore.ea9._ea9_defaults import _default  # noqa: E402
+from pycmore.ea9._number_formats import DATATYPE  # noqa: E402
 from pycmore.ea9._object import StyledObject, get_field  # noqa: E402
+from pycmore.ea9._records import parse_project  # noqa: E402
 from pycmore.screens import (  # noqa: E402
     PANEL_4IN,
     Panel,
@@ -77,6 +80,17 @@ def _differences(old: Any, new: Any) -> Iterator[tuple[str, object, object]]:
             yield prop.path, was, now
 
 
+def _data_types(path: Path) -> Counter[object]:
+    """Count the values of Data Type of the entries and displays in a file. `read_ea9` does not show them."""
+    screens = parse_project(path.read_bytes()).screens
+    objects = [obj for screen in screens for obj in screen.objects]
+    return Counter(
+        {item.id: item.value for item in obj.properties}.get(DATATYPE)
+        for obj in objects
+        if obj.type_name in ("NumericEntry", "NumericDisplay")
+    )
+
+
 def test_an_import_into_an_ea9_project(tmp_path: Path) -> None:
     """Import a file with each type, two taken screen numbers and a tag that has another address."""
     if not cd.EA9.exe.is_file():
@@ -125,6 +139,10 @@ def test_an_import_into_an_ea9_project(tmp_path: Path) -> None:
         assert (found.title, found.note) == (page.title, page.note)
         for old, new in zip(page.objects, found.objects, strict=True):
             changed += [(page.title, *each) for each in _differences(old, new)]
+    files = [tmp_path / "new.eap9", tmp_path / "mine.eap9", out / "imported.eap9"]
+    new, old, both = map(_data_types, files)
+    assert both == new + old
+    assert old == {0: 1}
     # The button and the window still have the numbers of the project's own screens.
     assert changed == [("New first", "tag", "Speed", "Speed(1)")]
 

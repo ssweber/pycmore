@@ -30,6 +30,7 @@ from .._draw import (
     text_lines,
 )
 from .._fonts import Font, font_code
+from .._number_formats import DATATYPE, HEX, OCTAL, number_format
 from .._object import (
     Label,
     ProjectContents,
@@ -40,7 +41,7 @@ from .._object import (
     get_field,
     with_fields,
 )
-from .._records import ObjectRecord
+from .._records import ObjectRecord, Property
 from .._rect import Rect
 from .._schema import (
     COLOR,
@@ -241,13 +242,11 @@ TYPE_DIGITS = {
 }
 SIGNED = {TagDataType.SIGNED_INT_16, TagDataType.SIGNED_INT_32, TagDataType.FLOATING_PT_32}
 """The types whose numbers can have a minus sign. C-more does not count it as a digit."""
-# DATATYPE (0x267D) says how an unsigned integer is shown: 2 is octal and 3 is hex.
-_DATATYPE = 0x267D
 _FORMAT_DIGITS = {
-    (TagDataType.UNSIGNED_INT_16, 2): 6,
-    (TagDataType.UNSIGNED_INT_16, 3): 4,
-    (TagDataType.UNSIGNED_INT_32, 2): 11,
-    (TagDataType.UNSIGNED_INT_32, 3): 8,
+    (TagDataType.UNSIGNED_INT_16, OCTAL): 6,
+    (TagDataType.UNSIGNED_INT_16, HEX): 4,
+    (TagDataType.UNSIGNED_INT_32, OCTAL): 11,
+    (TagDataType.UNSIGNED_INT_32, HEX): 8,
 }
 # The editor's own keypads for numbers. The files Keypad_*.scr of the EA9 editor 6.80 have the
 # numbers 11000 to 11005 (EA9 style) and 11400 to 11405 (Classic). Its help says that the last
@@ -269,14 +268,16 @@ def number_text(
     justify: Justify | None,
     *,
     micro: bool,
+    ea9: bool = False,
     commas: bool = False,
     ends: tuple[str, str] = ("", ""),
 ) -> str:
-    """Return *value* as the simulators of C-more 9.03 and C-more Micro 4.51 showed it, between the *ends*.
+    """Return *value* as the simulators of the three programs showed it, between the *ends*.
 
-    If a number has more than *total* digits, a CM5 shows ``####`` or, for a Floating_PT_32 tag, an exponent. It
-    also shows an exponent if a number that is not 0 has only zeros in its *places*. A C-more Micro shows the
-    last digits, and 0 for a Floating_PT_32 tag with 10,000,000 or more. It has no spaces for unused digits.
+    If a number has more than *total* digits, a CM5 shows ``####``, and an EA9 panel only the last digits. For a
+    Floating_PT_32 tag, both show an exponent, also if a number that is not 0 has only zeros in its *places*. A
+    C-more Micro shows the last digits, and 0 for a Floating_PT_32 tag with 10,000,000 or more. It has no spaces
+    for unused digits.
     """
     whole, sign, number = data_type in WHOLE_NUMBERS, "-" if value < 0 else "", abs(value)
     if not whole:
@@ -288,7 +289,9 @@ def number_text(
             sign, digits = "", "0"
         digits = digits[-total:]
     elif whole and len(digits) > total:
-        return "#" * total
+        if not ea9:
+            return "#" * total
+        digits = digits[-total:]
     elif digits == "0":
         sign = "" if whole else sign
     if micro or whole or (len(digits) <= total and not 0 < number < Fraction(1, 10**places)):
@@ -406,7 +409,17 @@ class Pointed(StyledObject):
             short = f"{OBJECT} has limits, and another tag sets the point"
             advice = "If its tag holds whole numbers, pass limits= as the numbers in it, without a point."
             yield Flaw(text, kind="numbers", short=short, advice=advice)
-        if two and len(own | other) == 2 and limits and (places or by_tag):
+        if two and project.panel.ea9 and len(own) == len(other) == 1 and own != other:
+            text = (
+                "has display_tag, and only one of its two tags is of the type Floating_PT_32. In the simulator of "
+                "the EA9 editor, the keypad then had no minus sign and no point, or the panel wrote another number "
+                "than the typed one, such as 125 for 12.5. Use two tags that hold whole numbers, or two of the type "
+                "Floating_PT_32."
+            )
+            short = f"{OBJECT} can write a wrong number, because only one of its two tags is Floating_PT_32"
+            advice = "Use two tags that hold whole numbers, or two of the type Floating_PT_32."
+            yield Flaw(text, kind="numbers", short=short, advice=advice)
+        elif two and len(own | other) == 2 and limits and (places or by_tag):
             text = (
                 "has limits, display_tag and a point. If only one of its two tags holds whole numbers, the keypad "
                 "in C-more's simulator showed the limits wrong, such as 1000 or 100..0 for 100.0. pycmore writes "
@@ -463,7 +476,8 @@ class Pointed(StyledObject):
         if number is None or tag is None:
             return None
         total = total or TYPE_DIGITS[TagDataType(tag.data_type)]
-        return number_text(number, tag.data_type, total, places, justify, micro=self.micro, **more)
+        more |= {"micro": self.micro, "ea9": self.ea9}
+        return number_text(number, tag.data_type, total, places, justify, **more)
 
     def guess(self) -> str | None:
         if abs(self.value_number() or 0) <= LARGEST_FLOAT:
@@ -562,11 +576,11 @@ class _Number(Pointed):
         return None if tag is None else self._digits_of_type(tag.data_type)
 
     def _shown_as(self) -> object:
-        """Return the format of an unsigned number, or None for a decimal number."""
-        return next((item.value for item in self.extra if item.id == _DATATYPE), None)
+        """Return the Data Type in `extra`, or None if it has none."""
+        return next((item.value for item in self.extra if item.id == DATATYPE), None)
 
     def shows_number(self) -> bool:
-        return self._shown_as() is None
+        return self._shown_as() not in (OCTAL, HEX)
 
     def number_warnings(self, project: ProjectContents) -> Iterator[str]:
         yield from super().number_warnings(project)
@@ -602,9 +616,8 @@ class _Number(Pointed):
             places = 0
         sees = "does not see the whole number"
         if not project.micro:
-            sees = (
-                f"sees {'#' * total}" if whole else "sees a number with an exponent, such as 1e+04"
-            )
+            hidden = f"only the last {total} digits" if project.panel.ea9 else "#" * total
+            sees = f"sees {hidden if whole else 'a number with an exponent, such as 1e+04'}"
         more = MoreDigits(most, "total_digits" if "total_digits" in (self.given or ()) else "")
         highest = f"{'9' * (total - places) or 0}{'.' * bool(places)}{'9' * places}"
         signed = tag.data_type in SIGNED or self.scaling.enabled
@@ -635,6 +648,8 @@ class _Number(Pointed):
         long = "The operator does not see the whole of a longer number."
         if not project.micro:
             long = "A longer number shows as #### or with an exponent."
+            if project.panel.ea9:
+                long = "A longer number shows without its first digits or with an exponent."
         longer = f"{what} can hold {holds}", holds if what == "its tag" else f"{holds} ({what})"
         if self.scaling.enabled:
             # A number of the PLC can be outside these ends, so they are not the numbers that the tag can hold.
@@ -787,7 +802,23 @@ class _Number(Pointed):
         obj = super().fitted(project)
         if obj.total_digits is None:
             obj = replace(obj, total_digits=obj._most_digits(obj._number_tag(project)))
+        if (written := self._written_format(project)) and self._shown_as() is None:
+            obj = replace(obj, extra=(*obj.extra, written))
         return obj
+
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        obj, notes = super().as_read(project)
+        written = self._written_format(project)
+        return replace(obj, extra=tuple(item for item in obj.extra if item != written)), notes
+
+    def _written_format(self, project: ProjectContents) -> Property | None:
+        """Return the Data Type that `fitted` writes, or None for none. `micro_record` writes that of a C-more Micro.
+
+        Without it, the simulator of the EA9 editor 6.80 shows 12.5 as 1.3 if the entry has one digit after the
+        point, and its keypad has no point and no minus sign. C-more 9.03 adds the setting when it converts a project.
+        """
+        tag = None if project.micro else self._number_tag(project)
+        return None if tag is None else number_format(tag)
 
     def drawn_now(self, micro: bool) -> Set[str]:
         return {"justify"} if micro or self.value_given() is not None else set()
@@ -1356,9 +1387,9 @@ def numeric_display(
 
     *digits* is the number of all digits. Leave it out, and the number has as many as the data type of
     the tag can need: 5 for 16 bits, 10 for 32 bits, 4 and 8 for BCD, and 7 for Floating_PT_32. Pass
-    fewer only if the PLC keeps the number that short. pycmore gives a warning about fewer digits, because in
-    C-more's simulator, 12345 with 4 digits showed as ``####``, and as ``1e+04`` for a Floating_PT_32 tag. The
-    help of the EA9 editor says that C-more leaves out the first digits, which would show 2345.
+    fewer only if the PLC keeps the number that short. pycmore gives a warning about fewer digits. In C-more's
+    simulators, 12345 with 4 digits showed as ``####`` on a CM5, and **as 2345 on an EA9 panel**. For a
+    Floating_PT_32 tag, it showed as ``1e+04`` on both.
 
     *limits* is your promise that the PLC sends no number outside these two, as in ``digits=3, limits=(0, 999)``.
     They are the numbers that the operator sees. pycmore then gives no warning about fewer digits, and *digits* must

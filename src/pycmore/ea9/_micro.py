@@ -25,8 +25,10 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..live._editors import MICRO_LIMITS
-from ..tags import Tag, TagDataType
+from ..tags import Tag
 from ._fonts import Font, FontName, cell, koyo_font
+from ._number_formats import DATATYPE as _DATATYPE
+from ._number_formats import number_format
 from ._object import StyledObject, get_field, with_fields
 from ._passwords import NO_PASSWORD, PasswordGroups
 from ._records import ObjectRecord, Property
@@ -82,7 +84,6 @@ _ORDER = 0x2778
 EA1-PGM calls it TabIndex. The help says that the arrow keys of a keypad bezel select the objects in this
 order.
 """
-_DATATYPE = 0x267D
 _READTAG, _WRITETAG, _ROLLOVER = 0x306A, 0x306B, 0x1749
 _TAGOPTION = 0x2676
 # The tags of a recipe button, and their values.
@@ -179,16 +180,6 @@ _BUTTON_FRAME: Mapping[int, Mapping[int, int | None]] = {
 # Of the frames that C-more Micro does not have, these look most like 3D3 there, and the others like 3D1.
 # They were chosen by eye.
 _LIKE_DOUBLE = {Frame.AQUA, Frame.BLACK, Frame.GRAY_3, Frame.GRAY_4, Frame.GREEN}
-
-# The number of each data type in DATATYPE, from Print.ini in the program folder. If the number is missing,
-# the simulator of an EA3-T4CL uses an unsigned integer, which is 1.
-_DATA_TYPES = {
-    TagDataType.SIGNED_INT_16: 0,
-    TagDataType.SIGNED_INT_32: 0,
-    TagDataType.BCD_INT_16: 4,
-    TagDataType.BCD_INT_32: 4,
-    TagDataType.FLOATING_PT_32: 5,
-}
 
 
 @dataclass(frozen=True)
@@ -1144,8 +1135,7 @@ def data_type_property(obj: StyledObject, tags: Mapping[str, Tag]) -> Property |
     # The number that the object shows. A display tag can have another type than the tag that the
     # object writes.
     tag = tags.get(obj.shown_tag() or "")
-    data_type = None if tag is None else _DATA_TYPES.get(TagDataType(tag.data_type))
-    return None if data_type is None else Property(_DATATYPE, data_type)
+    return None if tag is None else number_format(tag)
 
 
 def ea9_record(

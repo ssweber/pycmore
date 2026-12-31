@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from ._sizes import TOUCH
 from ._values import is_whole
@@ -18,6 +18,9 @@ class PanelSize:
 
     `small` says that the objects, the gaps and the fonts are those for a 4 inch panel, which are smaller.
     pycmore does not guess that from the number of pixels.
+
+    `ea9` says that the panel is an EA9 panel, for the texts about what the operator sees. Two sizes that differ
+    only in it are equal.
     """
 
     width: int
@@ -25,6 +28,7 @@ class PanelSize:
     touch: int = TOUCH
     micro: bool = False
     small: bool = False
+    ea9: bool = field(default=False, compare=False, repr=False)
 
     @property
     def portrait(self) -> PanelSize:
@@ -60,23 +64,23 @@ PANEL_EA3_6IN = PanelSize(320, 240, touch=40, micro=True, small=True)
 Its pixels are almost twice as large as those of the EA3-T4CL, so it has the sizes for a 4 inch panel. The
 smallest side of a control is 40 pixels here, about 14 mm. 60 pixels of the EA3-T4CL are about 12 mm. These
 numbers are calculated from the size of the display. Nobody has tried them on a panel."""
-PANEL_EA9_6IN = PanelSize(320, 240, touch=40, small=True)
+PANEL_EA9_6IN = PanelSize(320, 240, touch=40, small=True, ea9=True)
 """The EA9-T6CL, a 6 inch panel of 320 x 240 pixels, in landscape.
 
 It has the pixels of the EA3-T6CL and a display of the same size, so it has the same sizes of the objects."""
-PANEL_EA9_7IN = PanelSize(800, 480)
+PANEL_EA9_7IN = PanelSize(800, 480, ea9=True)
 """The EA9-T7CL, a 7 inch panel of 800 x 480 pixels, in landscape."""
-PANEL_EA9_8IN = PanelSize(800, 600)
+PANEL_EA9_8IN = PanelSize(800, 600, ea9=True)
 """The EA9-T8CL, an 8 inch panel of 800 x 600 pixels, in landscape."""
-PANEL_EA9_10IN = PanelSize(800, 600)
+PANEL_EA9_10IN = PanelSize(800, 600, ea9=True)
 """The EA9-T10CL, a 10 inch panel of 800 x 600 pixels, in landscape."""
-PANEL_EA9_10IN_WIDE = PanelSize(1024, 600)
+PANEL_EA9_10IN_WIDE = PanelSize(1024, 600, ea9=True)
 """The EA9-T10WCL, a wide 10 inch panel of 1024 x 600 pixels, in landscape."""
-PANEL_EA9_12IN = PanelSize(800, 600)
+PANEL_EA9_12IN = PanelSize(800, 600, ea9=True)
 """The EA9-T12CL, a 12 inch panel of 800 x 600 pixels, in landscape."""
-PANEL_EA9_15IN = PanelSize(1024, 768)
+PANEL_EA9_15IN = PanelSize(1024, 768, ea9=True)
 """The EA9-T15CL, a 15 inch panel of 1024 x 768 pixels, in landscape."""
-PANEL_EA9_RHMI = PanelSize(1280, 720)
+PANEL_EA9_RHMI = PanelSize(1280, 720, ea9=True)
 """The EA9-RHMI, which has no screen of its own. A blank project for it has 1280 x 720 pixels."""
 EA9_PANELS = {
     "PANEL_EA9_6IN": PANEL_EA9_6IN,

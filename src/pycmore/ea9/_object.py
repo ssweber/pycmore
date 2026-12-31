@@ -425,6 +425,8 @@ class StyledObject:
     """
     micro: bool = field(default=False, compare=False, repr=False)
     """True if the object is on a screen of a C-more Micro. The file does not hold it."""
+    ea9: bool = field(default=False, compare=False, repr=False)
+    """True if a function added the object to a screen of an EA9 panel. The file does not hold it."""
     in_stack: bool = field(default=False, compare=False, repr=False)
     """True if the object lies above another one in a `stack`. The preview then leaves it out."""
     above: int = field(default=0, compare=False, repr=False)
