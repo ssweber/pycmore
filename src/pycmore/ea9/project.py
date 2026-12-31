@@ -102,13 +102,9 @@ if TYPE_CHECKING:
 PANEL_WIDTH, PANEL_HEIGHT = 800, 480  # The panel of `_BASE`.
 
 _BASE = Path(__file__).with_name("base_t7cl.eap9.gz")
-PANEL_MANAGER = (
-    1  # The section that starts with "EA-ATR" and has the check boxes of the Panel Manager.
-)
-_BOXES, _NO_EXPONENTS = (
-    67,
-    0x20,
-)  # The byte with the boxes, and the bit of Disable Exponent Notation in it.
+PANEL_MANAGER = 1  # The section that starts with "EA-ATR". It has the boxes of the Panel Manager.
+_BOXES = 67  # The byte with eight of these boxes.
+_NO_EXPONENTS = 0x20  # The bit of the box Disable Exponent Notation.
 _PICTURES = 3  # The section that holds the pictures.
 _DATABASE = 6  # The section that holds the Jet database.
 _DATABASE_HEAD = 48  # The bytes before the database in that section. They are six dates.
