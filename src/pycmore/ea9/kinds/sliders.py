@@ -158,6 +158,12 @@ class Slider(Scale):
     def ea9_beside(self, number: str, digit: int) -> int:
         return 4
 
+    def ea9_higher(self) -> int:
+        if self.object_style not in (SliderStyle.RIGHT, SliderStyle.LEFT):
+            return 0
+        # Measured in the simulator of 6.80 with 6 fonts and 6 frames.
+        return 10 + 2 * (self.shown_label() is not None) if self._shows_tick_numbers() else 3
+
     def straight(self, box: Box) -> Track:
         return self._parts(box)[0]
 

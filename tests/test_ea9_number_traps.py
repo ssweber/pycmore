@@ -371,6 +371,9 @@ LONG, SHORT, CODE = (
 ENDS = {LONG: 2_000_000_000, SHORT: 30_000}
 
 
+UP = partial(bar, look="up")
+
+
 def with_digits(
     kind: Any, tag: Tag, font: Font, width: int, frame: Any = "simple"
 ) -> Callable[[], object]:
@@ -387,7 +390,7 @@ def with_digits(
 @pytest.mark.parametrize(
     ("kind", "tag", "font", "frame", "hidden", "shown"),
     # Measured in 6.80. *hidden* is the largest width without digits, and *shown* the next one. pycmore can ask for up
-    # to 20 pixels more.
+    # to 15 pixels more.
     [
         (bar, LONG, Font("Arial", 14, bold=True), "simple", 122, 124),
         (bar, SHORT, Font("Arial", 18, bold=True), "simple", 89, 91),
@@ -396,6 +399,9 @@ def with_digits(
         (bar, LONG, Font("Tahoma", 18, bold=True), "simple", 184, 186),
         (bar, SHORT, Font("Arial", 18, bold=True), "3d2", 107, 109),
         (bar, SHORT, Font("Arial", 18, bold=True), "double", 105, 107),
+        (UP, LONG, Font("Arial", 12, bold=True), "simple", 110, 112),
+        (UP, LONG, Font("Arial", 18, bold=True), "simple", 156, 161),
+        (UP, LONG, Font("Tahoma", 18, bold=True), "simple", 182, 188),
         (slider, LONG, Font("Arial Black", 20, bold=True), "simple", 197, 199),
         (thumbwheel, CODE, Font("Arial", 12, bold=True), "simple", 72, 76),
         (thumbwheel, CODE, Font("Arial", 18, bold=True), "simple", 88, 92),
@@ -406,8 +412,45 @@ def test_an_object_without_room_for_its_digits_gets_a_warning_on_an_ea9_panel(
 ) -> None:
     what = EMPTY if kind is thumbwheel else WITHOUT
     assert what in about(EA9, kind, tag, font, frame, hidden)
-    assert what not in about(EA9, kind, tag, font, frame, shown + 20)
+    assert what not in about(EA9, kind, tag, font, frame, shown + 15)
     assert what not in about(CM5, kind, tag, font, frame, hidden)
+
+
+@pytest.mark.parametrize(
+    ("kind", "settings", "frame", "label", "hidden", "shown"),
+    # Measured in 6.80 with the digits in Arial 12, bold. pycmore can ask for up to 12 pixels more.
+    [
+        (slider, {}, "raised", "", 108, 110),
+        (slider, {}, "simple", "", 92, 94),
+        (slider, {"divisions.tick_numbers": False}, "simple", "Tank 1", 94, 96),
+        (bar, {"divisions.shown": False}, "simple", "", 56, 58),
+        (bar, {"divisions.shown": False}, "double", "", 74, 76),
+    ],
+)
+def test_an_object_that_is_too_low_for_its_digits_gets_a_warning_on_an_ea9_panel(
+    kind: Any, settings: Any, frame: Any, label: str, hidden: int, shown: int
+) -> None:
+    def said(size: Any, height: int) -> str:
+        def build() -> None:
+            more = {**settings, "display.font": Font("Arial", 12, bold=True)}
+            with Panel(size, PLANT_LIGHT, tags=[SHORT]), Screen(1, "Main", title_bar=False):
+                at, style = (2, 2, 300, height), Style(frame=frame)
+                kind(label, tag=SHORT, limits=(0, 100), at=at, settings=more, style=style)
+
+        found = report(build)
+        assert not found.errors
+        return " ".join(" ".join(found.warnings).split())
+
+    text = said(EA9, hidden)
+    assert WITHOUT in text
+    assert f"is {hidden} pixels high" in text
+    found = re.search(r"at least (\d+) pixels high", text)
+    assert found
+    least = int(found[1])
+    assert shown <= least <= shown + 12
+    assert WITHOUT in said(EA9, least - 1)
+    assert WITHOUT not in said(EA9, least)
+    assert WITHOUT not in said(CM5, hidden)
 
 
 def about(size: Any, kind: Any, tag: Tag, font: Font, frame: Any, width: int) -> str:

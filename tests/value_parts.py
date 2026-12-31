@@ -349,6 +349,55 @@ def bars(program: str) -> Iterator[Dial]:
             yield narrowest(Dial("bar", data_type, size, settings=colors, look=look), program)
 
 
+@dataclass(frozen=True)
+class Ring:
+    """A `bar` that is a ring with digits, and whose range is smaller than that of the type of its tag."""
+
+    data_type: TagDataType
+    look: str
+    size: tuple[int, int] = (150, 150)
+    function: ClassVar[str] = "bar"
+    limits: ClassVar[tuple[int, int]] = (-20, 100)
+
+    @property
+    def name(self) -> str:
+        return f"ring {vm.short(self.data_type)} {self.look}"
+
+    @property
+    def places(self) -> int:
+        return 0 if self.data_type in vm.WHOLE_NUMBERS else 1
+
+    def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
+        look: Any = self.look
+        sc.bar(
+            "",
+            tag=vm.short(self.data_type),
+            limits=self.limits,
+            decimals=self.places or None,
+            look=look,
+            name=self.name,
+            at=(*at, *self.size),
+            settings={"divisions.tick_numbers": False, "display.font": vm.FONTS[program]},
+        )
+
+    def fault(self, look: vm.Look, load: int) -> str | None:
+        assert not (said := vm.said(self, look.program)), said
+        rect, value = look.obj.rect, vm.VALUES[self.data_type][load]
+        middle = Rect(rect.x + 40, rect.y + rect.height // 2 - 14, rect.width - 80, 28)
+        number = vm.stored(value, self.data_type)
+        if look.program == vm.EA9:
+            # A ring of the EA9 editor shows the nearest limit for a number outside its range.
+            number = min(max(number, Fraction(self.limits[0])), Fraction(self.limits[1]))
+        digits = look.reader.read(look.picture, middle)
+        meant = vm.Meant(number, self.data_type, look.program, self.places)
+        return None if meant.right(digits) else f"{value} -> {digits!r}"
+
+
+def rings() -> Iterator[Ring]:
+    for n in range(1, 5):
+        yield from (Ring(t, f"circle_{n}") for t in (T.SIGNED_INT_16, T.FLOATING_PT_32))
+
+
 _SIZE = re.compile(r"at least (?:(\d+) x \d+|(\d+) pixels wide)")
 
 
@@ -601,6 +650,7 @@ PARTS: dict[str, Callable[[str], Sequence[vm.Part]]] = {
     "visible": lambda program: tuple(conditions()),
     "states": lambda program: tuple(states()),
     "bar": lambda program: tuple(bars(program)),
+    "ring": lambda program: () if program == vm.MICRO else tuple(rings()),
     "gauge": lambda program: tuple(gauges(program)),
     "slider": lambda program: () if program == vm.MICRO else tuple(sliders()),
     # On a C-more Micro, these numbers have a font of their own, which the `Reader` does not know.

@@ -107,7 +107,18 @@ def part(name: str) -> Any:
 
 # ---------------------------------------------------------------- shown numbers
 
-SHOWN = ("display", "entry", "visible", "states", "bar", "gauge", "slider", "ticks", "formats")
+SHOWN = (
+    "display",
+    "entry",
+    "visible",
+    "states",
+    "bar",
+    "ring",
+    "gauge",
+    "slider",
+    "ticks",
+    "formats",
+)
 
 
 @pytest.mark.parametrize("shown", map(part, SHOWN))

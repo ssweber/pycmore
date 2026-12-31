@@ -18,6 +18,7 @@ from pycmore.screens import (
     PANEL_4IN,
     PANEL_7IN,
     PANEL_EA3_4IN,
+    PANEL_EA9_7IN,
     LayoutWarning,
     Panel,
     Popup,
@@ -250,6 +251,25 @@ def test_a_bar_is_as_long_as_its_number(
     places = ((a - x) / width, (a + c - x) / width, (b - y) / height, (b + d - y) / height)
     assert places == pytest.approx(expected, abs=0.01)
     assert str(value) in [each.strip() for each in texts(svg)]
+
+
+@pytest.mark.parametrize("look", ["circle_1", "circle_2", "circle_3", "circle_4"])
+def test_a_ring_of_an_ea9_panel_shows_the_nearest_limit(look: Any, tmp_path: Path) -> None:
+    """In the simulator of 6.80, the other dials show the number of the tag. In that of C-more 9.03, a ring does too."""
+
+    def digits(size: Any, look: Any, value: int) -> str:
+        plain: Any = {"divisions.tick_numbers": False}
+        hmi = made(
+            lambda: bar("", tag="N", limits=(0, 100), look=look, settings=plain),
+            Tag("N", S16),
+            size=size,
+        )
+        (text,) = texts(seen(hmi, tmp_path, {"N": value}))
+        return text.strip()
+
+    assert [digits(PANEL_EA9_7IN, look, value) for value in (-5, 50, 120)] == ["0", "50", "100"]
+    assert digits(PANEL_7IN, look, 120) == "120"
+    assert digits(PANEL_EA9_7IN, "up", 120) == "120"
 
 
 def test_the_digits_of_a_gauge_have_the_color_of_the_zone_of_the_number(tmp_path: Path) -> None:

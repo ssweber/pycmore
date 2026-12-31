@@ -619,16 +619,24 @@ class Scale(Pointed):
             yield flaw
 
     def empty_flaw(self, project: ProjectContents) -> Flaw | None:
-        least = self._ea9_width(project)
-        if self.rect.width >= least:
+        size, least, side, change = self.rect.width, self._ea9_width(project), "wide", "wider"
+        if size >= least:
+            size, least, side, change = (
+                self.rect.height,
+                self._ea9_height(project),
+                "high",
+                "higher",
+            )
+        if size >= least:
             return None
         text = (
-            f"is {self.rect.width} pixels wide. In the simulator of the EA9 editor, such an object may show no digits. "
-            f"Make it at least {least} pixels wide, or use a smaller display.font."
+            f"is {size} pixels {side}. In the simulator of the EA9 editor, such an object may show no digits. "
+            f"Make it at least {least} pixels {side}, or use a smaller display.font."
         )
-        short = f"{OBJECT} is too narrow for its digits, and an EA9 panel may show none"
+        narrow = "narrow" if side == "wide" else "low"
+        short = f"{OBJECT} is too {narrow} for its digits, and an EA9 panel may show none"
         return Flaw(
-            text, kind="text", short=short, advice=("Make it wider, or use a smaller font.",)
+            text, kind="text", short=short, advice=(f"Make it {change}, or use a smaller font.",)
         )
 
     def _ea9_width(self, project: ProjectContents) -> int:
@@ -646,6 +654,21 @@ class Scale(Pointed):
             return 0
         box = line.number_width(widest.text, micro=False, ea9=True) + 6
         return text_edges(self.shown_frame(), self.shown_label(), groove=True)[0] + box + beside
+
+    def _ea9_height(self, project: ProjectContents) -> int:
+        """Return the height at which the simulator of the EA9 editor shows the digits, or 0 if this one is enough."""
+        more, tag = self._ea9_more_height(project), self.known_tag(project, "tag")
+        data_type = tag.data_type if tag is not None and tag.data_type in TYPE_DIGITS else None
+        if not more or self._fits(1, self.rect.height - more, data_type):
+            return 0
+        return self._least(1, data_type) + more
+
+    def _ea9_more_height(self, project: ProjectContents) -> int:
+        return self.ea9_higher() if project.panel.ea9 and self._shows_digits() else 0
+
+    def ea9_higher(self) -> int:
+        """Return how many pixels more than on a CM5 an EA9 panel needs in the height to show the digits."""
+        return 0
 
     def ea9_beside(self, number: str, digit: int) -> int | None:
         """Return the width that an EA9 panel needs beside the box of *number*, inside the frame, to show it.
@@ -1175,7 +1198,8 @@ class Scale(Pointed):
 
     def standard_height(self, height: int, project: ProjectContents) -> int:
         self = self.on_panel(project.micro)
-        return self._standard(1, super().standard_height(height, project), project)
+        more = self._ea9_more_height(project)
+        return self._standard(1, super().standard_height(height, project) - more, project) + more
 
     def _standard(self, side: int, size: int, project: ProjectContents) -> int:
         """Return the width (*side* 0) or the height (*side* 1) *size*, or a larger one if that is too small."""
