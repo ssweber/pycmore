@@ -135,9 +135,9 @@ class DigitalDisplay:
     """The number that a slider, a bar or a gauge shows in digits.
 
     In C-more's simulator, a bar with `total_digits` 4 showed #### for 12345 in a tag that holds whole
-    numbers, and 2345 on an EA9 panel. So if `total_digits` is None, `write_ea9` writes the most that the data
-    type of the tag has. If the file has no such number, C-more uses 5. It uses the same limit for the numbers
-    next to the divisions, so it shows ##### for 100000. `Divisions` describes `fractional_digits` for a
+    numbers, and that of the EA9 editor showed 2345. So if `total_digits` is None, `write_ea9` writes
+    the most that the data type of the tag has. If the file has no such number, C-more uses 5. It uses the same
+    limit for the numbers next to the divisions, so it shows ##### for 100000. `Divisions` describes `fractional_digits` for a
     Floating_PT_32 tag.
 
     In a number from a tag that holds whole numbers, `fractional_digits` only puts a point. So 1000

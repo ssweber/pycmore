@@ -189,9 +189,9 @@ class TrendAxis:
 class TrendButtons:
     """The buttons below the lines. C-more draws each 30 x 30 pixels, at every size of the trend.
 
-    An operator can always drag the lines to the past. Only the buttons of `scroll` bring back the
-    present. On an EA9 panel, the buttons are above the lines. A finger does not drag the lines there, but they
-    stay in the past after `pause` until somebody presses a button of `scroll`.
+    On a CM5, an operator can always drag the lines to the past, and only the buttons of `scroll` bring back the
+    present. In the simulator of the EA9 editor, the buttons are above the lines, and only they go to the past.
+    After `pause`, the lines stay in the past there until somebody presses a button of `scroll`.
 
     `pause` stops only the picture. `stop` also stops the recording, and the lines then have a gap. `clear` removes
     every point.

@@ -17,7 +17,8 @@ FORMATS = {
 }
 """The number of each data type in DATATYPE, from Print.ini in the program folder of C-more Micro.
 
-For an unsigned integer, C-more leaves the setting out. A missing one means an unsigned integer, which is 1.
+For an unsigned integer, C-more leaves the setting out. In the simulator of an EA3-T4CL, a missing one means an
+unsigned integer. That of the EA9 editor showed whole numbers right without it.
 """
 
 

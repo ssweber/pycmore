@@ -392,8 +392,8 @@ def recipe_table_button(
     if their recipes are the same, in the same order.
 
     To load a recipe, the operator presses the number of its row, opens the menu with the three-line button,
-    and presses Write, or Load on an EA9 panel, and then OK. A press on a value selects only that value, and Write
-    stays gray.
+    and presses Write and then OK. A press on a value selects only that value, and Write stays gray. In the
+    simulator of the EA9 editor, the button is Load instead of Write.
 
     With *edit*, the operator can also change the values and save them on the panel.
     Anyone who can open the screen can do so. ``password=`` of `Screen` limits who that is. The saved values are
@@ -401,7 +401,8 @@ def recipe_table_button(
 
     The table opens with up to 10 recipes and 5 tags in view. For more, pass ``sheet_rows`` and
     ``sheet_columns`` in *settings*, 20 at most. pycmore warns if some recipes or tags are not in
-    view. The operator drags the table to see them. On an EA9 panel, the menu has buttons for the pages.
+    view. The operator drags the table to see them. In the simulator of the EA9 editor, the menu has buttons for
+    the pages instead.
 
     An import into C-more 9.03 does not replace a sheet that the project has already. The EA9 editor
     adds yours under another name. ``pycmore add-screens`` compares the sheets.

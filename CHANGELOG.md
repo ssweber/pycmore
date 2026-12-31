@@ -14,8 +14,9 @@
 
 ### Fixed
 
-- `numeric_display` and `numeric_entry` now show the right number of a `Floating_PT_32` tag on an EA9 panel, and a typed number goes into the tag as you typed it. With screens from 0.2.0 or 0.3.0, the simulator of the EA9 editor showed 12.5 as 1.3 with `decimals=1`. If an operator pressed 1, 2 and 5, it showed 12.5 but wrote 125 into the tag. Its keypad had no point and no minus sign. Do not use such screens on an EA9 panel. Run your script again, delete the old screens in the EA9 editor and import the new file. Importing the old file again does not help. A CM5 and a C-more Micro are not affected.
-- The warnings and the previews for an EA9 panel now say what an EA9 panel shows. For example, 12345 with `digits=4` shows as 2345, and not as `####`.
+- `numeric_display` and `numeric_entry` now show and write a `Floating_PT_32` tag correctly on an EA9 panel. In the simulator of the EA9 editor, screens from 0.2.0 and 0.3.0 showed 12.5 as 1.3 with `decimals=1`, and the keys 1, 2 and 5 wrote 125. The keypad had no point and no minus sign. A CM5 and a C-more Micro are not affected.
+  - Do not use such old screens on an EA9 panel. Run your script again, delete the old screens in the EA9 editor and import the new file.
+- The warnings and the previews for an EA9 panel now say what an EA9 panel shows. For example, 12345 with `digits=4` shows as 2345, and not as `####`. Pass the constant of your panel to `Panel`, such as `PANEL_EA9_7IN`.
 
 ## 0.3.0 - 2026-12-30
 
