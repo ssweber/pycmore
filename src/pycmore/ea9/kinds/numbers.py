@@ -1317,10 +1317,8 @@ def _longer_numbers(project: ProjectContents, *, old: bool) -> str:
     return "A longer number shows as #### or with an exponent."
 
 
-def old_digits_flaw(
-    obj: StyledObject, tag: Tag, path: str, total: int, places: int, project: ProjectContents
-) -> Flaw:
-    """Return the warning that the old *obj* shows only *total* digits of *tag*. *path* is the field with that number."""
+def old_digits_flaw(tag: Tag, path: str, total: int, places: int, project: ProjectContents) -> Flaw:
+    """Return the warning that an old object shows only *total* digits of *tag*. *path* is the field with that number."""
     whole, most = _is_whole(tag), TYPE_DIGITS[TagDataType(tag.data_type)]
     highest = f"{'9' * (total - places) or 0}{'.' * bool(places)}{'9' * places}"
     more, signed = MoreDigits(most, field=path), tag.data_type in SIGNED

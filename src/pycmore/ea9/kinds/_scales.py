@@ -675,7 +675,7 @@ class Scale(Pointed):
             or total >= TYPE_DIGITS[TagDataType(tag.data_type)]
         ):
             return
-        yield old_digits_flaw(self, tag, "display.total_digits", total, places, project)
+        yield old_digits_flaw(tag, "display.total_digits", total, places, project)
 
     def _rounding(self, project: ProjectContents) -> Iterator[str]:
         """Yield that C-more rounds the numbers next to the divisions, if it does.
