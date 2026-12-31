@@ -242,14 +242,17 @@ def open_note(system: System, path: Path) -> str | None:
     Raises:
         OSError: The file cannot be read.
     """
-    saved = f"{path.name} was last saved on {datetime.fromtimestamp(path.stat().st_mtime):%Y-%m-%d at %H:%M:%S}"
-    missing = "Alarms that you changed since then are not in it."
     try:
         if not pids_shown(system, MICRO_EDITOR):
             return None
+        start = "C-more Micro is open, and"
     except OSError:
-        return f"pycmore could not find out whether C-more Micro is open. {saved}. {missing}"
-    return f"C-more Micro is open, and {saved}. {missing}"
+        start = "pycmore could not find out whether C-more Micro is open."
+    saved = datetime.fromtimestamp(path.stat().st_mtime)
+    return (
+        f"{start} {path.name} was last saved on {saved:%Y-%m-%d at %H:%M:%S}. Alarms changed in C-more Micro since "
+        "then are not in it."
+    )
 
 
 def refuse_open(system: System, again: str) -> None:

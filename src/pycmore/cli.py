@@ -1704,8 +1704,8 @@ def _read_alarm_file(env: Env, path: Path, *, writes: bool = False) -> tuple[Ala
     from .ea9._alarm_file import AlarmFileError, open_note, read_alarm_file, refuse_open
     from .live._jet import JetError
 
+    note = None
     try:
-        note = None
         if writes:
             refuse_open(env.get_system(), "the command")
         else:
@@ -1718,7 +1718,10 @@ def _read_alarm_file(env: Env, path: Path, *, writes: bool = False) -> tuple[Ala
     except OSError as err:
         raise _alarm_file_failure(path, err) from err
     except ValueError as err:
-        raise Failure(EXIT_REFUSED, "file", str(err)) from err
+        saving = (
+            " If C-more Micro is saving the file just now, run the command again." if note else ""
+        )
+        raise Failure(EXIT_REFUSED, "file", f"{err}{saving}") from err
     if file.old.problems:
         raise Failure(
             EXIT_REFUSED,
@@ -1956,7 +1959,7 @@ def _diff_alarms(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], li
     try:
         _new_alarms(read, data)
     except Failure as failure:
-        failure.first = lines
+        failure.first = [*lines, *read.notes]
         raise
     return data, [*lines, *data["warnings"]]
 
@@ -3135,7 +3138,7 @@ def _parser() -> argparse.ArgumentParser:
     p = commands.add_parser("diff", parents=[common], help="show what push would change")
     p.add_argument("dir", nargs="?", default=".", help=_WORKSPACE_HELP)
     _alarms_option(
-        p, "compare the alarms with the saved .mgp file of C-more Micro. Save there first"
+        p, "compare the alarms with the saved .mgp file of C-more Micro. Save the project first"
     )
     p = commands.add_parser("push", parents=[common], help="write the workspace to the project")
     p.add_argument("dir", nargs="?", default=".", help=_WORKSPACE_HELP)
@@ -3149,8 +3152,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     _alarms_option(
         p,
-        "write the alarms into the saved .mgp file of C-more Micro, and copy the old file first. Close C-more Micro "
-        "before",
+        "copy the saved .mgp file of C-more Micro, then write the alarms into it. Close C-more Micro first",
     )
     p = commands.add_parser(
         "undo",

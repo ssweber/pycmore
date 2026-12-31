@@ -103,6 +103,7 @@ def test_the_guide_fits_the_program(editor: Editor) -> None:
     assert ("`pycmore pull . --alarms FILE.mgp` writes the alarms to `alarms.json`" in text) == (
         editor == MICRO
     )
+    assert ("to close C-more Micro before the push" in text) == (editor == MICRO)
     assert ("convert-screens" in text) == (editor == CM5)
     assert "exit code 4" in text
     assert ("PANEL_EA9_7IN" in text) == (editor == EA9)

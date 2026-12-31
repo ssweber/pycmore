@@ -120,8 +120,9 @@ for a number. The `state` is `ON` or `OFF` for a Discrete tag. For a number it i
 _ALARMS = """
 ## Alarms
 
-pycmore reads and writes the alarms of C-more Micro only in the saved `.mgp` file. **Ask the user first to save the
-project and to close C-more Micro.** The commands refuse while it is open.
+pycmore reads and writes the alarms of C-more Micro only in the saved `.mgp` file. **Ask the user to save the
+project before the pull, and to close C-more Micro before the push.** `push` refuses while it is open. `pull` and `diff`
+then say when the file was last saved. Alarms changed in C-more Micro after that are not in it.
 
 - `pycmore pull . --alarms FILE.mgp` writes `alarms.json`. Later commands need no file name.
 - The first alarm in the list has the highest priority. An alarm that you take out is deleted at the next push.
@@ -343,7 +344,7 @@ does this in C-more Micro:
 
 - The old `.mgp` project still has its alarms, so nobody has to type them again. An import leaves the alarms of
   the script behind. If you changed one, change it in the project with `pycmore pull --alarms` and
-  `pycmore push --alarms`, which need C-more Micro closed.
+  `pycmore push --alarms`. Close C-more Micro before the push.
 - If the script has `messages`, read
   [Messages of an old Micro project]({DOCS}/guides/screens-old-project/#messages-of-an-old-micro-project) before the import.
   Otherwise the panel can show wrong texts.
