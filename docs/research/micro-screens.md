@@ -322,7 +322,10 @@ A project can have a text on an `up_down` with two buttons. In the simulator, th
 without the text, so `read_micro` drops it with a note. On one button without a text, C-more Micro draws "Up Button",
 also if the button subtracts. So `up_down` gives a warning.
 
-If a file has no DATATYPE, `read_micro` reads it as signed, because EA1-PGM leaves out that value.
+If a file has no DATATYPE, `read_micro` leaves the field `data_type` empty, and `write_micro` writes the type of the
+tag. EA1-PGM never asks for that type. It saved an object without DATATYPE for each of the seven types of number. On
+2026-12-31, we ran the live tests of `up_down` in the simulator of an EA3-T4CL without DATATYPE. The numbers after each
+press were the same as with it.
 
 ### Selectors
 
@@ -879,7 +882,7 @@ too. These fields get the default as their value:
   `tests/fixtures/cmore-micro/v4.51/fields.mgp`.
 - The keypad of an entry is 11401, which is the default of the field too.
 - A selector has 2 buttons.
-- An `up_down` adds and subtracts 1. Its number is signed.
+- An `up_down` adds and subtracts 1.
 
 An `up_down` also gets a `rollover` of False, and in `write_tag` the tag that it reads.
 

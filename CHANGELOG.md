@@ -25,6 +25,10 @@
   - If only a number with an exponent does not fit in your `width=`, you now get a warning. At such a width, the simulator of the EA9 editor showed -8.89e+09 as -8.89e+0.
 - `selector` with `states=` on a 32-bit tag now gives a warning on a C-more Micro, because a press changes only the lower 16 bits of the tag. In the simulator of an EA3-T4CL, the button for 2 wrote -65534 into a tag that held -1. Use a 16-bit tag. It is fine if nothing else writes the tag.
 - `numeric_display` and `numeric_entry` with `decimals=` on a `Floating_PT_32` tag now give a warning on a C-more Micro, which has only 7 digits for such a number. In the simulator of an EA3-T4CL, 12345.678 with `decimals=3` showed as 2345.678. Pass fewer `decimals=`, or, on a `numeric_display`, the real range as `limits=`.
+- `write_micro` and `move_screens` now accept an up and down button and a lamp with a drawing that somebody made in C-more Micro. 0.4.0 refused such a button if its tag was unsigned, BCD or floating point, and it refused every such lamp.
+- `pycmore write-script` no longer writes a note that the data type of an up and down button was signed, if the old project does not name a type. The old button counted in the type of its tag.
+- `write_ea9` now accepts all eight number keypads of the EA9 editor for a `Floating_PT_32` tag. 0.4.0 refused the one that the EA9 editor gives to each new entry.
+- `read_micro` no longer reports a Tab Index in another order than the screen just because the screen has a trend. A trend has no Tab Index.
 
 ## 0.4.0 - 2026-12-31
 

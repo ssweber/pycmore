@@ -289,6 +289,9 @@ def meaning(obj: StyledObject, *, micro: bool = True) -> _Values:
         # One button either adds or subtracts.
         adds = full.operation == StepOperation.ADD
         found.pop("subtract_amount" if adds else "add_amount", None)
+    if isinstance(obj, IncDecValue) and obj.data_type is None:
+        # Both editors leave it out. The object then counts in the type of its tag, as in the call.
+        found.pop("data_type", None)
     return found
 
 

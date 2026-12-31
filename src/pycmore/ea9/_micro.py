@@ -433,10 +433,11 @@ TYPES: Mapping[str, MicroType] = {
             | {0x141B, 0x141C, 0x241D, 0x2673}
         ),
         # The fill effect of the label changed nothing in the simulator of an EA3-T4CL.
-        ignored=frozenset({0x11FA, 0x325B}),
-        # These changed nothing there either: the texts, their colors, fonts and blinking, and the back color.
+        ignored=frozenset({0x325B}),
+        # These changed nothing there either: the texts, their colors, fonts and blinking, the back color, and
+        # EXTENSION, which EA1-PGM turns on in each object that it makes.
         calculated=frozenset(
-            {0x30DB, 0x312E, 0x6290, 0x1291, 0x30DD, 0x312F, 0x6295, 0x1296, 0x30C9}
+            {0x30DB, 0x312E, 0x6290, 0x1291, 0x30DD, 0x312F, 0x6295, 0x1296, 0x30C9, 0x11FA}
         ),
         defaults={_FRAME: Frame.NONE, _STYLE: 0},
         unusual_defaults={_FRAME: Frame.NONE},
@@ -462,8 +463,9 @@ TYPES: Mapping[str, MicroType] = {
         # another one.
         same_as={_WRITETAG: _READTAG},
         defaults={
+            # There is no default for the data type. In the simulator, an object without one added to and
+            # subtracted from all seven types of number like one with the type of its tag.
             _ROLLOVER: False,
-            _DATATYPE: 0,  # Signed, whatever the type of the tag is.
             0x567F: 1.0,  # The number that a press adds, and the one that it subtracts.
             0x5680: 1.0,
             0x5354: 0.0,  # The lowest number that the buttons can set.
@@ -1334,11 +1336,13 @@ def order_kept(records: Iterable[ObjectRecord]) -> bool:
     """Return True if the positions that `micro_record` calculates have the order of those in *records*.
 
     *records* are the objects of a screen in an `.mgp` file that an operator can press. An object without
-    a position counts as 0.
+    a position counts as 0, because EA1-PGM leaves out the 0 of the first one. A trend never has a position.
     """
+    kinds = {kind.name: kind for kind in TYPES.values()}
     found = [
         next((item.value for item in record.properties if item.id == _ORDER), 0)
         for record in records
+        if (kind := kinds.get(record.type_name)) is None or kind.has(_ORDER)
     ]
     return found == sorted(found)
 
