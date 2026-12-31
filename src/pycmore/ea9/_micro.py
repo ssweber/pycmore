@@ -1303,11 +1303,13 @@ def order_kept(records: Iterable[ObjectRecord]) -> bool:
     """Return True if the positions that `micro_record` calculates have the order of those in *records*.
 
     *records* are the objects of a screen in an `.mgp` file that an operator can press. An object without
-    a position counts as 0.
+    a position counts as 0, because EA1-PGM leaves out the 0 of the first one. A trend never has a position.
     """
+    kinds = {kind.name: kind for kind in TYPES.values()}
     found = [
         next((item.value for item in record.properties if item.id == _ORDER), 0)
         for record in records
+        if (kind := kinds.get(record.type_name)) is None or kind.has(_ORDER)
     ]
     return found == sorted(found)
 
