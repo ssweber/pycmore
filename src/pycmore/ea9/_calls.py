@@ -1064,7 +1064,7 @@ class Call:
                 if buttons < columns * TOUCH or any(fault):
                     width += more // 2
             # With a known type or number of digits, the object cannot be narrower.
-            narrower = Rect(0, 0, max(least - 1, 1), 1000)
+            narrower = Rect(0, 0, max(least - styled.spare_width(project) - 1, 1), 1000)
             any_type = least > 1 and not styled.size_problem(narrower, touch=1, project=project)
         if height is not None and not in_title_bar:
             height = max(each.text_height(height, width, project) for each in each_label)

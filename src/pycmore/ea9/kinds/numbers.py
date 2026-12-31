@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self, TypeGuard, Un
 from ...tags import Tag, TagDataType
 from .. import _blocks
 from .._arguments import in_build
-from .._calls import Call, Common, adds, wrong
+from .._calls import NO_RECT, Call, Common, adds, wrong
 from .._checks import LARGEST_FLOAT
 from .._draw import (
     DEFAULT_FONT,
@@ -539,6 +539,15 @@ def _is_whole(tag: Tag) -> bool:
     return tag.data_type in WHOLE_NUMBERS
 
 
+class _Exponent(NamedTuple):
+    """A number that C-more shows with an exponent."""
+
+    #: The width of an object that shows it whole.
+    needs: int
+    number: Fraction
+    text: str
+
+
 @dataclass(frozen=True)
 class _Number(Pointed):
     """The fields that a numeric entry and a numeric display have in common."""
@@ -651,9 +660,11 @@ class _Number(Pointed):
                 said = f"has a tab in its {name}. C-more 9.03 shows it as a space. Use a space."
                 short = f"{OBJECT} has a tab in its {name}, and C-more shows it as a space"
                 yield Flaw(said, kind="text", short=short, advice=("Use a space.",))
+        if flaw := self._exponent_flaw(project):
+            yield flaw
         tag, total = self._number_tag(project), self.total_digits
         # `limits=` says what the tag holds, and `_limits_problem` compares it with the digits.
-        if tag is None or self._has_limits() or not self.shows_number():
+        if tag is None or self._limits() is not None or not self.shows_number():
             return
         whole = _is_whole(tag)
         places = self.fractional_digits or 0
@@ -722,8 +733,8 @@ class _Number(Pointed):
             longer = f"its scaling {goes}", f"{holds} (scaling)"
         yield too_long(said, shows, longer, more, long, promise=promise)
 
-    def _has_limits(self) -> bool:
-        """Return whether the caller said which numbers the tag can have."""
+    def _limits(self) -> tuple[float, float] | None:
+        """Return the lowest and the highest number that the tag can have, or None if the caller did not say it."""
         raise NotImplementedError
 
     def _digits_of_type(self, data_type: str) -> int | None:
@@ -766,7 +777,79 @@ class _Number(Pointed):
 
     def standard_width(self, width: int, project: ProjectContents) -> int:
         side, needed, _ = self._widths(project, any_type=True)
-        return max(width, side + needed)
+        return max(width, side + needed, self._exponent_width(project))
+
+    def spare_width(self, project: ProjectContents) -> int:
+        side, needed, _ = self._widths(project)
+        return max(0, self._exponent_width(project) - side - needed)
+
+    def _exponent_width(self, project: ProjectContents) -> int:
+        """Return the width that the standard size has for a number with an exponent, or 0."""
+        found = self._exponents(project)
+        # The standard width counts only the one near 0, on a small panel and without a prefix or a suffix.
+        plain = project.panel.small and not (self.prefix or self.suffix)
+        return found[0].needs if found and plain else 0
+
+    def _exponents(self, project: ProjectContents) -> list[_Exponent]:
+        """Return the longest numbers that C-more shows with an exponent: one near 0, and a large one.
+
+        The list is empty if there is none, or if *project* does not have the tag.
+        """
+        tag, places = self._number_tag(project), self.fractional_digits or 0
+        if tag is None or tag.data_type != TagDataType.FLOATING_PT_32 or project.micro:
+            return []
+        # A tag that sets the point can show any number of digits after it.
+        if self.use_decimal_point_tag or not self.shows_number():
+            return []
+        total = self.total_digits or self._most_digits(tag) or 0
+        least, limits = Fraction(1, 10**places), self._limits()
+        if limits is None:
+            numbers = [-least / 25, -(Fraction(10) ** (total - places))]
+        elif limits[0] < least and limits[1] > -least:
+            # `_limits_problem` compares the limits with the digits, so no number is too large.
+            numbers = [least / 25 * (-1 if limits[0] < 0 else 1)]
+        else:
+            return []
+        line, side, ends = (
+            self._line(),
+            self._edges(micro=False)[0],
+            (self.prefix or "", self.suffix or ""),
+        )
+        # C-more 9.03 puts a space for each digit beside the exponent, and breaks the line if they do not fit.
+        spaces = 0 if project.panel.ea9 else math.ceil(line.width(" " * total)[0])
+        if self.suffix:
+            side += 2  # The last letter can be wider than a digit, and would touch the frame.
+        found = []
+        for number in numbers:
+            text = number_text(number, tag.data_type, 0, places, None, micro=False, ends=ends)
+            found.append(
+                _Exponent(side + spaces + line.number_width(text, micro=False), number, text)
+            )
+        return found
+
+    def _exponent_flaw(self, project: ProjectContents) -> Flaw | None:
+        """Return the `Flaw` that a number with an exponent does not fit in the width of the object, or None."""
+        width, found = self.rect.width, self._exponents(project)
+        needed = max((each.needs for each in found), default=0)
+        # An object that waits for its place has no width yet. `with_placed_warnings` asks again.
+        if width >= needed or self.rect == NO_RECT:
+            return None
+        _, number, text = next(each for each in found if width < each.needs)
+        sees = "almost nothing of it"
+        if project.panel.ea9:
+            sees = "not its last digits, so it looks like another number"
+        said = (
+            f"is {width} pixels wide. C-more shows a very small or a very large number with an exponent, such as "
+            f"{shown(float(number))} as {text}. At this width, the operator sees {sees}. Make it at least "
+            f"{needed} pixels wide."
+        )
+        advice = (
+            "C-more shows a very small or a very large number with an exponent. "
+            f"If it does not fit, the operator sees {sees}.",
+            "Make the object wider. Fine if the PLC never sends such a number.",
+        )
+        short = f"{OBJECT} is {width} pixels wide, and needs {needed} for a number such as {text}"
+        return Flaw(said, kind="digits", short=short, advice=advice)
 
     def _width_problem(self, width: int, project: ProjectContents) -> str | None:
         """Return why the longest number does not fit in an object that is *width* pixels wide, or None."""
@@ -1019,8 +1102,10 @@ class NumericEntry(_Number):
     notification: Notification = field(default_factory=Notification)
     password: bool = False
 
-    def _has_limits(self) -> bool:
-        return self.range.enabled
+    def _limits(self) -> tuple[float, float] | None:
+        low, high = self.range.minimum, self.range.maximum
+        ends = -math.inf if low is None else low, math.inf if high is None else high
+        return ends if self.range.enabled else None
 
     def ignored(self) -> dict[str, str]:
         if self.object_style != EntryStyle.NO_KEYPAD:
@@ -1109,8 +1194,8 @@ class NumericDisplay(_Number):
     promised_limits: tuple[float, float] | None = field(default=None, compare=False, repr=False)
     """The lowest and the highest number that the PLC sends, as the caller promised. No file has them."""
 
-    def _has_limits(self) -> bool:
-        return self.promised_limits is not None
+    def _limits(self) -> tuple[float, float] | None:
+        return self.promised_limits
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         yield from super().problems(project)

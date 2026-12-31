@@ -1222,6 +1222,14 @@ class StyledObject:
         """
         return width
 
+    def spare_width(self, project: ProjectContents) -> int:
+        """Return by how many pixels an object without a standard width can be narrower than `standard_width`.
+
+        `size_problem` accepts such a width, and the user gets a warning. A type overrides this if it shows only a few
+        numbers wrong at that width.
+        """
+        return 0
+
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         """Return why the object cannot have the size of *rect*, or None.
 

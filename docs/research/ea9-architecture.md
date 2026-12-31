@@ -813,6 +813,11 @@ More about numbers in the simulator:
 
 - A display of a whole-number tag showed #### for a number with more digits than TOTALDIGITS. For a
   Floating_PT_32 tag it showed an exponent, such as 1e+04.
+- It showed an exponent also for a Floating_PT_32 number that is not 0 and has only zeros in its decimals. With one
+  decimal, -0.004 showed as -4.0e-03. C-more 9.03 put a space for each digit of TOTALDIGITS beside such a number.
+  If the text and the spaces did not fit in the width, it broke the line, and the operator saw almost nothing. The
+  EA9 editor 6.80 put no such spaces and broke no line. It cut off the last digits, so 1.000e+06 looked like
+  1.000e+0.
 - With scaling from 0 to 1000 in the tag to 0 to 100 on the panel, an entry wrote 500 for 50, and refused 101. A
   bar with the limits 0 and 100 was half full at 500, and the digits of a bar and a slider showed 50.
 - With the same scaling and one decimal, a Signed_int_16 tag with 1000 showed 10.0. A Floating_PT_32 tag showed

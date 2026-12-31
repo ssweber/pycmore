@@ -9,6 +9,11 @@
 - `write_micro` now refuses scaling on a `numeric_display` and a `numeric_entry`, because C-more Micro shows and writes the number in the tag without it. 0.4.0 accepted it without a warning. Scale the number in the PLC, or pass `decimals=` if only the point is wrong.
   - `read_micro` and `move_screens` now remove such scaling from the objects of an old project and list it in `losses`. After a move, the object still shows the number that the operator saw on the C-more Micro. Check the limits of an entry that is in the list.
 
+### Changed
+
+- `numeric_display` and `numeric_entry` with a `Floating_PT_32` tag are now wider on 4 inch panels if you pass no width: 114, 133, 146 and 159 pixels for 0 to 3 decimals, instead of 110. C-more shows a number near 0 with an exponent, such as -0.004 as -4.0e-03, and at 110 pixels the operator saw almost nothing of it. If a row no longer fits, pass fewer `decimals=` or `digits=`.
+  - If you pass a width that is too small, it stays, and you get a warning. The same holds for a tag that the call knows only by its name.
+
 ## 0.4.0 - 2026-12-31
 
 If you made screens for an EA9 panel with 0.2.0 or 0.3.0, upgrade and make the screens again. The old screens can show and write wrong numbers. Read the section Fixed first: it says which numbers, and what to do. You can now also change the alarms of a C-more Micro project that you have already.

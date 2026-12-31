@@ -20,7 +20,7 @@ from pycmore.ea9._blocks import LayoutError, LayoutWarning
 from pycmore.ea9._draw import Lines
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import ProjectContents
-from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PanelSize
+from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_EA9_6IN, PanelSize
 from pycmore.ea9._schema import Frame
 from pycmore.ea9.build import (
     CLASSIC,
@@ -374,6 +374,93 @@ def test_a_width_that_is_too_small_is_an_error() -> None:
     # An object that you build yourself can be narrow.
     own = NumericDisplay("X", replace(named.rect, width=30), tag="Long", value=named.value)
     assert refused(own, LONG) == []
+
+
+# The exponent of a Floating_PT_32 number. In the simulator of C-more 9.03, a number with one needed its own width and
+# a space for each digit. In that of the EA9 editor, it needed only its own width.
+
+
+def exponent_warnings(fill: Callable[[], object], size: PanelSize = PANEL_4IN) -> list[str]:
+    """Return the warnings that a number of *fill* is too narrow for its exponent."""
+
+    def build() -> None:
+        with Panel(size, PLANT_LIGHT), Screen(1, "Test", title_bar=False):
+            fill()
+
+    found = report(build)
+    assert found.errors == ()
+    return [text for text in found.warnings if "with an exponent, such as" in text]
+
+
+@pytest.mark.parametrize("add", NUMBERS)
+@pytest.mark.parametrize(
+    ("size", "widths"),
+    [
+        (PANEL_4IN, [114, 133, 146, 159]),
+        (PANEL_EA9_6IN, [110, 110, 110, 114]),
+        (PANEL_7IN, [200, 200, 200, 200]),
+        (PANEL_EA3_4IN, None),
+    ],
+    ids=["CM5 4 inch", "EA9 6 inch", "CM5 7 inch", "Micro"],
+)
+def test_the_standard_width_has_room_for_an_exponent(
+    add: Any, size: PanelSize, widths: list[int] | None
+) -> None:
+    def fill(places: int, tag: Tag = FLOAT) -> None:
+        add("N", tag=tag, decimals=places, limits=(-9, 9) if places else None)
+
+    found = [built(partial(fill, places), size).rect.width for places in range(4)]
+    if widths is None:
+        # A C-more Micro shows no exponent.
+        widths = [built(partial(fill, places, LONG), size).rect.width for places in range(4)]
+        assert max(found) <= max(widths)
+        return
+    assert found == widths
+    assert [exponent_warnings(partial(fill, places), size) for places in (1, 3)] == [[], []]
+
+
+def test_a_number_with_room_for_its_exponent_keeps_its_size() -> None:
+    def width(**options: Any) -> int:
+        return built(lambda: numeric_display("N", **options), PANEL_4IN).rect.width
+
+    assert width(tag=FLOAT, digits=5) == width(tag=FLOAT, digits=3, decimals=1) == 110
+    # No number shows with an exponent, because none is near 0 or too long.
+    assert width(tag=FLOAT, decimals=2, limits=(0.01, 42)) == 110
+    assert width(tag=FLOAT, decimals=2, limits=(-42, -0.01)) == 110
+    # Without a number below 0, the minus sign needs no room.
+    assert 110 < width(tag=FLOAT, decimals=2, limits=(0, 42)) < 146
+    # Nobody knows the type of this tag here, so `write_ea9` gives the warning.
+    named = built(lambda: numeric_display("N", tag="Float", digits=7, decimals=3), PANEL_4IN)
+    assert named.rect.width == 110
+    _, errors, (warning,) = named.in_file(ProjectContents({"Float": FLOAT}, {1}, panel=PANEL_4IN))
+    assert errors == []
+    assert "is 110 pixels wide. C-more shows a very small or a very large number with an" in warning
+
+
+@pytest.mark.parametrize("add", NUMBERS)
+def test_a_narrow_number_gives_one_warning_about_its_exponent(add: Any) -> None:
+    def fill(**options: Any) -> None:
+        add("N", tag=FLOAT, decimals=1, width=112, **options)
+
+    (warning,) = exponent_warnings(partial(fill, limits=(-9, 9)))
+    assert (
+        ' is 112 pixels wide. C-more shows a very small or a very large number with an exponent, such as '
+        "-0.004 as -4.0e-03. At this width, the operator sees almost nothing of it. Make it at least 133 pixels wide."
+    ) in " ".join(warning.split())
+    assert exponent_warnings(partial(fill, limits=(1, 9))) == []
+    assert exponent_warnings(partial(fill, limits=(1, 9)), PANEL_EA9_6IN) == []
+
+
+def test_a_known_type_gets_no_advice_to_name_it() -> None:
+    def fill() -> None:
+        with row():
+            for name in "ABCD":
+                numeric_display(name, tag=FLOAT, decimals=3)
+
+    found = report(lambda: built(fill, PANEL_4IN))
+    said = " ".join([*found.errors, *found.warnings])
+    assert "pixels of width" in said
+    assert "pycmore does not know the type of a tag" not in said
 
 
 # A number that grows. In the light theme, the longest number of 32 bits needs 168 pixels.
