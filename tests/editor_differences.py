@@ -1,7 +1,6 @@
-"""Compare the objects that the editors made by themselves with those of pycmore for the same tags.
+"""Put the objects that the editors made by themselves beside those of pycmore for the same tags.
 
-`differences` lists each setting whose value is not the same. An editor leaves out a setting that has its default, so
-`differences` counts such a setting as having the default that pycmore knows.
+An editor leaves out a setting that has its default. `both` gives such a setting the default that pycmore knows.
 """
 
 from __future__ import annotations
@@ -123,23 +122,42 @@ PLAIN: Mapping[str, Call] = {
 """The simplest call of pycmore for each type, with the tags of the entry."""
 NAMES = {kind.name: name for name, kind in _micro.TYPES.items()}
 """The name in EA9 of each type of C-more Micro."""
-NO_CALL = {(True, "ScreenSelector"): "pycmore makes a button for each screen instead."}
-"""The types that no plain call makes, with whether the program is C-more Micro."""
 
 
 @dataclass(frozen=True)
-class Difference:
-    """A setting whose value is not the same in the object of the editor and in that of pycmore."""
+class Both:
+    """The settings of two objects of one type, with the same tags: the one of the editor and the one of pycmore."""
 
     type_name: str
     tags: tuple[str, ...]
-    setting: str
-    editor: Any
-    pycmore: Any
+    editor: Mapping[str, Any]
+    pycmore: Mapping[str, Any]
+
+    @property
+    def tag(self) -> str:
+        return self.tags[0] if self.tags else ""
+
+    def pair(self, setting: str) -> tuple[Any, Any]:
+        """Return the value of the editor and that of pycmore. It is None if a file does not have the setting."""
+        return self.editor.get(setting), self.pycmore.get(setting)
+
+    def differences(self) -> set[str]:
+        return {
+            setting
+            for setting in {*self.editor, *self.pycmore}
+            if self.pair(setting)[0] != self.pair(setting)[1]
+        }
 
 
 def type_of(entry: made.Entry) -> str:
     return NAMES.get(entry.type_name, entry.type_name)
+
+
+def has_call(entry: made.Entry, micro: bool) -> bool:
+    """Return False for an object that no call of pycmore makes."""
+    if micro and entry.type_name == "ScreenSelector":
+        return False  # pycmore makes a button for each screen instead.
+    return type_of(entry) != "Recipe" or bool(entry.tags)  # A recipe needs a tag.
 
 
 def objects(file: Path, micro: bool) -> dict[int, list[ObjectRecord]]:
@@ -168,7 +186,7 @@ def write_plain(path: Path, entries: list[made.Entry], micro: bool) -> None:
             with Screen(1, "One", title_bar=False):
                 text("x", at=(2, 2, 40, 30))
             for number, entry in enumerate(entries, FIRST):
-                if (micro, type_of(entry)) not in NO_CALL:
+                if has_call(entry, micro):
                     with Screen(number, f"S{number}", title_bar=False):
                         PLAIN[type_of(entry)](entry.tags, file, at)
                 if type_of(entry) == "ShowPopupWindow":
@@ -177,7 +195,7 @@ def write_plain(path: Path, entries: list[made.Entry], micro: bool) -> None:
         (write_micro if micro else write_ea9)(path, hmi)
 
 
-def _values(record: ObjectRecord, micro: bool) -> dict[int, Any]:
+def _values(record: ObjectRecord, micro: bool) -> dict[str, Any]:
     """Return the value of each setting of *record*, with the default of each one that the file does not have."""
     values: dict[int, Any] = {item.id: item.value for item in record.properties}
     name = NAMES.get(record.type_name, record.type_name)
@@ -189,7 +207,9 @@ def _values(record: ObjectRecord, micro: bool) -> dict[int, Any]:
             continue
         default = _default(cls, prop.path, prop.id, micro)
         values[prop.id] = UNKNOWN if default is None else _raw(prop.rule, default)
-    return values
+    named = {_setting(cls, key): value for key, value in values.items()}
+    assert len(named) == len(values)
+    return named
 
 
 def _default(cls: type[StyledObject], path: str, key: int, micro: bool) -> Any:
@@ -213,20 +233,14 @@ def _setting(cls: type[StyledObject], key: int) -> str:
     return path or SETTING_NAMES.get(key, f"{key:#06x}")
 
 
-def differences(project: str, micro: bool, folder: Path) -> Iterator[Difference]:
-    """Yield each difference between the objects of the editor in *project* and those of pycmore."""
+def both(project: str, micro: bool, folder: Path) -> Iterator[Both]:
+    """Yield each object of the editor in *project* with that of pycmore. *folder* gets the project of pycmore."""
     found = of_the_editor(project, micro)
     path = folder / ("plain.mgp" if micro else "plain.eap9")
     write_plain(path, [entry for entry, _ in found], micro)
     screens = objects(path, micro)
     for number, (entry, theirs) in enumerate(found, FIRST):
-        name = type_of(entry)
-        if (micro, name) in NO_CALL:
-            continue
-        # A `StaticText` of the background can come first.
-        ours = [obj for obj in screens[number] if obj.type_name == entry.type_name][-1]
-        editor, pycmore = _values(theirs, micro), _values(ours, micro)
-        for key in sorted(editor.keys() | pycmore.keys()):
-            values = editor.get(key), pycmore.get(key)
-            if values[0] != values[1]:
-                yield Difference(name, entry.tags, _setting(CLASSES[name], key), *values)
+        if has_call(entry, micro):
+            # A `StaticText` of the background can come first.
+            ours = [obj for obj in screens[number] if obj.type_name == entry.type_name][-1]
+            yield Both(type_of(entry), entry.tags, _values(theirs, micro), _values(ours, micro))

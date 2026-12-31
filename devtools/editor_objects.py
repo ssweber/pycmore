@@ -260,6 +260,8 @@ class Maker:
                 self._open_tab(here, value)
             elif name == "tag":
                 self.choose(*self.tag_boxes(here)[0], entry.tags[0])
+            elif name == "type":
+                self._type(here, value)
             elif name == "press":
                 self.press(here, value)
             elif name == "add picture":
@@ -276,6 +278,19 @@ class Maker:
             else:
                 raise ValueError(f"{entry.type_name}: no step has the name {name!r}.")
             time.sleep(0.7)
+
+    def _type(self, dialog: cd.Window, text: str) -> None:
+        """Type *text* into the only empty field of *dialog*."""
+        found = [
+            c
+            for c in self.desktop.controls(dialog.hwnd)
+            if c.visible and c.enabled and cd.is_class(c.cls, "edit") and not c.text
+        ]
+        if len(found) != 1:
+            raise RunnerError(f"{dialog.title!r} has {len(found)} empty fields, not one.")
+        self.desktop.set_text(found[0].hwnd, text)
+        if (shown := self.desktop.read_text(found[0].hwnd)) != text:
+            raise RunnerError(f"The field shows {shown!r} and not {text!r}.")
 
     def _open_tab(self, dialog: cd.Window, title: str) -> None:
         """Click the tab *title* of *dialog*, and check that its page shows.
@@ -441,6 +456,8 @@ def main() -> int:
     parser.add_argument("--editor", choices=EDITORS, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if args.project not in wanted.projects(args.editor == "micro"):
+        parser.error(f"There is no project {args.project} for {args.editor}.")
     out = args.out.resolve()
     if args.step == "store":
         store(args.project, EDITORS[args.editor], out)

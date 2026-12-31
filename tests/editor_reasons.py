@@ -1,7 +1,11 @@
 """Why an object of pycmore differs from the one that the editor makes by itself.
 
-`tests/test_editor_objects.py` compares the two. It fails if a difference has no row here, and if a row has no
-difference. If the row has values, it also fails if they are not those of the files.
+`problems` compares the two, and `tests/test_editor_objects.py` expects that it finds nothing. It checks each program
+on its own:
+
+- Each difference has a row here.
+- A row holds for every object of its type. If it has values for each type of tag, it holds for exactly those tags.
+- The colors that pycmore gives to the states of an object differ from each other.
 
 If the test finds a new difference, first find out what it does in C-more's simulator. If the operator then sees a
 wrong number or a wrong text, change pycmore. Otherwise add a row with the reason.
@@ -9,17 +13,20 @@ wrong number or a wrong text, change pycmore. Otherwise add a row with the reaso
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
+
+from .editor_differences import Both
 
 
 class Kind(StrEnum):
     """What a difference means for the operator."""
 
     OPERATOR = "changes what the operator sees or can do"
-    NO_EFFECT = "had no effect in C-more's simulator"
+    NO_EFFECT = "had no effect in a simulator of C-more"
     OFF = "belongs to a function that is off in both objects"
     CALL = "the caller of pycmore decides it, and the editor has an example"
     LOOK = "changes only a color, a font, a frame or another part of the look"
@@ -33,7 +40,10 @@ class Reason:
     kind: Kind
     text: str
     values: tuple[Any, Any] | Mapping[str, tuple[Any, Any]] | None = None
-    """The value of the editor and that of pycmore. If they depend on the type of the tag, one pair for each tag."""
+    """The value of the editor and that of pycmore. If they depend on the type of the tag, one pair for each tag.
+
+    None means only that the two differ.
+    """
 
 
 _K = Kind
@@ -42,6 +52,9 @@ _STYLE = Reason(
     _K.LOOK, "pycmore chooses the style that fits its themes. The object works the same."
 )
 _SCALE = Reason(_K.LOOK, "pycmore draws a scale with other lines, for the limits of the call.")
+_PLACES = (
+    "pycmore gives the numbers on a scale as many decimals as the limits need. 0 and 100 need none."
+)
 _OWN = Reason(_K.CALL, "The caller passes it.")
 _NAMES = Reason(_K.CALL, "pycmore makes the name from the text or the tag of the object.")
 _PLACE = Reason(
@@ -86,8 +99,32 @@ _NO_TICKS = Reason(
 )
 _FULL_COLOR = Reason(
     _K.LOOK,
-    "The editor leaves out the white pixels of a picture. pycmore draws the whole picture, unless the caller chooses "
-    "a color to leave out.",
+    "C-more can leave out one color of a picture. pycmore draws the whole picture, unless the caller chooses that "
+    "color. The objects of the EA9 editor turn this on and name no color, and nobody knows which one C-more leaves "
+    "out then.",
+)
+
+
+def _state(values: tuple[Any, Any]) -> Reason:
+    return Reason(
+        _K.OPERATOR,
+        "The color shows a state. pycmore takes it from the role of the object in the default theme.",
+        values,
+    )
+
+
+_NO_STATE = Reason(
+    _K.OPERATOR,
+    "A button of pycmore writes a bit and does not show it, so it keeps its color. With `lamp=` it shows a bit.",
+    (32, 12),
+)
+_NO_BIT = Reason(
+    _K.OFF,
+    "It is the color while the bit of a shape is on. These shapes have no bit, and always show it.",
+    (16, 14),
+)
+_BEHIND = Reason(
+    _K.LOOK, "It is the color behind a picture. The pictures show the state.", (255, 12)
 )
 
 EVERY_TYPE: Mapping[str, Reason] = {
@@ -108,21 +145,34 @@ EVERY_TYPE: Mapping[str, Reason] = {
 LOOKS = frozenset(
     {
         *("frame", "frame_color", "DISPLAYFRAME", "font", "fonts", "text_font", "number_font"),
-        *("text_color", "text_colors", "back_color", "back_colors", "back_effect", "line_color"),
-        *(
-            "line_colors",
-            "line_styles",
-            "point_styles",
-            "line_width",
-            "on_color",
-            "off_color",
-            "fill",
-        ),
+        *("text_color", "back_color", "back_effect", "line_color", "line_colors"),
+        *("line_styles", "point_styles", "line_width", "fill"),
         *("fill_effect", "bar_effect", "chart_effect", "track_color", "bar_color", "needle_color"),
         *("normal_color", "axis_color", "grid_color", "number_color", "title_color", "color"),
     }
 )
-"""The last parts of the settings that change only the look. They have the reason `_THEME`."""
+"""The last parts of the settings that change only the look. They have the reason `_THEME`, except in `_shows_state`."""
+
+
+STATES = frozenset({"on", "off", "active", "active_confirmed", "inactive"})
+
+
+def _shows_state(setting: str) -> bool:
+    """Return whether *setting* is a color that can tell an operator the state of a tag or of an alarm."""
+    state, _, name = setting.rpartition(".")
+    return state in STATES and name in ("back_color", "text_color")
+
+
+_ON_OFF = ("on.back_color", "off.back_color")
+DIFFERENT_COLORS: Mapping[str, tuple[str, ...]] = {
+    **dict.fromkeys(("IndicatorLight", "IndicatorButton", "TriStateSwitch"), _ON_OFF),
+    **dict.fromkeys(("RadioButton", "ScreenSelector"), _ON_OFF),
+    "ValveIndicator": ("back_colors",),
+    "AlarmMessage2": tuple(
+        f"{state}.back_color" for state in ("active", "active_confirmed", "inactive")
+    ),
+}
+"""The colors of the states of a type. With the same color for two states, an operator could not tell them apart."""
 
 _SCALES = {
     "S16": (32767.0, 9999.0),
@@ -130,13 +180,14 @@ _SCALES = {
 }
 _SCALING_OFF = Reason(
     _K.OFF,
-    f"{_SCALING} In C-more's simulator, two entries with these values took and refused the same numbers.",
+    f"{_SCALING} In the simulator of the EA9 editor, two entries with these values took and refused the same numbers. "
+    "Nobody has compared them on C-more Micro.",
     _SCALES,
 )
 _RANGE_OFF = Reason(
     _K.NO_EFFECT,
-    "The range is off in both objects. In C-more's simulator, both took and refused the same numbers, and the keypad "
-    "showed the same limits, those of the type of the tag.",
+    "The range is off in both objects. In the simulator of the EA9 editor, both took and refused the same numbers, and "
+    "the keypad showed the same limits, those of the type of the tag. Nobody has compared them on C-more Micro.",
     {"S16": (32767.0, 65535.0), "B16": (9999.0, 65535.0)},
 )
 _DIGITS = "pycmore writes as many digits as the largest number of the tag has. With fewer, the number would not fit."
@@ -191,9 +242,20 @@ BOTH: Mapping[tuple[str, str], Reason] = {
         for band in ("low_low", "low", "high", "high_high")
     },
     ("AnalogMeter", "divisions.minor"): _SCALE,
-    ("AnalogMeter", "divisions.decimals"): _SCALE,
     ("BarMeter", "object_style"): _STYLE,
-    ("BarMeter", "divisions.decimals"): _SCALE,
+    ("IndicatorLight", "on.back_color"): _state((32, 90)),
+    ("IndicatorLight", "off.text_color"): _state((0, 4)),
+    ("IndicatorButton", "on.back_color"): _state((32, 90)),
+    ("PushButton", "on.back_color"): _NO_STATE,
+    ("RadioButton", "on.back_color"): _state((32, 4)),
+    ("RadioButton", "on.text_color"): _state((0, 15)),
+    ("RadioButton", "off.back_color"): _state((16, 12)),
+    ("TriStateSwitch", "on.back_color"): _state((32, 4)),
+    ("TriStateSwitch", "on.text_color"): _state((0, 15)),
+    ("Rectangle", "on_color"): _NO_BIT,
+    ("Circle", "on_color"): _NO_BIT,
+    ("BitmapButton", "on.back_color"): _BEHIND,
+    ("BitmapButton", "off.back_color"): _BEHIND,
     **{(name, "action"): _MOMENTARY for name in ("PushButton", "IndicatorButton", "BitmapButton")},
     ("Circle", "ellipse"): Reason(
         _K.LOOK,
@@ -219,17 +281,18 @@ BOTH: Mapping[tuple[str, str], Reason] = {
     ("LineTrendGraph", "x_axis.title_shown"): _NO_TITLE,
     ("LineTrendGraph", "y_axis.title_shown"): _NO_TITLE,
     **{
-        ("LineTrendGraph", setting): Reason(_K.CALL, "pycmore calculates it from `minutes=`.")
-        for setting in ("points", "stored_points", "interval")
-    },
-    **{
         ("LineTrendGraph", setting): _SCALE
-        for setting in ("decimals", "x_axis.major", "y_axis.major", "y_axis.minor")
+        for setting in ("x_axis.major", "y_axis.major", "y_axis.minor")
     },
-    ("Recipe", "numbers"): _OWN,
+    ("Recipe", "numbers"): Reason(
+        _K.CALL, "The value of the call is 0. The editors leave out a 0.", (None, ((0, 0.0),))
+    ),
 }
 """The reasons for a setting of one type, in the EA9 editor and in C-more Micro."""
 
+_POINTS = Reason(
+    _K.OPERATOR, "pycmore calculates it, so that the graph shows the minutes of the call."
+)
 EA9: Mapping[tuple[str, str], Reason] = {
     ("NumericEntry", "keypad"): Reason(
         _K.LOOK,
@@ -278,6 +341,26 @@ EA9: Mapping[tuple[str, str], Reason] = {
     ("Slider", "object_style"): _STYLE,
     ("Slider", "divisions.minor"): _SCALE,
     ("BarMeter", "divisions.minor"): _SCALE,
+    **{
+        (name, "divisions.decimals"): Reason(_K.OPERATOR, _PLACES, {"F32": (2, 0)})
+        for name in ("AnalogMeter", "BarMeter")
+    },
+    ("LineTrendGraph", "decimals"): Reason(_K.OPERATOR, _PLACES, (2, 0)),
+    ("LineTrendGraph", "points"): replace(_POINTS, values=(10, 60)),
+    ("LineTrendGraph", "stored_points"): replace(_POINTS, values=(100, 600)),
+    ("LineTrendGraph", "interval"): replace(_POINTS, values=(60, 1)),
+    ("MultiStateIndicator", "back_colors"): _state((None, ((0, 14),))),
+    ("MultiStateIndicator", "text_colors"): _state((None, ((0, 0),))),
+    ("ValveIndicator", "back_colors"): _state((None, ((0, 15), (1, 8), (2, 24)))),
+    ("ValveIndicator", "text_colors"): _state((None, ((0, 2), (1, 2), (2, 2)))),
+    ("Switch", "on.text_color"): _state((35, 0)),
+    ("Switch", "off.text_color"): _state((16, 0)),
+    ("ScreenSelector", "on.back_color"): _state((12, 4)),
+    ("ScreenSelector", "on.text_color"): _state((0, 15)),
+    ("AlarmMessage2", "active.back_color"): _state((16, 17)),
+    ("AlarmMessage2", "active.text_color"): _state((81, 15)),
+    ("AlarmMessage2", "active_confirmed.back_color"): _state((31, 24)),
+    ("AlarmMessage2", "inactive.back_color"): _state((15, 14)),
     ("Thumbwheel", "object_style"): _STYLE,
     ("Thumbwheel", "wheels"): Reason(
         _K.OPERATOR,
@@ -359,7 +442,9 @@ EA9: Mapping[tuple[str, str], Reason] = {
         (7, 0),
     ),
     ("AlarmMessage2", "buttons.each"): Reason(
-        _K.CALL, "pycmore shows only the buttons that do something in the list of the call."
+        _K.OPERATOR,
+        "C-more shows each button for which the file has no value. pycmore shows only Page Up, Page Down, Up and Down.",
+        (None, tuple((n, 3 <= n <= 6) for n in range(10))),
     ),
     ("QR", "text"): _OWN,
     ("QR", "0xe70a"): _OWN,
@@ -419,7 +504,15 @@ MICRO: Mapping[tuple[str, str], Reason] = {
     ("BarMeter", "0x30ea"): _THEME,
     ("BarMeter", "0x30eb"): _THEME,
     ("BarMeter", "divisions.major"): _SCALE,
-    ("BarMeter", "range.maximum"): _OWN,
+    ("BarMeter", "range.maximum"): Reason(_K.CALL, _OWN.text, (9999.0, 100.0)),
+    **{
+        (name, "divisions.decimals"): Reason(_K.OPERATOR, _PLACES, {"F32": ("?", 0)})
+        for name in ("AnalogMeter", "BarMeter")
+    },
+    ("LineTrendGraph", "decimals"): Reason(_K.OPERATOR, _PLACES, ("?", 0)),
+    ("LineTrendGraph", "points"): replace(_POINTS, values=(10, 21)),
+    ("LineTrendGraph", "stored_points"): replace(_POINTS, values=(11, 22)),
+    ("LineTrendGraph", "interval"): replace(_POINTS, values=(60, 3)),
     ("MultiStateBitmap", "0x26a2"): Reason(
         _K.EDITOR,
         "It is the kind of number of each picture. EA1-PGM leaves out the 0, which does the same as the 1 of pycmore.",
@@ -429,12 +522,15 @@ MICRO: Mapping[tuple[str, str], Reason] = {
         _K.NO_EFFECT, "It is EXTENSION, which changed nothing in the simulator.", (True, None)
     ),
     ("GraphicIndicatorLight", "object_style"): Reason(_K.CALL, "`look=` chooses the drawing."),
+    ("Rectangle", "off_color"): Reason(
+        _K.OFF,
+        "It is the color while the bit is off. A rectangle has no bit in C-more Micro.",
+        (26376, None),
+    ),
     ("Rectangle", "0x36bc"): Reason(
         _K.EDITOR,
         "It is the fill effect while the bit is off. A rectangle has no bit in C-more Micro.",
     ),
-    ("Recipe", "tags"): _OWN,
-    ("Recipe", "data_types"): _OWN,
     ("StaticBitmap", "stretch"): Reason(
         _K.LOOK, "pycmore draws the picture as large as its place."
     ),
@@ -450,6 +546,43 @@ def reason(type_name: str, setting: str, micro: bool) -> Reason | None:
     own = (MICRO if micro else EA9).get((type_name, setting)) or BOTH.get((type_name, setting))
     if own is not None:
         return own
-    if setting.rpartition(".")[2] in LOOKS:
+    if setting.rpartition(".")[2] in LOOKS and not _shows_state(setting):
         return _THEME
     return EVERY_TYPE.get(setting)
+
+
+def _holds(row: Reason, pairs: Mapping[str, tuple[Any, Any]]) -> bool:
+    """Return whether *row* is right for *pairs*, the values of every object of its type by the tag of each."""
+    different = {tag: pair for tag, pair in pairs.items() if pair[0] != pair[1]}
+    if isinstance(row.values, Mapping):
+        return different == dict(row.values)
+    if row.values is None:
+        return bool(pairs) and different == dict(pairs)
+    return set(pairs.values()) == {row.values}
+
+
+def problems(objects: Iterable[Both], micro: bool) -> list[str]:
+    """Return where *objects*, all those of one program, do not agree with this file."""
+    found = []
+    types: dict[str, list[Both]] = defaultdict(list)
+    for obj in objects:
+        types[obj.type_name].append(obj)
+        found += [
+            f"{obj.type_name} {obj.tag}, {setting}: no reason for {obj.pair(setting)}"
+            for setting in obj.differences()
+            if reason(obj.type_name, setting, micro) is None
+        ]
+        colors = []
+        for setting in DIFFERENT_COLORS.get(obj.type_name, ()):
+            color = obj.pycmore[setting]
+            colors += [each for _, each in color] if isinstance(color, tuple) else [color]
+        if len(set(colors)) < len(colors):
+            found.append(f"{obj.type_name}: two states have the same color: {colors}")
+    for name, setting in {**BOTH, **(MICRO if micro else EA9)}:
+        row = reason(name, setting, micro)
+        assert row is not None
+        pairs = {obj.tag: obj.pair(setting) for obj in types[name]}
+        assert len(pairs) == len(types[name])
+        if not _holds(row, pairs):
+            found.append(f"{name}, {setting}: {pairs}, and the table has {row.values}")
+    return found

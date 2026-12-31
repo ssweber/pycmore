@@ -26,7 +26,7 @@ from pycmore.tags import Tag, TagDataType
 
 T = TagDataType
 FIXTURES = Path(__file__).parent / "fixtures"
-PROJECTS = ("numbers", "others")
+PROJECTS = ("numbers", "others", "recipes")
 SHEET = "Doughs"
 
 TAGS = [
@@ -48,7 +48,8 @@ NUMBERS = (*WHOLE, "F32")
 # The tags that the Tag Name Database of C-more Micro shows for a box, in its order.
 # Two system tags are bits.
 _BITS = ("SYS DISABLE SYSTEM", "SYS GO TO SETUP MENU", *BITS)
-_GROUPS = (_BITS, BINARY, WHOLE, NUMBERS, ("TEXT_1",), (*_BITS, *WHOLE))
+_ALL = (*_BITS, *NUMBERS, "TEXT_1")
+_GROUPS = (_BITS, BINARY, WHOLE, NUMBERS, ("TEXT_1",), (*_BITS, *WHOLE), _ALL)
 
 # The titles of the dialogs that are not the names in the Object List.
 TITLES = {
@@ -89,6 +90,8 @@ _RECIPE = (
     *(("tab", "Recipe"), ("press", "Add"), ("dialog", "Add/Edit Recipe")),
     *(("tag",), ("press", "Add"), ("leave", "Close")),
 )
+# C-more Micro refuses a recipe without a value: "Error OBJ-106 : Value is not within range".
+_RECIPE_WITH_VALUE = (*_RECIPE[:4], ("type", "0"), *_RECIPE[4:])
 
 
 _EA9 = {
@@ -171,7 +174,13 @@ _MICRO = {
         Entry("DynamicBitmap", ("BIT_1",), 1, (("disk", "0"), ("disk", "1"))),
         Entry("BitmapButton", BITS, 2, (("disk", "0"), ("disk", "1"))),
     ],
+    "recipes": _each("RecipeButton", NUMBERS, 0, _RECIPE_WITH_VALUE),
 }
+
+
+def projects(micro: bool) -> tuple[str, ...]:
+    """Return the names of the projects of one program. In the EA9 editor, the recipes are in "numbers"."""
+    return tuple(_MICRO if micro else _EA9)
 
 
 def entries(project: str, micro: bool) -> list[Entry]:
