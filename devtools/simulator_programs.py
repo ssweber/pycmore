@@ -126,6 +126,15 @@ CM5 = Program(
     | _CM5_PASSWORD,
     alarm_height=18,
 )
+# The keypad for the password of a screen of an EA9-T7CL. It opens in the middle of the panel.
+_EA9_PASSWORD = {
+    f"password {n}": (324 + 39 * ((n - 1) % 3), 286 - 36 * ((n - 1) // 3)) for n in range(1, 10)
+}
+_EA9_PASSWORD |= {
+    "password title": (307, 139),
+    "password ENT": (468, 322),
+    "password ESC": (468, 213),
+}
 # The simulator of the EA9 editor 6.80, for an EA9-T7CL. It runs only from a copy of the program folder.
 EA9 = replace(
     CM5,
@@ -174,7 +183,8 @@ EA9 = replace(
         "trend pause": (258, 114),
         "trend clear": (298, 114),
         "trend stop": (338, 114),
-    },
+    }
+    | _EA9_PASSWORD,
     alarm_height=20,
 )
 # The keypad for a text of an EA3-T4CL. It fills the panel.

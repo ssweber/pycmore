@@ -464,18 +464,16 @@ def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
     wait_for_points(sim, project.TREND_RECT, 60)
     low = wait_for_20(sim)
     if is_ea9(sim):
-        # A button goes back by half of the 10 seconds. Then the line stays 5 seconds late.
+        # Only a button goes back there. When the memory of the trend is full, each new point moves the past on. So this
+        # starts with an empty memory.
+        press_in_trend(sim, "clear")
+        time.sleep(16)
         press_in_trend(sim, "older")
         sim.press("Level 80")
-        time.sleep(2)
-        assert line(sim, project.SCROLL_RECT)[-1] == low
-        time.sleep(7)
-        assert line(sim, project.SCROLL_RECT)[-1] > 1.4 * low
-        sim.press("Level 20")
-        time.sleep(2)
-        assert line(sim, project.SCROLL_RECT)[-1] > 1.4 * low
+        time.sleep(9)
+        assert set(line(sim, project.SCROLL_RECT)) == {low}
         press_in_trend(sim, "newest")
-        assert line(sim, project.SCROLL_RECT)[-1] == low
+        assert line(sim, project.SCROLL_RECT)[-1] > 1.4 * low
         return
     for left, top, right, bottom in (project.TREND_RECT, project.SCROLL_RECT):
         middle = (top + bottom) // 2
@@ -874,10 +872,9 @@ def test_the_zones_of_a_gauge_with_decimals_are_what_the_operator_sees(sim: cs.S
 
 def test_a_bar_with_decimals_is_as_long_as_its_number(sim: cs.Simulator) -> None:
     sim.open(project.BARS)
-    # The inside of the bars. In 6.80, they have a line around them, and From 25 is up to 3 pixels longer.
-    near = 3 if is_ea9(sim) else 2
+    # The inside of the bars. In 6.80, they have a line around them.
     if is_ea9(sim):
-        first, last, wide, rows, high_pixels, base = 34, 195, 161, range(33, 139), 1.03, 136
+        first, last, wide, rows, high_pixels, base = 34, 195, 161, range(33, 135), 1.03, 134
     else:
         first, last, wide, rows, high_pixels, base = 24, 224, 180, range(24, 142), 1.05, 139
     # The bar From 25 has black from 25.0 to its number. Each number changes the bars, so a press that is
@@ -901,7 +898,7 @@ def test_a_bar_with_decimals_is_as_long_as_its_number(sim: cs.Simulator) -> None
             column = [y for y in rows if is_dark(picture.at(left + 70, top + y))]
             # -50 is at the lower end of the scale.
             high_part = high_pixels * (ends[0] - ends[1])
-            assert len(column) == pytest.approx(high_part, abs=near), (name, number)
+            assert len(column) == pytest.approx(high_part, abs=2), (name, number)
             if column:
                 lowest = base - high_pixels * (ends[1] + 50)
                 assert column[-1] == pytest.approx(lowest, abs=2), name
