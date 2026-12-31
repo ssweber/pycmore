@@ -519,8 +519,10 @@ def test_pause_stops_only_the_picture_of_a_trend(sim: cs.Simulator) -> None:
     time.sleep(4)
     assert line(sim, project.SCROLL_RECT) == paused
     sim.press("Level 20")
-    time.sleep(3)
+    time.sleep(2 if is_ea9(sim) else 3)
     press_in_trend(sim, "pause")
+    if is_ea9(sim):  # There, the picture stays in the past until somebody presses this button.
+        press_in_trend(sim, "newest")
     time.sleep(1)
     heights = line(sim, project.SCROLL_RECT)
     assert heights[-1] == low

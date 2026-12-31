@@ -56,7 +56,9 @@ def main() -> None:
                 wanted = text_lines(TEXT, Font(screen.title, size)).text_width(TEXT, micro=False)[0]
                 percent = round(100 * (drawn / wanted - 1), 1)
                 found.setdefault(screen.title, {})[size] = drawn, round(wanted, 1), percent
-                print(f"{screen.title:16} {size:3} pt {drawn:4} px, pycmore {wanted:6.1f}, {percent:+5.1f}%")
+                print(
+                    f"{screen.title:16} {size:3} pt {drawn:4} px, pycmore {wanted:6.1f}, {percent:+5.1f}%"
+                )
     (out / "widths.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
 
 

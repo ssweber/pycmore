@@ -375,7 +375,7 @@ write_ea9("history.eap9", hmi)
 ![A graph with one line, and a graph with three lines and their names](images/trend.svg)
 
 - **An operator can drag the lines to look at the past. The graph then stays there until somebody presses `>>|`.** So keep the scroll buttons.
-- On EA9, a finger does not drag the lines. The arrow buttons above them do the same.
+- On EA9, a finger does not drag the lines, but the arrow buttons above them do the same. After Pause, the graph also stays in the past until somebody presses the double arrow to the right.
 - `minutes=` is 10 if you leave it out. A line leaves the graph while its number is outside `limits=`.
 - The panel also records while it shows another screen. C-more's help says that it loses the numbers when its power goes off.
 - With `settings={"record_tag": "Record"}`, the panel records **only** while that bit is on.

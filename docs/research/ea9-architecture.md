@@ -924,6 +924,7 @@ without a change. No one has tried the differences on a panel:
 | The table of recipes | A finger drags it | The menu has buttons for the pages. The button for Write is Load |
 | The lines of a trend | A finger drags them | Only the arrow buttons go to the past |
 | The past in a trend | Stands still | Stands still until the memory of the trend is full. Then each new point moves it on |
+| A second press on Pause of a trend | The picture goes back to the present | The picture stays in the past until a press on the button for the newest point |
 | A confirmation in the list of active alarms | Shows in no other list | Shows in every list |
 | The order of an alarm list after a press on a column | Goes back when the screen opens again | Stays |
 | A touch in the lower one of two windows | The window stays below | The window comes to the top |
