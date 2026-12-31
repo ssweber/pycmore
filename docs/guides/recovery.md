@@ -67,7 +67,7 @@ If a message has lost its sound, choose the sound file again in the Message Data
 
 ## C-more can save by itself
 
-pycmore never saves your project. C-more can save a push before you do, without asking. Closing the project without saving then does not take the push back.
+pycmore does not save the project that you have open. C-more can save a push before you do, without asking. Closing the project without saving then does not take the push back.
 
 | Program | What we saw | The setting |
 |---|---|---|

@@ -281,7 +281,7 @@ _EA9_IMPORT = """\
 _NEVER = """\
 ## What pycmore never does
 
-pycmore never saves the project, never changes a screen of it, and never transfers it to a panel. It never
+pycmore never saves the project that is open, never changes a screen of it, and never transfers it to a panel. It never
 deletes a record of the project{except_undo}.
 """
 
@@ -403,7 +403,13 @@ def guide(editor: Editor | None) -> str:
     )
     imports = _IMPORT.format(**names, file="example.mgp" if micro else "example.eap9")
     imports += {CM5.key: _CM5_IMPORT, EA9.key: _EA9_IMPORT.format(docs=DOCS)}.get(editor.key, "")
-    never = _NEVER.format(except_undo=". Only `undo` does, and only those that the last push added")
+    deletes = ". Only `undo` does, and only those that the last push added"
+    if micro:
+        deletes += (
+            ".\n\n`push --alarms` is different. It changes the saved file, and it deletes an alarm that you took "
+            "out of\n`alarms.json`"
+        )
+    never = _NEVER.format(except_undo=deletes)
     head = _HEAD.format(what=_PROJECTS[editor.key])
     return "\n".join((head, folder, commands, screens, imports, never))
 

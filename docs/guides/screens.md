@@ -2,7 +2,7 @@
 
 Write the screens of a panel as Python code, look at the pictures, and import them into your C-more project. If you have never used pycmore, start with [Your first screen](../getting-started/first-screen.md).
 
-**This is early work.** The module `pycmore.screens` can change in any release. One project of test screens has run on a CM5-T4W, and nobody has run one on another panel.
+**Try your screens on a copy of the project first.** Our test screens ran in the simulators of C-more 9.03, the EA9 editor and C-more Micro, and some of them on a CM5-T4W panel, but on [no other panel](../limits.md). Read the [changelog](https://github.com/ssweber/pycmore/blob/main/CHANGELOG.md) before you upgrade.
 
 ## Install
 
@@ -11,7 +11,7 @@ You need Windows, C-more 9.03 and [uv](https://docs.astral.sh/uv/getting-started
 ```bash
 uv init --bare --python 3.13 plant-hmi  # a folder for your scripts
 cd plant-hmi
-uv add "pycmore[click]"  # version 0.3 or later
+uv add "pycmore[click]"  # version 0.4 or later
 ```
 
 Without uv, run `pip install "pycmore[click]"`. Then write `python conveyor.py` for `uv run conveyor.py`, and `pycmore` for `uv run pycmore`. Do not use `uv tool install`: your scripts cannot import pycmore then.

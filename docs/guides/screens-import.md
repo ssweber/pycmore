@@ -137,7 +137,7 @@ Follow the steps above in the EA9 editor 6.80, without `convert-screens`. These 
 - If the project has a recipe sheet with the same name and other recipes, the editor adds yours as `Recipes(1)`. The new button opens that one.
 - The editor draws many texts wider than the preview, up to 13% at 9 points. A text that only just fits can break into two lines, so look at each screen.
 
-Nobody has run the screens on an EA9 panel.
+Our test screens ran in the simulator of the EA9 editor 6.80, but nobody has run them on an EA9 panel.
 
 ## A new panel without an old project
 

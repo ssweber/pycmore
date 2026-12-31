@@ -45,7 +45,7 @@ write_ea9("tank.eap9", hmi)
 
 Run the script, and open `preview/index.html` in your browser. When you like the screen, `pycmore convert-screens tank.eap9` makes a file that C-more 9.03 imports. [Your first screen](https://pyrung.com/pycmore/getting-started/first-screen/) goes from the install to the imported screen, and [Into your project](https://pyrung.com/pycmore/guides/screens-import/) up to the running panel.
 
-You stay in charge: pycmore never saves your project and never transfers one to a panel. You check the changes in C-more, and save when you're happy. But [C-more may save a change by itself](https://pyrung.com/pycmore/guides/recovery/#c-more-can-save-by-itself), so work on a copy of your project.
+You stay in charge: pycmore never transfers a project to a panel, and it does not save the project that you have open. You check the changes in C-more, and save when you're happy. Only `pycmore push --alarms` changes a saved project file, and it copies the file first. But [C-more may save a change by itself](https://pyrung.com/pycmore/guides/recovery/#c-more-can-save-by-itself), so work on a copy of your project.
 
 Documentation: https://pyrung.com/pycmore/
 
@@ -62,7 +62,7 @@ pycmore is for the panel. For the PLC, see [ClickNick](https://pyrung.com/clickn
 
 ## Install
 
-You need Python 3.11 or later, and pycmore 0.3 or later for the screens. Make a folder for your scripts, and add pycmore to it with [uv](https://docs.astral.sh/uv/getting-started/installation/):
+You need Python 3.11 or later, and pycmore 0.4 or later for the screens. Make a folder for your scripts, and add pycmore to it with [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```bash
 uv init --bare --python 3.13 plant-hmi
@@ -76,9 +76,7 @@ Without uv, run `pip install "pycmore[click]"`. If you only want the `pycmore` c
 
 pycmore works with C-more Programming Software 9.03, the EA9 editor 6.80 and C-more Micro 4.51 on Windows. It makes the tags of a CLICK, a Productivity and a Do-more. For another PLC, it uses [the tags that your project has](https://pyrung.com/pycmore/guides/screens-tags/#a-modbus-device-or-another-plc). You need Windows. Only the preview and [the files from Python](https://pyrung.com/pycmore/guides/files/) work on any system.
 
-**This is early work.** We tried the objects in the simulators of C-more 9.03 and C-more Micro, but not every object in both. One project of test screens ran on a CM5-T4W, and nobody has run one on another panel. Try yours on a copy of a project first. The functions for screens can change in any release.
-
-See also the [known limits](https://pyrung.com/pycmore/limits/).
+**Try your screens on a copy of the project first.** Our test screens ran in the simulators of C-more 9.03, the EA9 editor and C-more Micro, and some of them on a CM5-T4W panel, but on no other panel. The [known limits](https://pyrung.com/pycmore/limits/) say what does not work and what nobody has tested. Read the [changelog](https://github.com/ssweber/pycmore/blob/main/CHANGELOG.md) before you upgrade.
 
 pycmore is an independent project, not affiliated with or endorsed by AutomationDirect.
 
