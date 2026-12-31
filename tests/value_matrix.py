@@ -228,7 +228,7 @@ class Cell:
 
     def differs(self, look: Look, value: float, places: int | None = None) -> str | None:
         """Say what the picture of *look* shows if it is wrong while the tag holds *value*, or return None."""
-        seen = look.reader.read(look.picture, inside(look.obj))
+        seen = look.reader.read(look.picture, inside(look.obj, look.program))
         meant = self.meant(value, look.program, places)
         wanted = meant.warned(said(self, look.program))
         if seen == wanted if wanted is not None else meant.right(seen):
@@ -337,6 +337,8 @@ class Meant:
     _: KW_ONLY
     commas: bool = False
     zeros: bool = False
+    #: Whether the object shows a very small or a very large number with an exponent. A slider does not.
+    exponent: bool = True
 
     def right(self, text: str) -> bool:
         """Return whether *text* is the number, with exactly the decimals and the commas of the call.
@@ -372,7 +374,7 @@ class Meant:
         return str(int(abs(self.number) * 10**self.places + Fraction(1, 2)))
 
     def has_exponent(self) -> bool:
-        if self.data_type in WHOLE_NUMBERS or self.program == MICRO:
+        if self.data_type in WHOLE_NUMBERS or self.program == MICRO or not self.exponent:
             return False
         tiny = 0 < abs(self.number) < Fraction(1, 10**self.places)
         return tiny or len(self.digits()) > self.total
@@ -427,8 +429,10 @@ class Meant:
         return self._text(self.digits()[-self.total :], self.number < 0)
 
     def _text(self, digits: str, minus: bool) -> str:
+        digits = digits.zfill(self.total) if self.zeros else digits
         split = len(digits) - self.places
-        text = digits[:split] + ("." + digits[split:] if self.places else "")
+        whole = f"{int(digits[:split]):,}" if self.commas else digits[:split]
+        text = whole + ("." + digits[split:] if self.places else "")
         return f"{self.ends[0]}{'-' * minus}{text}{self.ends[1]}"
 
 
@@ -587,10 +591,11 @@ def _glyph(lines: Sequence[Sequence[float]]) -> Glyph:
     return Glyph(inked[0], tuple(tuple(line) for line in lines[inked[0] : inked[-1] + 1]))
 
 
-def inside(obj: StyledObject) -> Rect:
+def inside(obj: StyledObject, program: str) -> Rect:
     """Return the rectangle of the number of *obj*, inside its frame."""
-    # The frame of an object that nobody can press is wider on a C-more Micro.
-    rect, edge = obj.rect, 1 if obj.PRESSABLE else 3
+    # The frame of an object that nobody can press is wider on a C-more Micro. In a narrow object of C-more 9.03, the
+    # first digit starts right after the frame.
+    rect, edge = obj.rect, 3 if program == MICRO and not obj.PRESSABLE else 1
     return Rect(rect.x + edge, rect.y + edge, rect.width - 2 * edge, rect.height - 2 * edge)
 
 

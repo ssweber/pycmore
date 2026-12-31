@@ -17,6 +17,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
+from pycmore.ea9._number_formats import bcd_state  # noqa: E402
 from pycmore.ea9._object import StyledObject, get_field  # noqa: E402
 from pycmore.ea9._schema import Each, TagRef  # noqa: E402
 from pycmore.tags import TagDataType  # noqa: E402
@@ -74,6 +75,11 @@ ELSEWHERE: Paths = {
     ("DynamicText", "tag"): (LIVE, "test_an_operator_types_a_text"),
     ("TextEntry", "tag"): (LIVE, "test_an_operator_types_a_text"),
     ("Recipe", "tags"): (LIVE, "test_a_recipe_button_writes_each_type_of_value"),
+    # Numbers. The bar of `value_parts` has no line for a target.
+    ("BarMeter", "target.tag"): (
+        f"{MICRO}dials_live.py",
+        "test_the_target_line_and_the_colors_above_it_are_those_of_the_preview",
+    ),
     # `write_ea9` cannot write the messages, so this needs a C-more Micro.
     ("LookupText", "tag"): (
         f"{MICRO}words_live.py",
@@ -82,20 +88,36 @@ ELSEWHERE: Paths = {
 }
 """The tests of the tags that no screen of `value_parts` has."""
 
-ONLY_SOME_TYPES: Paths = {
-    ("LineTrendGraph", "tags"): (NUMBERS, "test_a_trend_draws_a_floating_point_number"),
-    ("Thumbwheel", "tag"): (NUMBERS, "test_a_bcd_tag_shows_and_gets_its_number"),
-    ("MultiStateBitmap", "tag"): (LIVE, "test_a_picture_with_states_shows_that_of_the_number"),
-    ("BarMeter", "target.tag"): (
-        f"{MICRO}dials_live.py",
-        "test_the_target_line_and_the_colors_above_it_are_those_of_the_preview",
+ONLY_SOME_TYPES: dict[tuple[str, str], tuple[str, str, set[TagDataType]]] = {
+    ("LineTrendGraph", "tags"): (
+        NUMBERS,
+        "test_a_trend_draws_a_floating_point_number",
+        {T.FLOATING_PT_32, T.SIGNED_INT_32},
+    ),
+    ("Thumbwheel", "tag"): (
+        LIVE,
+        "test_a_thumbwheel_with_too_few_wheels_loses_the_first_digit",
+        {T.UNSIGNED_INT_16},
+    ),
+    ("MultiStateBitmap", "tag"): (
+        NUMBERS,
+        "test_states_compare_the_code_of_a_bcd_tag",
+        {T.BCD_INT_16, T.UNSIGNED_INT_16},
     ),
     ("Recipe", "source_tags"): (
         f"{MICRO}words_live.py",
         "test_a_press_copies_the_value_that_the_other_tag_has_then",
+        {*T} - {T.ASCII_STRING},
     ),
 }
-"""The tags that a test uses in a simulator, but not with each type of tag."""
+"""The tags that a test uses in a simulator with the types that the last item names, and with no other type."""
+
+DRAGGED = {T.SIGNED_INT_16}
+"""The types of tag into which a test drags a slider.
+
+`value_parts` only shows a slider. It writes its tag when a finger moves the handle, and only `drag_slider` in
+`test_simulator_live.py` does so.
+"""
 
 UNTESTED = {
     *(("AnalogMeter", f"{band}.tag") for band in ("low_low", "low", "high", "high_high")),
@@ -162,7 +184,19 @@ def test_each_reason_is_still_needed() -> None:
     assert not (UNTESTED & {*ELSEWHERE, *ONLY_SOME_TYPES})
 
 
-@pytest.mark.parametrize("name", {**ELSEWHERE, **ONLY_SOME_TYPES}.values(), ids=lambda n: n[1])
+def test_the_table_names_the_types_that_a_test_leaves_out() -> None:
+    for (kind, path), (_, test, types) in ONLY_SOME_TYPES.items():
+        possible = {row.data_type for row in vm.ROWS if (row.kind, row.path) == (kind, path)}
+        assert types < possible, test
+    sliders = {row.data_type for row in vm.ROWS if (row.kind, row.path) == ("Slider", "tag")}
+    assert DRAGGED < sliders
+
+
+@pytest.mark.parametrize(
+    "name",
+    [*ELSEWHERE.values(), *(found[:2] for found in ONLY_SOME_TYPES.values())],
+    ids=lambda found: found[1],
+)
 def test_each_test_that_the_table_names_exists(name: tuple[str, str]) -> None:
     file, test = name
     text = (Path(__file__).parent / file).read_text(encoding="utf-8")
@@ -236,6 +270,21 @@ def test_a_number_has_its_commas_and_its_leading_zeros() -> None:
     assert not meant.right("-000001.500")
 
 
+def test_a_number_that_a_c_more_micro_cuts_keeps_its_commas_and_zeros() -> None:
+    """The simulator of an EA3-T4CL showed these two texts."""
+    cut = vm.Meant(Fraction(-8_888_888), F32, vm.MICRO, 1, commas=True)
+    assert cut.warned(()) == "-888,888.0"
+    zero = vm.Meant(Fraction(12_345_678), F32, vm.MICRO, 1, zeros=True)
+    assert zero.warned(()) == "000000.0"
+
+
+def test_a_slider_shows_a_small_number_without_an_exponent() -> None:
+    meant = vm.Meant(Fraction(1, 8), F32, vm.CM5)
+    assert meant.right("1e-01") and not meant.right("0")
+    slider = replace(meant, exponent=False)
+    assert slider.right("0") and not slider.right("1e-01")
+
+
 def cells(program: str) -> list[tuple[vm.Cell, tuple[str, ...]]]:
     """Return each `Cell` of the table with the warnings about it."""
     project = parts.build(program)
@@ -274,9 +323,16 @@ def test_each_wrong_state_of_a_bcd_tag_follows_from_its_warning(program: str) ->
         wrong = [
             n
             for n in map(int, numbers)
-            if state.shown(n, said) != (str(n) if n in state.numbers else "")
+            if state.shown(n, said, program) != (str(n) if n in state.numbers else "")
         ]
         assert bool(wrong) == bool(said), state.name
+        if said:
+            # The preview has the same rule.
+            shown = {
+                n: bcd_state(n, state.numbers, cm5=program == vm.CM5) for n in map(int, numbers)
+            }
+            for n, other in shown.items():
+                assert state.shown(n, said, program) == ("" if other is None else str(other)), n
 
 
 def test_the_numbers_without_a_warning_are_in_the_docs() -> None:

@@ -1135,4 +1135,5 @@ list on December 22, 2026.
   With the flag 0x10 in the font list, the import turned Arial into KOYO6x8LO. So pycmore writes 0 there.
 
 The runs of the editor cannot settle some points, because its picture does not show them. The simulator settled
-them, as "What the simulator showed" says.
+them, as "What the simulator showed" says. One result is not in that section: a numeric entry with a display tag
+showed the tag that it writes, and not the display tag.

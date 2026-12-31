@@ -125,17 +125,23 @@ class States:
 
     def fault(self, look: vm.Look, load: int) -> str | None:
         value = int(vm.VALUES[self.data_type][load])
-        wanted = self.shown(value, vm.said(self, look.program))
-        seen = look.reader.read(look.picture, vm.inside(look.obj))
+        wanted = self.shown(value, vm.said(self, look.program), look.program)
+        seen = look.reader.read(look.picture, vm.inside(look.obj, look.program))
         return None if seen == wanted else f"{value} -> {seen!r}, not {wanted!r}"
 
-    def shown(self, value: int, warnings: Sequence[str]) -> str:
-        """Return the text for *value*. If one of the *warnings* says so, C-more compares its BCD code."""
+    def shown(self, value: int, warnings: Sequence[str], program: str) -> str:
+        """Return the text for *value*. If one of the *warnings* says so, C-more compares its BCD code.
+
+        C-more 9.03 does it the other way round. It reads the bits of each state as BCD digits, and a digit can be more
+        than 9 there. So the state 10 shows for 10, as `bcd_state` says too.
+        """
         for text in warnings:
             assert (found := _CODE.search(text)), text
             state, number = found.groups()
             # What the warning says about one number must follow from the same rule.
             assert self._state(int(number, 16)) == (state or ""), text
+            if program == vm.CM5 and value in self.numbers and value < 16:
+                return str(value)
             value = int(str(value), 16)
         return self._state(value)
 
@@ -212,7 +218,12 @@ class Dial:
             return None
         assert not (said := vm.said(self, look.program)), said
         digits = look.reader.read(look.picture, framed(look.picture, look.obj.rect))
-        meant = vm.Meant(vm.stored(value, self.data_type), self.data_type, look.program)
+        meant = vm.Meant(
+            vm.stored(value, self.data_type),
+            self.data_type,
+            look.program,
+            exponent=self.function != "slider",
+        )
         return None if meant.right(digits) else f"{value} -> {digits!r}"
 
     def _filled(self, look: vm.Look) -> float:
