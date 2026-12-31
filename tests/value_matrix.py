@@ -109,7 +109,14 @@ def stored(value: float, data_type: str) -> Fraction:
     return Fraction(struct.unpack("<f", struct.pack("<f", value))[0])
 
 
-TAGS = tuple(Tag(short(t), t) for t in TYPES)
+POINTS = {T.UNSIGNED_INT_16: "P U16", T.BCD_INT_16: "P B16"}
+"""The tags that say where the point of a number is. The load *n* writes ``n % 4`` into them."""
+TAGS = (
+    *(Tag(short(t), t) for t in TYPES),
+    # The objects that copy a number write it into these.
+    *(Tag(f"C {short(t)}", t) for t in TYPES),
+    *(Tag(name, t) for t, name in POINTS.items()),
+)
 
 # ---------------------------------------------------------------- the objects
 
@@ -171,6 +178,8 @@ class Cell:
     label: str = ""
     limits: tuple[float, float] | None = None
     options: Mapping[str, Any] = field(default_factory=dict)
+    #: Whether a tag of `POINTS` says how many decimals there are.
+    pointed: bool = False
 
     def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
         """Call the function on the open screen."""
@@ -192,13 +201,19 @@ class Cell:
         if self.scale:
             # With scaling, C-more puts the point into the scaled number. The ends here allow for that.
             number = self.scale.of(number)
-        return number / 10**self.places if self.data_type in WHOLE_NUMBERS else number
+        if self.data_type in WHOLE_NUMBERS:
+            number /= 10**self.places
+        return number
 
     def fault(self, look: Look, load: int) -> str | None:
         """Say what is wrong on the picture of *look* while the tag holds the number of *load*, or return None."""
-        value = VALUES[self.data_type][load]
+        meant = self.meant(VALUES[self.data_type][load])
+        return self.differs(look, meant / 10 ** (load % 4) if self.pointed else meant)
+
+    def differs(self, look: Look, meant: Fraction) -> str | None:
+        """Say what the picture of *look* shows instead of *meant*, or return None."""
         seen = look.reader.read(look.picture, inside(look.obj))
-        return None if shows(seen, self.meant(value), self.ends) else f"{value} -> {seen!r}"
+        return None if shows(seen, meant, self.ends) else f"{float(meant)!r} -> {seen!r}"
 
 
 LOOKS = re.compile("is recommended for a finger|below the smallest_text of")
@@ -237,13 +252,15 @@ def formats(data_type: TagDataType) -> Iterator[tuple[str, dict[str, Any]]]:
     yield "twice d1", {"scale": twice, "places": 1}
 
 
-def numbers(function: str) -> list[Cell]:
+def numbers(function: str, program: str) -> list[Cell]:
     """Return a `numeric_display` or a `numeric_entry` for each type of tag and each format."""
     wide = 118  # Four of them fit beside each other on a 4 inch panel.
     return [
         Cell(f"{function[8]} {short(t)} {name}", function, t, short(t), (wide, 28), **more)
         for t in TYPES
         for name, more in formats(t)
+        # `write_micro` refuses a number with scaling.
+        if program != MICRO or "scale" not in more
     ]
 
 

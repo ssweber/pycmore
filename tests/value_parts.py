@@ -314,13 +314,9 @@ class Ticks:
         return f"ticks {vm.short(self.data_type)}"
 
     def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
-        settings = {
-            "divisions.major": 1,
-            "divisions.font": vm.FONTS[program],
-            "display.shown": False,
-        }
-        if program == vm.MICRO:
-            settings = {"divisions.major": 1}
+        settings: dict[str, Any] = {"divisions.major": 1}
+        if program != vm.MICRO:
+            settings |= {"divisions.font": vm.FONTS[program], "display.shown": False}
         sc.bar(
             "",
             tag=vm.short(self.data_type),
@@ -348,6 +344,119 @@ def ticks() -> Iterator[Ticks]:
     yield from (Ticks(t) for t in vm.TYPES)
 
 
+# ---------------------------------------------------------------- more tags
+
+
+def formats() -> Iterator[vm.Cell]:
+    """Yield the numbers whose format, or whose number, comes from another tag."""
+    size = (156, 28)
+    for function in ("numeric_display", "numeric_entry"):
+        for point_type, point_tag in vm.POINTS.items():
+            for t in (T.SIGNED_INT_32, T.UNSIGNED_INT_16, T.BCD_INT_16):
+                settings = {"use_decimal_point_tag": True, "decimal_point_tag": point_tag}
+                name = f"{function[8]} {vm.short(t)} point {vm.short(point_type)}"
+                yield vm.Cell(
+                    name,
+                    function,
+                    t,
+                    vm.short(t),
+                    size,
+                    pointed=True,
+                    options={"settings": settings},
+                )
+    for t in vm.TYPES:
+        settings = {"use_display_tag": True, "display_tag": vm.short(t)}
+        name = f"display tag {vm.short(t)}"
+        yield vm.Cell(
+            name, "numeric_entry", t, f"C {vm.short(t)}", size, options={"settings": settings}
+        )
+
+
+# ---------------------------------------------------------------- writing
+
+
+def result(data_type: TagDataType, tag: str = "", width: int = 156) -> vm.Cell:
+    """Return the display that a test reads after an object wrote into a tag of *data_type*."""
+    short = vm.short(data_type)
+    places = 0 if data_type in vm.WHOLE_NUMBERS else 3
+    return vm.Cell(
+        f"got {short}", "numeric_display", data_type, tag or short, (width, 44), places=places
+    )
+
+
+@dataclass(frozen=True)
+class Writer:
+    """An object that writes the number that the operator chooses into the tag of a type."""
+
+    function: str
+    data_type: TagDataType
+    size: tuple[int, int]
+    options: Mapping[str, Any] = field(default_factory=dict)
+
+    @property
+    def name(self) -> str:
+        return f"{self.function} {vm.short(self.data_type)}"
+
+    def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
+        function: Callable[..., None] = getattr(sc, self.function)
+        tag = vm.short(self.data_type)
+        function(tag, tag=tag, name=self.name, at=(*at, *self.size), **self.options)
+
+    def fault(self, look: vm.Look, load: int) -> str | None:
+        """Return None. A `result` shows what this object wrote."""
+
+
+@dataclass(frozen=True)
+class Copy:
+    """A button that copies the number of each tag to another tag of its type."""
+
+    data_type: TagDataType = T.SIGNED_INT_16
+    size: tuple[int, int] = (156, 44)
+    function: ClassVar[str] = "recipe_button"
+    name: ClassVar[str] = "Copy"
+
+    def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
+        copied = {f"C {vm.short(t)}": vm.short(t) for t in vm.TYPES}
+        sc.recipe_button(self.name, values_from=copied, name=self.name, at=(*at, *self.size))
+
+    def fault(self, look: vm.Look, load: int) -> str | None:
+        """Return None. A `result` shows what this button wrote."""
+
+
+def typed() -> Iterator[vm.Part]:
+    for t in vm.TYPES:
+        places = {} if t in vm.WHOLE_NUMBERS else {"decimals": 3}
+        yield Writer("numeric_entry", t, (170, 50), places)
+        yield result(t)
+
+
+def stepped() -> Iterator[vm.Part]:
+    for t in vm.TYPES:
+        # Two pairs fit beside each other on a 4 inch panel, so each pair is on one screen.
+        yield Writer("up_down", t, (118, 76), {"step": 1})
+        yield result(t, width=118)
+
+
+def copied() -> Iterator[vm.Part]:
+    yield Copy()
+    yield from (result(t, f"C {vm.short(t)}") for t in vm.TYPES)
+
+
+CHOICES = (T.SIGNED_INT_16, T.SIGNED_INT_32, T.UNSIGNED_INT_16, T.UNSIGNED_INT_32)
+
+
+def buttons_of(data_type: TagDataType) -> int:
+    """Return how many buttons a selector for a tag of *data_type* can have."""
+    return 15 if data_type == T.SIGNED_INT_16 else 16
+
+
+def chosen() -> Iterator[vm.Part]:
+    for t in CHOICES:
+        states = {2**n: str(n) for n in range(buttons_of(t))}
+        yield Writer("selector", t, (470, 56), {"states": states})
+        yield result(t)
+
+
 # ---------------------------------------------------------------- the screens
 
 
@@ -363,10 +472,15 @@ class Page(NamedTuple):
 LOAD_HEIGHT = 26
 
 
-def load_buttons(program: str) -> None:
-    """Add a button for each of the `LOADS`. It writes a number into the tag of each type."""
+def load_buttons(program: str, *, points: bool) -> None:
+    """Add a button for each of the `LOADS`. It writes a number into the tag of each type.
+
+    With *points*, it also writes one into each tag of `value_matrix.POINTS`.
+    """
     for n, name in enumerate(vm.LOADS):
-        values = {vm.short(t): vm.VALUES[t][n] for t in vm.TYPES}
+        values: dict[str, float] = {vm.short(t): vm.VALUES[t][n] for t in vm.TYPES}
+        if points:
+            values |= dict.fromkeys(vm.POINTS.values(), n % 4)
         style = sc.Style(font=vm.FONTS[program])
         sc.recipe_button(name, values=values, at=(2 + 30 * n, 2, 28, LOAD_HEIGHT), style=style)
 
@@ -392,14 +506,19 @@ def flow(
 # ---------------------------------------------------------------- the project
 
 PARTS: dict[str, Callable[[str], Sequence[vm.Part]]] = {
-    "display": lambda program: vm.numbers("numeric_display"),
-    "entry": lambda program: vm.numbers("numeric_entry"),
+    "display": lambda program: vm.numbers("numeric_display", program),
+    "entry": lambda program: vm.numbers("numeric_entry", program),
     "visible": lambda program: tuple(conditions()),
     "states": lambda program: tuple(states()),
     "bar": lambda program: tuple(bars()),
     "gauge": lambda program: tuple(gauges()),
     "slider": lambda program: () if program == vm.MICRO else tuple(sliders()),
     "ticks": lambda program: tuple(ticks()),
+    "formats": lambda program: tuple(formats()),
+    "typed": lambda program: tuple(typed()),
+    "stepped": lambda program: tuple(stepped()),
+    "copied": lambda program: tuple(copied()),
+    "chosen": lambda program: tuple(chosen()),
 }
 
 
@@ -427,7 +546,7 @@ def build(program: str, parts: Iterable[str] = tuple(PARTS)) -> Project:
                 page = Page(part, next(number), f"{part} {n}", tuple(cell for cell, _ in placed))
                 pages.append(page)
                 with sc.Screen(page.number, page.title, **plain):
-                    load_buttons(program)
+                    load_buttons(program, points=part == "formats")
                     for cell, at in placed:
                         cell.add(program, at)
     return Project(program, hmi.screens, vm.TAGS, tuple(pages))
