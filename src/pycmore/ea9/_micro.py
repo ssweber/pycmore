@@ -332,10 +332,10 @@ _SCALED_LIMITS = (
     "The limits of the entry stay as they are, and they count for the number in the tag. If they were meant for "
     "the scaled number, change them."
 )
-_SCALED_NUMBER: dict[str, Any] = {
-    "unused": _SCALING,
-    "advice": {0x1385: _NO_SCALING},
-}
+# The switch and the display tag of a numeric entry. The dialog of EA1-PGM has one tag, "Data Entry Tag & Data
+# Display Tag". In the simulator of an EA3-T4CL, the entry showed the tag that it writes, with the switch on and off.
+_DISPLAY_TAG = {0x1681: 0x1681, 0x306C: 0x1681}
+_NO_DISPLAY_TAG = "The entry shows the tag that it writes. Add a numeric_display with the other tag next to the entry."
 _TEXT = {0x30D9, 0x30DA, 0x312D, 0x628B, 0x328D, 0x228F}
 # The text of a tag. 0x277A and 0x177E are for a text that scrolls.
 _STRING = (_BOXED | _TEXT) - {0x628B} | {0x3075, 0x128C, 0x128E, 0x16AC, 0x277A, 0x177E}
@@ -515,11 +515,16 @@ TYPES: Mapping[str, MicroType] = {
             0x5354: 0.0,  # The lowest number that an operator can enter.
             0x36C9: 11401,  # The keypad. It is the default of the field too.
         },
+        unused=_SCALING | _DISPLAY_TAG,
         unused_with={0x1385: (0x1353, _SCALED_LIMITS)},
-        **_SCALED_NUMBER,
+        advice={0x1385: _NO_SCALING, 0x1681: _NO_DISPLAY_TAG},
     ),
     "NumericDisplay": MicroType(
-        "NumericDisplay", frozenset(_BOXED | _NUMBER), defaults=_DIGITS, **_SCALED_NUMBER
+        "NumericDisplay",
+        frozenset(_BOXED | _NUMBER),
+        defaults=_DIGITS,
+        unused=_SCALING,
+        advice={0x1385: _NO_SCALING},
     ),
     "ChangeScreen": MicroType(
         "ScreenChangePushButton",
@@ -1161,8 +1166,6 @@ def data_type_property(obj: StyledObject, tags: Mapping[str, Tag]) -> Property |
     """Return the DATATYPE that `micro_record` writes for *obj*, or None if it writes none."""
     if not TYPES[type(obj).__name__].has(_DATATYPE):
         return None
-    # The number that the object shows. A display tag can have another type than the tag that the
-    # object writes.
     tag = tags.get(obj.shown_tag() or "")
     return None if tag is None else number_format(tag)
 

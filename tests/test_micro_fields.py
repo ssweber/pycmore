@@ -13,7 +13,7 @@ the right field. This is the proof for each setting:
   limits, the scaling, the condition, the text that blinks, the description, and the look of a button or a lamp
   while its bit is off. `tests/test_micro_settings.py` compares the names. It also compares the numbers of an
   action and a comparison with those of EA1-PGM.
-- **Neither:** `use_display_tag`, `display_tag`, `visibility.enabled` and `fixed`. Their names in EA1-PGM do not
+- **Neither:** `visibility.enabled` and `fixed`. Their names in EA1-PGM do not
   say clearly what they do. `UNCLEAR` in `tests/test_micro_settings.py` has the names. Only a check in the
   dialogs of EA1-PGM can prove these fields.
 """
@@ -277,11 +277,16 @@ def _fixture(folder: Path, name: str) -> Path:
     return FIXTURES / f"{name}.mgp"
 
 
-def _scaling_notes(project: ScreenProject) -> dict[str, dict[str, Any]]:
-    """Return the scaling that `read_micro` took out of each object, with the path of each field."""
+def _is_older(path: str | None) -> bool:
+    """Return whether *path* is a setting that `write_micro` refuses and that older versions wrote."""
+    return (path or "").startswith(("scaling.", "use_display_tag", "display_tag"))
+
+
+def _older_notes(project: ScreenProject) -> dict[str, dict[str, Any]]:
+    """Return the scaling and the display tag that `read_micro` took out of each object, with the path of each field."""
     found: dict[str, dict[str, Any]] = {}
     for loss in project.losses:
-        if (loss.setting or "").startswith("scaling."):
+        if _is_older(loss.setting):
             assert loss.note and loss.reason.startswith(_micro.NOT_USED)
             found.setdefault(str(loss.name), {})[str(loss.setting)] = loss.value
     return found
@@ -291,7 +296,7 @@ def _scaling_notes(project: ScreenProject) -> dict[str, dict[str, Any]]:
 def test_the_note_about_scaling_speaks_of_the_limits_of_an_entry() -> None:
     losses = read_micro(FIXTURES / "fields.mgp").losses
     notes = {loss.name: loss.reason for loss in losses if loss.setting == "scaling.enabled"}
-    assert notes.keys() == fields.OLDER.keys()
+    assert notes.keys() == fields.OLDER.keys() - {"NE Display"}
     # Only "NE Full" has limits.
     assert {
         name
@@ -322,16 +327,16 @@ def test_each_setting_is_in_its_field(tmp_path: Path, name: str, source: Any) ->
         for obj in screen.objects
         if source is _fixture and isinstance(obj, ScreenSelector) and obj.all_screens
     ]
-    # Nobody can turn scaling on in EA1-PGM, but an older pycmore wrote it into `fields.mgp`, and EA1-PGM kept it.
+    # Nobody can choose these in EA1-PGM, but an older pycmore wrote them into `fields.mgp`, and EA1-PGM kept them.
     older = fields.OLDER if (name, source) == ("fields", _fixture) else {}
-    assert _scaling_notes(project) == {
-        name: {path: value for path, value in values.items() if path.startswith("scaling.")}
+    assert _older_notes(project) == {
+        name: {path: value for path, value in values.items() if _is_older(path)}
         for name, values in older.items()
     }
     lost = [
         (loss.screen, loss.name, loss.setting)
         for loss in project.losses
-        if not (loss.setting or "").startswith("scaling.")
+        if not _is_older(loss.setting)
     ]
     # Without the scaling, a tag that holds whole numbers cannot have the limit 950.5.
     refused = [(3, "NE Full", None)] if older else []
@@ -346,7 +351,7 @@ def test_each_setting_is_in_its_field(tmp_path: Path, name: str, source: Any) ->
             for prop in own.SETTINGS:
                 expected, found = get_field(own, prop.path), get_field(obj, prop.path)
                 if prop.path in (others := older.get(str(own.name), {})):
-                    # The notes have the scaling, and the object is without it.
+                    # The notes have the scaling and the display tag, and the object is without them.
                     expected = (
                         others[prop.path] if prop.path == "range.maximum" else prop.rule.unset
                     )

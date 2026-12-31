@@ -8,6 +8,8 @@
 
 - `write_micro` now refuses scaling on a `numeric_display` and a `numeric_entry`, because C-more Micro shows and writes the number in the tag without it. 0.4.0 accepted it without a warning. Scale the number in the PLC, or pass `decimals=` if only the point is wrong.
   - `read_micro` and `move_screens` now remove such scaling from the objects of an old project and list it in `losses`. After a move, the object still shows the number that the operator saw on the C-more Micro. Check the limits of an entry that is in the list.
+- `write_micro` now refuses a `numeric_entry` with a `display_tag`, because C-more Micro shows the tag that the entry writes. 0.4.0 accepted it without a warning, and the operator saw the number of the wrong tag. Put a `numeric_display` with the other tag next to the entry.
+  - `read_micro` and `move_screens` now remove such a `display_tag` from the entries of an old project and list it in `losses`. After a move, the entry still shows the tag that the operator saw on the C-more Micro.
 - `numeric_display` and `numeric_entry` on an EA9 panel now refuse some widths that 0.4.0 accepted, because the last digit was missing there. In the simulator of the EA9 editor, -8888.888 showed as -8888.88. If a script stops with this error, pass the width that the message names, or leave `width=` out.
   - This is only about the constants of the EA9 panels, such as `PANEL_EA9_7IN`. The old width is a few pixels too small. An old project still passes `read_ea9` and `write_ea9`, and `write_script` chooses a smaller font for such a number.
 
@@ -21,6 +23,7 @@
 
 - `numeric_display` and `numeric_entry` now have room for the last digit on an EA9 panel if you pass no width. Some are up to 7 pixels wider than in 0.4.0.
   - If only a number with an exponent does not fit in your `width=`, you now get a warning. At such a width, the simulator of the EA9 editor showed -8.89e+09 as -8.89e+0.
+- `selector` with `states=` on a 32-bit tag now gives a warning on a C-more Micro, because a press changes only the lower 16 bits of the tag. In the simulator of an EA3-T4CL, the button for 2 wrote -65534 into a tag that held -1. Use a 16-bit tag. It is fine if nothing else writes the tag.
 - `numeric_display` and `numeric_entry` with `decimals=` on a `Floating_PT_32` tag now give a warning on a C-more Micro, which has only 7 digits for such a number. In the simulator of an EA3-T4CL, 12345.678 with `decimals=3` showed as 2345.678. Pass fewer `decimals=`, or, on a `numeric_display`, the real range as `limits=`.
 
 ## 0.4.0 - 2026-12-31

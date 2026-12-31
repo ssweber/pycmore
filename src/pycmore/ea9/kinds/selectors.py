@@ -70,6 +70,8 @@ from .._schema import (
 )
 from .._sizes import TOUCH, Size
 from .._values import plain_keys
+from .._warned import NAME as OBJECT
+from .._warned import Flaw
 
 if TYPE_CHECKING:
     from .._settings import SelectorSettings
@@ -106,6 +108,7 @@ _HEIGHT = 116  # The standard height of a row, with its label.
 _STRIP = 56  # What the label and the frames add to the height of a column.
 
 # The editor's group BT_SIGN_UNSIGN.
+_LONG = (TagDataType.SIGNED_INT_32, TagDataType.UNSIGNED_INT_32)
 WORD = TagTypes(
     frozenset(
         {
@@ -432,6 +435,23 @@ class RadioButton(_Buttons):
             yield f"tags has {found} tags, and button_count is {count}. Pass a tag for each button."
         elif len(set(tags)) < count:
             yield "tags has a tag two times. Pass another tag for each button."
+
+    def wrong_numbers(self, project: ProjectContents) -> Iterator[Flaw]:
+        yield from super().wrong_numbers(project)
+        if not project.micro or self.tag_option == TagOption.DISCRETE_TAGS or not self.tags:
+            return
+        tag = self.known_tag(project, "tags[0]")
+        if tag is None or tag.data_type not in _LONG:
+            return
+        # In the simulators of C-more 9.03 and of the EA9 editor, a press writes the whole tag.
+        text = (
+            f"has a tag of the type {tag.data_type}, and a press changes only the lower 16 bits of the tag. In "
+            "the simulator of an EA3-T4CL, the button for 2 wrote -65534 into a tag that held -1. Use a tag of the "
+            "type Signed_int_16 or Unsigned_int_16. Fine if nothing else writes the tag."
+        )
+        short = f"{OBJECT} changes only the lower 16 bits of its tag, which has 32"
+        advice = "Use a tag with 16 bits. Fine if nothing else writes the tag."
+        yield Flaw(text, kind="numbers", short=short, advice=advice)
 
     def states(self) -> dict[str, str]:
         others = range(2, (self.button_count or 3) + 1)

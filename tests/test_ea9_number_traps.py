@@ -45,6 +45,7 @@ from pycmore.screens import (
     recipe_button,
     row,
     screen_button,
+    selector,
     text,
     text_display,
     text_entry,
@@ -166,27 +167,26 @@ def test_only_the_pictures_of_a_bcd_tag_get_a_warning_on_a_micro(tmp_path: Path)
 
 FLOATS = "only one of its two tags is of the type Floating_PT_32"
 LETTERS = "the keypad shows letters then, such as C for 12"
-MINUS = "-12 writes another number"
 PAIRS = [
-    # The tag, the display tag, the decimals, and the warning on a CM5 or an EA9 panel and on a C-more Micro.
-    (T.FLOATING_PT_32, T.SIGNED_INT_16, 1, FLOATS, FLOATS),
-    (T.UNSIGNED_INT_32, T.FLOATING_PT_32, 1, FLOATS, FLOATS),
-    (T.FLOATING_PT_32, T.SIGNED_INT_16, 0, None, None),
-    (T.SIGNED_INT_16, T.FLOATING_PT_32, 0, None, None),
-    (T.UNSIGNED_INT_16, T.FLOATING_PT_32, 0, None, MINUS),
-    (T.BCD_INT_16, T.FLOATING_PT_32, 0, None, MINUS),
-    (T.UNSIGNED_INT_16, T.BCD_INT_16, 0, LETTERS, None),
-    (T.UNSIGNED_INT_32, T.BCD_INT_32, 1, LETTERS, None),
-    (T.BCD_INT_16, T.UNSIGNED_INT_16, 1, None, None),
-    (T.SIGNED_INT_16, T.BCD_INT_16, 1, None, None),
-    (T.SIGNED_INT_16, T.UNSIGNED_INT_16, 1, None, None),
-    (T.FLOATING_PT_32, T.FLOATING_PT_32, 1, None, None),
+    # The tag, the display tag, the decimals, and the warning.
+    (T.FLOATING_PT_32, T.SIGNED_INT_16, 1, FLOATS),
+    (T.UNSIGNED_INT_32, T.FLOATING_PT_32, 1, FLOATS),
+    (T.FLOATING_PT_32, T.SIGNED_INT_16, 0, None),
+    (T.SIGNED_INT_16, T.FLOATING_PT_32, 0, None),
+    (T.UNSIGNED_INT_16, T.FLOATING_PT_32, 0, None),
+    (T.BCD_INT_16, T.FLOATING_PT_32, 0, None),
+    (T.UNSIGNED_INT_16, T.BCD_INT_16, 0, LETTERS),
+    (T.UNSIGNED_INT_32, T.BCD_INT_32, 1, LETTERS),
+    (T.BCD_INT_16, T.UNSIGNED_INT_16, 1, None),
+    (T.SIGNED_INT_16, T.BCD_INT_16, 1, None),
+    (T.SIGNED_INT_16, T.UNSIGNED_INT_16, 1, None),
+    (T.FLOATING_PT_32, T.FLOATING_PT_32, 1, None),
 ]
 
 
-@pytest.mark.parametrize(("tag", "display_tag", "decimals", "large", "micro"), PAIRS)
+@pytest.mark.parametrize(("tag", "display_tag", "decimals", "wanted"), PAIRS)
 def test_two_tags_that_the_simulators_mix_up_get_a_warning(
-    tag: T, display_tag: T, decimals: int, large: str | None, micro: str | None
+    tag: T, display_tag: T, decimals: int, wanted: str | None
 ) -> None:
     tags = Tag("N", tag), Tag("Shown", display_tag)
 
@@ -194,12 +194,51 @@ def test_two_tags_that_the_simulators_mix_up_get_a_warning(
         settings: Any = {"use_display_tag": True, "display_tag": "Shown"}
         numeric_entry("N", tag="N", decimals=decimals, settings=settings)
 
-    for size, wanted in ((CM5, large), (EA9, large), (MICRO, micro)):
+    for size in (CM5, EA9):
         found = said(size, fill, *tags)
-        assert [each for each in (FLOATS, LETTERS, MINUS) if each in found] == [
+        assert [each for each in (FLOATS, LETTERS) if each in found] == [
             each for each in (wanted,) if each
         ]
-        assert not any(each in said(size, fill) for each in (FLOATS, LETTERS, MINUS))
+        assert not any(each in said(size, fill) for each in (FLOATS, LETTERS))
+
+
+def test_an_entry_on_a_micro_has_no_display_tag() -> None:
+    """In the simulator of an EA3-T4CL, the entry showed the tag that it writes, 111, and not the display tag, 222."""
+    settings: Any = {"use_display_tag": True, "display_tag": "Shown"}
+    fill = partial(numeric_entry, "N", tag="N", settings=settings)
+    errors, found = report(lambda: _on_a_micro(fill))
+    assert found == ()
+    # One error for the switch, with the advice, and one for the tag.
+    switch, tag = errors
+    assert "Add a numeric_display with the other tag next to the entry." in switch
+    assert "settings['display_tag'] is 'Shown'. " in tag
+
+
+def _on_a_micro(fill: Callable[[], object]) -> None:
+    tags = [Tag(name, T.SIGNED_INT_16) for name in ("N", "Shown")]
+    with Panel(MICRO, tags=tags), Screen(1, "One", title_bar=False):
+        fill()
+
+
+@pytest.mark.parametrize(
+    "data_type", [T.SIGNED_INT_16, T.SIGNED_INT_32, T.UNSIGNED_INT_16, T.UNSIGNED_INT_32]
+)
+def test_a_selector_on_a_micro_warns_that_it_leaves_the_upper_bits(data_type: T) -> None:
+    """In the simulator of an EA3-T4CL, the button for 2 wrote -65534 into a tag that held -1.
+
+    In the simulators of C-more 9.03 and of the EA9 editor, it wrote 2.
+    """
+    fill = partial(selector, "Mode", tag="Mode", states={1: "Hand", 2: "Auto"}, width=200)
+    tag, says = Tag("Mode", data_type), "a press changes only the lower 16 bits of the tag"
+    long = data_type in (T.SIGNED_INT_32, T.UNSIGNED_INT_32)
+    assert (says in said(MICRO, fill, tag)) == long
+    assert says not in said(CM5, fill, tag) + said(EA9, fill, tag)
+
+
+@pytest.mark.parametrize("states", [{-1: "a", 2: "b"}, {65536: "a", 131072: "b"}])
+def test_a_selector_refuses_a_number_that_a_micro_cannot_write(states: dict[int, str]) -> None:
+    errors, _ = report(lambda: _on_a_micro(partial(selector, "M", tag="N", states=states)))
+    assert any("So the numbers must be 1, 2, in this order." in error for error in errors)
 
 
 def test_a_tag_that_sets_the_point_counts_as_decimals() -> None:

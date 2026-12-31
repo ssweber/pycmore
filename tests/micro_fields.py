@@ -214,11 +214,13 @@ def _scaled(plc1: float, plc2: float, display1: float, display2: float) -> dict[
     }
 
 
-# What the objects have in `fields.mgp`, and not here. Nobody can turn scaling on in EA1-PGM, but an older
-# pycmore wrote it into this project, and EA1-PGM kept it when it saved the file. `write_micro` refuses scaling, and
-# also a limit with a point for a tag that holds whole numbers and has no scaling.
+# What the objects have in `fields.mgp`, and not here. Nobody can turn scaling on in EA1-PGM, or choose a display tag.
+# But an older pycmore wrote both into this project, and EA1-PGM kept them when it saved the file. `write_micro` refuses
+# both, and also a limit with a point for a tag that holds whole numbers and has no scaling.
+_SHOWN = {"use_display_tag": True, "display_tag": "SHOWN DWORD"}
 OLDER: dict[str, dict[str, Any]] = {
-    "NE Full": {"range.maximum": 950.5, **_scaled(12.0, 3400.0, 5.0, 670.0)},
+    "NE Full": {"range.maximum": 950.5, **_SHOWN, **_scaled(12.0, 3400.0, 5.0, 670.0)},
+    "NE Display": _SHOWN,
     "NE Scale": _scaled(2.0, 30.0, 4.0, 50.0),
     "ND Full": _scaled(12.0, 3400.0, 5.0, 670.0),
     "ND Scale": _scaled(2.0, 30.0, 4.0, 50.0),
@@ -227,8 +229,6 @@ OLDER: dict[str, dict[str, Any]] = {
 
 def _entries() -> list[Any]:
     own = {
-        "use_display_tag": True,
-        "display_tag": "SHOWN DWORD",
         "range": Range(enabled=True, minimum=8.0, maximum=950.0),
     }
 
@@ -238,7 +238,7 @@ def _entries() -> list[Any]:
 
     return [
         *_number(NumericEntry, "NE", **own),
-        small(6, "Display", use_display_tag=True, display_tag="SHOWN DWORD"),
+        small(6, "Display"),  # `OLDER` says what it has in the fixture.
         small(7, "Range", range=Range(enabled=True, minimum=9.0, maximum=96.0)),
         # The limits of this entry are off.
         small(8, "Free", range=Range(maximum=97.0)),

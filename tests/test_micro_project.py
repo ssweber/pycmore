@@ -336,10 +336,10 @@ def test_a_number_has_the_data_type_of_its_tag(tmp_path: Path) -> None:
 @windows
 def test_the_data_type_is_that_of_the_number_on_the_object(tmp_path: Path) -> None:
     tags = [Tag("WRITTEN", T.UNSIGNED_INT_16), Tag("SHOWN", T.FLOATING_PT_32)]
-    obj = NumericEntry("NE", RECT, tag="WRITTEN", use_display_tag=True, display_tag="SHOWN")
-    unused = replace(obj, name="NE2", rect=Rect(10, 90, 90, 20), use_display_tag=False)
-    project = _project(tmp_path, micro_screen(1, "Main", (obj, unused)), tags=tags)
-    assert [_properties(o).get(0x267D) for o in project.screens[0].objects] == [5, None]
+    obj = NumericEntry("NE", RECT, tag="WRITTEN", display_tag="SHOWN")
+    float_too = NumericEntry("NE2", Rect(10, 90, 90, 20), tag="SHOWN")
+    project = _project(tmp_path, micro_screen(1, "Main", (obj, float_too)), tags=tags)
+    assert [_properties(o).get(0x267D) for o in project.screens[0].objects] == [None, 5]
 
 
 @windows

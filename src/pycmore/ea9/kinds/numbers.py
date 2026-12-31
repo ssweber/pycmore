@@ -425,16 +425,6 @@ class Pointed(StyledObject):
             short = f"the keypad may show the limits of {OBJECT} wrong, because it has display_tag and a point"
             advice = "Use two tags that hold whole numbers, or two of the type Floating_PT_32."
             yield Flaw(text, kind="numbers", short=short, advice=advice)
-        elif two and project.micro and limits and places and not (scaled or by_tag) and True in own:
-            text = (
-                "has limits, decimals and display_tag. No one has tested which numbers a C-more Micro compares "
-                "then. If tag holds whole numbers, pycmore writes "
-                f"{round(max(limits) * 10**places)} for {max(limits):.{places}f}, as without display_tag. "
-                "Enter a number above limits on your panel to test it."
-            )
-            short = f"{OBJECT} has limits, decimals and display_tag, and no one has tested what it compares"
-            advice = "Enter a number above limits on your panel to test which numbers it compares."
-            yield Flaw(text, kind="numbers", short=short, advice=advice)
 
     def _limited(self) -> bool:
         return any(get_field(self, path) is not None for path in self.IN_TAG)
@@ -464,20 +454,7 @@ class Pointed(StyledObject):
             short = f"{OBJECT} can write a wrong number, because only one of its two tags is Floating_PT_32"
             advice = "Use two tags that hold whole numbers, or two of the type Floating_PT_32."
             yield Flaw(text, kind="numbers", short=short, advice=advice)
-        elif (
-            project.micro and other.data_type == TagDataType.FLOATING_PT_32 and not self._limited()
-        ):
-            if tag.data_type not in (*_UNSIGNED, *_BCD):
-                return
-            text = (
-                "has a tag that holds no negative numbers, and a display_tag of the type Floating_PT_32. In C-more's "
-                "simulator, the keypad has a minus sign then, and -12 writes another number, such as 65524. Pass "
-                "limits=, or use two tags of the same type."
-            )
-            short = f"{OBJECT} writes a wrong number for -12, because only its display_tag is Floating_PT_32"
-            advice = "Pass limits=, or use two tags of the same type."
-            yield Flaw(text, kind="numbers", short=short, advice=advice)
-        elif tag.data_type in _UNSIGNED and other.data_type in _BCD and not project.micro:
+        elif tag.data_type in _UNSIGNED and other.data_type in _BCD:
             text = (
                 "has an unsigned tag and a BCD display_tag. In C-more's simulator, the keypad shows letters then, such "
                 "as C for 12. It writes the right number. Use two unsigned tags, or two BCD tags."

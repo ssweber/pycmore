@@ -92,6 +92,7 @@ from ._micro_messages import (
     message_problems,
     read_messages,
 )
+from ._number_formats import DATATYPE
 from ._object import ProjectContents, StyledObject, Unread, get_field, held, with_fields
 from ._overlaps import screen_warnings
 from ._panels import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
@@ -291,6 +292,7 @@ def read_micro(path: str | Path) -> ScreenProject:
 
     - An `up_down`: the tag that it writes, and a text on an object with two buttons.
     - A `numeric_display` and a `numeric_entry`: scaling. Both show the number in the tag.
+    - A `numeric_entry`: a display tag. The entry shows the tag that it writes.
     - A bar: scaling, blinking, a start in the middle, and a second color of the bar or of its track.
     - A gauge: the tag of a band.
 
@@ -778,7 +780,16 @@ def _read_object(
     # `move_screens` makes these notes for an object of a C-more Micro, with the tags of the new project.
     for flaw in () if micro else obj.wrong_shows(contents):
         losses.append(Loss(None, type(obj).__name__, obj.name, f"It {flaw}", note=True))
-    if micro and (written := data_type_property(obj, contents.tags)) is not None:
+    written = data_type_property(obj, contents.tags) if micro else None
+    if micro and any(paths.get(item.id) == "display_tag" for item, _ in lost):
+        # An older pycmore wrote the type of the display tag, which the object does not have here.
+        reason = (
+            f"{NOT_USED} It was for the display tag. write_micro writes the data type of the tag."
+        )
+        stale = [item for item in obj.extra if item.id == DATATYPE and item != written]
+        losses += [loss(item.id, item.value, reason) for item in stale]
+        obj = replace(obj, extra=tuple(item for item in obj.extra if item.id != DATATYPE))
+    elif written is not None:
         found = {item for item in record.properties if item.id == written.id}
         if found == {written}:
             obj = replace(obj, extra=tuple(item for item in obj.extra if item != written))

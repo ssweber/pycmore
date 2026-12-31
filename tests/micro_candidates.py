@@ -217,8 +217,6 @@ def _entries() -> Screen:
         suffix="Suf",
         use_decimal_point_tag=True,
         decimal_point_tag="INTERNAL WORD",
-        use_display_tag=True,
-        display_tag="DD SIGNED",  # Another data type than that of `tag`.
         label=_label(5),
         range=Range(enabled=True, minimum=1.0, maximum=250.0),
         visibility=WHEN,

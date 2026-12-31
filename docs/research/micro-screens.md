@@ -223,7 +223,7 @@ shape in its object gets a file in the size of the object, with clear pixels aro
 | `IncDecValue` | `rollover`, `password`, `locked` |
 | `RadioButton` | `press_delay`, `press_delay_seconds`, `sound`, `password`, `locked` |
 | `TriStateSwitch` | `press_delay`, `press_delay_seconds`, `sound`, `password`, `locked` |
-| `NumericEntry` | `value.back_blink`, `label.back_effect`, all of `scaling`, all of `focus`, all of `notification`, `password`, `locked` |
+| `NumericEntry` | `value.back_blink`, `label.back_effect`, `use_display_tag`, `display_tag`, all of `scaling`, all of `focus`, all of `notification`, `password`, `locked` |
 | `NumericDisplay` | `value.back_blink`, `label.back_effect`, all of `scaling`, `locked` |
 | `ChangeScreen` | `content.back_blink`, `locked` |
 | `ScreenSelector` | `object_style`, `button_columns`, `button_rows`, `button_order`, `next_page`, `previous_page`, `rollover`, all of `on`, all of `off`, `locked` |
@@ -1132,8 +1132,4 @@ list on December 22, 2026.
   With the flag 0x10 in the font list, the import turned Arial into KOYO6x8LO. So pycmore writes 0 there.
 
 The runs of the editor cannot settle some points, because its picture does not show them. The simulator settled
-the others, as "What the simulator showed" says. This one is left:
-
-| Assumption | What would settle it |
-| --- | --- |
-| DATATYPE is that of the display tag, if a numeric entry has one. | A project in which somebody made a numeric entry with a display tag |
+them, as "What the simulator showed" says.
