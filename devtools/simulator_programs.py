@@ -6,9 +6,9 @@ and an EA3-T6CL, which run only from a temporary copy of the program folder. The
 
 `EA9` is the simulator of the EA9 editor 6.80 for an EA9-T7CL, which has 800 x 480 pixels. It also runs only from a
 temporary copy. Each keypad and each popup window is a window of its own there, but the points of `EA9` count from the panel.
-The program can set the volume of Windows and press keys of the computer. So `simulate` refuses a screen with a `volume`
-there, and the key CAP of the keypad for texts can press Caps Lock of the computer. That keypad takes a press only on a
-point of `points` whose name starts with ``letters``. Never add CAP to them.
+The program can set the volume of Windows, so `simulate` refuses a screen with a `volume` there. The key CAP of the
+keypad for texts can press Caps Lock of the computer. So that keypad takes a press only on a point of `points` whose
+name starts with ``letters``. Never add CAP to them.
 """
 
 from __future__ import annotations

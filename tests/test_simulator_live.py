@@ -525,9 +525,8 @@ def test_pause_stops_only_the_picture_of_a_trend(sim: cs.Simulator) -> None:
     sim.press("Level 20")
     time.sleep(2 if is_ea9(sim) else 3)
     press_in_trend(sim, "pause")
-    if is_ea9(
-        sim
-    ):  # There, the picture stays in the past until somebody presses the button for the newest point.
+    # In 6.80, the picture stays in the past until somebody presses the button for the newest point.
+    if is_ea9(sim):
         time.sleep(2)
         assert line(sim, project.SCROLL_RECT) == paused
         press_in_trend(sim, "newest")
@@ -769,9 +768,8 @@ def test_a_slider_with_decimals_writes_its_highest_limit_at_its_end(sim: cs.Simu
     start, end = (sim.program.points[f"slider {name}"] for name in ("start", "end"))
     if is_ea9(sim):
         sim.drag(start, end)
-        assert (
-            sim.value("Slide") is None
-        )  # Neither 0 nor 1000, but the last number before the finger left the track.
+        # Neither 0 nor 1000, but the last number before the finger left the track.
+        assert sim.value("Slide") is None
     drag_slider(sim, start, end)
     assert sim.value("Slide") == 1000
 
@@ -1478,9 +1476,8 @@ def test_a_round_button_takes_a_touch_in_its_corner(sim: cs.Simulator) -> None:
     sim.open(project.LANGUAGES)
     sim.press("1")
     before = sim.pixels("Translated")
-    if not is_ea9(
-        sim
-    ):  # The project for the EA9 editor has no translations that could show the language.
+    # The project for the EA9 editor has no translations that could show the language.
+    if not is_ea9(sim):
         sim.press("3", part=corner)
         assert sim.pixels("Translated") != before
         sim.press("1", part=corner)

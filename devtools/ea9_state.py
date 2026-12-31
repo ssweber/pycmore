@@ -3,8 +3,9 @@
 Pass `take` to `micro_state.guard`, which compares the files and the settings before and after a run.
 
 The simulator may write into ``Simulation\\Default`` in the C-more folder in Documents. Nobody can tell whether
-a run, the user's own simulator or Explorer made a file there. So a run deletes nothing. If a file there is new
-or changed, the guard fails the run and names the file.
+a run, the user's own simulator or Explorer made a file there. So a run deletes nothing. If a file or a folder
+there is new, changed or gone, the guard fails the run and names it. It compares at the end of a run, so nothing
+compares after a run that was killed.
 """
 
 from __future__ import annotations
