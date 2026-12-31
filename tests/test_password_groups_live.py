@@ -1,14 +1,14 @@
-"""Live tests of ``password=`` in the EA9 editor 6.80, in C-more 9.03 and in the simulator of C-more 9.03.
+"""Live tests of ``password=`` in the EA9 editor 6.80, in C-more 9.03 and in the simulators of both.
 
     PYCMORE_LIVE=1 uv run pytest tests/test_password_groups_live.py
 
 `write_ea9` writes screens with ``password=``. `pycmore write-script` makes the script of an old EA9 project whose
 screens have password groups, and that script writes a second file. The tests import both files into another EA9 project.
 For C-more 9.03, `pycmore convert-screens` converts them first. The tests read the groups in Screen Option, and enter
-passwords in the simulator of C-more 9.03.
+passwords in both simulators. What a simulator shows is no proof for a panel.
 
 The projects that get the screens are made for the tests, or copies of a blank fixture. The tests give three groups of
-one of them made-up passwords.
+two of them made-up passwords.
 """
 
 from __future__ import annotations

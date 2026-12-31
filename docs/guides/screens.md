@@ -229,7 +229,7 @@ These open without a password:
 - **A `Popup`.** Pass `password=` to each `Screen` that opens the window, and do not open it from the start screen.
 - **A single button.** `password=` is only for a whole screen.
 
-This was tried in the simulators of C-more 9.03 and C-more Micro, not on a panel, and not for an EA9 panel.
+This was tried in C-more's simulators for CM5, EA9 and C-more Micro, not on a panel.
 
 ## Warnings and errors
 

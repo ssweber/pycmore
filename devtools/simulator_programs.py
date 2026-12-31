@@ -3,6 +3,11 @@
 `CM5` is the simulator of C-more 9.03. `T4CL` and `T6CL` are those of C-more Micro 4.51 for an EA3-T4CL
 and an EA3-T6CL, which run only from a temporary copy of the program folder. The points of `CM5` and
 `T4CL` are those of a panel of 480 x 272 pixels. `T6CL` has no points for a keypad.
+
+`EA9` is the simulator of the EA9 editor 6.80 for an EA9-T7CL, which has 800 x 480 pixels. It also runs only from a
+temporary copy. Each keypad and each popup window is a window of its own there, but the points of `EA9` count from the panel.
+The program can set the volume of Windows and press keys of the computer. So no test may open a screen with a `volume`
+there, or press the key CAP of the keypad for texts.
 """
 
 from __future__ import annotations
@@ -166,7 +171,6 @@ EA9 = replace(
         "table Load": (425, 427),
         "table OK": (358, 265),
         "table close": (43, 466),
-        # The key CAP can turn on Caps Lock on the computer, so no test may press it.
         "letters a": (259, 192),
         "letters b": (299, 192),
         "letters 1": (339, 312),

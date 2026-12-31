@@ -347,7 +347,7 @@ In your code, some arguments are what the operator reads, and others are the num
 - **It shows 505 or 5.05 instead of 50.5.** `decimals=` is missing or different. Pass `decimals=1` to each object of the tag.
 - **It shows 51 instead of 50.5.** The tag is a floating point tag, and `decimals=` is missing.
 - **A recipe, a trend or `visible=` is wrong by a factor of 10.** It uses the number in the PLC. Write 505 or `Decimal("50.5")`.
-- **It shows `####` or `1e+04`.** The number is longer than `digits=`. Pass more digits, or leave `digits=` out.
+- **It shows `####` or `1e+04`.** The number is longer than `digits=`. Pass more digits, or leave `digits=` out. **EA9 shows only the last digits**, such as 2345 for 12345.
 - **It is the value of something else.** Look at the PLC and the address of the tag in the Tag Name Database. If there is a second tag such as `Speed(1)`, read [Before you transfer](screens-import.md#before-you-transfer).
 - **It never changes.** Look in the Tag Name Database whether the tag is an internal one. An import without the tick at Tag Name Database makes such tags. Start again with a copy from before the import, and tick it.
 - **It shows 12345 in the preview.** The preview has no PLC. Pass the values, as in `save_preview("preview", values={"Speed": 850})`.
@@ -375,6 +375,7 @@ write_ea9("history.eap9", hmi)
 ![A graph with one line, and a graph with three lines and their names](images/trend.svg)
 
 - **An operator can drag the lines to look at the past. The graph then stays there until somebody presses `>>|`.** So keep the scroll buttons.
+- On EA9, a finger does not drag the lines. The arrow buttons above them do the same.
 - `minutes=` is 10 if you leave it out. A line leaves the graph while its number is outside `limits=`.
 - The panel also records while it shows another screen. C-more's help says that it loses the numbers when its power goes off.
 - With `settings={"record_tag": "Record"}`, the panel records **only** while that bit is on.

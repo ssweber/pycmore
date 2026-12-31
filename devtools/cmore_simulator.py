@@ -7,7 +7,8 @@
 
 EA-PGM 9.03 opens the project on a hidden desktop and starts its simulator, `EA-Run.exe`. That can
 take a minute, so run many tests in one `simulate` block. With ``program=T4CL``, it is the simulator of
-C-more Micro for an EA3-T4CL, and a test reads the same.
+C-more Micro for an EA3-T4CL, and a test reads the same. With ``program=EA9``, it is the simulator of the EA9 editor
+6.80 for an EA9-T7CL. What a simulator shows is no proof for a panel.
 
 The simulator shows a number only as pixels, and this module does not recognize text. So the project
 has marks. `marks("Percent", 0, 500)` adds a small box for each of these numbers, and C-more shows a

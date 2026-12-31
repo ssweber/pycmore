@@ -1,4 +1,4 @@
-"""The project that `tests/test_simulator_live.py` runs in the simulator, for a CM5-T4W.
+"""The project that `tests/test_simulator_live.py` runs in the simulators, for a CM5-T4W and an EA9-T7CL.
 
 Each screen has its own tags, so the tests do not depend on their order. The only exception is the test
 of the screen that the panel shows at the start, which must be the first. All screens share the language of

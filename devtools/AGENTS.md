@@ -21,4 +21,5 @@ These rules hold for the lock:
 ## A simulator in a test
 
 - `simulate` in `devtools/cmore_simulator.py` runs the simulator of C-more 9.03 for a test. `tests/test_simulator_live.py` runs many tests in one session, for a CM5-T4W only, on the project that `tests/simulator_project.py` writes.
+- `simulate(..., program=EA9)` runs the simulator of the EA9 editor 6.80 for a test. `tests/test_simulator_live.py` runs the same tests there, in a second session, for an EA9-T7CL. `tests/test_password_groups_live.py` enters passwords in both simulators.
 - `simulate(..., program=T4CL)` runs the simulator of C-more Micro 4.51 for a test. `tests/test_simulator_micro_live.py` runs the project of `tests/simulator_micro_project.py` in the simulator of C-more Micro 4.51. Then it moves the project to a CM5-T4W and runs the same tests in the simulator of 9.03. `tests/test_simulator_micro_dials_live.py` does both for `bar` and `gauge`, and `tests/test_simulator_micro_overlaps_live.py` for objects that lie on each other.
