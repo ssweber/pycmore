@@ -160,6 +160,10 @@ def _silent(record: ObjectRecord, obj: StyledObject, losses: Sequence[Loss]) -> 
             continue
         if item.id in kind.replaced and same:
             continue
+        # The reader adds the text of each button that has none in the file.
+        texts = _micro._BUTTON_TEXTS.get(type(obj).__name__, {})
+        if item.id in texts and counts[item.id] == 1 and {*item.value} <= {*back.get(item.id, ())}:
+            continue
         if isinstance(obj, LineTrendGraph) and counts[item.id] == 1:
             # Whole numbers with a sign. `read_micro` says so with `decimals`.
             signed = item == Property(0x267D, 0) and obj.decimals == 0

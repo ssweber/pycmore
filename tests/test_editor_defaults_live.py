@@ -251,13 +251,20 @@ def test_up_and_down_write_the_same_number(running: Running, tag: str) -> None:
 def test_a_trigger_hides_only_the_text(running: Running) -> None:
     """So `read_ea9` cannot turn the trigger of a `DynamicText` into the condition of the object."""
     pair, sim = running.open(TRIGGERED), running.sim
+    empty = sim.pixels(pair.pycmore)
     sim.press("A")
-    pictures = [sim.pixels(pair.editor)]
-    without = not running.same(pair)
+    # The text can come later than the numbers of the same button.
+    sim.wait("The panel did not show the text", lambda: sim.pixels(pair.pycmore) != empty)
+    if running.same(pair):
+        # C-more 9.03 also shows the text before anything has written the bit. So turn it on, and then off.
+        sim.press("one")
+        assert running.same(pair)
+        sim.press("one")
+        sim.wait("The trigger did not hide the text", lambda: not running.same(pair))
+    off = sim.pixels(pair.editor)
     sim.press("one")
-    pictures.append(sim.pixels(pair.editor))
-    assert running.same(pair) is without
+    sim.wait("The trigger did not show the text", lambda: running.same(pair))
+    on = sim.pixels(pair.editor)
     sim.press("one")
-    off, on = pictures if without else reversed(pictures)
     assert off != on
     assert off[:8] == on[:8] and off[-8:] == on[-8:]

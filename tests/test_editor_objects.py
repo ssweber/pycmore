@@ -23,7 +23,9 @@ import pytest
 from pycmore.cli import main
 from pycmore.ea9 import _micro
 from pycmore.ea9._object import StyledObject, get_field
+from pycmore.ea9._records import parse_project
 from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.micro import _head_to_write
 from pycmore.live._hidden import is_class
 from pycmore.screens import read_ea9, read_micro, write_ea9, write_micro
 
@@ -31,6 +33,7 @@ from . import editor_differences as found
 from . import editor_objects as made
 from . import editor_pairs as pairs
 from . import editor_reasons as table
+from .ea9_reports import whole_texts
 from .editor_differences import Both
 from .editor_reasons import Kind
 
@@ -327,6 +330,12 @@ def test_the_digits_and_the_scale_keep_their_own_decimals(name: str) -> None:
     assert [get_field(pair.obj, path) for path in paths] == [2, 0, 5]
 
 
+def test_each_of_sixteen_buttons_has_a_text() -> None:
+    selector: Any = pairs.variant("16", "RadioButton", "U16", {"button_count": 16}).obj
+    assert selector.on_texts == tuple(f"On #{n}" for n in range(1, 17))
+    assert selector.off_texts == tuple(f"Off #{n}" for n in range(1, 17))
+
+
 def test_a_qr_code_with_another_text_for_each_language_is_refused() -> None:
     """In the simulator of the EA9 editor, the code changed with the language."""
     texts = "\t".join(f"https://192.0.2.1/{n}" for n in range(9))
@@ -366,3 +375,34 @@ def test_a_list_of_c_more_micro_is_a_list() -> None:
     """`devtools/editor_objects.py` finds the Tag Name Database of C-more Micro by this class."""
     assert is_class("TListView", "syslistview32")
     assert not is_class("TEdit", "syslistview32")
+
+
+@WRITES_TAGS
+def test_a_saved_project_can_be_written_again_and_warns_about_few_digits(tmp_path: Path) -> None:
+    """The EA9 editor 6.80 saved the project, and the screens go back as `read_ea9` returned them."""
+    old = read_ea9(made.fixture("numbers", False))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        write_ea9(tmp_path / "again.eap9", old.screens, old.tags)
+    said = whole_texts(caught)
+    few = [text for text in said if " digits that its tag can have" in text]
+    entry = next(text for text in few if "NumericEntry 'NumericEntry3'" in text)
+    assert (
+        "shows 5 of the 10 digits that its tag can have. Above 99999 or below -99999, the operator sees only the "
+        "last 5 digits on an EA9 panel, and ##### on a CM5 panel. Pass total_digits=10 for the object, or make sure "
+        "that the PLC never has a number above 99999 or below -99999."
+    ) in entry
+    wheel = next(text for text in few if "Thumbwheel 'Thumbwheel1'" in text)
+    assert "Pass wheels=5 for the object" in wheel
+    # An S16 and a U16 tag have no more than five digits.
+    assert not [text for text in few if "NumericEntry1'" in text or "NumericEntry2'" in text]
+
+
+def test_a_head_that_says_more_than_its_version_stays() -> None:
+    """Nobody knows what such bytes mean, so the writer refuses the screen."""
+    head = parse_project(made.fixture("numbers", False).read_bytes()).screens[0].head
+    assert _head_to_write(head, micro=False) is None
+    strange = head[:20] + b"\1" + head[21:]
+    assert _head_to_write(strange, micro=False) == strange
+    ours = head[:10] + b"\x34\x06" + head[12:]
+    assert _head_to_write(ours, micro=False) == ours

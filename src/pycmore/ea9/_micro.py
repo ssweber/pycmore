@@ -90,14 +90,15 @@ _TAGOPTION = 0x2676
 _TAGS, _RECIPE_NUMBERS, _RECIPE_TEXTS, _RECIPE_TYPES = 0xB085, 0xD57C, 0xE57E, 0xA57D
 _TEXT_VALUE = 7  # The number of a text in _RECIPE_TYPES.
 RECIPE_ZEROS: Mapping[int, float] = {_RECIPE_NUMBERS: 0.0, _RECIPE_TYPES: 0}
+"""The arrays of a `Recipe` from which both editors leave out this value."""
 _BUTTON_COUNT = 0x2675
+_MOST_BUTTONS = 16
 # The text of a button that has none in the file, by the type and the ID of the texts. # is the number of the
 # button. The EA9 editor and EA1-PGM leave these texts out of the file.
 _BUTTON_TEXTS: Mapping[str, Mapping[int, str]] = {
     "RadioButton": {0xE2A3: "On #", 0xE2A8: "Off #"},
     "TriStateSwitch": {0xE29E: "Button #"},
 }
-"""The arrays of a `Recipe` from which both editors leave out this value."""
 # Where each value comes from, with 1 for another tag, and the numbers of these tags.
 _RECIPE_SOURCES, _RECIPE_SOURCE_TAGS = 0xA57B, 0xB095
 
@@ -1292,7 +1293,8 @@ def with_button_texts(items: list[Property], type_name: str) -> list[Property]:
     # A TriStateSwitch always has three buttons.
     count = values.get(_BUTTON_COUNT) if type_name == "RadioButton" else 3
     for key, text in _BUTTON_TEXTS.get(type_name, {}).items():
-        if counts[key] > 1 or not isinstance(count, int):
+        # A damaged file can have a number of buttons that no object can have. The reader reports it.
+        if counts[key] > 1 or not isinstance(count, int) or count > _MOST_BUTTONS:
             continue
         texts = dict(values.get(key, ()))
         for n in range(count):
