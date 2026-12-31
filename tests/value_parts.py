@@ -1,0 +1,433 @@
+"""The objects of `value_matrix` that show or compare a number without writing it as a text.
+
+Each class here has the functions of `value_matrix.Cell`: `add` calls the function of `pycmore.screens`, and `fault`
+says what is wrong on a picture of the simulator while the tags hold the numbers of a load.
+"""
+
+from __future__ import annotations
+
+import math
+import operator
+import warnings
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from fractions import Fraction
+from itertools import count
+from typing import Any, ClassVar, NamedTuple
+
+from cmore_simulator import Picture
+
+from pycmore import screens as sc
+from pycmore.ea9._draw import Canvas
+from pycmore.ea9._object import ProjectContents
+from pycmore.ea9._panels import PanelSize
+from pycmore.ea9._rect import Rect
+from pycmore.ea9.objects import Screen as Built
+from pycmore.tags import Tag, TagDataType
+
+from . import value_matrix as vm
+
+T = TagDataType
+
+# ---------------------------------------------------------------- conditions
+
+COMPARISONS: dict[str, Callable[[Any, Any], bool]] = {
+    "==": operator.eq,
+    "!=": operator.ne,
+    "<": operator.lt,
+    ">": operator.gt,
+    "<=": operator.le,
+    ">=": operator.ge,
+}
+COMPARED: dict[TagDataType, tuple[int, ...]] = {
+    # Both ends of the type, a number of one digit, and one that another type would read as another number.
+    T.SIGNED_INT_16: (-32768, 32767, -1, 255),
+    T.SIGNED_INT_32: (-(2**31), 2**31 - 1, -1, 16_777_217),
+    T.UNSIGNED_INT_16: (65_535, 32_768, 1, 255),
+    T.UNSIGNED_INT_32: (2**32 - 1, 2**31, 1, 16_777_217),
+    T.BCD_INT_16: (9999, 1, 10, 60),
+    T.BCD_INT_32: (99_999_999, 12_345_678, 10, 60),
+}
+"""The numbers in a condition with a tag of each type."""
+
+
+@dataclass(frozen=True)
+class Condition:
+    """A box that shows while the number of its tag is as *comparison* and *number* say."""
+
+    data_type: TagDataType
+    comparison: str
+    number: int
+    size: tuple[int, int] = (18, 18)
+    function: ClassVar[str] = "box"
+
+    @property
+    def name(self) -> str:
+        return f"{vm.short(self.data_type)} {self.comparison} {self.number}"
+
+    def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
+        visible = sc.when(vm.short(self.data_type), self.comparison, self.number)
+        sc.box(name=self.name, role="danger", visible=visible, at=(*at, *self.size))
+
+    def fault(self, look: vm.Look, load: int) -> str | None:
+        rect, picture = look.obj.rect, look.picture
+        seen = picture.at(rect.x + 9, rect.y + 9) != picture.at(1, 1)
+        value = vm.VALUES[self.data_type][load]
+        if seen == COMPARISONS[self.comparison](value, self.number):
+            return None
+        return f"{value} -> {'shown' if seen else 'hidden'}"
+
+
+def conditions() -> Iterator[Condition]:
+    for data_type, numbers in COMPARED.items():
+        for number in numbers:
+            for comparison, holds in COMPARISONS.items():
+                # pycmore refuses a comparison that is true, or false, for every number of the type.
+                if len({holds(end, number) for end in (*vm.WHOLE_NUMBERS[data_type], number)}) > 1:
+                    yield Condition(data_type, comparison, number)
+
+
+# ---------------------------------------------------------------- states
+
+
+@dataclass(frozen=True)
+class States:
+    """A `text_display` that shows a text for some numbers. Each text is the number that it stands for."""
+
+    data_type: TagDataType
+    loads: tuple[int, ...]
+    size: tuple[int, int] = (150, 34)
+    function: ClassVar[str] = "text_display"
+
+    @property
+    def name(self) -> str:
+        return f"states {vm.short(self.data_type)} {self.loads[0]}"
+
+    @property
+    def numbers(self) -> list[int]:
+        return [int(vm.VALUES[self.data_type][load]) for load in self.loads]
+
+    def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
+        sc.text_display(
+            "",
+            tag=vm.short(self.data_type),
+            states={number: str(number) for number in self.numbers},
+            name=self.name,
+            at=(*at, *self.size),
+            style=sc.Style(frame="simple", font=vm.FONTS[program]),
+        )
+
+    def fault(self, look: vm.Look, load: int) -> str | None:
+        value = int(vm.VALUES[self.data_type][load])
+        wanted = str(value) if value in self.numbers else ""
+        seen = look.reader.read(look.picture, vm.inside(look.obj))
+        return None if seen == wanted else f"{value} -> {seen!r}"
+
+
+def states() -> Iterator[States]:
+    for data_type in COMPARED:
+        # Each number is a state of one object and no state of the other.
+        yield States(data_type, (0, 1, 3, 5, 7, 9))
+        yield States(data_type, (2, 4, 6, 8, 10, 11))
+
+
+# ---------------------------------------------------------------- dials
+
+FILLED, TRACK, BACK, NEEDLE = 21, 80, 14, 20
+"""Colors that no other object of a screen has."""
+
+
+def ends_of(data_type: TagDataType) -> tuple[float, float]:
+    """Return the smallest and the largest number of *data_type* in `value_matrix.VALUES`."""
+    return min(vm.VALUES[data_type]), max(vm.VALUES[data_type])
+
+
+@dataclass(frozen=True)
+class Dial:
+    """A `bar`, a `gauge` or a `slider` whose range is that of the type of its tag."""
+
+    function: str
+    data_type: TagDataType
+    size: tuple[int, int]
+    #: The band of a gauge that ends at the number of the tag, or "".
+    band: str = ""
+    settings: Mapping[str, Any] = field(default_factory=dict)
+
+    @property
+    def name(self) -> str:
+        return " ".join(filter(None, (self.function, vm.short(self.data_type), self.band)))
+
+    def part(self, load: int) -> float:
+        """Return which part of the range is below the number of *load*."""
+        low, high = map(Fraction, ends_of(self.data_type))
+        return float(
+            (vm.stored(vm.VALUES[self.data_type][load], self.data_type) - low) / (high - low)
+        )
+
+    def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
+        function: Callable[..., None] = getattr(sc, self.function)
+        # A bar and a gauge on a C-more Micro have no digits.
+        shown = {} if program == vm.MICRO else {"display.font": vm.FONTS[program]}
+        function(
+            "",
+            tag=vm.short(self.data_type),
+            limits=ends_of(self.data_type),
+            name=self.name,
+            at=(*at, *self.size),
+            settings={
+                "divisions.tick_numbers": False,
+                "back_color": BACK,
+                **shown,
+                **self.settings,
+            },
+        )
+
+    def seen(self, look: vm.Look) -> float:
+        """Return which part of the range the picture shows."""
+        ways = {"bar": self._filled, "gauge": self._needle, "slider": self._handle}
+        return ways[self.function](look)
+
+    def fault(self, look: vm.Look, load: int) -> str | None:
+        seen, wanted, value = self.seen(look), self.part(load), vm.VALUES[self.data_type][load]
+        if abs(seen - wanted) > 0.03:
+            return f"{value} -> {seen:.0%}, not {wanted:.0%}"
+        if look.program == vm.MICRO:
+            return None
+        digits = look.reader.read(look.picture, framed(look.picture, look.obj.rect))
+        if vm.shows(digits, vm.stored(value, self.data_type)):
+            return None
+        return f"{value} -> {digits!r}"
+
+    def _filled(self, look: vm.Look) -> float:
+        rect, picture = look.obj.rect, look.picture
+        rows = [
+            [picture.at(x, y) for x in range(rect.x, rect.right)]
+            for y in range(rect.y, rect.bottom)
+        ]
+        colors = look.color(FILLED), look.color(TRACK)
+        # The row in the middle of the bar has the most points in the two colors.
+        best = max(rows, key=lambda row: sum(point in colors for point in row))
+        lit = [point == colors[0] for point in best if point in colors]
+        assert len(lit) > rect.width // 2, self.name
+        assert sorted(lit, reverse=True) == lit, f"{self.name} is not filled from the left"
+        return sum(lit) / len(lit)
+
+    def _handle(self, look: vm.Look) -> float:
+        rect, picture = look.obj.rect, look.picture
+        lines = dark_lines(picture, rect)
+        # The line of the scale is as long as the track, and the middle of the handle goes from end to end.
+        left, right, _ = max(lines, key=lambda line: line[1] - line[0])
+        track = look.color(TRACK)
+
+        def row(y: int) -> list[tuple[int, ...]]:
+            return [picture.at(x, y) for x in range(rect.x, rect.right)]
+
+        y = max(range(rect.y, rect.bottom), key=lambda y: row(y).count(track))
+        handle = [
+            rect.x + n
+            for n, point in enumerate(row(y))
+            if 3 < n < rect.width - 4 and sum(point) < 330
+        ]
+        assert handle, self.name
+        return ((handle[0] + handle[-1]) / 2 - left) / (right - left - 1)
+
+    def _needle(self, look: vm.Look) -> float:
+        rect, picture, needle = look.obj.rect, look.picture, look.color(NEEDLE)
+        tag = Tag(vm.short(self.data_type), self.data_type)
+        micro = look.program == vm.MICRO
+        obj: Any = look.obj
+        obj = obj.fitted(ProjectContents({tag.tag_name: tag}, None, micro))
+        dial = obj._arc(obj._inside(Canvas(micro=micro), rect))
+        points = [
+            (x, y)
+            for y in range(rect.y, rect.bottom)
+            for x in range(rect.x, rect.right)
+            if picture.at(x, y) == needle
+            and math.dist((x, y), (dial.x, dial.y)) > dial.radius * 0.5
+        ]
+        assert points, self.name
+        mx, my = (sum(values) / len(points) for values in zip(*points, strict=True))
+        across = sum((x - mx) ** 2 - (y - my) ** 2 for x, y in points)
+        turn = math.atan2(2 * sum((x - mx) * (y - my) for x, y in points), across) / 2
+        if math.cos(turn) * (mx - dial.x) + math.sin(turn) * (my - dial.y) < 0:
+            turn += math.pi
+
+        def away(part: float) -> float:
+            x, y = dial.point(part, dial.radius)
+            return abs(math.remainder(math.atan2(y - dial.y, x - dial.x) - turn, math.tau))
+
+        return min((n / 100 for n in range(101)), key=away)
+
+
+def dark_lines(picture: Picture, rect: Rect) -> list[tuple[int, int, int]]:
+    """Return the start, the end and the height of each dark line in *rect* from the left to the right."""
+    lines: list[tuple[int, int, int]] = []
+    for y in range(rect.y + 2, rect.bottom):
+        run = 0
+        for x in range(rect.x + 2, rect.right - 1):
+            if sum(picture.at(x, y)) < 100:
+                run += 1
+                continue
+            if run > 9:
+                lines.append((x - run, x, y))
+            run = 0
+    return lines
+
+
+def framed(picture: Picture, rect: Rect) -> Rect:
+    """Return the inside of the box with the digits in *rect*. It has a dark line on each side."""
+    lines = dark_lines(picture, rect)
+    for left, right, top in lines:
+        for other in lines:
+            bottom = other[2]
+            side = sum(picture.at(left, top + 5)) < 100
+            if other[:2] == (left, right) and 10 < bottom - top < 30 and side:
+                return Rect(left + 1, top + 1, right - left - 2, bottom - top - 1)
+    raise AssertionError(f"no box in {rect}: {lines}")
+
+
+def bars() -> Iterator[Dial]:
+    look = {"bar_color": FILLED, "track_color": TRACK}
+    yield from (Dial("bar", t, (236, 66), settings=look) for t in vm.TYPES)
+
+
+def gauges() -> Iterator[Dial]:
+    look = {"needle_color": NEEDLE}
+    yield from (Dial("gauge", t, (158, 118), settings=look) for t in vm.TYPES)
+
+
+def sliders() -> Iterator[Dial]:
+    look = {"track_color": TRACK}
+    yield from (Dial("slider", t, (236, 100), settings=look) for t in vm.TYPES)
+
+
+@dataclass(frozen=True)
+class Ticks:
+    """A `bar` with the numbers of its two ends on its scale."""
+
+    data_type: TagDataType
+    size: tuple[int, int] = (300, 76)
+    function: ClassVar[str] = "bar"
+
+    @property
+    def name(self) -> str:
+        return f"ticks {vm.short(self.data_type)}"
+
+    def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
+        settings = {
+            "divisions.major": 1,
+            "divisions.font": vm.FONTS[program],
+            "display.shown": False,
+        }
+        if program == vm.MICRO:
+            settings = {"divisions.major": 1}
+        sc.bar(
+            "",
+            tag=vm.short(self.data_type),
+            limits=ends_of(self.data_type),
+            name=self.name,
+            at=(*at, *self.size),
+            settings=settings,
+        )
+
+    def fault(self, look: vm.Look, load: int) -> str | None:
+        rect, picture = look.obj.rect, look.picture
+        # The numbers are above the line of the scale.
+        line = next(
+            y
+            for y in range(rect.y + 10, rect.bottom)
+            if sum(sum(picture.at(x, y)) < 100 for x in range(rect.x, rect.right)) > rect.width // 2
+        )
+        band = Rect(rect.x + 2, rect.y + 3, rect.width - 4, line - rect.y - 9)
+        seen = look.reader.read(picture, band)
+        wanted = "".join(str(end) for end in ends_of(self.data_type))
+        return None if seen == wanted else f"{seen!r}, not {wanted!r}"
+
+
+def ticks() -> Iterator[Ticks]:
+    yield from (Ticks(t) for t in vm.TYPES)
+
+
+# ---------------------------------------------------------------- the screens
+
+
+class Page(NamedTuple):
+    """A screen of the table. *cells* are the objects that a test reads."""
+
+    part: str
+    number: int
+    title: str
+    cells: tuple[vm.Part, ...]
+
+
+LOAD_HEIGHT = 26
+
+
+def load_buttons(program: str) -> None:
+    """Add a button for each of the `LOADS`. It writes a number into the tag of each type."""
+    for n, name in enumerate(vm.LOADS):
+        values = {vm.short(t): vm.VALUES[t][n] for t in vm.TYPES}
+        style = sc.Style(font=vm.FONTS[program])
+        sc.recipe_button(name, values=values, at=(2 + 30 * n, 2, 28, LOAD_HEIGHT), style=style)
+
+
+def flow(
+    cells: Iterable[vm.Part], size: PanelSize, top: int
+) -> Iterator[list[tuple[vm.Part, tuple[int, int]]]]:
+    """Yield the cells of each screen with their places, from the left to the right and from the top down."""
+    placed: list[tuple[vm.Part, tuple[int, int]]] = []
+    x, y, high = 2, top, 0
+    for cell in cells:
+        width, height = cell.size
+        if x + width > size.width - 2:
+            x, y, high = 2, y + high + vm.GAP, 0
+        if y + height > size.height - 2:
+            yield placed
+            placed, x, y, high = [], 2, top, 0
+        placed.append((cell, (x, y)))
+        x, high = x + width + vm.GAP, max(high, height)
+    yield placed
+
+
+# ---------------------------------------------------------------- the project
+
+PARTS: dict[str, Callable[[str], Sequence[vm.Part]]] = {
+    "display": lambda program: vm.numbers("numeric_display"),
+    "entry": lambda program: vm.numbers("numeric_entry"),
+    "visible": lambda program: tuple(conditions()),
+    "states": lambda program: tuple(states()),
+    "bar": lambda program: tuple(bars()),
+    "gauge": lambda program: tuple(gauges()),
+    "slider": lambda program: () if program == vm.MICRO else tuple(sliders()),
+    "ticks": lambda program: tuple(ticks()),
+}
+
+
+class Project(NamedTuple):
+    """The screens and the tags of a run."""
+
+    program: str
+    screens: tuple[Built, ...]
+    tags: tuple[Tag, ...]
+    pages: tuple[Page, ...]
+
+
+def build(program: str, parts: Iterable[str] = tuple(PARTS)) -> Project:
+    """Return the project with the screens of *parts* for the simulator of *program*."""
+    size, number, pages = vm.PANELS[program], count(3), []
+    plain: Any = {"title_bar": False, "padding": 0, "gap": 0}
+    with warnings.catch_warnings(), sc.Panel(size, sc.PLANT_LIGHT, tags=vm.TAGS) as hmi:
+        warnings.simplefilter("ignore")
+        with sc.Screen(2, vm.CALIBRATION, **plain):
+            vm.calibration(program)
+        for part in parts:
+            if not PARTS[part](program):
+                continue
+            for n, placed in enumerate(flow(PARTS[part](program), size, LOAD_HEIGHT + 4), 1):
+                page = Page(part, next(number), f"{part} {n}", tuple(cell for cell, _ in placed))
+                pages.append(page)
+                with sc.Screen(page.number, page.title, **plain):
+                    load_buttons(program)
+                    for cell, at in placed:
+                        cell.add(program, at)
+    return Project(program, hmi.screens, vm.TAGS, tuple(pages))

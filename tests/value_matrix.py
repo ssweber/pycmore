@@ -17,13 +17,14 @@ from __future__ import annotations
 import re
 import struct
 import warnings
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
-from itertools import count, pairwise
-from typing import Any, NamedTuple
+from itertools import pairwise
+from typing import Any, NamedTuple, Protocol
 
-from cmore_simulator import Picture
+import simulator_programs as programs
+from cmore_simulator import Picture, color
 
 from pycmore import screens as sc
 from pycmore.ea9._object import StyledObject
@@ -31,7 +32,6 @@ from pycmore.ea9._panels import PanelSize
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import NUMERIC, WHOLE_NUMBERS, Each, TagRef
 from pycmore.ea9.kinds import CLASSES
-from pycmore.ea9.objects import Screen as Built
 from pycmore.tags import Tag, TagDataType
 
 T = TagDataType
@@ -41,6 +41,7 @@ PANELS: dict[str, PanelSize] = {
     EA9: sc.PANEL_EA9_7IN,
     MICRO: sc.PANEL_EA3_4IN,
 }
+PROGRAMS = {CM5: programs.CM5, EA9: programs.EA9, MICRO: programs.T4CL}
 
 # ---------------------------------------------------------------- the table
 
@@ -108,7 +109,25 @@ def stored(value: float, data_type: str) -> Fraction:
     return Fraction(struct.unpack("<f", struct.pack("<f", value))[0])
 
 
+TAGS = tuple(Tag(short(t), t) for t in TYPES)
+
 # ---------------------------------------------------------------- the objects
+
+
+class Part(Protocol):
+    """An object of the table, such as a `Cell`."""
+
+    @property
+    def name(self) -> str: ...
+    @property
+    def size(self) -> tuple[int, int]: ...
+    @property
+    def function(self) -> str: ...
+    @property
+    def data_type(self) -> TagDataType: ...
+    def add(self, program: str, at: tuple[int, int] = ...) -> None: ...
+    def fault(self, look: Look, load: int) -> str | None: ...
+
 
 FONTS = {
     CM5: sc.Font("Courier New", 10, bold=True),
@@ -175,18 +194,22 @@ class Cell:
             number = self.scale.of(number)
         return number / 10**self.places if self.data_type in WHOLE_NUMBERS else number
 
+    def fault(self, look: Look, load: int) -> str | None:
+        """Say what is wrong on the picture of *look* while the tag holds the number of *load*, or return None."""
+        value = VALUES[self.data_type][load]
+        seen = look.reader.read(look.picture, inside(look.obj))
+        return None if shows(seen, self.meant(value), self.ends) else f"{value} -> {seen!r}"
+
 
 LOOKS = re.compile("is recommended for a finger|below the smallest_text of")
 """The warnings about the size of an object. They say nothing about a number."""
 
 
-def said(cell: Cell, program: str) -> tuple[str, ...]:
+def said(cell: Part, program: str) -> tuple[str, ...]:
     """Return the warnings that pycmore gives about *cell* on a screen of its own, without those of `LOOKS`."""
-    tags = [Tag(short(t), t) for t in TYPES] + [Tag(cell.tag, cell.data_type)]
-    named = {tag.tag_name: tag for tag in tags}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with sc.Panel(PANELS[program], sc.PLANT_LIGHT, tags=named.values()) as hmi:
+        with sc.Panel(PANELS[program], sc.PLANT_LIGHT, tags=TAGS) as hmi:
             with sc.Screen(1, "Alone", title_bar=False):
                 cell.add(program)
     return tuple(each for each in hmi.warnings if not LOOKS.search(each))
@@ -224,46 +247,7 @@ def numbers(function: str) -> list[Cell]:
     ]
 
 
-# ---------------------------------------------------------------- the screens
-
-
-class Page(NamedTuple):
-    """A screen of the table. *cells* are the objects that a test reads."""
-
-    part: str
-    number: int
-    title: str
-    cells: tuple[Cell, ...]
-
-
-LOAD_HEIGHT = 26
-
-
-def load_buttons(program: str) -> None:
-    """Add a button for each of the `LOADS`. It writes a number into the tag of each type."""
-    for n, name in enumerate(LOADS):
-        values = {short(t): VALUES[t][n] for t in TYPES}
-        style = sc.Style(font=FONTS[program])
-        sc.recipe_button(name, values=values, at=(2 + 30 * n, 2, 28, LOAD_HEIGHT), style=style)
-
-
-def flow(
-    cells: Iterable[Cell], size: PanelSize, top: int
-) -> Iterator[list[tuple[Cell, tuple[int, int]]]]:
-    """Yield the cells of each screen with their places, from the left to the right and from the top down."""
-    placed: list[tuple[Cell, tuple[int, int]]] = []
-    x, y, high = 2, top, 0
-    for cell in cells:
-        width, height = cell.size
-        if x + width > size.width - 2:
-            x, y, high = 2, y + high + GAP, 0
-        if y + height > size.height - 2:
-            yield placed
-            placed, x, y, high = [], 2, top, 0
-        placed.append((cell, (x, y)))
-        x, high = x + width + GAP, max(high, height)
-    yield placed
-
+# ---------------------------------------------------------------- reading
 
 KNOWN = (
     *(
@@ -291,9 +275,6 @@ def text_at(number: int) -> tuple[int, int, int, int]:
 def calibration(program: str) -> None:
     for n, words in enumerate(KNOWN + CHECKED):
         sc.text(words, at=text_at(n), name=f"Text {n}", style=sc.Style(font=FONTS[program]))
-
-
-# ---------------------------------------------------------------- reading
 
 
 class Reader:
@@ -444,38 +425,15 @@ def inside(obj: StyledObject) -> Rect:
     return Rect(rect.x + edge, rect.y + edge, rect.width - 2 * edge, rect.height - 2 * edge)
 
 
-# ---------------------------------------------------------------- the project
-
-PARTS: dict[str, Callable[[str], Sequence[Cell]]] = {
-    "display": lambda program: numbers("numeric_display"),
-    "entry": lambda program: numbers("numeric_entry"),
-}
-
-
-class Project(NamedTuple):
-    """The screens and the tags of a run."""
+class Look(NamedTuple):
+    """An object of a screen, and a picture of that screen in the simulator of *program*."""
 
     program: str
-    screens: tuple[Built, ...]
-    tags: tuple[Tag, ...]
-    pages: tuple[Page, ...]
+    picture: Picture
+    obj: StyledObject
+    reader: Reader
 
-
-def build(program: str, parts: Iterable[str] = tuple(PARTS)) -> Project:
-    """Return the project with the screens of *parts* for the simulator of *program*."""
-    tags = tuple(Tag(short(t), t) for t in TYPES)
-    size, number, pages = PANELS[program], count(3), []
-    plain: Any = {"title_bar": False, "padding": 0, "gap": 0}
-    with warnings.catch_warnings(), sc.Panel(size, sc.PLANT_LIGHT, tags=tags) as hmi:
-        warnings.simplefilter("ignore")
-        with sc.Screen(2, CALIBRATION, **plain):
-            calibration(program)
-        for part in parts:
-            for n, placed in enumerate(flow(PARTS[part](program), size, LOAD_HEIGHT + 4), 1):
-                page = Page(part, next(number), f"{part} {n}", tuple(cell for cell, _ in placed))
-                pages.append(page)
-                with sc.Screen(page.number, page.title, **plain):
-                    load_buttons(program)
-                    for cell, at in placed:
-                        cell.add(program, at)
-    return Project(program, hmi.screens, tags, tuple(pages))
+    def color(self, number: int) -> tuple[int, ...]:
+        """Return the red, green and blue that the panel shows for color *number* of the palette."""
+        bits = PROGRAMS[self.program].color_bits
+        return tuple(part & bits for part in color(number))
