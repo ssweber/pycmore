@@ -26,10 +26,12 @@ from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import cmore_desktop as cd
 import cmore_runner as cr
+import ea9_neighbor
 import ea9_state
 import micro_copy
 import micro_state
@@ -450,9 +452,15 @@ def start(session: cr.Session, desktop: SimulatorDesktop, program: Program) -> t
 
 
 @contextmanager
-def _editor(program: Program) -> Generator[tuple[cd.Desktop, int]]:
+def started_editor(
+    program: Program, result: dict[str, Any], *, alone: bool = False
+) -> Generator[tuple[cd.Desktop, int]]:
     """Start the editor of *program* on a hidden desktop. EA1-PGM and EA-PGM 6.80 run from a copy of their
-    folder."""
+    folder.
+
+    For these two, put what the guard over the user's files and settings found into *result*. With *alone*,
+    EA-PGM 6.80 or EA1-PGM starts only if no other run holds a slot of the C-more lock.
+    """
     owner, factory, editor = "simulator", SimulatorDesktop, program.editor
     if editor == cd.CM5:
         with cd.cmore_session(owner, editor=editor, desktop_factory=factory) as started:
@@ -460,14 +468,16 @@ def _editor(program: Program) -> Generator[tuple[cd.Desktop, int]]:
         return
     micro = editor == cd.MICRO
     with (
-        cd.CmoreLock(cd.default_lock_path(), owner, micro=micro) as lock,
-        micro_state.guard({}) if micro else ea9_state.guard({}),
+        cd.CmoreLock(cd.default_lock_path(), owner, micro=micro, alone=alone) as lock,
+        micro_state.guard(result) if micro else ea9_state.guard(result),
         micro_copy.copied_program(lock, editor=editor) as exe,
-        cd.cmore_session(
-            owner, exe=exe, editor=editor, desktop_factory=factory, held=lock
-        ) as started,
     ):
-        yield started
+        if not micro:
+            ea9_neighbor.check(lock.path.parent)
+        with cd.cmore_session(
+            owner, exe=exe, editor=editor, desktop_factory=factory, held=lock
+        ) as started:
+            yield started
 
 
 def _tags_of(session: cr.Session, program: Program) -> Iterable[Tag]:
@@ -478,7 +488,8 @@ def _tags_of(session: cr.Session, program: Program) -> Iterable[Tag]:
     if program.editor == cd.MICRO:
         session.save_as(saved := session.out / "simulated.mgp")
         return read_micro(saved).tags.values()
-    exported = cr.export_kind(session, "tags", cr.KINDS["tags"], "simulated-tags")
+    kinds = cr.EA9_KINDS if program.editor == cd.EA9 else cr.KINDS
+    exported = cr.export_kind(session, "tags", kinds["tags"], "simulated-tags")
     return read_tags_csv(exported).values()
 
 
@@ -503,7 +514,7 @@ def simulate(
     _check_tags(tags)
     with (
         patch.dict(os.environ, program.environment),
-        _editor(program) as (desktop, pid),
+        started_editor(program, {}) as (desktop, pid),
     ):
         assert isinstance(desktop, SimulatorDesktop)
         session = cr.Session(desktop, pid, out, cr.Settings(), False, program.editor)

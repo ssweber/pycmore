@@ -4,9 +4,8 @@ EA-PGM 9.03 can connect to a panel when it starts, before it opens a project. A 
 2026 saw a connection to the address that C-more had saved for the user's panel. So
 ``cmore_session`` uses this module in two ways:
 
-- Before EA-PGM 9.03 starts, ``check_saved`` compares the saved addresses with those that the user
-  allowed. It only reads the registry. It does the same before an EA-PGM 6.80 starts that runs from a
-  copy of its program folder, because only that one starts a simulator.
+- Before EA-PGM 9.03 or 6.80 starts, ``check_saved`` compares the saved addresses with those that the
+  user allowed. It only reads the registry.
 - While a session runs, a ``Watch`` looks at the TCP connections of every process in the job. If
   one goes to another computer that is not allowed, it ends those processes. It also ends them if
   it cannot do its work.

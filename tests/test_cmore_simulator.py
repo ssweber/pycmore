@@ -326,6 +326,7 @@ def test_the_simulators_of_micro_and_ea9_run_from_a_copy(
         guarded, other = other, guarded
     monkeypatch.setattr(guarded, "guard", lambda _: step("guard"))
     monkeypatch.setattr(other, "guard", lambda _: pytest.fail("the guard of another program"))
+    monkeypatch.setattr(cs.ea9_neighbor, "check", lambda _: steps.append("neighbors"))
     copied = tmp_path / program.editor.exe_name
     monkeypatch.setattr(cs.micro_copy, "copied_program", lambda _, editor: step("copy", copied))
     monkeypatch.setattr(cd, "cmore_session", session)
@@ -337,7 +338,8 @@ def test_the_simulators_of_micro_and_ea9_run_from_a_copy(
         with cs.simulate(lambda _: None, (), TAGS, tmp_path, program=program):
             pass
     # The guard looks at the user's folders last, after the copy is gone.
-    assert steps == ["guard", "copy", "session", "end session", "end copy", "end guard"]
+    begin = ["guard", "copy", *["neighbors"] * (program.editor == cd.EA9)]
+    assert steps == [*begin, "session", "end session", "end copy", "end guard"]
 
 
 def test_the_tags_of_the_open_project_decide(

@@ -513,9 +513,8 @@ class Desktop(_hidden.Desktop):
     def launch(self, exe: Path, temp: Path, editor: Editor = CM5) -> int:
         """Start *exe* as the base class does, and accept only the commands of *editor*.
 
-        Raise PanelNotAllowedError, before anything starts, if EA-PGM 9.03 has saved the address
-        of a panel that the user did not allow, or if the watch cannot read the connections. An EA-PGM
-        6.80 that runs from a copy, so that it can simulate, gets the same check. Raise
+        Raise PanelNotAllowedError, before anything starts, if EA-PGM 9.03 or 6.80 has saved the address
+        of a panel that the user did not allow, or if the watch cannot read the connections. Raise
         AllowFileError if it cannot read which panels are allowed. ``cmore_network`` says why.
 
         Write into *temp* that this run made it, so that a later run can delete it.
@@ -526,7 +525,7 @@ class Desktop(_hidden.Desktop):
         if self.watch is not None:
             folder = self.watch.folder
             allowed = cmore_network.allowed_addresses(folder)
-            if editor == CM5 or (editor == EA9 and self.copy is not None):
+            if editor in (CM5, EA9):
                 cmore_network.check_saved(self.saved_panels(exe), allowed, folder)
             self.watch.start(allowed, self.connections, self._end_all)
         ended_runs.mark_temp_folder(temp)
@@ -1243,7 +1242,7 @@ def cmore_session(
 
     A ``cmore_network.Watch`` looks at the network connections during the session. If C-more
     connects to another computer that the user did not allow, or if the watch cannot do its work, the
-    session ends C-more and raises PanelNotAllowedError. If EA-PGM 9.03 has saved the address of such
+    session ends C-more and raises PanelNotAllowedError. If EA-PGM 9.03 or 6.80 has saved the address of such
     a panel, or if the list of allowed panels cannot be read, nothing starts.
 
     Before anything else, the session deletes the temp folders of sessions whose run was killed.

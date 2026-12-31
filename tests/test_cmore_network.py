@@ -298,16 +298,7 @@ def test_an_allowed_panel_or_none_starts(tmp_path: Path, saved: str) -> None:
     assert desktop.started == [EXE]
 
 
-def test_the_installed_ea9_editor_does_not_look_at_the_saved_panels(tmp_path: Path) -> None:
-    desktop = ready(Networked(), cd.EA9)
-    run(desktop, allow(tmp_path), cd.EA9)
-    assert desktop.started == [EXE]
-
-
-def test_an_ea9_editor_that_can_simulate_looks_at_the_saved_panels(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(cd, "is_copy", lambda *_: True)
+def test_the_ea9_editor_looks_at_the_saved_panels_too(tmp_path: Path) -> None:
     refused, allowed = ready(Networked(f"{PANEL}\t"), cd.EA9), ready(Networked(PANEL), cd.EA9)
     with pytest.raises(net.PanelNotAllowedError, match="nothing started"):
         run(refused, allow(tmp_path, OTHER), cd.EA9)
