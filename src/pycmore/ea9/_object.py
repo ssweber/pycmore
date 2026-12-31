@@ -640,9 +640,11 @@ class StyledObject:
         number = next((n for n in wrong if shows[n] is not None), wrong[0])
         does = f"shows the state {shows[number]}"
         if shows[number] is None:
-            # `OtherNumber` and `OtherValue` have the same numbers.
-            does = {1: "shows nothing", 2: f"keeps the last {what}"}.get(
-                get_field(self, other_field), "shows an error message"
+            # `OtherNumber` and `OtherValue` have the same numbers. The setting is None until the object has its
+            # look, which sets 1. The text must be the same before and after that, or the user gets it twice.
+            other = get_field(self, other_field)
+            does = {None: "shows nothing", 1: "shows nothing", 2: f"keeps the last {what}"}.get(
+                other, "shows an error message"
             )
         text = (
             f"shows the wrong state for some numbers, because its tag is BCD and C-more compares the BCD code. In "

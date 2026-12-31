@@ -16,7 +16,7 @@
 
 - `numeric_display` and `numeric_entry` now show and write a `Floating_PT_32` tag correctly on an EA9 panel. In the simulator of the EA9 editor, screens from 0.2.0 and 0.3.0 showed 12.5 as 1.3 with `decimals=1`, and the keys 1, 2 and 5 wrote 125. The keypad had no point and no minus sign. A CM5 and a C-more Micro are not affected.
   - Do not use such old screens on an EA9 panel. Run your script again, delete the old screens in the EA9 editor and import the new file.
-- Some objects, such as a `thumbwheel`, are now higher on an EA9 panel, by up to 12 pixels outside a title bar, because the simulator of the EA9 editor can show them empty at the old size. If a full screen or a title bar now gets a warning that it needs more height, make something smaller or move it. You also get a warning if you choose a height that is too low.
+- Some objects, such as a `thumbwheel`, are now higher on an EA9 panel. The simulator of the EA9 editor can show them empty at the old size. Most grow by a few pixels, and more with a large font or in a title bar. If you now get a warning that a screen or a title bar needs more height, make something smaller or move it. You also get a warning if you choose a height that is too low.
 - pycmore now warns about two mistakes with the types of tags. `text_display` and `picture` with `states=` can show a wrong state for a BCD tag, such as the state 96 for 60. A `numeric_entry` whose tag and `display_tag` have different types can show or write a wrong number.
 - The warnings and the previews for an EA9 panel now say what an EA9 panel shows. For example, 12345 with `digits=4` shows as 2345, and not as `####`. Pass the constant of your panel to `Panel`, such as `PANEL_EA9_7IN`.
 

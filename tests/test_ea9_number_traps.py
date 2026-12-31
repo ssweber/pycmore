@@ -119,7 +119,9 @@ def test_states_of_a_bcd_tag_get_a_warning(kind: str, data_type: T, tmp_path: Pa
     for size in (CM5, EA9):
         both = _states(kind, tmp_path, 1, 60, 96)
         assert "it shows the state 96 for 60. Use an unsigned tag" in said(size, both, bcd)
-        assert "it shows nothing for 60." in said(size, _states(kind, tmp_path, 1, 60), bcd)
+        found = said(size, _states(kind, tmp_path, 1, 60), bcd)
+        assert "it shows nothing for 60." in found
+        assert found.count("its tag is BCD") == 1  # One fault gives one warning.
         assert "BCD" not in said(size, _states(kind, tmp_path, *range(10)), bcd)
         assert "BCD" not in said(size, both, whole)
         assert "BCD" not in said(size, both)  # Nobody knows the type.
