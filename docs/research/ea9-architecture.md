@@ -921,7 +921,7 @@ without a change. No one has tried the differences on a panel:
 | --- | --- | --- |
 | A whole number with more digits than TOTALDIGITS | #### | Only its last digits, such as 2345 for 12345 |
 | An entry or a display on a Floating_PT_32 tag, without Data Type (0x267D) | Right, because the conversion adds the setting | Shows 12.5 as 1.3 with one decimal. The keypad has no `+/-` and no point, and 1, 2, 5 writes 125 |
-| The minus sign of an entry with a display tag and one decimal, if only one of the two tags is of the type Floating_PT_32 | -12.5 is -125 in a float tag | The keypad of a float tag has no `+/-`. The section below has the other faults |
+| The minus sign of an entry with a display tag and one decimal, if only one of the two tags is of the type Floating_PT_32 | The keys for -12.5 write -125 into a float tag | The keypad of a float tag has no `+/-`. The section below has the other faults |
 | One line of text or a number in an object that has less room than the height of a line of its font | Shows, if there is room for the digits | Shows nothing |
 | The wheels of a `Thumbwheel` that is too low | Show the digits | Are empty |
 | A quick finger past the end of a slider | Writes the limit | Writes the last number before the end, such as 48.9 for 50.0 |
@@ -935,9 +935,9 @@ without a change. No one has tried the differences on a panel:
 | A momentary button that opens a modal window | The window stays until the operator lets go | The window closes after about 0.1 s |
 | `back_blink` behind a `ScreenSelector` | Blinks | Does not blink |
 
-`Lines.ea9_height` has the height of a line in 6.80, and `StyledObject.ea9_height` the least height of an object. Both
-rest on runs with 38 fonts on 2026-12-31. For an EA9 panel, the standard size has at least that height, and a lower object
-gets a warning. No run measured a round object, an alarm list or the scale of a trend.
+`Lines.ea9_height` has the height of a line in 6.80. It rests on runs with 38 fonts on 2026-12-31, and it can be up to
+three pixels too large. For an EA9 panel, the standard sizes and all messages about a height use it. No run measured a
+round object, an alarm list or the scale of a trend.
 
 ### States and a BCD tag
 
@@ -951,13 +951,15 @@ rule for each program. BITDATATYPE (0x26A3) with 0 to 5 changed none of this.
 | EA9 editor 6.80 | 10 shows the state 16 | |
 | C-more Micro 4.51 | A `MultiStateBitmap` shows the state 16 for 10 | A `MultiStateIndicator` compares the number itself. EA1-PGM shows "Project conversion error" for a `MultiStateBitmap` with a state such as 10 or 60, whose hexadecimal digits have a letter |
 
-These were right with a BCD tag in the simulators of 9.03 and 6.80: a condition, `LookupText`, the limits of an entry, the
-buttons for up and down, a bar, a gauge, a trend and a slider.
+`tests/test_simulator_numbers_live.py` checks the states, a display and an entry with a BCD tag in the simulators of 9.03
+and 6.80. Single runs on 2026-12-31 showed that these are right too: a condition, `LookupText`, the limits of an entry,
+the buttons for up and down, a bar, a gauge, a trend and a slider. The results for C-more Micro are from single runs.
 
 ### An entry with two types of tags
 
-`tests/test_simulator_numbers_live.py` checks these cases in the simulators of 9.03 and 6.80. Single runs on 2026-12-31
-showed what a C-more Micro does.
+The same test checks which number the simulators of 9.03 and 6.80 write for a float with a signed number and for an
+unsigned with a BCD number, in both directions. Everything else here is from single runs on 2026-12-31: what the keypad
+shows, the other pairs, and what a C-more Micro does.
 
 | TAGID and DISPLAYTAGID | C-more 9.03 and 6.80 | C-more Micro 4.51 |
 | --- | --- | --- |

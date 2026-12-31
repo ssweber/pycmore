@@ -30,7 +30,7 @@ from .._draw import (
     text_lines,
 )
 from .._fonts import Font, font_code
-from .._number_formats import DATATYPE, HEX, OCTAL, number_format
+from .._number_formats import DATATYPE, FORMATS, HEX, OCTAL, number_format
 from .._object import (
     Label,
     ProjectContents,
@@ -413,10 +413,9 @@ class Pointed(StyledObject):
             short = f"{OBJECT} has limits, and another tag sets the point"
             advice = "If its tag holds whole numbers, pass limits= as the numbers in it, without a point."
             yield Flaw(text, kind="numbers", short=short, advice=advice)
-        known = len(own) == len(other) == 1
-        if known and own != other and (places or by_tag):
-            pass  # `wrong_shows` has a warning for these two tags.
-        elif two and len(own | other) == 2 and limits and (places or by_tag):
+        if len(own) == len(other) == 1 and own != other and (places or by_tag):
+            return  # `wrong_numbers` has a warning for these two tags, and it says this too.
+        if two and len(own | other) == 2 and limits and (places or by_tag):
             text = (
                 "has limits, display_tag and a point. If only one of its two tags holds whole numbers, the keypad "
                 "in C-more's simulator showed the limits wrong, such as 1000 or 100..0 for 100.0. pycmore writes "
@@ -440,8 +439,8 @@ class Pointed(StyledObject):
     def _limited(self) -> bool:
         return any(get_field(self, path) is not None for path in self.IN_TAG)
 
-    def wrong_shows(self, project: ProjectContents) -> Iterator[Flaw]:
-        yield from super().wrong_shows(project)
+    def wrong_numbers(self, project: ProjectContents) -> Iterator[Flaw]:
+        yield from super().wrong_numbers(project)
         if not getattr(self, "use_display_tag", False) or not self.shows_number():
             return
         tag, other = (self.known_tag(project, path) for path in ("tag", "display_tag"))
@@ -596,11 +595,16 @@ class _Number(Pointed):
     def _line(self) -> Lines:
         return Lines(("0",), self.value.font or DEFAULT_FONT)
 
-    def _heights(self, height: int) -> tuple[int, int]:
-        """Return what the label and the frames take from *height*, and what the number needs."""
+    def _heights(self, height: int, *, ea9: bool = False) -> tuple[int, int]:
+        """Return what the label and the frames take from *height*, and what the number needs.
+
+        With *ea9*, the number needs a whole line, because the simulator of the EA9 editor showed it only then.
+        """
         line, micro = self._line(), _blocks.is_micro()
         # C-more 9.03 puts a line that is too high at the top of its room, so its digits can still be whole.
         needed = line.micro_height if micro else line.digit_height
+        if ea9:
+            needed = max(needed, line.ea9_height)
         return self._edges(micro=micro, height=height)[1], needed
 
     def standard_height(self, height: int, project: ProjectContents) -> int:
@@ -609,10 +613,14 @@ class _Number(Pointed):
         frame = drawn_frame(self.shown_frame(), micro=project.micro)
         box = box_inside(large, frame, self.shown_label(), micro=project.micro, rest=None)
         drawn = large.height - between_sides(box, frame).height
-        least = max(height, drawn + self._line().line_height, sum(self._heights(0)))
+        least = max(
+            height, drawn + self._line().line_height, sum(self._heights(0, ea9=project.panel.ea9))
+        )
         # In EA1-PGM, a label of several lines can leave too little room at one height and enough at the next.
         heights = range(least, least + 40)
-        return next((h for h in heights if not self._height_problem(Rect(0, 0, 1, h))), least)
+        return next(
+            (h for h in heights if not self._height_problem(Rect(0, 0, 1, h), project)), least
+        )
 
     def _number_tag(self, project: ProjectContents) -> Tag | None:
         """Return the tag whose number the object shows, or None if *project* does not have it."""
@@ -765,14 +773,18 @@ class _Number(Pointed):
         )
 
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
-        found = (self._height_problem(rect), self._width_problem(rect.width, project))
+        found = (self._height_problem(rect, project), self._width_problem(rect.width, project))
         return " ".join(filter(None, found)) or None
 
-    def _height_problem(self, rect: Rect) -> str | None:
-        """Return why the number does not fit in the height of *rect*, or None."""
+    def _height_problem(self, rect: Rect, project: ProjectContents) -> str | None:
+        """Return why the number does not fit in the height of *rect*, or None.
+
+        If only an EA9 panel needs a higher object, that is no error but one of the `text_flaws`.
+        """
         edges, needed = self._heights(rect.height)
         if rect.height >= edges + needed:
             return None
+        _, needed = self._heights(rect.height, ea9=project.panel.ea9)
         label = self.shown_label()
         several = label is not None and len(text_lines(label.text, label.font).lines) > 1
         fix = f"Make it at least {edges + needed} pixels high{self.or_thinner_frame()}"
@@ -782,7 +794,7 @@ class _Number(Pointed):
                 if _blocks.is_micro()
                 else f"{fix}, or give its label fewer lines"
             )
-        elif font := self.lower_font(rect.height):
+        elif font := self.lower_font(rect.height, ea9=project.panel.ea9):
             fix += (
                 f", or use a smaller font. {font_code(font)} fits. Pass it with font= for this object, or as the "
                 "value_font of the theme"
@@ -792,10 +804,10 @@ class _Number(Pointed):
             f"{max(0, rect.height - edges)} pixels of height for the number, which needs {needed}. {fix}."
         )
 
-    def lower_font(self, height: int) -> Font | None:
+    def lower_font(self, height: int, *, ea9: bool) -> Font | None:
         """Return the largest standard size of the font with which the number fits in *height*, or None.
 
-        No size is below `SMALLEST`.
+        No size is below `SMALLEST`. *ea9* is that of `_heights`.
         """
         font = self.value.font or DEFAULT_FONT
         if font.name.startswith("KOYO"):  # Each of them has only one size.
@@ -803,8 +815,8 @@ class _Number(Pointed):
         for size in _FONT_SIZES:
             if SMALLEST <= size < font.size:
                 smaller = replace(font, size=size)
-                edges, needed = with_fields(self, {"value.font": smaller})._heights(height)
-                if edges + needed <= height:
+                heights = with_fields(self, {"value.font": smaller})._heights(height, ea9=ea9)
+                if sum(heights) <= height:
                     return smaller
         return None
 
@@ -856,7 +868,9 @@ class _Number(Pointed):
     def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
         obj, notes = super().as_read(project)
         written = self._written_format(project)
-        if written is not None and self._shown_as() is None:
+        # The simulator of the EA9 editor showed whole numbers right without it.
+        floating = Property(DATATYPE, FORMATS[TagDataType.FLOATING_PT_32])
+        if written == floating and self._shown_as() is None:
             reason = f"write_ea9 writes {written.value}, the number for the data type of the tag."
             notes.append(("DATATYPE", None, reason))
         return replace(obj, extra=tuple(item for item in obj.extra if item != written)), notes

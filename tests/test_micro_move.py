@@ -106,9 +106,11 @@ def _project(
     return ScreenProject(panel, screens, {t.tag_name: t for t in tags}, losses, model)
 
 
-def _moved(*objects: Any, **more: Any) -> tuple[list[Any], tuple[Loss, ...]]:
+def _moved(
+    *objects: Any, to: PanelSize = PANEL_7IN, **more: Any
+) -> tuple[list[Any], tuple[Loss, ...]]:
     """Return the objects of the first screen without the page, and the losses without the PLC."""
-    new = move_screens(_project(*objects, **more), PANEL_7IN, allow_loss=True)
+    new = move_screens(_project(*objects, **more), to, allow_loss=True)
     losses = tuple(loss for loss in new.losses if loss.kind not in ("PLC", "Look"))
     return list(new.screens[0].objects[1:]), losses
 
@@ -1318,3 +1320,33 @@ def test_an_entry_that_can_write_a_wrong_number_after_the_move_is_a_note() -> No
         ]
         assert len(found) == noted
         assert all(loss.note and loss.reason.startswith("It has decimals") for loss in found)
+
+
+def test_a_state_that_a_bcd_tag_does_not_show_after_the_move_is_a_note() -> None:
+    pictures = (_picture(), _picture(), _picture())
+    states = MultiStateBitmap(
+        "MSB",
+        Rect(10, 10, 60, 60),
+        tag="N",
+        pictures=pictures,
+        values=(1, 60, 96),
+        keep_ratio=(True,) * 3,
+        stretch=(True,) * 3,
+        back_colors=(NO_COLOR,) * 3,
+        micro=True,
+    )
+    for data_type, noted in ((T.BCD_INT_16, True), (T.UNSIGNED_INT_16, False)):
+        _, losses = _moved(states, tags=(Tag("N", data_type),))
+        found = [loss for loss in losses if "BCD" in loss.reason]
+        assert len(found) == noted
+        assert all(loss.note and "shows the state 96 for 60" in loss.reason for loss in found)
+
+
+def test_an_object_that_is_too_low_for_an_ea9_panel_after_the_move_is_a_note() -> None:
+    low = StaticText("ST", Rect(10, 10, 200, 17), content=Caption("Pump", font=Font("Arial", 10)))
+    empty = "In the simulator of the EA9 editor, such an object can be empty."
+    for panel, noted in ((PANEL_EA9_6IN, True), (PANEL_4IN, False)):
+        _, losses = _moved(low, to=panel, tags=())
+        found = [loss for loss in losses if empty in loss.reason]
+        assert len(found) == noted, losses
+        assert all(loss.note and loss.reason.startswith("It is ") for loss in found)

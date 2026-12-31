@@ -25,6 +25,7 @@ from ._draw import (
     MICRO_LABEL_REST,
     Box,
     Canvas,
+    EmptyFlaw,
     Face,
     Lines,
     TextFlaw,
@@ -38,7 +39,6 @@ from ._draw import (
     label_growth,
     narrow_depth,
     several_lines,
-    text_edges,
     text_lines,
     text_room,
 )
@@ -324,8 +324,9 @@ class StyledObject:
     """True if an object that is placed with ``at=`` may lie behind the objects that follow it."""
     SETS_VALUE: ClassVar[bool] = False
     """True if the operator sets the value of the tag with the object, as with an entry."""
-    STATE_NUMBERS: ClassVar[str | None] = None
-    """The field with the numbers that C-more compares with the bits of the tag, as `bcd_state` says."""
+    BCD_STATES: ClassVar[tuple[str, str, str] | None] = None
+    """What `bcd_state` is about, or None: the field with the numbers, that with what the object shows for any other
+    number, and whether that is a "text" or a "picture"."""
     PRESSED_INSIDE: ClassVar[bool] = True
     """False if the check for a finger counts the label and the frame around it too."""
     MICRO_LABEL_PRESSED: ClassVar[bool] = True
@@ -586,26 +587,39 @@ class StyledObject:
 
     def number_warnings(self, project: ProjectContents) -> Iterator[str]:
         """Yield each warning about the numbers with the tags of *project*, as the end of a sentence."""
-        yield from self.wrong_shows(project)
+        yield from self.wrong_numbers(project)
 
-    def wrong_shows(self, project: ProjectContents) -> Iterator[Flaw]:
-        """Yield a warning for each number or text that C-more shows or writes wrong, or does not show at all.
-
-        These are the `number_warnings` that `move_screens` gives too.
-        """
+    def wrong_numbers(self, project: ProjectContents) -> Iterator[Flaw]:
+        """Yield a warning for each number that C-more shows or writes wrong with the types of the tags."""
         if flaw := self._bcd_flaw(project):
             yield flaw
-        if flaw := self._low_flaw(project):
+
+    def wrong_shows(self, project: ProjectContents) -> Iterator[str]:
+        """Yield the `wrong_numbers` and the `empty_flaw`. `move_screens` and `read_ea9` make a note of each."""
+        yield from self.wrong_numbers(project)
+        if flaw := self.empty_flaw(project):
             yield flaw
+
+    def empty_flaw(self, project: ProjectContents) -> str | None:
+        """Return that an EA9 panel may show the object empty, because it is too low for its font, or None.
+
+        In a `Panel` block, this is one of the `text_flaws`. A type overrides this if it has no `face` with a text.
+        """
+        if not project.panel.ea9:
+            return None
+        flaws = replace(self, ea9=True).text_flaws(micro=False)
+        found = next((start + flaw for start, flaw in flaws if isinstance(flaw, EmptyFlaw)), None)
+        return found and f"is {self.rect.width} x {self.rect.height} pixels. {found}"
 
     def _bcd_flaw(self, project: ProjectContents) -> Flaw | None:
         """Return the warning about a state that C-more does not show for its number in a BCD tag, or None."""
-        if self.STATE_NUMBERS is None:
+        if self.BCD_STATES is None:
             return None
+        numbers, other_field, what = self.BCD_STATES
         tag = self.known_tag(project, "tag")
         if tag is None or tag.data_type not in (TagDataType.BCD_INT_16, TagDataType.BCD_INT_32):
             return None
-        states = [n for n in get_field(self, self.STATE_NUMBERS) or () if n >= 0]
+        states = [n for n in get_field(self, numbers) or () if n >= 0]
         advice = "Use an unsigned tag for the states, and let your PLC convert the number."
         if (
             project.micro
@@ -624,44 +638,18 @@ class StyledObject:
             return None
         # Another state misleads the operator more than none.
         number = next((n for n in wrong if shows[n] is not None), wrong[0])
-        state = "nothing" if shows[number] is None else f"the state {shows[number]}"
+        does = f"shows the state {shows[number]}"
+        if shows[number] is None:
+            # `OtherNumber` and `OtherValue` have the same numbers.
+            does = {1: "shows nothing", 2: f"keeps the last {what}"}.get(
+                get_field(self, other_field), "shows an error message"
+            )
         text = (
             f"shows the wrong state for some numbers, because its tag is BCD and C-more compares the BCD code. In "
-            f"C-more's simulator, it shows {state} for {number}. {advice}"
+            f"C-more's simulator, it {does} for {number}. {advice}"
         )
-        short = f"{OBJECT} shows {state} for {number}, because its tag is BCD"
+        short = f"{OBJECT} {does} for {number}, because its tag is BCD"
         return Flaw(text, kind="numbers", short=short, advice=advice)
-
-    def _low_flaw(self, project: ProjectContents) -> Flaw | None:
-        """Return the warning that the object is too low to show its text in the EA9 editor's simulator, or None."""
-        # A call adds its object with a height of 1, and the layout sets the real one later.
-        if not project.panel.ea9 or not self.placed or self.rect.height == 1:
-            return None
-        if self.rect.height >= (least := self.ea9_height()):
-            return None
-        text = (
-            f"is {self.rect.height} pixels high. In the simulator of the EA9 editor, it is empty then. Make it at "
-            f"least {least} pixels high, or use a smaller font."
-        )
-        short = f"{OBJECT} is too low for its font, so it is empty"
-        return Flaw(
-            text, kind="text", short=short, advice=("Make it higher, or use a smaller font.",)
-        )
-
-    def ea9_height(self) -> int:
-        """Return the least height at which the simulator of the EA9 editor shows a line of text, or 0.
-
-        It is 0 for a round object and for a type without `face`. Nobody has measured those.
-        """
-        found = [0]
-        for state in () if self.is_round() else self.states():
-            if (face := self.face(state)) is None:
-                continue
-            lines = Lines(("",), face.example) if face.example else face.lines
-            if face.example or any(map(str.strip, lines.lines)):
-                edges = text_edges(self.shown_frame(), self.shown_label(), groove=face.sunken)[1]
-                found.append(edges + lines.ea9_height)
-        return max(found)
 
     def warnings_left(self, project: ProjectContents) -> list[str]:
         """Return the `number_warnings` that the call that added the object could not give.
@@ -1077,11 +1065,11 @@ class StyledObject:
 
         *width* is the standard width, or None if the object fills its container. This counts only the line
         breaks that are in the text. The room for the lines that C-more breaks itself needs ``height=``.
-        For an EA9 panel, the result is at least `ea9_height`.
+        On an EA9 panel, a line needs the height of `Lines.ea9_height`.
         """
         placed = replace(self, rect=Rect(0, 0, width or _WIDE, height))
-        frame, label = self.shown_frame(), self.shown_label()
-        found = max(height, self.ea9_height()) if project.panel.ea9 else height
+        frame, label, found = self.shown_frame(), self.shown_label(), height
+        ea9 = project.panel.ea9 and not self.is_round()
         if label and self.label_grows():
             found = self._height_under_lines(label, height)
         for state in self.states():
@@ -1091,14 +1079,14 @@ class StyledObject:
             lines = Lines(("",), face.example) if face.example else face.lines
             if not face.example and not any(map(str.strip, lines.lines)):
                 continue
-            whole = needed = lines.text_height(micro=project.micro)
+            whole = needed = lines.text_height(micro=project.micro, ea9=ea9)
             if len(lines.lines) > 1 or (
                 label and len(text_lines(label.text, label.font).lines) > 1
             ):
                 # `Lines.text_height` leaves out the descent of the last line. C-more 9.03 cut off more than that
                 # from a text under a label of several lines, so this counts whole lines.
                 line = lines.micro_height if project.micro else lines.label_height
-                whole = line * len(lines.lines)
+                whole = max(needed, line * len(lines.lines))
             edges = partial(edges_of, frame, label, face.sunken, micro=project.micro)
             # On a C-more Micro, a label of several lines can leave too little room at one height and enough at
             # the next. If no height shows whole lines, the text without its descent has to be enough. If no
@@ -1412,7 +1400,7 @@ class StyledObject:
         face = self.face(state)
         if face is None:
             raise NotImplementedError(f"{type(self).__name__} needs `face` or its own `draw`.")
-        face = replace(face, circle=self.is_round())
+        face = replace(face, circle=self.is_round(), ea9=self.ea9)
         draw_control(canvas, self.rect, self.shown_frame(), self.shown_label(), face)
 
     def is_round(self) -> bool:

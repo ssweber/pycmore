@@ -2256,7 +2256,7 @@ def panel_code(project: ScreenProject, panels: Mapping[str, PanelSize]) -> tuple
     same = "has" if len(others) == 1 else "have"
     note = f"The old file does not say which panel it is for. {word_list(others)} {same} the same size."
     if not panels[first].ea9 and any(panels[name].ea9 for name in others):
-        note += " Pass that one for an EA9 panel, because the warnings differ."
+        note += " For an EA9 panel, pass that one, because pycmore then warns about what an EA9 panel shows differently."
     return first, note
 
 

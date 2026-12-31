@@ -163,7 +163,7 @@ class Loss:
     `note` is True if `move_screens` moves the screens in spite of the loss. Only the look changes then, or
     there is something to set or check in C-more. In the result of `read_micro` and `read_ea9`, it is True for a
     setting that has no effect, for a text display without a trigger, for a tag whose text can be too long for
-    its object, and for a Data Type that `write_ea9` adds.
+    its object, for a number or a text that C-more shows wrong, and for a Data Type that `write_ea9` adds.
     """
 
     screen: int | None
@@ -774,6 +774,9 @@ def _read_object(
     for path, value, reason in without_effect:
         losses.append(Loss(None, type(obj).__name__, obj.name, reason, path, value, note=True))
         kept.append(Unread(path, value, reason, held(obj, path), no_effect=True))
+    # `move_screens` makes these notes for an object of a C-more Micro, with the tags of the new project.
+    for flaw in () if micro else obj.wrong_shows(contents):
+        losses.append(Loss(None, type(obj).__name__, obj.name, f"It {flaw}", note=True))
     if micro and (written := data_type_property(obj, contents.tags)) is not None:
         found = {item for item in record.properties if item.id == written.id}
         if found == {written}:

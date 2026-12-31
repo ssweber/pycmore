@@ -5,17 +5,20 @@
 
 from __future__ import annotations
 
+import itertools
+import re
 import warnings
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from pycmore.ea9._draw import Lines
 from pycmore.ea9._number_formats import bcd_state
 from pycmore.ea9._object import StyledObject
 from pycmore.ea9._panels import EA9_PANELS
-from pycmore.ea9.kinds.up_downs import Thumbwheel
 from pycmore.screens import (
     CLASSIC,
     MATERIAL_DARK,
@@ -35,10 +38,13 @@ from pycmore.screens import (
     button,
     clock,
     lamp,
+    language_button,
     numeric_display,
     numeric_entry,
     picture,
+    recipe_button,
     row,
+    screen_button,
     text,
     text_display,
     text_entry,
@@ -122,6 +128,29 @@ def test_states_of_a_bcd_tag_get_a_warning(kind: str, data_type: T, tmp_path: Pa
     assert "it shows nothing for 10." in said(EA9, few, bcd)
 
 
+@pytest.mark.parametrize("kind", ["text", "picture"])
+def test_the_warning_says_what_the_object_shows_for_an_unknown_number(
+    kind: str, tmp_path: Path
+) -> None:
+    file = tmp_path / "a.png"
+    file.write_bytes(png(1, 1, 8, 2, b"\0\0\0\0"))
+    field = {"text": "other_number", "picture": "other_value"}[kind]
+
+    def fill(value: str) -> None:
+        settings: Any = {field: value}
+        if kind == "text":
+            text_display("Mode", tag="Mode", states={1: "a", 60: "b"}, settings=settings)
+        else:
+            picture(tag="Mode", states={1: file, 60: file}, settings=settings)
+
+    for value, does in {
+        "nothing": "shows nothing",
+        f"last_{kind}": f"keeps the last {kind}",
+        "error_message": "shows an error message",
+    }.items():
+        assert f"it {does} for 60." in said(CM5, partial(fill, value), Tag("Mode", T.BCD_INT_16))
+
+
 def test_only_the_pictures_of_a_bcd_tag_get_a_warning_on_a_micro(tmp_path: Path) -> None:
     bcd = Tag("Mode", T.BCD_INT_16)
     assert "BCD" not in said(MICRO, _states("text", tmp_path, 1, 60, 96), bcd)
@@ -184,7 +213,7 @@ def test_a_tag_that_sets_the_point_counts_as_decimals() -> None:
 
 # An object that is too low
 
-EMPTY = "In the simulator of the EA9 editor, it is empty then"
+EMPTY = "In the simulator of the EA9 editor, such an object can be empty."
 NUMBER, WORDS, BIT = Tag("N", T.UNSIGNED_INT_16), Tag("S", T.ASCII_STRING), Tag("B", T.DISCRETE)
 ADDS: dict[str, Callable[..., object]] = {
     "numeric_display": lambda label, **more: numeric_display(label, tag="N", **more),
@@ -198,7 +227,13 @@ ADDS: dict[str, Callable[..., object]] = {
     "lamp": lambda label, **more: lamp(label or "Run", tag="B", **more),
     "button": lambda label, **more: button(label or "Run", tag="B", **more),
     "text": lambda label, **more: text(label or "Run", **more),
+    "screen_button": lambda label, **more: screen_button(label or "Main", to=1, **more),
+    "language_button": lambda label, **more: language_button(
+        label or "English", language=1, **more
+    ),
+    "recipe_button": lambda label, **more: recipe_button(label or "Go", values={"N": 1}, **more),
 }
+ABOUT_SIZE = re.compile("pixels high|has no room|cuts off|may show nothing|No characters fit")
 
 
 @pytest.mark.parametrize(
@@ -242,12 +277,46 @@ def test_no_object_of_the_standard_size_is_empty_on_an_ea9_panel(name: str, them
                 assert EMPTY not in found, (label, frame)
 
 
+@pytest.mark.parametrize("name", ADDS)
+def test_the_size_or_the_font_that_a_message_advises_gets_no_message(name: str) -> None:
+    """One object also gets only one message about its height."""
+
+    def about_size(size: Any, theme: Any, label: str, **more: Any) -> list[str]:
+        def build() -> None:
+            with Panel(size, theme, tags=[NUMBER, WORDS, BIT]):
+                with Screen(1, "Main", title_bar=False), row():
+                    ADDS[name](label, width=300, **more)
+
+        found = report(build)
+        return [each for each in (*found.errors, *found.warnings) if ABOUT_SIZE.search(each)]
+
+    fonts = 0
+    for size, theme, label, height in itertools.product(
+        (PANEL_EA9_7IN, PANEL_EA9_6IN, PANEL_7IN, PANEL_4IN),
+        (PLANT_LIGHT, CLASSIC),
+        ("", "Label", "Two\nlines"),
+        (8, 15, 24, 27, 33, 41, 52, 70, 85),
+    ):
+        said = about_size(size, theme, label, height=height)
+        assert len(said) <= 1
+        for message in said:
+            heights = re.findall(r"(?:at least|about) (?:\d+ x )?(\d+) pixels(?! wide)", message)
+            assert heights, message
+            higher = max(map(int, heights))
+            assert about_size(size, theme, label, height=higher) == [], message
+            for points in re.findall(r'Font\("Arial", (\d+), bold=True\) fits', message):
+                fonts += 1
+                font = Font("Arial", int(points), bold=True)
+                assert about_size(size, theme, label, height=height, font=font) == [], message
+    assert bool(fonts) == name.startswith("numeric")
+
+
 def test_only_the_ea9_panels_have_higher_objects(monkeypatch: pytest.MonkeyPatch) -> None:
     def heights(size: Any) -> list[int]:
         found = []
         for name, add in ADDS.items():
-            if size.micro and name in ("thumbwheel", "clock"):
-                continue  # A C-more Micro has neither.
+            if size.micro and name in ("thumbwheel", "clock", "language_button"):
+                continue  # A C-more Micro has none of them.
             with Panel(size, PLANT_LIGHT, tags=[NUMBER, WORDS, BIT]) as hmi:  # noqa: SIM117
                 with Screen(1, "Main", title_bar=False), row():
                     add("Label", width=200)
@@ -259,8 +328,7 @@ def test_only_the_ea9_panels_have_higher_objects(monkeypatch: pytest.MonkeyPatch
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         before = [heights(size) for size in (*sizes, *EA9_PANELS.values())]
-        for cls in (StyledObject, Thumbwheel):
-            monkeypatch.setattr(cls, "ea9_height", lambda self: 200)
+        monkeypatch.setattr(Lines, "ea9_height", 200)
         after = [heights(size) for size in (*sizes, *EA9_PANELS.values())]
     assert after[: len(sizes)] == before[: len(sizes)]
-    assert all(height == 200 for each in after[len(sizes) :] for height in each)
+    assert all(height >= 200 for each in after[len(sizes) :] for height in each)

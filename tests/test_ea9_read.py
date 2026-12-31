@@ -357,7 +357,10 @@ def test_a_script_names_the_other_panels_of_the_same_size(
     assert head in script
     choose = ""
     if constant == "PANEL_7IN":
-        choose = "Pass that one for an EA9 panel, because the warnings differ. "
+        choose = (
+            "For an EA9 panel, pass that one, because pycmore then warns about what an EA9 panel shows "
+            "differently. "
+        )
     note = (
         f"The old file does not say which panel it is for. {others} the same size. {choose}{head}"
     )

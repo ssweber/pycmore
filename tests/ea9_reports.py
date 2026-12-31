@@ -26,7 +26,7 @@ SAME_TAG = "Fine if you want that. Otherwise correct the tag of one."
 WAY = "Do something"
 """The advice in the flaws that `cut_texts` compares."""
 CUT = re.compile(
-    "C-more (breaks the|cuts off the|has no room for|leaves out a part of|shows only the icons|"
+    "C-more (breaks the|cuts off the|has no room for|may show nothing of|leaves out a part of|shows only the icons|"
     "shows an empty box)"
 )
 """The start of each warning that C-more does not show a text whole."""

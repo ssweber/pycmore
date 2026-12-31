@@ -13,6 +13,7 @@ from ...tags import Tag, TagDataType
 from .._arguments import in_build
 from .._calls import Call, Common, adds
 from .._draw import (
+    CAN_BE_EMPTY,
     DEFAULT_FONT,
     FRAME_3D,
     FRAME_DOUBLE,
@@ -549,6 +550,9 @@ class Thumbwheel(StyledObject):
     def number_warnings(self, project: ProjectContents) -> Iterator[str]:
         """Yield that the tag can have more digits than there are wheels, if it can."""
         yield from super().number_warnings(project)
+        # A call adds its object with a height of 1, and the layout sets the real one later.
+        if self.placed and self.rect.height > 1 and (flaw := self.empty_flaw(project)):
+            yield flaw
         tag, wheels = self.known_tag(project, "tag"), self.wheels
         most = self._most_wheels(tag)
         if tag is None or most is None or wheels is None or wheels >= most:
@@ -608,10 +612,11 @@ class Thumbwheel(StyledObject):
     def _line(self) -> Lines:
         return Lines(("0",), self.number.font or DEFAULT_FONT)
 
-    def least_height(self) -> int:
+    def least_height(self, *, ea9: bool) -> int:
         """Return the height at which C-more 9.03 shows the digits whole. It can be some pixels too large.
 
-        The lowest row of a digit is faint, and this height does not count it.
+        The lowest row of a digit is faint, and this height does not count it. With *ea9*, the simulator of the EA9
+        editor shows the digits at this height too. Below its own least height, it showed none.
         """
         line = self._line()
         # C-more puts the middle of the line in the middle of the wheel. The digits are 0.77 font sizes high,
@@ -623,22 +628,33 @@ class Thumbwheel(StyledObject):
         if self.object_style == ThumbwheelStyle.ENTER:
             height = (height + 11) * 8 / 7
         edges = text_edges(self.shown_frame(), self.shown_label(), groove=False)[1]
-        return edges + math.ceil(height)
-
-    def ea9_height(self) -> int:
-        edges = text_edges(self.shown_frame(), self.shown_label(), groove=False)[1]
         # Measured in the simulator with lines of 18 to 34 pixels. Enter and Cancel take 16 pixels there.
         enter = 16 if self.object_style == ThumbwheelStyle.ENTER else 0
-        return edges + 2 * self._line().ea9_height + 18 + enter
+        whole = 2 * line.ea9_height + 18 + enter if ea9 else 0
+        return edges + max(math.ceil(height), whole)
+
+    def empty_flaw(self, project: ProjectContents) -> Flaw | None:
+        least = self.least_height(ea9=project.panel.ea9)
+        if not project.panel.ea9 or self.rect.height >= least:
+            return None
+        text = (
+            f"is {self.rect.height} pixels high. {CAN_BE_EMPTY} Make it at least {least} pixels high, or use a "
+            "smaller font."
+        )
+        short = f"{OBJECT} is too low for its font, and an EA9 panel may show it empty"
+        advice = ("Make it higher, or use a smaller font.",)
+        return Flaw(text, kind="text", short=short, advice=advice)
 
     def standard_height(self, height: int, project: ProjectContents) -> int:
-        return max(super().standard_height(height, project), self.least_height())
+        return max(
+            super().standard_height(height, project), self.least_height(ea9=project.panel.ea9)
+        )
 
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         found = self._width_problem(rect.width, self.known_tag(project, "tag"))
-        least = self.least_height()
-        if rect.height >= least:
+        if rect.height >= self.least_height(ea9=False):
             return found
+        least = self.least_height(ea9=project.panel.ea9)
         low = "C-more would cut off its digits. Make it at least "
         low += f"{least} pixels high{self.or_thinner_frame()}."
         return f"{low} {found}" if found else low

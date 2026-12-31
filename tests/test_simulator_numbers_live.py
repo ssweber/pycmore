@@ -25,8 +25,8 @@ import cmore_simulator as cs  # noqa: E402
 import simulator_programs as programs  # noqa: E402
 
 from pycmore.ea9._number_formats import bcd_state  # noqa: E402
+from pycmore.ea9._object import ProjectContents, StyledObject  # noqa: E402
 from pycmore.ea9.objects import Screen as Plain  # noqa: E402
-from pycmore.ea9.objects import StyledObject  # noqa: E402
 from pycmore.screens import (  # noqa: E402
     CLASSIC,
     PANEL_4IN,
@@ -104,6 +104,16 @@ def set_buttons(values: tuple[Decimal, ...], **options: Any) -> None:
             recipe_button(f"{value}", values={"F": value, "Got": value, **wanted}, **options)
 
 
+def least_shown(obj: StyledObject) -> int:
+    """Return the least height at which pycmore does not say that an EA9 panel may show *obj* empty."""
+    project = ProjectContents({}, None, panel=PANEL_EA9_7IN)
+
+    def empty(height: int) -> bool:
+        return bool(replace(obj, rect=replace(obj.rect, height=height)).empty_flaw(project))
+
+    return next(height for height in range(20, 400) if not empty(height))
+
+
 def low_objects() -> list[StyledObject]:
     """Return objects of the standard size, and each again with the greatest height that shows nothing in 6.80."""
     found: list[StyledObject] = []
@@ -116,7 +126,7 @@ def low_objects() -> list[StyledObject]:
         found += [obj for obj in hmi.screens[0].objects[-2:] if isinstance(obj, StyledObject)]
     placed, right = [], 0
     for n, obj in enumerate(found):
-        for name, height in (("shown", obj.rect.height), ("empty", obj.ea9_height() - 6)):
+        for name, height in (("shown", obj.rect.height), ("empty", least_shown(obj) - 6)):
             # The two heights are above each other.
             top = 60 if name == "shown" else 220
             rect = replace(obj.rect, x=right, y=top, height=height)

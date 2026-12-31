@@ -139,7 +139,12 @@ class _String(StyledObject):
 
     def standard_height(self, height: int, project: ProjectContents) -> int:
         # `problems` refuses an object with no room for one line.
-        return max(height, self._edges(project)[1] + self._lines().line_height)
+        return max(height, self._edges(project)[1] + self._height_of(1, project))
+
+    def _height_of(self, count: int, project: ProjectContents) -> int:
+        """Return the height that *count* lines of the text need."""
+        lines = self._lines()
+        return max(count * lines.line_height, lines.ea9_height if project.panel.ea9 else 0)
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
         tag = self.known_tag(project, "tag")
@@ -163,7 +168,7 @@ class _String(StyledObject):
         options = ["make it wider"] if lines else []
         if in_line:
             needed = 1 + -(-max(longest - in_line, 0) // more)
-            height = edges + needed * self._lines().line_height
+            height = edges + self._height_of(needed, project)
             if height <= project.panel.height:
                 options.insert(0, f"make the object about {height} pixels high")
         if not options:

@@ -497,12 +497,14 @@ class Lines:
         # EA1-PGM rounds the width of each character.
         return width, known / (1 if tight else 1.1) + unknown / 1.25
 
-    def text_height(self, *, micro: bool, tight: bool = False) -> int:
+    def text_height(self, *, micro: bool, tight: bool = False, ea9: bool = False) -> int:
         """Return the least height that shows each line whole. The descent of the last can be cut.
 
         *tight* is that of `text_width`. The result is then at most one pixel too small for C-more 9.03, not
-        two.
+        two. With *ea9*, it is at least `ea9_height`.
         """
+        if ea9:
+            return max(self.text_height(micro=micro, tight=tight), self.ea9_height)
         # An empty line at the end can be cut too.
         count = max((n for n, line in enumerate(self.lines, 1) if line.strip()), default=1)
         if tight and not micro and count > 1:
@@ -629,6 +631,13 @@ class TextFlaw(str):
     def but(self, text: str) -> Self:
         """Return the flaw with another *text* and the same `short`."""
         return type(self)(text, self.short)
+
+
+class EmptyFlaw(TextFlaw):
+    """What is wrong with a text that the simulator of the EA9 editor may not show at all."""
+
+
+CAN_BE_EMPTY = "In the simulator of the EA9 editor, such an object can be empty."
 
 
 class FontFlaw(TextFlaw):
@@ -817,6 +826,11 @@ class Face:
     """The smallest font of the text that C-more shows here, if the preview does not know that text.
 
     The preview then only checks that one line has room.
+    """
+    ea9: bool = False
+    """True on an EA9 panel. Its simulator showed nothing if a line of the text had too little room.
+
+    Nobody has measured a round object, so `draw_control` ignores this for one.
     """
     label_rest: int | None = MICRO_LABEL_REST
     """The *rest* of `micro_label_lines`, or None if a label of several lines takes only its own lines."""
@@ -1119,6 +1133,7 @@ def fit_text(
     label: bool = False,
     other: str = "",
     grow: Callable[[int, int], tuple[int, int]] | None = None,
+    ea9: bool = False,
 ) -> tuple[Lines, TextFlaw | None]:
     """Return *lines* as C-more breaks them, and what is wrong with them.
 
@@ -1128,7 +1143,7 @@ def fit_text(
     object. *other* is what the user can do besides a larger object, if that is not a shorter text.
 
     Pass *grow* for the text of a round object. It returns the size that the object needs for a text. Its
-    arguments are the width and the height of that text.
+    arguments are the width and the height of that text. *ea9* is that of `Face`.
 
     A text that C-more shows whole should never count as wrong. So a text can go unnoticed if it is a few
     pixels too high, or a few pixels too wide on a C-more Micro.
@@ -1141,7 +1156,7 @@ def fit_text(
     def high_at(wide: int) -> int:
         """Return the height that the text needs in *wide* pixels."""
         text = given.wrapped(wide, micro=micro, tight=tight)[0] if breaks else given
-        return text.text_height(micro=micro, tight=tight)
+        return text.text_height(micro=micro, tight=tight, ea9=ea9)
 
     def larger_size() -> str:
         """Return the size that shows the whole text, as the rest of a sentence that starts with "Make it"."""
@@ -1169,9 +1184,10 @@ def fit_text(
             f"at least {width} pixels wide" if width > size[0] else f"at least {height} pixels high"
         )
 
-    def flaw(side: int, what: str, needed: int, shorter: str) -> TextFlaw:
+    def flaw(side: int, what: str, needed: int, shorter: str, *, empty: bool = False) -> TextFlaw:
         way = canvas.way or (canvas.circle_way if grow else None)
-        way = way or f"Make it {larger_size()}, or {other or shorter}"
+        # Fewer digits do not help if a line has no room.
+        way = way or f"Make it {larger_size()}, or {(not empty and other) or shorter}"
         if "{more}" in way:
             wider = math.ceil(whole - room[0])
             way = way.replace("{more}", str(wider)) if wider > 0 else "Give the label fewer lines"
@@ -1180,7 +1196,9 @@ def fit_text(
         what = "leaves out a part of its label" if label else what
         has = f"{max(room[side], 0)}{' inside the round shape' if grow else ''}"
         short = f"C-more {what}, which needs {needed} pixels of {of} and has {has}"
-        return TextFlaw.of(short, f"{way}.")
+        return (
+            EmptyFlaw.of(short, CAN_BE_EMPTY, f"{way}.") if empty else TextFlaw.of(short, f"{way}.")
+        )
 
     text = " ".join(filter(None, map(str.strip, lines.lines)))
     if not text:
@@ -1199,7 +1217,7 @@ def fit_text(
         if label:
             shorter = "break the label into lines" if " " in word.strip() else shorter
         return lines, flaw(0, what, width, shorter)
-    needed = lines.text_height(micro=micro, tight=tight)
+    needed = lines.text_height(micro=micro, tight=tight, ea9=ea9)
     if canvas.strict:
         needed = lines.line_height * len(lines.lines)
     if needed <= room[1]:
@@ -1212,6 +1230,9 @@ def fit_text(
             short = f"{text!r} in {lines.font} leaves fewer than {canvas.margin} pixels"
             return lines, TextFlaw.of(short)
         return lines, None
+    if ea9 and room[1] < lines.ea9_height:
+        what = f"may show nothing of the text {text!r}"
+        return lines, flaw(1, what, needed, "use a smaller font", empty=True)
     what = f"{'cuts off' if breaks else 'has no room for'} the text {text!r}"
     shorter = "use a shorter text or a smaller font"
     if label:
@@ -1315,12 +1336,21 @@ def draw_control(
     kinds = {"groove": face.sunken, "circle": face.circle, "micro": micro, "narrow": face.narrow}
     room = text_room(size, frame, label, value=not written, **kinds)
     rest = face.label_rest if micro and several_lines(label) else None
+    ea9 = face.ea9 and not face.circle
     if face.example:
-        needed = Lines(("",), face.example).text_height(micro=micro)
-        flaw = TextFlaw.of(
+        line = Lines(("",), face.example)
+        needed = line.text_height(micro=micro, ea9=ea9)
+        empty = ea9 and room[1] < line.ea9_height
+        way = "Make it larger."
+        # On a C-more Micro, a label of several lines can take a part of what you add.
+        if room[0] > 0 and not (micro or face.circle):
+            way = f"Make it at least {rect.height + needed - room[1]} pixels high."
+        flaw = (EmptyFlaw if empty else TextFlaw).of(
             "C-more has no room for one line of its text",
             f"That needs {needed} pixels of height, and the object leaves {max(room[0], 0)} x {max(room[1], 0)} "
-            "pixels. Make it larger.",
+            "pixels.",
+            *[CAN_BE_EMPTY] * empty,
+            way,
         )
         low = room[1] < needed + 2 * canvas.margin
         fitted = face.lines, flaw if room[0] < 1 or low else None
@@ -1331,7 +1361,9 @@ def draw_control(
             if face.circle
             else None
         )
-        fitted = fit_text(canvas, face.lines, room, size, breaks=written, other=other, grow=grow)
+        fitted = fit_text(
+            canvas, face.lines, room, size, breaks=written, other=other, grow=grow, ea9=ea9
+        )
     lines, flaw = fitted
     sides, ends = edges_of(frame, None, False, rect.height, micro=micro)
     label_room = rect.width - sides, rect.height - ends

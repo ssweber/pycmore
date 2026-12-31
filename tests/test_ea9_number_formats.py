@@ -33,6 +33,7 @@ from pycmore.screens import (
     numeric_display,
     numeric_entry,
     read_ea9,
+    text_display,
     trend,
     write_ea9,
 )
@@ -112,6 +113,23 @@ def test_the_reader_says_that_the_writer_adds_a_missing_data_type(tmp_path: Path
     write_ea9(path, project.screens, project.tags)
     assert data_types(parse_project(path.read_bytes()).screens[0].objects[-1]) == [5]
     assert read_ea9(path).losses == ()
+
+
+@writes_tags
+def test_the_reader_says_what_c_more_shows_or_writes_wrong(tmp_path: Path) -> None:
+    path, bcd = tmp_path / "a.eap9", Tag("Mode", TagDataType.BCD_INT_16)
+
+    def fill() -> None:
+        text_display("Mode", tag=bcd, states={1: "a", 60: "b", 96: "c"})
+        settings: Any = {"use_display_tag": True, "display_tag": WHOLE}
+        numeric_entry("N", tag=FLOAT, decimals=1, settings=settings)
+        numeric_display("Right", tag=WHOLE)
+
+    written(path, fill, [bcd, FLOAT, WHOLE])
+    states, entry = read_ea9(path).losses
+    assert (states.kind, entry.kind) == ("MultiStateIndicator", "NumericEntry")
+    assert states.note and "it shows the state 96 for 60." in states.reason
+    assert entry.note and "only one of its two tags is of the type Floating_PT_32" in entry.reason
 
 
 @writes_tags
