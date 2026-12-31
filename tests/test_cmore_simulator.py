@@ -131,9 +131,20 @@ class FakeSimulator:
         path.write_bytes(_png(width, height, bytes(pixels)))
         return True
 
-    def mouse(self, exe: str, hwnd: int, message: int, at: cs.Point, *, held: bool = False) -> None:
+    def top_row(self, hwnd: int) -> int:
+        assert hwnd == CONTROL and self.program.wheel
+        return self.first
+
+    def mouse(
+        self, exe: str, hwnd: int, message: int, at: cs.Point, *, held: bool = False, wheel: int = 0
+    ) -> None:
         program = self.program
         assert exe == (program.exe if hwnd == PANEL else program.control_exe)
+        if message == cs.WM_MOUSEWHEEL:
+            assert hwnd == CONTROL and program.wheel
+            last = max(0, len(self.screens) - program.rows)
+            self.first = min(last, max(0, self.first - wheel // cs.WHEEL_STEP))
+            return
         self.sent.append((hwnd, message, at, held))
         if message == cs.WM_LBUTTONDOWN:
             self.pressed = at
@@ -225,11 +236,12 @@ def test_open_scrolls_a_long_screen_list_to_its_ends(tmp_path: Path) -> None:
     for number in (rows + 1, last - rows):
         with pytest.raises(cs.SimulatorError, match=f"{number} is not in the first or the last 13"):
             sim.open(number)
-    # No test scrolls the list of C-more Micro.
+    # The mouse wheel turns the list of C-more Micro to every screen.
     micro = cs.Simulator(fake, T4CL, hmi.screens, tmp_path, (PANEL, CONTROL))
     desktop.program, desktop.first, desktop.shown = T4CL, 0, 1
-    with pytest.raises(cs.SimulatorError, match=f"{last} is not in the first 4 rows"):
-        micro.open(last)
+    for number in (last, 1, rows + 1, rows, last - rows):
+        micro.open(number)
+        assert desktop.shown == micro.shown == number
 
 
 def test_a_press_goes_to_the_object_with_the_text(

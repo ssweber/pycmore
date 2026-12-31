@@ -107,8 +107,9 @@ _ROUND = (SelectorStyle.ROUND_ROW, SelectorStyle.ROUND_COLUMN)
 _HEIGHT = 116  # The standard height of a row, with its label.
 _STRIP = 56  # What the label and the frames add to the height of a column.
 
-# The editor's group BT_SIGN_UNSIGN.
+# The types of `WORD` with 32 bits.
 _LONG = (TagDataType.SIGNED_INT_32, TagDataType.UNSIGNED_INT_32)
+# The editor's group BT_SIGN_UNSIGN.
 WORD = TagTypes(
     frozenset(
         {
