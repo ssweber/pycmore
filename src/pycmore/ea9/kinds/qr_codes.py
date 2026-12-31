@@ -131,8 +131,8 @@ def _text_problem(text: str, correction: QrCorrection | None, version: int | Non
 class _QrText(Text):
     """The text of a code.
 
-    The EA9 editor stores it nine times, with a tab between them, as a text with nine languages. C-more shows a
-    code for the first one.
+    The EA9 editor stores it once for each of the nine languages, with a tab between them. This class reads nine equal
+    texts as one. In the simulator of the editor, a code with different texts changed with the language of the panel.
     """
 
     def decode(self, stored: Any) -> Any:

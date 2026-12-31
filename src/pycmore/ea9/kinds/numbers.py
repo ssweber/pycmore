@@ -39,6 +39,7 @@ from .._object import (
     ValueStyle,
     colored,
     get_field,
+    is_old,
     with_fields,
 )
 from .._records import ObjectRecord, Property
@@ -329,7 +330,7 @@ class Pointed(StyledObject):
 
     def in_file(self, project: ProjectContents) -> tuple[Self, list[str], list[str]]:
         if self.from_call is None:
-            return self, [], []
+            return self, [], self.warnings_left(project)
         obj, problems, (call, _) = self, [], self.from_call
         limited = any(get_field(o, path) is not None for o in (self, call) for path in self.IN_TAG)
         paths = (self.POINT, *self.IN_TAG, *self.OTHER_POINT) if limited else ()
@@ -671,13 +672,18 @@ class _Number(Pointed):
         sees = "does not see the whole number"
         if not project.micro:
             hidden = f"only the last {total} digits" if project.panel.ea9 else "#" * total
+            if is_old(self):
+                # The project can be on its way to the other panel.
+                hidden = f"only the last {total} digits on an EA9 panel, and {'#' * total} on a CM5 panel"
             sees = f"sees {hidden if whole else 'a number with an exponent, such as 1e+04'}"
-        more = MoreDigits(most, "total_digits" if "total_digits" in (self.given or ()) else "")
+        more = MoreDigits.of(self, "total_digits", most)
         highest = f"{'9' * (total - places) or 0}{'.' * bool(places)}{'9' * places}"
         signed = tag.data_type in SIGNED or self.scaling.enabled
         # `limits=` counts the 0 before the point, so it refuses the highest number without a digit there.
         # If a tag sets the point, nobody knows here which numbers fit.
-        promise = isinstance(self, NumericDisplay) and total > places and not by_tag
+        promise = (
+            isinstance(self, NumericDisplay) and total > places and not by_tag and not more.field
+        )
         said = few_digits(
             what,
             total,
@@ -704,6 +710,11 @@ class _Number(Pointed):
             long = "A longer number shows as #### or with an exponent."
             if project.panel.ea9:
                 long = "A longer number shows without its first digits or with an exponent."
+            if is_old(self):
+                long = (
+                    "A longer number shows without its first digits on an EA9 panel, as #### on a CM5 panel, or with "
+                    "an exponent on both."
+                )
         longer = f"{what} can hold {holds}", holds if what == "its tag" else f"{holds} ({what})"
         if self.scaling.enabled:
             # A number of the PLC can be outside these ends, so they are not the numbers that the tag can hold.
@@ -1198,9 +1209,20 @@ class MoreDigits(NamedTuple):
 
     most: int
     #: The setting in ``settings=``, or "" for the argument ``digits=``.
-    setting: str
+    setting: str = ""
+    #: The field of an object that a reader made, or "" for the object of a call.
+    field: str = ""
+
+    @classmethod
+    def of(cls, obj: StyledObject, name: str, most: int) -> Self:
+        """Return that *obj* needs *most* digits in its field *name*."""
+        if is_old(obj):
+            return cls(most, field=name)
+        return cls(most, name if name in (obj.given or ()) else "")
 
     def __str__(self) -> str:
+        if self.field:
+            return f"{self.field}={self.most} for the object"
         if self.setting:
             return f'"{self.setting}": {self.most} in settings'
         return f"digits={self.most}"
@@ -1224,6 +1246,8 @@ def too_long(
     helps = "Otherwise pass more digits=."
     if more.setting:
         helps = f'If "{more.setting}" is in settings=, pass a higher number there.'
+    if more.field:
+        helps = f"Otherwise pass a higher {more.field} for the object, with dataclasses.replace."
     line, cell = longer
     return Flaw(
         text,

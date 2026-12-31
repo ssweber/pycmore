@@ -3,6 +3,10 @@
 The editor 6.80 leaves out each setting that has its default when it saves a project. On December 25, 2026, it
 opened and saved projects with an object for each value of each setting. The values that it left out are in
 `_DEFAULTS` and `_OWN_DEFAULTS`. It leaves out no font. An older version writes most defaults into the file.
+
+These are the values that C-more uses for a missing setting. The dialog of the editor can store another value in a new
+object, such as the keypad of an entry. Such a value is in the file, so it is not here. `with_defaults` puts a default
+into its field where `write_ea9` would choose another value.
 """
 
 from __future__ import annotations
@@ -277,8 +281,8 @@ _NEEDED = {
     *("range.minimum", "range.maximum"),
     *(f"scaling.{side}{end}" for side in ("plc", "display") for end in (1, 2)),
 }
-# `write_ea9` writes the number for the type of the tag here. In the simulator of the editor, the object works the
-# same without it.
+# `write_ea9` writes the number for the type of the tag here. In the simulators of the EA9 editor and of C-more 9.03, the
+# buttons wrote the same numbers without it.
 _BY_TAG = {"data_type"}
 # The arrays from which the editor leaves out this value, by the ID.
 _ZEROS: Mapping[str, Mapping[int, float]] = {"Recipe": RECIPE_ZEROS}

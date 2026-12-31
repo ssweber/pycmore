@@ -184,9 +184,8 @@ class Image:
     picture as large as the object. With `keep_ratio` too, it keeps the shape of the picture and puts
     it in the middle. Without `stretch`, the picture has its own size, and C-more cuts off what does
     not fit. With `transparent`, C-more does not draw the pixels with the color
-    `transparent_color`, a tuple of red, green and blue. Set both. In the simulator of the EA9 editor
-    6.80, each type left out white without a color, and `read_ea9` reads None as white. For C-more 9.03,
-    that is known only for a `StaticBitmap`.
+    `transparent_color`, a tuple of red, green and blue. Set both. Without a color, the simulators of
+    the EA9 editor 6.80 and of C-more 9.03 left out white, and `read_ea9` returns white for such a picture.
     """
 
     picture: Picture | None = None
@@ -268,7 +267,7 @@ class Image:
         if self.transparent and self.transparent_color is None and not white:
             yield (
                 "transparent",
-                "is True, and the transparent color is not set. The EA9 editor leaves out white then. "
+                "is True, and the transparent color is not set. C-more leaves out white then. "
                 "Set the transparent color to (255, 255, 255) for that, or to another color.",
             )
 

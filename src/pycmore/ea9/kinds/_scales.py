@@ -116,9 +116,10 @@ class Divisions:
     `major` is the number of large parts of the range, and `minor` the number of small parts of each
     large one. If `major` is None, `write_ea9` calculates it from the range.
 
-    `decimals` is only for a Floating_PT_32 tag. C-more then gives the digits as many digits after
-    the point as these numbers, so `write_ea9` writes one number for `decimals` and for
-    `DigitalDisplay.fractional_digits`. If both are None, it calculates that number.
+    `decimals` is only for a Floating_PT_32 tag. C-more 9.03 shows the digits of a bar or a gauge with as many
+    decimals as these numbers, and an EA9 panel shows them with `DigitalDisplay.fractional_digits`. So
+    `write_ea9` writes one number for both. If both are None, it calculates that number. An object from an old
+    project can have two numbers, and `write_ea9` keeps them.
     """
 
     shown: bool | None = None
@@ -618,7 +619,7 @@ class Scale(Pointed):
         obj, problems, warnings = super().in_file(project)
         if self.from_call is None:
             # `read_micro` returns an old object as it is, and no call has given this warning.
-            warnings = [*self._rounding(project)]
+            warnings = [*warnings, *self._rounding(project)]
         return obj, problems, warnings
 
     def _may_round(self) -> bool:
@@ -725,8 +726,8 @@ class Scale(Pointed):
             path = self._said("display.fractional_digits")
             yield f"{path} is {given}. Pass at most {_MOST_DECIMALS}."
             return
-        # An object of an old project keeps both. The simulator of the EA9 editor 6.80 showed the digits with one of
-        # them and the scale with the other.
+        # An object of an old project keeps both, so that it looks the same. The simulator of the EA9 editor 6.80
+        # showed the digits with one of them and the scale with the other.
         if (ticks or digits) and not whole and len(places) > 1 and not is_old(self):
             yield (
                 f"divisions.decimals is {obj.divisions.decimals}, and display.fractional_digits is "

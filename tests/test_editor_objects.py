@@ -281,11 +281,9 @@ def test_an_object_of_the_editor_stays_as_it_is(micro: bool, tmp_path: Path) -> 
         names = [type(obj).__name__ for obj in read.screens[0].objects][-len(entries) :]
         assert names == [found.type_of(entry) for entry in entries]
         old, target = made.fixture(project, micro), tmp_path / made.fixture(project, micro).name
-        # write_ea9 refuses the head of a screen that the editor 6.80 saved.
         screens = [
             replace(
                 screen,
-                head=None,
                 objects=tuple(o for o in screen.objects if type(o).__name__ not in refused),
             )
             for screen in read.screens

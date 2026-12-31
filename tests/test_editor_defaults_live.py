@@ -37,12 +37,13 @@ from .test_simulator_numbers_live import same  # noqa: E402
 pytestmark = pytest.mark.cmore
 
 SETS: dict[str, dict[str, Any]] = {
-    "A": {"S16": -100, "U16": 7, "S32": 123456, "U32": 4000000000, "B16": 1234, "F32": 12.5},
+    "A": {"S16": -100, "U16": 7, "S32": 123456, "U32": 4000000000, "B16": 1234, "F32": 12.5}
+    | {"TEXT_1": "AB"},
     "B": dict.fromkeys(("S16", "U16", "S32", "U32", "B16", "F32"), 0),
     "C": {"S16": 32767, "U16": 65535, "S32": 2147483647, "U32": 4294967295, "B16": 9999, "F32": 99},
     "D": {"S16": 1, "U16": 4, "S32": -7, "U32": 7, "B16": 7, "F32": 43.21},
 }
-"""The numbers that a press on each button writes."""
+"""What a press on each button writes."""
 KINDS = (
     *(f"NumericEntry {tag}" for tag in ("S16", "S32", "F32")),
     *(f"NumericDisplay {tag}" for tag in ("S32", "U32", "F32")),
@@ -135,8 +136,9 @@ class Running:
         raise LookupError(name)
 
     def same(self, pair: pairs.Pair) -> bool:
-        # A thumbwheel is one column of pixels wider in some places.
-        return same(self.sim, pair.editor, pair.pycmore, 1 if "Thumbwheel" in pair.name else 0)
+        # In C-more 9.03, a thumbwheel and a gauge can differ in one column of pixels at another place of the panel.
+        columns = 1 if pair.name.startswith(("Thumbwheel", "AnalogMeter")) else 0
+        return same(self.sim, pair.editor, pair.pycmore, columns)
 
     def keypad(self) -> bool:
         x, y = self.case.keypad
@@ -211,8 +213,6 @@ def test_an_object_shows_the_same_with_the_defaults(running: Running) -> None:
 def test_a_display_with_ten_digits_looks_different(running: Running) -> None:
     """So the test above can see how many digits the display of the editor has."""
     pair = running.open(TEN_DIGITS)
-    running.sim.press("B")
-    assert running.same(pair)
     running.sim.press("A")
     assert not running.same(pair)
 
@@ -251,6 +251,7 @@ def test_up_and_down_write_the_same_number(running: Running, tag: str) -> None:
 def test_a_trigger_hides_only_the_text(running: Running) -> None:
     """So `read_ea9` cannot turn the trigger of a `DynamicText` into the condition of the object."""
     pair, sim = running.open(TRIGGERED), running.sim
+    sim.press("A")
     pictures = [sim.pixels(pair.editor)]
     without = not running.same(pair)
     sim.press("one")

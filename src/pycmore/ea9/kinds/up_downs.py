@@ -560,7 +560,7 @@ class Thumbwheel(StyledObject):
         octal, hexadecimal = (self.data_type == f for f in (NumberFormat.OCTAL, NumberFormat.HEX))
         top = ("7" if octal else "F" if hexadecimal else "9") * wheels
         top += " in octal" if octal else " in hexadecimal" if hexadecimal else ""
-        more = MoreDigits(most, "wheels" if "wheels" in (self.given or ()) else "")
+        more = MoreDigits.of(self, "wheels", most)
         then = "the operator sees a wrong number, and a change writes the number without its first digits"
         assert tag is not None
         base = "o" if octal else "X" if hexadecimal else "d"

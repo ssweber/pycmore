@@ -667,6 +667,16 @@ def blank_head(head: bytes | None, *, micro: bool) -> bool:
     return head is None or rest(head) == rest(base.screens[0])
 
 
+def _head_to_write(head: bytes, *, micro: bool) -> bytes | None:
+    """Return *head*, or None if it is that of a newer version than pycmore writes and says nothing else.
+
+    The writer then takes the head of a blank screen. If the *head* says more, it stays, and the writer refuses it.
+    """
+    base = _base(CLICK_PROTOCOL) if micro else ea9_base()
+    ours, own = (int.from_bytes(each[10:12], "little") for each in (base.screens[0], head))
+    return None if own > ours and blank_head(head, micro=micro) else head
+
+
 def _read_screen(
     record: ScreenRecord,
     read: Callable[[ObjectRecord], tuple[ScreenObject, list[Loss]]],
@@ -704,7 +714,7 @@ def _read_screen(
         record.number,
         record.title,
         tuple(objects),
-        head=record.head,
+        head=_head_to_write(record.head, micro=panel.micro),
         settings=record.settings,
         note=record.note,
         panel=panel,

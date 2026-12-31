@@ -656,10 +656,12 @@ class StyledObject:
     def warnings_left(self, project: ProjectContents) -> list[str]:
         """Return the `number_warnings` that the call that added the object could not give.
 
-        The call itself passes the *project* that it knows, and gets all of them.
+        The call itself passes the *project* that it knows, and gets all of them. No call added an object that a
+        reader made. For it, these are the warnings that it shows fewer digits than its tag can have.
         """
         if self.from_call is None:
-            return []
+            found = self.number_warnings(project) if is_old(self) else ()
+            return [each for each in found if isinstance(each, Flaw) and each.kind == "digits"]
         call, known = self.from_call
         said = () if project is known else [*call.number_warnings(known)]
         return [self.about_room(each) for each in self.number_warnings(project) if each not in said]
