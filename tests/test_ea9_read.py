@@ -10,7 +10,7 @@ import re
 import struct
 import sys
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -25,6 +25,7 @@ from pycmore.ea9._convert import screen_pictures
 from pycmore.ea9._ea9_defaults import _OPERATE, _default, ea9_defaults, without_calculated
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._images import Picture, read_images
+from pycmore.ea9._number_formats import number_format
 from pycmore.ea9._object import StyledObject, get_field, with_fields
 from pycmore.ea9._records import ObjectRecord, Property, format_project, parse_project
 from pycmore.ea9._rect import Rect
@@ -38,6 +39,7 @@ from pycmore.ea9.kinds import (
     Divisions,
     Line,
     NumericDisplay,
+    NumericEntry,
     Range,
     Rectangle,
     StaticBitmap,
@@ -199,13 +201,19 @@ def test_a_script_needs_few_trials_to_keep_the_valid_settings(
 # What `write_ea9` wrote
 
 
-def _as_written(read: Any, written: Any) -> Any:
+def _as_written(read: Any, written: Any, tags: Mapping[str, Tag]) -> Any:
     """Return the object *read* with what `write_ea9` does not take from *written* or does not write.
 
-    It adds the settings in `FIXED` by itself. The file has no `longest_text`, and the reader calculates one.
+    It adds the settings in `FIXED` and the Data Type of an entry or a display by itself. The file has no
+    `longest_text`, and the reader calculates one.
     """
     changes = {"longest_text": written.longest_text} if hasattr(read, "longest_text") else {}
-    return replace(read, extra=(*read.extra, *read.FIXED), **changes)
+    added = read.FIXED
+    if isinstance(read, NumericEntry | NumericDisplay) and (
+        tag := tags.get(read.shown_tag() or "")
+    ):
+        added += tuple(item for item in (number_format(tag),) if item)
+    return replace(read, extra=(*read.extra, *added), **changes)
 
 
 @windows
@@ -224,7 +232,7 @@ def test_read_ea9_reads_what_write_ea9_wrote(tmp_path: Path) -> None:
         assert (read.number, read.title, read.note) == (page.number, page.title, page.note)
         for obj, found in zip(page.objects, read.objects, strict=True):
             kinds.add(type(obj).__name__)
-            assert _as_written(found, obj) == obj
+            assert _as_written(found, obj, tags) == obj
     assert kinds == ea9_fields.TYPES.keys()
 
 

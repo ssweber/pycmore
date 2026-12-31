@@ -17,7 +17,8 @@ from micro_bindings import EXE, micro_dll, micro_ids, micro_names  # noqa: E402
 from micro_state import PROGRAM  # noqa: E402
 
 from pycmore.ea9 import _micro  # noqa: E402
-from pycmore.ea9._micro import _DATA_TYPES, _FRAME, _VALUES, PANELS, TARGETS, TYPES  # noqa: E402
+from pycmore.ea9._micro import _FRAME, _VALUES, PANELS, TARGETS, TYPES  # noqa: E402
+from pycmore.ea9._number_formats import FORMATS  # noqa: E402
 from pycmore.ea9._schema import ButtonAction, Condition, Justify  # noqa: E402
 from pycmore.ea9.kinds import CLASSES  # noqa: E402
 from pycmore.ea9.kinds.up_downs import NumberFormat, StepOperation  # noqa: E402
@@ -325,7 +326,7 @@ def test_the_numbers_of_an_up_down_are_those_of_ea1_pgm() -> None:
 def test_the_other_numbers_are_those_of_ea1_pgm() -> None:
     names = {number: name.partition(" ")[0] for number, name in _printed("DATATYPE").items()}
     assert (names[0], names[1], names[4], names[5]) == ("Signed", "Dec", "BCD", "Float")
-    for data_type, number in _DATA_TYPES.items():
+    for data_type, number in FORMATS.items():
         assert TagDataType(data_type).value.startswith(names[number])
     assert _printed("JUSTIFY") == {j.value: j.name.replace("_", " ").title() for j in Justify}
     frames = _printed("DISPLAYFRAMEEX")

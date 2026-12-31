@@ -168,8 +168,8 @@ class AlarmFilter(IntEnum):
     needed one.
 
     In the simulator, a confirmation in a list with `"show_active_alarms_only"` does not show in a
-    list with another filter, and the other way around. `alarm_list` says which filter to use where
-    operators confirm.
+    list with another filter, and the other way around. In that of the EA9 editor, it shows in every list.
+    `alarm_list` says which filter to use where operators confirm.
     """
 
     SHOW_ALL_ALARMS = 0
@@ -1017,7 +1017,8 @@ def alarm_list(*, history: bool = False, **common: Unpack[Common[AlarmListSettin
     If the operator must not miss such an alarm, add a list with ``history=True``, or show every
     alarm with ``settings={"summary": "show_all_alarms"}``.
 
-    C-more does not share every confirmation between the lists of a project:
+    In the simulator of the EA9 editor, the lists of a project shared every confirmation. A CM5 does not share
+    all of them:
 
     - An alarm that is confirmed in a list of active alarms stays unconfirmed in every list with
       another filter. C-more's simulator and a CM5-T4W showed this. In the simulator, the lists of
@@ -1032,7 +1033,7 @@ def alarm_list(*, history: bool = False, **common: Unpack[Common[AlarmListSettin
 
     In C-more's simulator, the newest alarm is at the top. A small arrow marks the column that sorts
     the list. If the operator presses the name of that column, the order turns around until the screen
-    opens again.
+    opens again. In the simulator of the EA9 editor, it stays that way.
 
     The operator can scroll, read the details of an alarm and confirm it. The button Clear All is
     off, because it clears every alarm of the panel.

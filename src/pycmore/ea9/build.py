@@ -1664,7 +1664,8 @@ def _objects(
         obj = make(item.rect, below)
         name = names.get(id(item), obj.name)
         call = _added_by(item.node)
-        obj = replace(obj, name=name, added_by=call, known_tags=make.tags)
+        ea9 = _blocks.open_size().ea9
+        obj = replace(obj, name=name, added_by=call, known_tags=make.tags, ea9=ea9)
         for part in with_free_names(obj.parts(), taken):
             drawn.append((part, _role_of(part, make)))
             found.append((item.node, part))

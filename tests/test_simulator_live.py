@@ -87,14 +87,6 @@ NOT_IN_EA9 = {
         "No run has imported translations into the EA9 editor."
     ),
 }
-NO_POINT = (
-    "`write_ea9` writes no Data Type (0x267D) for an entry on a Floating_PT_32 tag. The keypad of 6.80 then has "
-    "neither +/- nor a point. With the Data Type 5, it had both."
-)
-FLOAT_ENTRIES = {
-    "test_a_recipe_button_writes_each_type_of_value",
-    "test_an_entry_with_a_floating_point_tag_accepts_its_limits",
-}
 
 
 @pytest.fixture(scope="module", params=[CM5, EA9])
@@ -117,11 +109,8 @@ def session(
 @pytest.fixture
 def sim(request: pytest.FixtureRequest, session: cs.Simulator) -> cs.Simulator:
     name = request.function.__name__
-    if is_ea9(session):
-        if name in NOT_IN_EA9:
-            pytest.skip(NOT_IN_EA9[name])
-        if name in FLOAT_ENTRIES:
-            request.node.add_marker(pytest.mark.xfail(reason=NO_POINT, strict=True))
+    if is_ea9(session) and name in NOT_IN_EA9:
+        pytest.skip(NOT_IN_EA9[name])
     return session
 
 
@@ -1300,10 +1289,9 @@ def test_what_a_text_a_message_and_a_number_show_if_they_do_not_fit(sim: cs.Simu
     if is_ea9(sim):
         # 6.80 shows only the last 4 digits, so 12345 looks like 2345, and 13456 like 23456.
         assert wholes["1"] != wholes["2"] == wholes["3"] != wholes["0"] == wholes["ab12"]
-        assert floats == wholes
-        return
-    # Each whole number with 5 digits shows as ####, so all of them look the same.
-    assert wholes["1"] != wholes["2"] != wholes["3"] == wholes["0"] == wholes["ab12"]
+    else:
+        # Each whole number with 5 digits shows as ####, so all of them look the same.
+        assert wholes["1"] != wholes["2"] != wholes["3"] == wholes["0"] == wholes["ab12"]
     # 12345 and 13456 show as 1e+04, and 23456 as 2e+04.
     assert wholes["3"] != floats["3"] == floats["0"] != floats["ab12"]
     assert floats["ab12"] != wholes["ab12"]

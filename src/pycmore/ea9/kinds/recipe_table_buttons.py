@@ -10,6 +10,7 @@ from enum import IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
 from ...tags import Tag, TagDataType
+from .. import _blocks
 from .._calls import Call, Common, _cut, adds
 from .._draw import Face, text_lines
 from .._fonts import Font
@@ -364,6 +365,8 @@ def _check_shown(call: Call, held: RecipeSheet) -> None:
                     else "Use a recipe_button for each recipe, which can write 99 tags."
                 )
             drag = "The operator must drag the table to see the others."
+            if _blocks.open_size().ea9:
+                drag = "The operator sees the others only with the page buttons in the menu of the table."
             text = f"shows {seen} of {count} {what}. {drag} {advice}"
             short = f"{OBJECT} shows {seen} of {count} {what}. {advice.removesuffix('.')}"
             call.warnings.append(Flaw(text, kind="text", short=short, advice=(drag,)))
@@ -389,7 +392,8 @@ def recipe_table_button(
     if their recipes are the same, in the same order.
 
     To load a recipe, the operator presses the number of its row, opens the menu with the three-line button,
-    and presses Write and then OK. A press on a value selects only that value, and Write stays gray.
+    and presses Write and then OK. A press on a value selects only that value, and Write stays gray. In the
+    simulator of the EA9 editor, the button is Load instead of Write.
 
     With *edit*, the operator can also change the values and save them on the panel.
     Anyone who can open the screen can do so. ``password=`` of `Screen` limits who that is. The saved values are
@@ -397,7 +401,8 @@ def recipe_table_button(
 
     The table opens with up to 10 recipes and 5 tags in view. For more, pass ``sheet_rows`` and
     ``sheet_columns`` in *settings*, 20 at most. pycmore warns if some recipes or tags are not in
-    view. The operator drags the table to see them.
+    view. The operator drags the table to see them. In the simulator of the EA9 editor, the menu has buttons for
+    the pages instead.
 
     An import into C-more 9.03 does not replace a sheet that the project has already. The EA9 editor
     adds yours under another name. ``pycmore add-screens`` compares the sheets.

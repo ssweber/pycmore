@@ -189,9 +189,12 @@ class TrendAxis:
 class TrendButtons:
     """The buttons below the lines. C-more draws each 30 x 30 pixels, at every size of the trend.
 
-    An operator can always drag the lines to the past. Only the buttons of `scroll` bring back the
-    present. `pause` stops only the picture. `stop` also stops the recording, and the lines then have a
-    gap. `clear` removes every point.
+    On a CM5, an operator can always drag the lines to the past, and only the buttons of `scroll` bring back the
+    present. In the simulator of the EA9 editor, the buttons are above the lines, and only they go to the past.
+    After `pause`, the lines stay in the past there until somebody presses a button of `scroll`.
+
+    `pause` stops only the picture. `stop` also stops the recording, and the lines then have a gap. `clear` removes
+    every point.
     """
 
     scroll: bool | None = True
@@ -1420,12 +1423,16 @@ def _set_time(call: Call, minutes: object) -> None:
         text = f"{says}. Set stored_points to {seen} or more."
         advice = ("Set stored_points to the number of points that the trend has room for.",)
         call.warnings.append(Flaw(text, kind="drawing", short=f"{OBJECT} {says}", advice=advice))
-    if not scroll:
+    ea9 = _blocks.open_size().ea9
+    if not scroll and (not ea9 or call.setting("buttons.pause")):
+        way, after = "An operator can still drag the lines to the past", "a drag"
+        if ea9:
+            way, after = "The lines stay in the past after Pause", "Pause"
         text = (
-            "has no scroll buttons. An operator can still drag the lines to the past, and then nothing "
-            "brings back the present. Leave buttons.scroll out of settings."
+            f"has no scroll buttons. {way}, and then nothing brings back the present. Leave buttons.scroll out of "
+            "settings."
         )
-        short = f"{OBJECT} has no scroll buttons, so nothing brings back the present after a drag"
+        short = f"{OBJECT} has no scroll buttons, so nothing brings back the present after {after}"
         advice = "Leave buttons.scroll out of settings."
         call.warnings.append(Flaw(text, kind="press", short=short, advice=advice))
 

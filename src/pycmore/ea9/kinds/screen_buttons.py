@@ -207,7 +207,7 @@ class ScreenSelector(StyledObject):
     `off`, with the font and the alignment of `on`. `content` is the text of the one button that a
     `"popup"` list shows. In a `"static"` list, only its `back_color` and its `back_effect` have an
     effect. C-more shows them behind the buttons. With `back_blink`, that area
-    blinks in C-more's simulator. The buttons do not.
+    blinks in the simulator of C-more 9.03, but not in that of the EA9 editor. The buttons do not.
 
     C-more reads `button_columns` for a `"row"`, `button_rows` for a `"column"`, and both for a
     `"grid"`. It uses 5 for one that is None. It leaves out the screens that have no button.

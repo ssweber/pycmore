@@ -840,7 +840,8 @@ In the simulator:
 - While a modal window is open, a touch beside it does nothing. This is also so for a window below it.
 - The window that opened last is on top. When the operator comes back to a screen with two open windows, the
   later object of the screen is on top.
-- A momentary button opens the window until the operator lets go, also if the window is modal.
+- In the simulator of C-more 9.03, a momentary button opens the window until the operator lets go, also if the window is
+  modal. In that of the EA9 editor, a modal window closes after about 0.1 s.
 - A window on the contents of another window never opened. pycmore puts both on the screen below.
 - A `ChangeScreen` in a window changes the whole panel. The bit stays on, and the window is open again when the
   operator comes back.
@@ -918,8 +919,11 @@ without a change. No one has tried the differences on a panel:
 
 | What | C-more 9.03 | EA9 editor 6.80 |
 | --- | --- | --- |
-| A number with more digits than TOTALDIGITS | #### or an exponent | Only its last digits, such as 2345 for 12345 |
-| The keypad of an entry on a Floating_PT_32 tag, without Data Type (0x267D) | Has `+/-` and a point | Has neither. With the Data Type 5, it has both |
+| A whole number with more digits than TOTALDIGITS | #### | Only its last digits, such as 2345 for 12345 |
+| An entry or a display on a Floating_PT_32 tag, without Data Type (0x267D) | Right, because the conversion adds the setting | Shows 12.5 as 1.3 with one decimal. The keypad has no `+/-` and no point, and 1, 2, 5 writes 125 |
+| An entry with a display tag, one decimal, and only one of the two tags of the type Floating_PT_32 | Writes -125 for -12.5, which is right only for a whole number. It can show the limits wrong | No Data Type is right for both tags. The keypad has no `+/-` and no point, or the panel writes another number |
+| The number of an entry or a display that is less high than a line of its font | Shows, if there is room for the digits | Shows nothing |
+| The wheels of a `Thumbwheel` on the screen | Show the digits | Are empty |
 | A quick finger past the end of a slider | Writes the limit | Writes the last number before the end, such as 48.9 for 50.0 |
 | The table of recipes | A finger drags it | The menu has buttons for the pages. The button for Write is Load |
 | The lines of a trend | A finger drags them | Only the arrow buttons go to the past |
@@ -930,6 +934,11 @@ without a change. No one has tried the differences on a panel:
 | A touch in the lower one of two windows | The window stays below | The window comes to the top |
 | A momentary button that opens a modal window | The window stays until the operator lets go | The window closes after about 0.1 s |
 | `back_blink` behind a `ScreenSelector` | Blinks | Does not blink |
+
+On 2026-12-30, a `MultiStateIndicator` with a BCD tag compared the BCD code of the number in both simulators. It had
+texts for 15, 21, 60, 96, 1234 and 4660. The number 60 showed the text for 96, which is hexadecimal 60, and 1234 that for
+4660. For 21, 96 and 4660, it showed no text. For 15, that of 6.80 showed the text for 21. That of 9.03 showed the text
+for 15 or for 21, whichever came first in the list. BITDATATYPE (0x26A3) with 0 to 5 changed none of this.
 
 No test there opens the screen with the volume, because that simulator has code that sets the volume of Windows. No run has
 imported translations into the EA9 editor.

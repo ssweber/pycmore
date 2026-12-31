@@ -76,7 +76,7 @@ The function calculates these settings of EA1-PGM:
 | Setting | Value |
 | --- | --- |
 | 0x2778 | The position of a button or an entry among those of its screen, from 1. No EA9 object has it. |
-| 0x267D, DATATYPE | The data type of a number, from the type of the tag that the object shows. EA9 has the setting too, but pycmore does not write it there. |
+| 0x267D, DATATYPE | The data type of a number, from the type of the tag that the object shows. For EA9, pycmore writes it for an entry and a display. |
 | Byte 1 of the screen settings | The page color. For EA9, pycmore draws a text over the whole page instead. |
 
 ## Objects that overlap
