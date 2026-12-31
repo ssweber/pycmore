@@ -195,8 +195,9 @@ def _values(record: ObjectRecord, micro: bool) -> dict[int, Any]:
 def _default(cls: type[StyledObject], path: str, key: int, micro: bool) -> Any:
     if not micro:
         return _ea9_defaults._default(cls, path)
+    kind = _micro.TYPES[cls.__name__]
     usual = _micro._DEFAULTS.get(path, _micro._DEFAULTS.get(path.rpartition(".")[2]))
-    return _micro.TYPES[cls.__name__].unusual_defaults.get(key, usual)
+    return kind.defaults.get(key, kind.unusual_defaults.get(key, usual))
 
 
 def _raw(rule: Any, value: Any) -> Any:
