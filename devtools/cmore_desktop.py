@@ -19,7 +19,8 @@ anything:
 - ``Desktop.command`` sends a ``WM_COMMAND`` only if its id is in ``ALLOWED_COMMANDS``, or in
   ``MICRO_COMMANDS`` for EA1-PGM. An id can mean another command there. For EA-PGM 6.80, the
   list is ``EA9_COMMANDS``. An EA1-PGM that runs from a temporary copy of its program folder also
-  gets the command Simulation (``MICRO_COPY_COMMANDS``).
+  gets the command Simulation (``MICRO_COPY_COMMANDS``). So does an EA-PGM 6.80 that runs from such
+  a copy (``EA9_COPY_COMMANDS``).
 - ``Desktop.press`` presses only a push button, split button, check box or radio button that
   MSAA reports as available and visible.
 - ``Desktop.select`` selects an item only in a combo box that MSAA reports as available and
@@ -54,7 +55,8 @@ backups of projects. ``Win32Desktop`` turns that redirection off for the EA1-PGM
 before the process runs. Such a write then fails. Windows turns the redirection on again for a
 process that EA1-PGM starts. So ``Desktop.check_processes`` raises if there is one. It cannot undo
 what that process wrote before the check. It accepts only the simulator (``MICRO_CHILDREN``) that an
-EA1-PGM in a temporary copy of the program folder started from that copy.
+EA1-PGM in a temporary copy of the program folder started from that copy. An EA-PGM 6.80 that runs from
+a copy may also start only the simulator of that copy (``EA9_CHILDREN``).
 
 This module sends no control-specific message to a control unless the caller asks for it. A
 live run in December 2026 crashed EA-PGM twice while a script sent combo box and list box
@@ -85,6 +87,7 @@ from typing import Any
 from xml.etree import ElementTree
 
 import cmore_network
+import ea9_neighbor
 import ended_runs
 from ended_runs import PROCESS_QUERY_LIMITED_INFORMATION
 
@@ -209,13 +212,20 @@ ALLOWED_COMMANDS = {
     SIMULATION: "Simulation",
 }
 
-# The commands for EA-PGM 6.80. The user approved the simulator of 9.03 only. The Tag Name Database
+# The commands for EA-PGM 6.80. The installed one never gets Simulation. The Tag Name Database
 # and the Message Database, also when Cancel closes them, store their size, columns, sorting and
 # filter in the user's registry. An export stores its folder there. The user allowed both for hidden
 # runs on December 24, 2026.
 EA9_COMMANDS = {id_: name for id_, name in ALLOWED_COMMANDS.items() if id_ != SIMULATION} | {
     DELETE_SCREEN: "Delete Screen",
 }
+
+# The commands for an EA-PGM 6.80 that runs from a temporary copy of its program folder. Its simulator has no
+# manifest that names an execution level. So Windows would redirect what the installed one writes in the
+# program folder to the user's VirtualStore folder. In the menus of EA-PGM.exe 6.80, Simulation has the id
+# that it has in 9.03. On December 30, 2026, the user approved this simulator for hidden runs of projects that
+# pycmore made.
+EA9_COPY_COMMANDS = EA9_COMMANDS | {SIMULATION: "Simulation"}
 
 # From File > Export of EA1-PGM 4.51. In the runs of December 2026, these exports changed no file
 # and no registry value of the user.
@@ -321,10 +331,13 @@ ROLE_LIST = 33
 # of its program folder may start them, and only from that copy. Windows would redirect what the
 # installed ones write to the user's VirtualStore folder.
 MICRO_CHILDREN = frozenset({"ea3_t4cl.exe", "ea3_t6cl.exe", "panel.exe"})
+# The same for an EA-PGM 6.80 that runs from a copy of its program folder.
+EA9_CHILDREN = frozenset({"ea-run.exe"})
 
 
 class ExtraProcessError(DesktopError):
-    """Raised when EA1-PGM started a process that it may not start (``MICRO_CHILDREN``)."""
+    """Raised when EA1-PGM, or an EA-PGM 6.80 in a copy of its program folder, started a process that it may
+    not start (``MICRO_CHILDREN``, ``EA9_CHILDREN``)."""
 
 
 class SelectRefusedError(RuntimeError):
@@ -336,9 +349,10 @@ class LockHeldError(RuntimeError):
     """Raised when other runs hold every slot of the C-more lock that this run could use."""
 
 
-def is_micro_copy(exe: Path, editor: Editor) -> bool:
-    """Return whether *exe* is an EA1-PGM in a copy of its program folder in the temp folder."""
-    if editor != MICRO:
+def is_copy(exe: Path, editor: Editor) -> bool:
+    """Return whether *exe* is an EA1-PGM or an EA-PGM 6.80 in a copy of its program folder in the temp
+    folder."""
+    if editor not in (MICRO, EA9):
         return False
     return Path(exe).resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
 
@@ -353,6 +367,8 @@ def _commands(
         return "MICRO_IMPORT_COMMANDS", MICRO_IMPORT_COMMANDS
     if editor == MICRO:
         return "MICRO_COMMANDS", MICRO_COMMANDS
+    if editor == EA9 and copied:
+        return "EA9_COPY_COMMANDS", EA9_COPY_COMMANDS
     if editor == EA9:
         return "EA9_COMMANDS", EA9_COMMANDS
     return "ALLOWED_COMMANDS", ALLOWED_COMMANDS
@@ -363,7 +379,7 @@ def check_command(
 ) -> str:
     """Return the name of *command_id* if the runner may send it to *editor*.
 
-    *copied* says whether an EA1-PGM runs from a copy of its program folder, and *table_imports*
+    *copied* says whether the program runs from a copy of its program folder, and *table_imports*
     whether the run may import tags and messages from a file into EA1-PGM. Raise
     ForbiddenCommandError if the runner may not send the command.
     """
@@ -486,7 +502,7 @@ class Desktop(_hidden.Desktop):
     allowed_commands = ALLOWED_COMMANDS
     #: The program that ``launch`` started, or CM5 before ``launch``.
     editor: Editor = CM5
-    #: The folder of the copy that EA1-PGM runs from, or None.
+    #: The folder of the copy that EA1-PGM or EA-PGM 6.80 runs from, or None.
     copy: Path | None = None
     #: Whether this desktop may import tags and messages from a file into EA1-PGM.
     table_imports = False
@@ -498,26 +514,35 @@ class Desktop(_hidden.Desktop):
     def launch(self, exe: Path, temp: Path, editor: Editor = CM5) -> int:
         """Start *exe* as the base class does, and accept only the commands of *editor*.
 
-        Raise PanelNotAllowedError, before anything starts, if EA-PGM 9.03 has saved the address
-        of a panel that the user did not allow, or if the watch cannot read the connections. Raise
+        Raise PanelNotAllowedError, before anything starts, if EA-PGM 9.03 or 6.80 has saved the address
+        of a panel that the user did not allow, or if the watch cannot read the connections. For 6.80, also
+        raise it if another device has the address of that panel, as ``ea9_neighbor`` says. Raise
         AllowFileError if it cannot read which panels are allowed. ``cmore_network`` says why.
 
         Write into *temp* that this run made it, so that a later run can delete it.
         """
         self.editor = editor
-        self.copy = exe.resolve().parent if is_micro_copy(exe, editor) else None
+        self.copy = exe.resolve().parent if is_copy(exe, editor) else None
         self.allowed_commands = _commands(editor, self.copy is not None, self.table_imports)[1]
         if self.watch is not None:
             folder = self.watch.folder
             allowed = cmore_network.allowed_addresses(folder)
-            if editor == CM5:
-                cmore_network.check_saved(self.saved_panels(exe), allowed, folder)
+            if editor in (CM5, EA9):
+                saved = self.saved_panels(exe)
+                cmore_network.check_saved(saved, allowed, folder)
+                if editor == EA9 and any(address.strip() for address in saved.values()):
+                    ea9_neighbor.check(saved.values(), allowed, self.neighbors())
             self.watch.start(allowed, self.connections, self._end_all)
         ended_runs.mark_temp_folder(temp)
         return super().launch(exe, temp, editor)
 
     def saved_panels(self, exe: Path) -> dict[str, str]:
         """Return what *exe* has saved for each panel. Only ``Win32Desktop`` reads it."""
+        return {}
+
+    def neighbors(self) -> dict[str, str]:
+        """Return the hardware address for each IP address in the neighbor table of Windows. Only
+        ``Win32Desktop`` reads it."""
         return {}
 
     def connections(self) -> set[cmore_network.Connection]:
@@ -537,8 +562,9 @@ class Desktop(_hidden.Desktop):
     def check_processes(self) -> None:
         """Raise ExtraProcessError if EA1-PGM started a process that it may not start, also if that
         process has ended. ``MICRO_CHILDREN`` lists those that it may start from a copy of its
-        program folder. For the other programs, do nothing."""
-        if self.editor != MICRO:
+        program folder. An EA-PGM 6.80 that runs from a copy may start only those in ``EA9_CHILDREN``.
+        For the other programs, do nothing."""
+        if self.editor != MICRO and self.copy is None:
             return
         running, started = self._child_processes()
         self._children = self._children.union(running)
@@ -551,17 +577,22 @@ class Desktop(_hidden.Desktop):
             found = ["a process that ended before the runner could read its name"]
         if found:
             raise ExtraProcessError(
-                f"EA1-PGM started {', '.join(found)}. Windows can redirect what such a process "
+                f"{self.editor.exe_name} started {', '.join(found)}. Windows can redirect what such a process "
                 "writes to the user's VirtualStore folder, so the run stops."
             )
 
     def _of_the_copy(self, pid: int, name: str) -> bool:
         """Return whether the process *pid* is a simulator that runs from the copy."""
-        if self.copy is None or name.casefold() not in MICRO_CHILDREN:
+        if self.copy is None:
+            return False
+        micro = self.editor == MICRO
+        if name.casefold() not in (MICRO_CHILDREN if micro else EA9_CHILDREN):
             return False
         if pid not in self._from_copy:  # Its path is not known any more once it has ended.
             path = self.program_path(pid)
-            if path is None or path.resolve().parent != self.copy / "Simulator":
+            if path is None or path.resolve().parent != (
+                self.copy / "Simulator" if micro else self.copy
+            ):
                 return False
             self._from_copy = self._from_copy | {pid}
         return True
@@ -1221,7 +1252,7 @@ def cmore_session(
 
     A ``cmore_network.Watch`` looks at the network connections during the session. If C-more
     connects to another computer that the user did not allow, or if the watch cannot do its work, the
-    session ends C-more and raises PanelNotAllowedError. If EA-PGM 9.03 has saved the address of such
+    session ends C-more and raises PanelNotAllowedError. If EA-PGM 9.03 or 6.80 has saved the address of such
     a panel, or if the list of allowed panels cannot be read, nothing starts.
 
     Before anything else, the session deletes the temp folders of sessions whose run was killed.
@@ -1481,6 +1512,9 @@ class Win32Desktop(_hidden.Win32Desktop, Desktop):
     def saved_panels(self, exe: Path) -> dict[str, str]:
         version = self.file_version(exe)
         return {} if version is None else cmore_network.saved_panels(version)
+
+    def neighbors(self) -> dict[str, str]:
+        return ea9_neighbor.neighbors()
 
     def connections(self) -> set[cmore_network.Connection]:
         try:

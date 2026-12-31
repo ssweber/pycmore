@@ -4,8 +4,8 @@ EA-PGM 9.03 can connect to a panel when it starts, before it opens a project. A 
 2026 saw a connection to the address that C-more had saved for the user's panel. So
 ``cmore_session`` uses this module in two ways:
 
-- Before EA-PGM 9.03 starts, ``check_saved`` compares the saved addresses with those that the user
-  allowed. It only reads the registry.
+- Before EA-PGM 9.03 or 6.80 starts, ``check_saved`` compares the saved addresses with those that the
+  user allowed. It only reads the registry.
 - While a session runs, a ``Watch`` looks at the TCP connections of every process in the job. If
   one goes to another computer that is not allowed, it ends those processes. It also ends them if
   it cannot do its work.
@@ -101,22 +101,26 @@ def _plain(address: str) -> str:
 def saved_panels(version: tuple[int, ...]) -> dict[str, str]:
     """Return what EA-PGM of the file version *version* has saved for each panel.
 
-    The keys are the names of the registry values, such as ``Info_1``. Each value is a text with
-    commas, such as ``33633,1,192.0.2.7,,9999,1``.
+    The keys are the names of the registry values. In 9.03, a name is such as ``Info_1``, and the value is a
+    text with commas, such as ``33633,1,192.0.2.7,,9999,1``. In 6.80, a name is such as
+    ``Ethernet IPAddress 1``, and the value is the address.
     """
     if sys.platform != "win32":
         return {}
     import winreg
 
     program = f"EA-PGM {'.'.join(map(str, version))}"
-    key = rf"Software\WinSystem\{program}\ConnectionInfo"
-    try:
-        handle = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key)
-    except FileNotFoundError:
-        return {}
-    with handle:
-        values = [winreg.EnumValue(handle, i) for i in range(winreg.QueryInfoKey(handle)[1])]
-    return {name: str(value) for name, value, _ in values if name.startswith("Info_")}
+    found: dict[str, str] = {}
+    for folder, start in (("ConnectionInfo", "Info_"), ("Connection", "Ethernet IPAddress")):
+        key = rf"Software\WinSystem\{program}\{folder}"
+        try:
+            handle = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key)
+        except FileNotFoundError:
+            continue
+        with handle:
+            values = [winreg.EnumValue(handle, i) for i in range(winreg.QueryInfoKey(handle)[1])]
+        found |= {name: str(value) for name, value, _ in values if name.startswith(start)}
+    return found
 
 
 def check_saved(saved: dict[str, str], allowed: frozenset[str], folder: Path) -> None:

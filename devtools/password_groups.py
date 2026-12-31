@@ -24,8 +24,8 @@ from pathlib import Path
 import cmore_desktop as cd
 import cmore_runner as cr
 import ea9_sheet
+import ea9_state
 import micro_state
-import screen_password
 from renumber_screens import Screens
 from screen_password import GROUPS, OPTION, PAGE, TITLE, PageDesktop, set_groups
 
@@ -155,7 +155,7 @@ def main() -> None:
     try:
         with (
             cd.CmoreLock(cd.default_lock_path(), owner) as lock,
-            micro_state.guard(result, screen_password.ea9_state),
+            micro_state.guard(result, ea9_state.take),
             cd.cmore_session(owner, editor=cd.EA9, held=lock, desktop_factory=GroupDesktop) as (
                 desktop,
                 pid,

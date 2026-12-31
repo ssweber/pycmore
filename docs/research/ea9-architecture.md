@@ -275,7 +275,10 @@ The EA9 editor 6.80 has other widths. On 2026-12-26, we drew 280 static texts in
 36 points, and compared the pictures. 50 of them were more than 5% wider in 6.80. The most was 13%, for Arial and
 Verdana at 9 points. Courier New was 8% wider at 14 points and 2% narrower at 11 points. At 26 and 36 points, no
 text was more than 4% wider. So one percentage for all texts would warn about many that fit, or miss some that do not.
-pycmore gives no warning about this. What an EA9 panel draws is not known.
+pycmore gives no warning about this. The simulator of 6.80 draws them wider too. On 2026-12-30, a text in seven sizes from 9
+to 26 points was up to 11% wider there in Arial, about 15% in Verdana and 7% in Courier New than pycmore says for C-more 9.03. In
+Tahoma and Times New Roman, it was at most 4% wider. `spike/ea9_simulator/text_widths.py` measures this. What an EA9 panel
+draws is not known.
 
 `Lines.wrapped` breaks a text as C-more 9.03 and EA1-PGM do. In pictures of both, a button, a lamp and
 a static text break at a space. A word breaks only if it is wider than the object, and then after any
@@ -847,9 +850,8 @@ No one has tried these windows on a panel.
 ## Password groups of a screen
 
 Screen > Screen Option > Password lists eight groups. An operator needs the password of one of the checked groups to
-open the screen. On December 30, 2026, hidden runs tested this in the EA9 editor 6.80, in C-more 9.03 and in the
-simulator of C-more 9.03 for a CM5-T4W. No one has tried it on a panel, and no run has started the simulator of the EA9
-editor.
+open the screen. On December 30, 2026, hidden runs tested this in the EA9 editor 6.80 and in C-more 9.03, and in the
+simulators of both, for an EA9-T7CL and a CM5-T4W. No one has tried it on a panel.
 
 The first byte of `Screen.settings` has a bit for each group. The table in
 [The settings of a screen](micro-screens.md#the-settings-of-a-screen) lists the bits.
@@ -886,7 +888,7 @@ Single runs on December 30, 2026 showed these facts. No test repeats them.
   changes with every save, and none of its tables is about passwords. The names are in section 1, and so probably are
   the passwords. `write_ea9` copies both from its base project, and pycmore reads neither.
 
-**What the simulator of C-more 9.03 does:**
+**What the simulators of C-more 9.03 and of the EA9 editor 6.80 do:**
 
 | What the operator does | What the panel does |
 | --- | --- |
@@ -907,6 +909,30 @@ The last row holds for a modal and a modeless window, and for a `screen_button` 
 contents of the window are a screen, so Screen Option accepts the groups, and the conversion and the import keep them.
 They have no effect. To protect a window, protect each screen that opens it. The start screen shows without a password, so
 do not open the window from there.
+
+## The simulator of the EA9 editor
+
+On 2026-12-30, the user allowed hidden runs of the simulator of the EA9 editor 6.80. `tests/test_simulator_live.py` runs the
+same project for a CM5-T4W in the simulator of C-more 9.03 and for an EA9-T7CL in that of 6.80. Most tests pass in both
+without a change. No one has tried the differences on a panel:
+
+| What | C-more 9.03 | EA9 editor 6.80 |
+| --- | --- | --- |
+| A number with more digits than TOTALDIGITS | #### or an exponent | Only its last digits, such as 2345 for 12345 |
+| The keypad of an entry on a Floating_PT_32 tag, without Data Type (0x267D) | Has `+/-` and a point | Has neither. With the Data Type 5, it has both |
+| A quick finger past the end of a slider | Writes the limit | Writes the last number before the end, such as 48.9 for 50.0 |
+| The table of recipes | A finger drags it | The menu has buttons for the pages. The button for Write is Load |
+| The lines of a trend | A finger drags them | Only the arrow buttons go to the past |
+| The past in a trend | Stands still | Stands still until the memory of the trend is full. Then each new point moves it on |
+| A second press on Pause of a trend | The picture goes back to the present | The picture stays in the past until a press on the button for the newest point |
+| A confirmation in the list of active alarms | Shows in no other list | Shows in every list |
+| The order of an alarm list after a press on a column | Goes back when the screen opens again | Stays |
+| A touch in the lower one of two windows | The window stays below | The window comes to the top |
+| A momentary button that opens a modal window | The window stays until the operator lets go | The window closes after about 0.1 s |
+| `back_blink` behind a `ScreenSelector` | Blinks | Does not blink |
+
+No test there opens the screen with the volume, because that simulator has code that sets the volume of Windows. No run has
+imported translations into the EA9 editor.
 
 ## Recipe buttons
 

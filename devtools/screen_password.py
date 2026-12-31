@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -28,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 
 import cmore_desktop as cd
 import cmore_runner as cr
+import ea9_state
 import micro_state
 
 from pycmore.ea9._container import EA9, MICRO
@@ -92,16 +92,6 @@ def set_groups(s: cr.Session, case: str, groups: tuple[str, ...] | None) -> None
     s.settle(case, (), finished=lambda m: m.enabled)
 
 
-def ea9_state() -> micro_state.State:
-    """Return the state of the user's files and settings that the EA9 editor can change."""
-    program = cd.EA9.exe.parent
-    local = Path(os.environ["LOCALAPPDATA"]) / "VirtualStore" / program.relative_to(program.anchor)
-    # A project of the EA9 editor names a backup folder below the one in Public.
-    homes = (Path.home(), Path(os.environ["PUBLIC"]))
-    own = [home / "Documents" / "AutomationDirect" / "C-more" for home in homes]
-    return micro_state.take([program, local, *own], r"Software\WinSystem\EA-PGM 6.80.0.0")
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     parser.add_argument("program", choices=EDITORS)
@@ -124,7 +114,7 @@ def main() -> None:
     try:
         with (
             cd.CmoreLock(cd.default_lock_path(), owner, micro=micro) as lock,
-            micro_state.guard(result, None if micro else ea9_state),
+            micro_state.guard(result, None if micro else ea9_state.take),
             cd.cmore_session(owner, editor=editor, held=lock, desktop_factory=PageDesktop) as (
                 desktop,
                 pid,

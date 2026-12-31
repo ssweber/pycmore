@@ -19,7 +19,17 @@ import pytest
 
 from pycmore.ea9._draw import PALETTE
 from pycmore.live._hidden import _png
-from pycmore.screens import PANEL_4IN, PLANT_LIGHT, Panel, Screen, button, numeric_display, row
+from pycmore.screens import (
+    PANEL_4IN,
+    PANEL_EA9_7IN,
+    PLANT_LIGHT,
+    Panel,
+    Screen,
+    button,
+    numeric_display,
+    row,
+    volume,
+)
 from pycmore.tags import Device, Tag, TagDataType, write_tags_csv
 
 DEVTOOLS = Path(__file__).resolve().parents[1] / "devtools"
@@ -27,10 +37,18 @@ sys.path.insert(0, str(DEVTOOLS))
 
 import cmore_desktop as cd  # noqa: E402
 import cmore_simulator as cs  # noqa: E402
-from simulator_programs import T4CL  # noqa: E402
+from simulator_programs import EA9, T4CL  # noqa: E402
 
 PANEL, CONTROL, OTHER = 1, 2, 3
 TAGS = [Tag("Count", TagDataType.SIGNED_INT_16), Tag("Run", TagDataType.DISCRETE)]
+
+
+@pytest.fixture(autouse=True)
+def _no_real_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep each test from the real lock, the real program folders and a real C-more."""
+    monkeypatch.setattr(cd, "default_lock_path", lambda: tmp_path / "cmore.lock")
+    for module, name in ((cd, "cmore_session"), (cs.micro_copy, "copied_program")):
+        monkeypatch.setattr(module, name, lambda *_, **__: pytest.fail("C-more started"))
 
 
 def screens() -> Any:
@@ -244,6 +262,128 @@ def test_type_uses_the_keypad_where_it_opens(desktop: FakeSimulator, sim: cs.Sim
         sim.type("Start now", "1")
 
 
+class FakeWindows:
+    """The simulator of 6.80 with the windows that C-more opened. The first one of `shown` is on top."""
+
+    POPUP, QUESTION, OK, VIEW, CHILD = 11, 12, 13, 14, 15
+
+    def __init__(self) -> None:
+        self.panel = cd.Window(PANEL, "EA9-Run", EA9.panel_title, 0, True, (100, 50, 916, 569))
+        self.shown: list[cd.Window] = [self.panel]
+        self.view_enabled, self.closes = True, False
+        self.sent: list[tuple[int, int, cs.Point]] = []
+
+    def window_pid(self, hwnd: int) -> int | None:
+        return 10 if hwnd in {PANEL, self.CHILD, self.OK, *(w.hwnd for w in self.shown)} else None
+
+    def windows(self, pid: int) -> list[cd.Window]:
+        return self.shown
+
+    def controls(self, hwnd: int) -> list[cd.Control]:
+        if hwnd == self.QUESTION:
+            return [cd.Control(self.OK, hwnd, "Button", 1, "OK", True, True, (320, 260, 380, 280))]
+        if hwnd != PANEL:
+            return []
+        rect = (108, 81, 908, 561)
+        view = cd.Control(self.VIEW, PANEL, "View", 0, "", True, self.view_enabled, rect)
+        return [view, cd.Control(self.CHILD, self.VIEW, "Child", 0, "Child", True, True, rect)]
+
+    def screenshot(self, hwnd: int, path: Path) -> bool:
+        left, top, right, bottom = next(w.rect for w in self.shown if w.hwnd == hwnd)
+        size = (right - left) * (bottom - top)
+        path.write_bytes(_png(right - left, bottom - top, bytes([hwnd, hwnd, hwnd, 255]) * size))
+        return True
+
+    def mouse(self, exe: str, hwnd: int, message: int, at: cs.Point, *, held: bool = False) -> None:
+        assert exe == EA9.exe
+        self.sent.append((hwnd, message, at))
+        if self.closes:
+            self.shown = [self.panel]
+
+
+@pytest.fixture
+def ea9(tmp_path: Path) -> tuple[FakeWindows, cs.Simulator]:
+    fake: Any = FakeWindows()
+    windows = PANEL, CONTROL
+    return fake, cs.Simulator(fake, EA9, screens(), tmp_path, windows, FakeWindows.CHILD)
+
+
+# It starts at the point (180, 60) of the panel.
+POPUP = cd.Window(FakeWindows.POPUP, "#32770", "", 0, True, (288, 141, 468, 281))
+
+
+def test_a_touch_reaches_the_window_on_top_at_that_point(
+    ea9: tuple[FakeWindows, cs.Simulator],
+) -> None:
+    fake, sim = ea9
+    fake.shown = [POPUP, fake.panel]
+    sim.tap((200, 100), hold=0)
+    sim.tap((179, 100), hold=0)
+    down, up = cs.WM_LBUTTONDOWN, cs.WM_LBUTTONUP
+    popup, child = FakeWindows.POPUP, FakeWindows.CHILD
+    assert fake.sent == [
+        (popup, down, (20, 40)),
+        (popup, up, (20, 40)),
+        (child, down, (179, 100)),
+        (child, up, (179, 100)),
+    ]
+    picture = sim.picture()
+    assert (picture.at(180, 60), picture.at(359, 199)) == ((popup,) * 3, (popup,) * 3)
+    assert (picture.at(179, 60), picture.at(360, 199)) == ((PANEL,) * 3, (PANEL,) * 3)
+
+
+def test_a_disabled_window_gets_no_touch(ea9: tuple[FakeWindows, cs.Simulator]) -> None:
+    fake, sim = ea9
+    # A modal popup window disables the window around `CHILD`, and the popup windows below it.
+    fake.view_enabled = False
+    fake.shown = [replace(POPUP, enabled=False), fake.panel]
+    for at in ((10, 10), (200, 100)):
+        sim.tap(at, hold=0, may_miss=True)
+        with pytest.raises(cs.SimulatorError, match="reaches nothing"):
+            sim.tap(at, hold=0)
+    assert fake.sent == []
+
+
+def test_a_touch_on_a_button_of_a_question_goes_to_that_button(
+    ea9: tuple[FakeWindows, cs.Simulator],
+) -> None:
+    fake, sim = ea9
+    question = replace(POPUP, hwnd=FakeWindows.QUESTION, title="12.Recipe 12")
+    fake.shown = [question, replace(fake.panel, enabled=False)]
+    sim.tap((222, 189), hold=0)
+    button = FakeWindows.OK
+    assert fake.sent == [
+        (button, cs.WM_LBUTTONDOWN, (10, 10)),
+        (button, cs.WM_LBUTTONUP, (10, 10)),
+    ]
+
+
+def test_no_press_reaches_the_key_cap_of_the_ea9_simulator(
+    ea9: tuple[FakeWindows, cs.Simulator],
+) -> None:
+    """CAP can press Caps Lock of the computer."""
+    fake, sim = ea9
+    keypad = replace(POPUP, title=EA9.letters_title, rect=(345, 187, 671, 456))
+    fake.shown = [keypad, replace(fake.panel, enabled=False)]
+    cap = (500, 311)
+    with pytest.raises(cs.SimulatorError, match="keypad for texts"):
+        sim.tap(cap, hold=0)
+    assert fake.sent == []
+    letters = [at for name, at in EA9.points.items() if name.startswith("letters ")]
+    assert not [at for at in letters if abs(at[0] - cap[0]) < 20 and abs(at[1] - cap[1]) < 20]
+    sim.tap(EA9.points["letters a"], hold=0)
+    assert len(fake.sent) == 2
+
+
+def test_a_window_that_the_press_closed_gets_no_release(
+    ea9: tuple[FakeWindows, cs.Simulator],
+) -> None:
+    fake, sim = ea9
+    fake.shown, fake.closes = [POPUP, replace(fake.panel, enabled=False)], True
+    sim.tap((200, 100), hold=0)
+    assert fake.sent == [(FakeWindows.POPUP, cs.WM_LBUTTONDOWN, (20, 40))]
+
+
 class OwnerDesktop(cs.SimulatorDesktop):
     """A desktop that posts nothing, with the processes of a session and one of the user."""
 
@@ -277,7 +417,11 @@ def test_a_project_with_a_tag_of_a_plc_does_not_start(tmp_path: Path) -> None:
 
 
 def test_only_an_approved_simulator_starts(tmp_path: Path) -> None:
-    for program in (replace(cs.CM5, editor=cd.MICRO), replace(cs.CM5, editor=cd.EA9)):
+    for program in (
+        replace(cs.CM5, editor=cd.MICRO),
+        replace(cs.CM5, editor=cd.EA9, command=cd.MICRO_SIMULATION),
+        replace(cs.CM5, command=cd.MICRO_SIMULATION),
+    ):
         with pytest.raises(cd.ForbiddenCommandError):
             with cs.simulate(
                 lambda _: pytest.fail("C-more started"), (), TAGS, tmp_path, program=program
@@ -285,8 +429,11 @@ def test_only_an_approved_simulator_starts(tmp_path: Path) -> None:
                 pass
 
 
-def test_the_simulator_of_c_more_micro_runs_from_a_copy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "program", [T4CL, replace(T4CL, editor=cd.EA9, command=cd.SIMULATION)], ids=["micro", "ea9"]
+)
+def test_the_simulators_of_micro_and_ea9_run_from_a_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, program: cs.Program
 ) -> None:
     steps: list[str] = []
 
@@ -300,25 +447,48 @@ def test_the_simulator_of_c_more_micro_runs_from_a_copy(
 
     @contextmanager
     def session(owner: str, **options: Any) -> Generator[tuple[Any, int]]:
-        assert options["exe"] == tmp_path / "EA1-PGM.exe"
-        assert options["editor"] == cd.MICRO and options["held"].allows_micro
+        assert options["exe"] == tmp_path / program.editor.exe_name
+        assert options["editor"] == program.editor
+        assert options["held"].allows_micro
         with step("session"):
             yield object.__new__(OwnerDesktop), 1
 
-    monkeypatch.setattr(cd, "default_lock_path", lambda: tmp_path / "cmore.lock")
-    monkeypatch.setattr(cs.micro_state, "guard", lambda _: step("guard"))
-    copied = tmp_path / "EA1-PGM.exe"
-    monkeypatch.setattr(cs.micro_copy, "copied_program", lambda _: step("copy", copied))
+    def guard(_: dict[str, Any], look: Any = None) -> Any:
+        assert look == (cs.ea9_state.take if program.editor == cd.EA9 else None)
+        return step("guard")
+
+    alone = []
+
+    class Lock(cd.CmoreLock):
+        def __init__(self, *args: Any, **options: Any) -> None:
+            alone.append(options["alone"])
+            super().__init__(*args, **options)
+
+    monkeypatch.setattr(cd, "CmoreLock", Lock)
+    monkeypatch.setattr(cs.micro_state, "guard", guard)
+    copied = tmp_path / program.editor.exe_name
+    monkeypatch.setattr(cs.micro_copy, "copied_program", lambda _, editor: step("copy", copied))
     monkeypatch.setattr(cd, "cmore_session", session)
     monkeypatch.setattr(cs.cr, "Session", lambda *_: SimpleNamespace(start=lambda: None))
     monkeypatch.setattr(
         cs, "_tags_of", lambda *_: [Tag("P", TagDataType.DISCRETE, "C1", Device("click", "D"))]
     )
     with pytest.raises(ValueError, match="Not internal"):
-        with cs.simulate(lambda _: None, (), TAGS, tmp_path, program=T4CL):
+        with cs.simulate(lambda _: None, (), TAGS, tmp_path, program=program):
             pass
+    assert alone == [program.editor == cd.EA9]  # Two simulators of 6.80 never run side by side.
     # The guard looks at the user's folders last, after the copy is gone.
     assert steps == ["guard", "copy", "session", "end session", "end copy", "end guard"]
+
+
+def test_no_screen_with_a_volume_runs_in_the_simulator_of_ea9(tmp_path: Path) -> None:
+    with Panel(PANEL_EA9_7IN) as hmi, Screen(7, "Sound"):
+        volume("Volume")
+    with pytest.raises(ValueError, match=r"`volume`: \[7\]"):
+        with cs.simulate(
+            lambda _: pytest.fail("C-more started"), hmi.screens, (), tmp_path, program=EA9
+        ):
+            pass
 
 
 def test_the_tags_of_the_open_project_decide(

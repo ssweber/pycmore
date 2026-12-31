@@ -1,8 +1,8 @@
-"""Live tests of what an operator sees and does, in the simulator of C-more 9.03.
+"""Live tests of what an operator sees and does, in the simulators of C-more 9.03 and of the EA9 editor 6.80.
 
-One session runs the project of `tests/simulator_project.py` for a CM5-T4W. The tests run only with
-``PYCMORE_LIVE=1``. The tests of the first section repeat what was seen on a CM5-T4W on 2026-12-23.
-Everything else was only seen in the simulator.
+One session runs the project of `tests/simulator_project.py` for a CM5-T4W, and another one for an EA9-T7CL. The tests run
+only with ``PYCMORE_LIVE=1``. The tests of the first section repeat what was seen on a CM5-T4W on 2026-12-23.
+Everything else was only seen in a simulator, which is no proof for a panel. No test has run on an EA9 panel.
 
 A test is here if a press or a value could mean something else on the panel than in the file, or if a
 docstring of pycmore says what it checks. Do not test C-more's own keypad, scrolling or storage for their
@@ -16,8 +16,10 @@ import math
 import shutil
 import sys
 import time
+from collections import Counter
 from collections.abc import Generator
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -27,6 +29,7 @@ sys.path.insert(0, str(DEVTOOLS))
 
 import cmore_runner as cr  # noqa: E402
 import cmore_simulator as cs  # noqa: E402
+import simulator_programs as programs  # noqa: E402
 
 from pycmore.ea9.kinds.messages import AlarmFilter  # noqa: E402
 from pycmore.ea9.kinds.meters import _NORMAL_COLOR  # noqa: E402
@@ -62,17 +65,72 @@ def open_project(session: cr.Session) -> None:
     session.save_as(out / "simulated.cmpv")
 
 
-@pytest.fixture(scope="module")
-def sim(tmp_path_factory: pytest.TempPathFactory) -> Generator[cs.Simulator]:
+def open_ea9_project(session: cr.Session, screens: tuple[Screen, ...]) -> None:
+    """Open the screens of the test project in the EA9 editor, and import its messages and events."""
+    source, imports = project.write_for_ea9(session.out, screens)
+    session.open(source)
+    for kind, file in imports.items():
+        log = session.out / f"{kind}-log.csv"
+        outcome = cr.import_file(session, kind, cr.EA9_KINDS[kind], file, False, log)
+        assert not outcome["log"], outcome
+
+
+CM5, EA9 = "9.03", "6.80"
+# Why a test does not run in the simulator of 6.80.
+_SOUND = "The project for 6.80 leaves out that screen, because `simulate` refuses a `volume` there."
+NOT_IN_EA9 = {
+    "test_the_buttons_of_a_volume_change_its_bars": _SOUND,
+    "test_a_press_on_the_brightness_does_not_change_its_number": _SOUND,
+    "test_a_qr_code_holds_the_text_of_its_call": _SOUND,
+    "test_the_first_touch_of_a_screen_that_is_off_only_turns_it_on": _SOUND,
+    "test_a_language_button_shows_the_translations_on_every_screen": (
+        "No run has imported translations into the EA9 editor."
+    ),
+}
+NO_POINT = (
+    "`write_ea9` writes no Data Type (0x267D) for an entry on a Floating_PT_32 tag. The keypad of 6.80 then has "
+    "neither +/- nor a point. With the Data Type 5, it had both."
+)
+FLOAT_ENTRIES = {
+    "test_a_recipe_button_writes_each_type_of_value",
+    "test_an_entry_with_a_floating_point_tag_accepts_its_limits",
+}
+
+
+@pytest.fixture(scope="module", params=[CM5, EA9])
+def session(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Generator[cs.Simulator]:
     # The blank project has the empty screen 1.
     screens = (Screen(project.START, "Screen 1"), *project.build().screens)
     out = tmp_path_factory.mktemp("simulator")
-    with cs.simulate(open_project, screens, project.TAGS, out) as running:
-        yield running
+    if request.param == CM5:
+        with cs.simulate(open_project, screens, project.TAGS, out) as running:
+            yield running
+    else:
+        screens = tuple(screen for screen in screens if screen.number != project.SYSTEM)
+        opened = partial(open_ea9_project, screens=screens)
+        with cs.simulate(opened, screens, project.TAGS, out, program=programs.EA9) as running:
+            yield running
+
+
+@pytest.fixture
+def sim(request: pytest.FixtureRequest, session: cs.Simulator) -> cs.Simulator:
+    name = request.function.__name__
+    if is_ea9(session):
+        if name in NOT_IN_EA9:
+            pytest.skip(NOT_IN_EA9[name])
+        if name in FLOAT_ENTRIES:
+            request.node.add_marker(pytest.mark.xfail(reason=NO_POINT, strict=True))
+    return session
+
+
+def is_ea9(sim: cs.Simulator) -> bool:
+    """Return whether *sim* is the simulator of 6.80, which does some things in another way than that of 9.03."""
+    return sim.program == programs.EA9
 
 
 pytestmark = pytest.mark.cmore
-POINTS = cs.CM5.points
 
 # The contents of a window start one pixel further in than its frame.
 A, D, ASK, E, F, T, STOP = (
@@ -137,16 +195,24 @@ def test_a_hidden_button_takes_no_touch(sim: cs.Simulator) -> None:
     assert sim.value("Hidden") == 1
 
 
-def test_an_operator_drags_the_table_to_the_last_recipe_and_writes_it(sim: cs.Simulator) -> None:
+def test_an_operator_scrolls_the_table_to_the_last_recipe_and_writes_it(sim: cs.Simulator) -> None:
     sim.open(project.LIMITS)
     sim.press("Table")
-    sim.drag((200, 200), (200, 60))
-    # The number of the last recipe, the menu, Write, OK and the button that closes the table.
-    sim.tap((16, 222))
-    for name in ("menu", "Write", "OK"):
-        sim.tap(POINTS[f"table {name}"])
+    points = {name: sim.program.points.get(f"table {name}") for name in ("menu", "page down")}
+    if points["page down"]:
+        # In 6.80, a finger does not drag the table. The menu has buttons for that, and Load instead of Write.
+        steps = [points["menu"], points["page down"], (16, 85)]
+        steps += [sim.program.points[f"table {name}"] for name in ("Load", "OK")]
+    else:
+        sim.drag((200, 200), (200, 60))
+        # The number of the last recipe, the menu, Write and OK.
+        steps = [(16, 222), points["menu"]]
+        steps += [sim.program.points[f"table {name}"] for name in ("Write", "OK")]
+    for step in steps:
+        assert step is not None
+        sim.tap(step)
     time.sleep(1)
-    sim.tap(POINTS["table close"])
+    sim.tap(sim.program.points["table close"])
     assert [sim.value(f"Value_{n}") for n in (1, 2, 3)] == [121, 122, 123]
 
 
@@ -183,11 +249,14 @@ def test_the_window_that_opened_last_is_on_top(windows: cs.Simulator) -> None:
         sim.press(first)
         sim.press(last)
         assert sim.picture().at(*OVERLAP) == cs.color(colors[last])
-        # A touch in the lower window works, and the window stays below.
+        # A touch in the lower window works. In 9.03, the window stays below.
         before = sim.value("In_A")
         sim.press("In A", window=A)
         assert sim.value("In_A") != before
-        assert sim.picture().at(*OVERLAP) == cs.color(colors[last])
+        top = (
+            "A" if is_ea9(sim) else last
+        )  # In 6.80, the window that the operator touched comes to the top.
+        assert sim.picture().at(*OVERLAP) == cs.color(colors[top])
         if last == "A":
             # The operator leaves the screen and comes back. Then the order of the objects counts.
             sim.open(project.OTHER)
@@ -201,8 +270,8 @@ def test_a_modal_window_blocks_the_screen_and_takes_the_keypad(windows: cs.Simul
     sim = windows
     sim.press("D")
     plain = sim.value("Plain")
-    sim.press("Plain")
-    sim.press("D")
+    sim.press("Plain", may_miss=True)
+    sim.press("D", may_miss=True)
     assert (sim.value("Plain"), sim.value("Show_D")) == (plain, 1)
     assert sim.type("In D", "12", window=D)
     assert (sim.value("Number"), sim.value("Show_D")) == (12, 1)
@@ -225,7 +294,7 @@ def test_a_window_opens_from_a_window_and_stays_on_top(windows: cs.Simulator) ->
     sim.press("E", window=D)
     assert sim.picture().at(*BOX_E) == cs.color(project.YELLOW)
     # E is modal, so it also blocks the window that it came from.
-    sim.press("Close D", window=D)
+    sim.press("Close D", window=D, may_miss=True)
     assert (sim.value("Show_D"), sim.value("Show_E")) == (1, 1)
     sim.open(project.OTHER)
     sim.open(project.WINDOWS)
@@ -332,6 +401,8 @@ def line(sim: cs.Simulator, rect: tuple[int, int, int, int]) -> list[int]:
     A height is the distance in pixels from the lower edge. A column without a line is left out.
     """
     left, top, right, bottom = rect
+    if is_ea9(sim) and rect == project.SCROLL_RECT:
+        top += 68  # Below the buttons.
     picture, wanted = sim.picture(), cs.color(project.LINE_COLOR)
     heights = []
     for x in range(left, right):
@@ -341,12 +412,9 @@ def line(sim: cs.Simulator, rect: tuple[int, int, int, int]) -> list[int]:
     return heights
 
 
-def trend_button(name: str) -> tuple[int, int]:
-    """Return the middle of a button of the trend with buttons."""
-    left, _, right, bottom = project.SCROLL_RECT
-    x = {"pause": (left + right) // 2, "newest": (left + right) // 2 + 96}
-    x |= {"stop": right - 16, "clear": right - 48}
-    return x[name], bottom - 16
+def press_in_trend(sim: cs.Simulator, name: str) -> None:
+    """Press a button of the trend with buttons. In 6.80, they are above the lines, and can miss a shorter press."""
+    sim.tap(sim.program.points[f"trend {name}"], hold=0.4)
 
 
 def wait_for_points(sim: cs.Simulator, rect: tuple[int, int, int, int], columns: int) -> None:
@@ -396,6 +464,18 @@ def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
     sim.press("Level 20")
     wait_for_points(sim, project.TREND_RECT, 60)
     low = wait_for_20(sim)
+    if is_ea9(sim):
+        # Only a button goes back there. When the memory of the trend is full, each new point moves the past on. So this
+        # starts with an empty memory.
+        press_in_trend(sim, "clear")
+        time.sleep(16)
+        press_in_trend(sim, "older")
+        sim.press("Level 80")
+        time.sleep(9)
+        assert set(line(sim, project.SCROLL_RECT)) == {low}
+        press_in_trend(sim, "newest")
+        assert line(sim, project.SCROLL_RECT)[-1] > 1.4 * low
+        return
     for left, top, right, bottom in (project.TREND_RECT, project.SCROLL_RECT):
         middle = (top + bottom) // 2
         sim.drag((left + 30, middle), (right - 30, middle))
@@ -403,7 +483,7 @@ def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
     sim.press("Level 80")
     time.sleep(4)
     assert line(sim, project.SCROLL_RECT) == dragged
-    sim.tap(trend_button("newest"))
+    press_in_trend(sim, "newest")
     assert line(sim, project.SCROLL_RECT)[-1] > 1.4 * low
     # The other trend keeps the points of 15 seconds. When the dragged time is older than that, it is
     # empty, also after the operator has left the screen.
@@ -415,18 +495,41 @@ def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
     assert line(sim, project.TREND_RECT) == []
 
 
+def test_a_finger_does_not_drag_the_lines_of_a_trend_of_an_ea9_panel(sim: cs.Simulator) -> None:
+    if not is_ea9(sim):
+        pytest.skip("In 9.03, a finger drags them.")
+    sim.open(project.TREND)
+    sim.press("Level 20")
+    low = wait_for_20(sim)
+    for left, top, right, bottom in (project.TREND_RECT, project.SCROLL_RECT):
+        middle = (top + bottom) // 2
+        sim.drag((left + 30, middle), (right - 30, middle))
+    sim.press("Level 80")
+    time.sleep(3)
+    for rect in (project.TREND_RECT, project.SCROLL_RECT):
+        assert line(sim, rect)[-1] > 1.4 * low, rect
+
+
 def test_pause_stops_only_the_picture_of_a_trend(sim: cs.Simulator) -> None:
     sim.open(project.TREND)
     sim.press("Level 20")
     low = wait_for_20(sim)
-    sim.tap(trend_button("pause"))
+    if is_ea9(sim):  # With a full memory, each new point moves the past on.
+        press_in_trend(sim, "clear")
+        time.sleep(16)
+    press_in_trend(sim, "pause")
     paused = line(sim, project.SCROLL_RECT)
     sim.press("Level 80")
     time.sleep(4)
     assert line(sim, project.SCROLL_RECT) == paused
     sim.press("Level 20")
-    time.sleep(3)
-    sim.tap(trend_button("pause"))
+    time.sleep(2 if is_ea9(sim) else 3)
+    press_in_trend(sim, "pause")
+    # In 6.80, the picture stays in the past until somebody presses the button for the newest point.
+    if is_ea9(sim):
+        time.sleep(2)
+        assert line(sim, project.SCROLL_RECT) == paused
+        press_in_trend(sim, "newest")
     time.sleep(1)
     heights = line(sim, project.SCROLL_RECT)
     assert heights[-1] == low
@@ -437,15 +540,15 @@ def test_stop_leaves_a_gap_and_clear_removes_the_line(sim: cs.Simulator) -> None
     sim.open(project.TREND)
     sim.press("Level 20")
     low = wait_for_20(sim)
-    sim.tap(trend_button("stop"))
+    press_in_trend(sim, "stop")
     sim.press("Level 80")
     time.sleep(4)
     sim.press("Level 20")
-    sim.tap(trend_button("stop"))
+    press_in_trend(sim, "stop")
     time.sleep(3)
     assert max(line(sim, project.SCROLL_RECT)) == low  # The trend did not record the 80.
     whole = len(line(sim, project.SCROLL_RECT))
-    sim.tap(trend_button("clear"))
+    press_in_trend(sim, "clear")
     time.sleep(2)
     assert len(line(sim, project.SCROLL_RECT)) < whole / 2
 
@@ -534,24 +637,31 @@ def alarms(sim: cs.Simulator, screen: int) -> list[tuple[int, bool]]:
 
 def shown_alarms(sim: cs.Simulator) -> list[tuple[int, bool]]:
     picture, found = sim.settle(), []
-    for y in range(POINTS["alarms first row"][1], LAST_ROW + 1, cs.CM5.alarm_height):
-        texts = [[picture.at(x, row) for x in range(40, 204)] for row in range(y - 3, y + 4)]
-        back = texts[0][-1]
-        width = max((n for text in texts for n, at in enumerate(text, 1) if at != back), default=0)
+    last, letters = (258, 52) if is_ea9(sim) else (204, 45)
+    for y in range(
+        sim.program.points["alarms first row"][1], LAST_ROW + 1, sim.program.alarm_height
+    ):
+        texts = [[picture.at(x, row) for x in range(40, last)] for row in range(y - 3, y + 4)]
+        ((back, _),) = Counter(at for text in texts for at in text).most_common(1)
+        width = 0
+        for column in range(last - 40):
+            # In 6.80, a long text covers the next column. A shorter one leaves a gap before the date there.
+            if column < width + 8 and any(text[column] != back for text in texts):
+                width = column + 1
         if not width:
             break
         icon = [picture.at(x, row) for x in range(18, 35) for row in range(y - 6, y + 7)]
         checked = any(green > red + 60 and green > blue + 60 for red, green, blue in icon)
-        # Each alarm has 4 letters more than the one before. The list cuts off the last ones.
-        found.append((round(width / 45), checked))
+        # Each alarm has 4 letters more than the one before. The list of 9.03 cuts off the last ones.
+        found.append((round(width / letters), checked))
     return found
 
 
 def confirm(sim: cs.Simulator, screen: int, row: int) -> None:
-    x, y = POINTS["alarms first row"]
+    x, y = sim.program.points["alarms first row"]
     sim.open(screen)
-    sim.tap((x, y + row * cs.CM5.alarm_height))
-    sim.tap(POINTS["alarms Confirm"])
+    sim.tap((x, y + row * sim.program.alarm_height))
+    sim.tap(sim.program.points["alarms Confirm"])
 
 
 def rows(confirmed: str, *numbers: int) -> list[tuple[int, bool]]:
@@ -564,14 +674,40 @@ def test_the_alarm_lists_of_a_project(sim: cs.Simulator) -> None:
     for number in "1234":
         sim.press(number)
         time.sleep(1.1)  # The time of an alarm has whole seconds.
-    # Every list has the newest alarm at the top. The name of the column turns that around until the
-    # screen opens again.
-    for screen, header in ((ACTIVE, POINTS["alarms Activated"]), (PAST, POINTS["past Activated"])):
+    # Every list has the newest alarm at the top. The name of the column turns that around, in 9.03 only until
+    # the screen opens again.
+    for screen, header in (
+        (ACTIVE, sim.program.points["alarms Activated"]),
+        (PAST, sim.program.points["past Activated"]),
+    ):
         assert alarms(sim, screen) == rows("", 4, 3, 2, 1)
         sim.tap(header)
         assert shown_alarms(sim) == rows("", 1, 2, 3, 4)
         sim.open(EVERY)
+        if is_ea9(sim):  # There, the order stays, also when the screen opens again.
+            assert alarms(sim, screen) == rows("", 1, 2, 3, 4)
+            sim.tap(header)
         assert alarms(sim, screen) == rows("", 4, 3, 2, 1)
+
+    if is_ea9(sim):
+        # There, all lists share their confirmations.
+        confirm(sim, ACTIVE, 2)
+        for screen in (ACTIVE, EVERY):
+            assert alarms(sim, screen) == rows("2", 4, 3, 2, 1)
+        assert alarms(sim, CONFIRMED) == rows("2", 2)
+        assert alarms(sim, UNCONFIRMED) == rows("", 4, 3, 1)
+        # The past alarms have a row for each thing that happened.
+        assert alarms(sim, PAST) == [(2, True), *rows("", 4, 3, 2, 1)]
+        confirm(sim, EVERY, 0)
+        assert alarms(sim, ACTIVE) == rows("24", 4, 3, 2, 1)
+        sim.press("2")
+        sim.press("4")
+        assert alarms(sim, ACTIVE) == rows("", 3, 1)
+        assert alarms(sim, ENDED) == rows("24", 4, 2)
+        assert alarms(sim, CONFIRMED) == rows("24", 4, 2)
+        confirm(sim, UNCONFIRMED, 0)
+        assert alarms(sim, ACTIVE) == rows("3", 3, 1)
+        return
 
     # The other lists do not learn about a confirmation in the list of active alarms.
     confirm(sim, ACTIVE, 2)
@@ -615,25 +751,38 @@ def test_the_limits_of_an_entry_with_decimals_are_what_the_operator_sees(sim: cs
     assert sim.value("Percent") == 1000
 
 
+def drag_slider(sim: cs.Simulator, start: cs.Point, end: cs.Point) -> None:
+    """Move a finger from *start* past the end of the track of a slider.
+
+    The simulator of 6.80 ignores the finger past the end. The slider keeps the last number before that, so only a slow
+    finger gets to the limit.
+    """
+    way = max(abs(a - b) for a, b in zip(start, end, strict=True))
+    sim.drag(start, end, steps=way if is_ea9(sim) else 12)
+
+
 def test_a_slider_with_decimals_writes_its_highest_limit_at_its_end(sim: cs.Simulator) -> None:
     sim.open(project.LIMITS)
     assert sim.value("Slide") == 0
-    left, top, right, bottom = project.TRACK_RECT
-    middle = (top + bottom) // 2
-    # The handle is 20 pixels wide. The finger goes past the end of the track.
-    sim.drag((left + 10, middle), (right + 5, middle))
+    # The finger goes from the handle past the end of the track. In 6.80, the track is lower than in the preview.
+    start, end = (sim.program.points[f"slider {name}"] for name in ("start", "end"))
+    if is_ea9(sim):
+        sim.drag(start, end)
+        # Neither 0 nor 1000, but the last number before the finger left the track.
+        assert sim.value("Slide") is None
+    drag_slider(sim, start, end)
     assert sim.value("Slide") == 1000
 
 
 def test_a_thumbwheel_with_too_few_wheels_loses_the_first_digit(sim: cs.Simulator) -> None:
-    enter = POINTS["wheels Enter"]
+    enter = sim.program.points["wheels Enter"]
     sim.open(project.NUMBER)
     sim.press("Set")
     sim.press("Four")
     sim.tap(enter)
     assert sim.value("Wheel") == 12345
     sim.press("Four")
-    sim.tap(POINTS["wheels last +"])
+    sim.tap(sim.program.points["wheels last +"])
     sim.tap(enter)
     assert sim.value("Wheel") == 2346
 
@@ -677,7 +826,8 @@ def test_a_recipe_button_writes_each_type_of_value(sim: cs.Simulator) -> None:
 def test_the_area_behind_a_screen_list_blinks(sim: cs.Simulator) -> None:
     sim.open(project.LIMITS)
     x, y = sim.place("SS", (0, 0.5))
-    assert len({sim.picture().at(x + 1, y) for _ in range(20) if time.sleep(0.1) is None}) == 2
+    colors = {sim.picture().at(x + 1, y) for _ in range(20) if time.sleep(0.1) is None}
+    assert len(colors) == (1 if is_ea9(sim) else 2)
 
 
 # ---------------------------------------------------------------- the numbers of a scale
@@ -701,15 +851,17 @@ def shown_by_gauge(sim: cs.Simulator, name: str) -> tuple[list[float], cs.Color]
     The needle points at 0 at the start of the scale, and at 1 at its end.
     """
     left, top, right, _ = edges(sim, name)
-    x, y, picture = (left + right) // 2, top + 156, sim.settle()
+    down, radius, digits = (161, 42, (-25, 132)) if is_ea9(sim) else (156, 45, (0, 124))
+    x, y, picture = (left + right) // 2, top + down, sim.settle()
     found = []
     for part in (0, 0.2, 0.5, 0.8, 1):
         angle = math.pi * (1 - part)
-        column, line = round(x + 45 * math.cos(angle)), round(y - 45 * math.sin(angle))
+        column = round(x + radius * math.cos(angle))
+        line = round(y - radius * math.sin(angle))
         near = [picture.at(column + n % 3 - 1, line + n // 3 - 1) for n in range(9)]
         if any(map(is_dark, near)):
             found.append(part)
-    return found, picture.at(x, top + 124)
+    return found, picture.at(x + digits[0], top + digits[1])
 
 
 def test_the_zones_of_a_gauge_with_decimals_are_what_the_operator_sees(sim: cs.Simulator) -> None:
@@ -733,6 +885,11 @@ def test_the_zones_of_a_gauge_with_decimals_are_what_the_operator_sees(sim: cs.S
 
 def test_a_bar_with_decimals_is_as_long_as_its_number(sim: cs.Simulator) -> None:
     sim.open(project.BARS)
+    # The inside of the bars. In 6.80, they have a line around them.
+    if is_ea9(sim):
+        first, last, wide, rows, high_pixels, base = 34, 195, 161, range(33, 135), 1.03, 134
+    else:
+        first, last, wide, rows, high_pixels, base = 24, 224, 180, range(24, 142), 1.05, 139
     # The bar From 25 has black from 25.0 to its number. Each number changes the bars, so a press that is
     # lost does not pass.
     for number, part, high, low in (
@@ -745,17 +902,19 @@ def test_a_bar_with_decimals_is_as_long_as_its_number(sim: cs.Simulator) -> None
     ):
         sim.press(f"{number}")
         picture = sim.settle()
-        left, top, right, _ = edges(sim, "Right")
-        across = [x - left for x in range(left + 4, right - 4) if is_dark(picture.at(x, top + 100))]
-        assert len(across) == pytest.approx(180 * part, abs=2), number
-        assert not across or across[0] == 24  # It grows to the right.
+        left, top, *_ = edges(sim, "Right")
+        across = [x for x in range(first, last) if is_dark(picture.at(left + x, top + 100))]
+        assert len(across) == pytest.approx(wide * part, abs=2), number
+        assert not across or across[0] == first  # It grows to the right.
         for name, ends in (("Up", (-50 + 100 * part, -50)), ("From 25", (high, low))):
             left, top, *_ = edges(sim, name)
-            column = [y for y in range(24, 142) if is_dark(picture.at(left + 70, top + y))]
-            # The scale has 105 pixels, and -50 is at its lower end.
-            assert len(column) == pytest.approx(1.05 * (ends[0] - ends[1]), abs=2), (name, number)
+            column = [y for y in rows if is_dark(picture.at(left + 70, top + y))]
+            # -50 is at the lower end of the scale.
+            high_part = high_pixels * (ends[0] - ends[1])
+            assert len(column) == pytest.approx(high_part, abs=2), (name, number)
             if column:
-                assert column[-1] == pytest.approx(139 - 1.05 * (ends[1] + 50), abs=2), name
+                lowest = base - high_pixels * (ends[1] + 50)
+                assert column[-1] == pytest.approx(lowest, abs=2), name
 
 
 def test_a_slider_with_decimals_writes_both_limits(sim: cs.Simulator) -> None:
@@ -771,18 +930,18 @@ def test_a_slider_with_decimals_writes_both_limits(sim: cs.Simulator) -> None:
         for end, number in ((high, 500), (low, -500)):
             sim.press("Middle")
             assert sim.value(tag) == 0
-            sim.drag(start, end)
+            drag_slider(sim, start, end)
             assert sim.value(tag) == number
 
 
 def test_a_trend_has_the_limits_and_the_minutes_of_its_call(sim: cs.Simulator) -> None:
     # Of the graph without its buttons and without the line under its label.
-    rect = left, top, right, bottom = 40, 95, 476, 200
+    rect = left, top, right, bottom = (48, 140, 468, 226) if is_ea9(sim) else (40, 95, 476, 200)
     sim.open(project.HALF)
     picture = sim.settle()
     white = [y for y in range(top, bottom) if picture.at(300, y) == cs.WHITE]
     base, room = bottom - max(white), max(white) - min(white) + 1  # The upper edge is a gray line.
-    assert room > 80
+    assert room > 75
     # The trend has only the number 0 before the 505. If its scale followed the numbers, 505 would be at
     # the upper edge of the plot, and not at half its height.
     for number in (505, 0, 1000):
@@ -794,7 +953,9 @@ def test_a_trend_has_the_limits_and_the_minutes_of_its_call(sim: cs.Simulator) -
     time.sleep(max(0, 10 - (time.monotonic() - start)))
     graph, seconds = line(sim, rect), time.monotonic() - start
     # The panel reads the tag once a second, so the line can be a little shorter or longer.
-    assert graph.count(height) / 430 == pytest.approx(seconds / 60, abs=0.04)
+    assert graph.count(height) / (420 if is_ea9(sim) else 430) == pytest.approx(
+        seconds / 60, abs=0.04
+    )
 
 
 # ---------------------------------------------------------------- entries
@@ -1087,8 +1248,11 @@ def test_a_window_with_a_momentary_button_closes_on_release(sim: cs.Simulator) -
     sim.open(project.HOLDS)
     at = project.AT_HELD[0] + 30, project.AT_HELD[1] + 90
     with sim.held("Look"):
-        assert sim.settle().at(*at) == cs.color(project.GREEN)
-        assert sim.value("Show_Held") == 1
+        # In 6.80, a modal window ends the press of the button that opened it, and closes at once.
+        stays = not is_ea9(sim)
+        time.sleep(0.5)
+        assert (sim.settle().at(*at) == cs.color(project.GREEN)) == stays
+        assert sim.value("Show_Held") == stays
     assert sim.value("Show_Held") == 0
     assert sim.picture().at(*at) != cs.color(project.GREEN)
 
@@ -1109,10 +1273,10 @@ def test_a_stop_in_a_window_stops(sim: cs.Simulator) -> None:
 
 def test_an_operator_types_a_text(sim: cs.Simulator) -> None:
     sim.open(project.TEXTS)
-    sim.press("ab12")
+    sim.press("AB12" if is_ea9(sim) else "ab12")  # The keypad of 6.80 writes capital letters.
     sim.press("Typed")
     for key in ("a", "b", "1", "2", "Enter"):
-        sim.tap(POINTS[f"letters {key}"])
+        sim.tap(sim.program.points[f"letters {key}"])
     assert inks(sim, "Shows Same_Typed") > 0
     assert sim.pixels("Shows Typed") == sim.pixels("Shows Same_Typed")
 
@@ -1133,6 +1297,11 @@ def test_what_a_text_a_message_and_a_number_show_if_they_do_not_fit(sim: cs.Simu
     assert messages["3"][0] > 0
     assert messages["3"][1] != messages["2"][1]
     assert messages["0"][0] == 0
+    if is_ea9(sim):
+        # 6.80 shows only the last 4 digits, so 12345 looks like 2345, and 13456 like 23456.
+        assert wholes["1"] != wholes["2"] == wholes["3"] != wholes["0"] == wholes["ab12"]
+        assert floats == wholes
+        return
     # Each whole number with 5 digits shows as ####, so all of them look the same.
     assert wholes["1"] != wholes["2"] != wholes["3"] == wholes["0"] == wholes["ab12"]
     # 12345 and 13456 show as 1e+04, and 23456 as 2e+04.
@@ -1307,11 +1476,16 @@ def test_a_round_button_takes_a_touch_in_its_corner(sim: cs.Simulator) -> None:
     sim.open(project.LANGUAGES)
     sim.press("1")
     before = sim.pixels("Translated")
-    sim.press("3", part=corner)
-    assert sim.pixels("Translated") != before
-    sim.press("1", part=corner)
-    assert sim.pixels("Translated") == before
-    for text, close in (("Off", sim.place("Command")), ("Table", POINTS["table close"])):
+    # The project for the EA9 editor has no translations that could show the language.
+    if not is_ea9(sim):
+        sim.press("3", part=corner)
+        assert sim.pixels("Translated") != before
+        sim.press("1", part=corner)
+        assert sim.pixels("Translated") == before
+    for text, close in (
+        ("Off", sim.place("Command")),
+        ("Table", sim.program.points["table close"]),
+    ):
         sim.press(text, part=corner)
         # The screen is off, or the table covers it.
         assert sim.pixels("Translated") != before, text

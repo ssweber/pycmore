@@ -3,6 +3,12 @@
 `CM5` is the simulator of C-more 9.03. `T4CL` and `T6CL` are those of C-more Micro 4.51 for an EA3-T4CL
 and an EA3-T6CL, which run only from a temporary copy of the program folder. The points of `CM5` and
 `T4CL` are those of a panel of 480 x 272 pixels. `T6CL` has no points for a keypad.
+
+`EA9` is the simulator of the EA9 editor 6.80 for an EA9-T7CL, which has 800 x 480 pixels. It also runs only from a
+temporary copy. Each keypad and each popup window is a window of its own there, but the points of `EA9` count from the panel.
+The program can set the volume of Windows, so `simulate` refuses a screen with a `volume` there. The key CAP of the
+keypad for texts can press Caps Lock of the computer. So that keypad takes a press only on a point of `points` whose
+name starts with ``letters``. Never add CAP to them.
 """
 
 from __future__ import annotations
@@ -55,6 +61,14 @@ class Program:
     points: Mapping[str, Point]  # In other windows and lists that C-more draws by itself.
     alarm_height: int  # The height of a row of an alarm list.
     color_bits: int = 0xFF  # The bits of each part of a color that the panel shows.
+    # Whether the Screen List is a list box of Windows. Then its rows are read, and the mouse wheel scrolls it.
+    list_box: bool = False
+    # The text of the window in the one with the panel that takes the touches, or None if that one takes them.
+    touch_text: str | None = None
+    # Whether C-more opens each keypad, each of its menus and each popup window as a window of Windows.
+    opens_windows: bool = False
+    # The title of the keypad for texts, if a press there may go only to the points ``letters ...`` of `points`.
+    letters_title: str | None = None
 
 
 _DIGITS = {str(n): (99 + 41 * ((n - 1) % 3), 127 - 40 * ((n - 1) // 3)) for n in range(1, 10)}
@@ -110,9 +124,76 @@ CM5 = Program(
         "alarms Activated": (430, 97),  # The name of the column.
         "past Activated": (260, 97),
         "alarms Confirm": (437, 248),
+        "slider start": (316, 85),  # Of the slider with the limits 0 and 100.
+        "slider end": (465, 85),
+        "trend pause": (182, 252),
+        "trend newest": (278, 252),
+        "trend clear": (312, 252),
+        "trend stop": (344, 252),
     }
     | _CM5_PASSWORD,
     alarm_height=18,
+)
+# The keypad for the password of a screen of an EA9-T7CL. It opens in the middle of the panel.
+_EA9_PASSWORD = {
+    f"password {n}": (324 + 39 * ((n - 1) % 3), 286 - 36 * ((n - 1) // 3)) for n in range(1, 10)
+}
+_EA9_PASSWORD |= {
+    "password title": (307, 139),
+    "password ENT": (468, 322),
+    "password ESC": (468, 213),
+}
+# The simulator of the EA9 editor 6.80, for an EA9-T7CL. It runs only from a copy of the program folder.
+EA9 = replace(
+    CM5,
+    editor=cd.EA9,
+    environment={},
+    list_class="ListBox",
+    list_origin=(2, 2),
+    first_row=(8, 6),
+    row_height=13,
+    rows=5,
+    bar_ends=None,
+    list_box=True,
+    touch_text="Child",
+    opens_windows=True,
+    letters_title="Text Entry",
+    keypads={(250, 120): 0},  # In its title.
+    keys={str(n): (259 + 40 * ((n - 1) % 3), 232 - 40 * ((n - 1) // 3)) for n in range(1, 10)}
+    | {
+        "0": (259, 272),
+        "-": (259, 312),
+        ".": (299, 312),
+        "Enter": (514, 352),
+        "Cancel": (424, 352),
+    },
+    points={
+        "wheels last +": (485, 145),  # In the window of a thumbwheel with 4 wheels.
+        "wheels Enter": (340, 315),
+        "table menu": (755, 466),
+        "table page down": (667, 426),
+        "table Load": (425, 427),
+        "table OK": (358, 265),
+        "table close": (43, 466),
+        "letters a": (259, 192),
+        "letters b": (299, 192),
+        "letters 1": (339, 312),
+        "letters 2": (379, 312),
+        "letters Enter": (539, 152),
+        "alarms first row": (150, 122),
+        "alarms Activated": (407, 100),
+        "past Activated": (252, 100),
+        "alarms Confirm": (437, 238),
+        "slider start": (303, 110),
+        "slider end": (480, 110),
+        "trend older": (22, 114),
+        "trend newest": (105, 114),
+        "trend pause": (258, 114),
+        "trend clear": (298, 114),
+        "trend stop": (338, 114),
+    }
+    | _EA9_PASSWORD,
+    alarm_height=20,
 )
 # The keypad for a text of an EA3-T4CL. It fills the panel.
 _LETTERS = {

@@ -1102,12 +1102,19 @@ def import_file(
     def is_end_box(w: cd.Window) -> bool:
         return _is_box(w, kind.box_title)
 
+    def is_progress(w: cd.Window) -> bool:
+        # On a busy computer, the EA9 editor shows it for longer than the grace time.
+        return w.owner == dialog.hwnd and "Importing..." in s._texts(w.hwnd)()
+
     def done(windows: list[cd.Window]) -> cd.Window | None:
         return next((w for w in windows if is_end_box(w) or (is_log(w) and w.enabled)), None)
 
     background = _one_of(database, dialog)
     end = s.watch(
-        step, STARTUP_PROMPTS, done, allowed=lambda w: background(w) or is_end_box(w) or is_log(w)
+        step,
+        STARTUP_PROMPTS,
+        done,
+        allowed=lambda w: background(w) or is_end_box(w) or is_log(w) or is_progress(w),
     )
     s._maybe_dump(f"{step}_end")
     outcome: dict[str, Any] = {

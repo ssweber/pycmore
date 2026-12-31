@@ -1,14 +1,14 @@
-"""Live tests of ``password=`` in the EA9 editor 6.80, in C-more 9.03 and in the simulator of C-more 9.03.
+"""Live tests of ``password=`` in the EA9 editor 6.80, in C-more 9.03 and in the simulators of both.
 
     PYCMORE_LIVE=1 uv run pytest tests/test_password_groups_live.py
 
 `write_ea9` writes screens with ``password=``. `pycmore write-script` makes the script of an old EA9 project whose
 screens have password groups, and that script writes a second file. The tests import both files into another EA9 project.
 For C-more 9.03, `pycmore convert-screens` converts them first. The tests read the groups in Screen Option, and enter
-passwords in the simulator of C-more 9.03.
+passwords in both simulators. What a simulator shows is no proof for a panel.
 
 The projects that get the screens are made for the tests, or copies of a blank fixture. The tests give three groups of
-one of them made-up passwords.
+two of them made-up passwords.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ import cmore_runner as cr  # noqa: E402
 import cmore_simulator as cs  # noqa: E402
 import import_screens as imports  # noqa: E402
 import password_groups as pg  # noqa: E402
+import simulator_programs as programs  # noqa: E402
 from renumber_screens import Screens  # noqa: E402
 from screen_password import GROUPS, set_groups  # noqa: E402
 
@@ -91,7 +92,6 @@ FREE = 200  # No imported screen has this number.
 # C-more took the password. The other groups keep the ones that they have, and no test needs them.
 CODE, OTHER_CODE = "2468", "5678"
 CODES = {"Managers": CODE, "Engineers": OTHER_CODE, "General": CODE}
-POINTS = cs.CM5.points
 
 
 def build(panel: PanelSize) -> list[BuiltScreen]:
@@ -247,32 +247,63 @@ def test_the_script_of_an_old_ea9_project_gives_a_cm5_project_the_same_groups(
     assert imported[1]["script"] == OLD_GROUPS
 
 
-@pytest.fixture(scope="module")
+def ea9_project(out: Path) -> tuple[Path, dict[str, Any]]:
+    """Return an EA9 project with the screens of `build` and the passwords of `CODES`, and what the editor showed."""
+    with Panel(PANEL_EA9_7IN) as mine, Screen(START, "Start"):
+        pass
+    write_ea9(out / "target.eap9", mine)
+    write_ea9(out / "screens.eap9", build(PANEL_EA9_7IN), TAGS)
+    found: dict[str, Any] = {}
+    owner = "live test of the passwords in EA9"
+    with cd.cmore_session(owner, editor=cd.EA9, desktop_factory=pg.GroupDesktop) as (desktop, pid):
+        s = cr.Session(desktop, pid, out, cr.Settings(), False, cd.EA9)
+        s.start()
+        s.open(out / "target.eap9")
+        set_groups(s, "start", ("Managers",))
+        pg.configure(s, names=NAMES, passwords=CODES)
+        imports.import_screens(s, out / "screens.eap9", True, leave_out="0001 - Start")
+        s.save_as(merged := out / "merged.eap9")
+        s.close()
+        s.open(merged)
+        found["screens"] = groups_of(s, (START, *expected()))
+        s.close()
+    return merged, found
+
+
+@pytest.fixture(scope="module", params=["9.03", "6.80"])
 def sim(
-    imported: tuple[Path, dict[str, Any]], tmp_path_factory: pytest.TempPathFactory
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Generator[cs.Simulator]:
+    """The simulator of C-more 9.03 for a CM5-T4W, and that of the EA9 editor 6.80 for an EA9-T7CL."""
     out = tmp_path_factory.mktemp("simulator")
-    shutil.copyfile(imported[0], copy := out / "simulated.cmpv")
+    if request.param == "9.03":
+        (source, found), program = request.getfixturevalue("imported"), programs.CM5
+        screens = build(PANEL_4IN)
+    else:
+        (source, found), program = ea9_project(tmp_path_factory.mktemp("ea9")), programs.EA9
+        screens = build(PANEL_EA9_7IN)
     # A test that a screen opens without a password proves nothing if the screen has no group.
-    assert imported[1]["screens"] == {START: ("Managers",), **expected()}
-    with cs.simulate(lambda s: s.open(copy), build(PANEL_4IN), TAGS, out) as running:
+    assert found["screens"] == {START: ("Managers",), **expected()}
+    shutil.copyfile(source, copy := out / f"simulated{source.suffix}")
+    with cs.simulate(lambda s: s.open(copy), screens, TAGS, out, program=program) as running:
         yield running
 
 
 def asks(sim: cs.Simulator) -> bool:
     """Return whether the panel shows the keypad for a password."""
     time.sleep(0.5)
-    return sim.settle().at(*POINTS["password title"]) == cs.CM5.keypad_color
+    program = sim.program
+    return sim.settle().at(*program.points["password title"]) == program.keypad_color
 
 
 def enter(sim: cs.Simulator, code: str) -> None:
     for key in (*code, "ENT"):
-        sim.tap(POINTS[f"password {key}"])
+        sim.tap(sim.program.points[f"password {key}"])
 
 
 def go_home(sim: cs.Simulator) -> None:
     if asks(sim):
-        sim.tap(POINTS["password ESC"])
+        sim.tap(sim.program.points["password ESC"])
     sim.open(HOME)
     assert not asks(sim)
 

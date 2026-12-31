@@ -31,6 +31,10 @@ class Networked(FakeDesktop):
         super().__init__()
         self._saved, self._remotes = saved, remotes or set()
         self.program = "EA-PGM.exe"
+        self.table: dict[str, str] = {}
+
+    def neighbors(self) -> dict[str, str]:
+        return self.table
 
     def saved_panels(self, exe: Path) -> dict[str, str]:
         return {"Info_1": self._saved}
@@ -298,11 +302,59 @@ def test_an_allowed_panel_or_none_starts(tmp_path: Path, saved: str) -> None:
     assert desktop.started == [EXE]
 
 
-def test_only_cmore_9_03_looks_at_the_saved_panels(tmp_path: Path) -> None:
-    desktop = Networked()
-    desktop.version, desktop.folder = (6, 80, 0, 0), "EA9"
-    run(desktop, allow(tmp_path), cd.EA9)
+def test_the_ea9_editor_looks_at_the_saved_panels_too(tmp_path: Path) -> None:
+    refused, allowed = ready(Networked(f"{PANEL}\t"), cd.EA9), ready(Networked(PANEL), cd.EA9)
+    with pytest.raises(net.PanelNotAllowedError, match="nothing started"):
+        run(refused, allow(tmp_path, OTHER), cd.EA9)
+    assert refused.started == []
+    run(allowed, allow(tmp_path, PANEL), cd.EA9)
+    assert allowed.started == [EXE]
+
+
+def test_the_ea9_editor_does_not_start_if_another_device_has_the_saved_address(
+    tmp_path: Path,
+) -> None:
+    lock = allow(tmp_path, PANEL, OTHER)
+    desktop = ready(Networked(PANEL), cd.EA9)
+    desktop.table = {PANEL: "00D07C000002", OTHER: "00D07C000001"}
+    with pytest.raises(net.PanelNotAllowedError, match="Nothing started") as caught:
+        run(desktop, lock, cd.EA9)
+    assert desktop.started == [] and PANEL not in str(caught.value)
+    desktop.table[PANEL] = desktop.table[OTHER]  # It is the panel, which had both addresses.
+    run(desktop, lock, cd.EA9)
     assert desktop.started == [EXE]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows has a registry.")
+def test_saved_panels_reads_the_values_of_both_editors(monkeypatch: pytest.MonkeyPatch) -> None:
+    import winreg
+
+    program = "EA-PGM 0.0.0.0"
+    root = rf"Software\pycmore-test\{threading.get_ident()}"
+    values = {
+        "ConnectionInfo": {"Info_1": SAVED, "_EthernetCount": "1"},
+        "Connection": {"Ethernet IPAddress 1": f"{OTHER}\t", "SelectNetwork": "192.0.2.1"},
+    }
+    real = winreg.OpenKey
+
+    def open_key(key: Any, name: str, *rest: Any) -> Any:
+        return real(key, name.replace(r"Software\WinSystem", root), *rest)
+
+    try:
+        for folder, found in values.items():
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"{root}\{program}\{folder}") as key:
+                for name, value in found.items():
+                    winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
+        monkeypatch.setattr(winreg, "OpenKey", open_key)
+        assert net.saved_panels((0, 0, 0, 0)) == {
+            "Info_1": SAVED,
+            "Ethernet IPAddress 1": f"{OTHER}\t",
+        }
+    finally:
+        monkeypatch.undo()
+        for path in (*(rf"{program}\{folder}" for folder in values), program, ""):
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, rf"{root}\{path}".rstrip("\\"))
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, r"Software\pycmore-test")
 
 
 def test_a_connection_that_is_not_allowed_ends_the_session(tmp_path: Path) -> None:
@@ -374,5 +426,5 @@ def test_a_connection_inside_this_computer_does_not_count() -> None:
 
 
 def test_win32_desktop_reads_the_connections_and_the_saved_panels() -> None:
-    for name in ("saved_panels", "connections", "_prepare_process"):
+    for name in ("saved_panels", "connections", "neighbors", "_prepare_process"):
         assert name in vars(cd.Win32Desktop)

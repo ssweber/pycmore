@@ -7,7 +7,8 @@
 
 EA-PGM 9.03 opens the project on a hidden desktop and starts its simulator, `EA-Run.exe`. That can
 take a minute, so run many tests in one `simulate` block. With ``program=T4CL``, it is the simulator of
-C-more Micro for an EA3-T4CL, and a test reads the same.
+C-more Micro for an EA3-T4CL, and a test reads the same. With ``program=EA9``, it is the simulator of the EA9 editor
+6.80 for an EA9-T7CL. What a simulator shows is no proof for a panel.
 
 The simulator shows a number only as pixels, and this module does not recognize text. So the project
 has marks. `marks("Percent", 0, 500)` adds a small box for each of these numbers, and C-more shows a
@@ -23,19 +24,22 @@ import os
 import time
 import zlib
 from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import cmore_desktop as cd
 import cmore_runner as cr
+import ea9_state
 import micro_copy
 import micro_state
 from simulator_programs import CM5, Color, Point, Program
 
 from pycmore.ea9._draw import PALETTE
 from pycmore.ea9._schema import LanguageText
+from pycmore.ea9.kinds.system_controls import VolumeControl
 from pycmore.ea9.micro import read_micro
 from pycmore.ea9.objects import Screen, StyledObject
 from pycmore.screens import box, when
@@ -43,8 +47,10 @@ from pycmore.tags import Tag, read_tags_csv
 
 Part = tuple[float, float]
 
-WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP = 0x200, 0x201, 0x202
+WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL = 0x200, 0x201, 0x202, 0x20A
 MK_LBUTTON = 1
+WHEEL_STEP = 120  # One step of the mouse wheel up. A step down is negative.
+LB_GETTOPINDEX = 0x018E
 
 MARK = "Mark"
 MARK_COLOR = 56  # A bright pink, which no theme uses.
@@ -93,8 +99,23 @@ class Picture:
 
     def row(self, x: int, y: int, width: int) -> bytes:
         """Return three bytes for each of the *width* points from (*x*, *y*) to the right."""
-        start = (y + self._origin[1]) * self._stride + 1 + 3 * (x + self._origin[0])
+        start = self._start(x, y)
         return self.rows[start : start + 3 * width]
+
+    def _start(self, x: int, y: int) -> int:
+        return (y + self._origin[1]) * self._stride + 1 + 3 * (x + self._origin[0])
+
+    def cover(self, other: Picture, at: Point) -> None:
+        """Draw *other* over this picture. *at* is where its top left corner is."""
+        wide, pixels = self._stride - 1, bytearray(self.rows)
+        left = 3 * (at[0] + self._origin[0])
+        first, last = max(0, -left), min(other._stride - 1, wide - left)
+        for y in range(len(other.rows) // other._stride):
+            start = self._start(at[0], at[1] + y)
+            if first < last and 0 <= start - left - 1 < len(pixels):
+                line = y * other._stride + 1
+                pixels[start + first : start + last] = other.rows[line + first : line + last]
+        self.rows = bytes(pixels)
 
 
 class SimulatorDesktop(cd.Win32Desktop):
@@ -105,15 +126,32 @@ class SimulatorDesktop(cd.Win32Desktop):
         running, _ = self._child_processes()
         return {pid for pid, name in running.items() if name.casefold() == exe.casefold()}
 
-    def mouse(self, exe: str, hwnd: int, message: int, at: Point, *, held: bool = False) -> None:
+    def mouse(
+        self,
+        exe: str,
+        hwnd: int,
+        message: int,
+        at: Point,
+        *,
+        held: bool = False,
+        wheel: int = 0,
+    ) -> None:
         """Post the mouse *message* to *hwnd*, a window of an *exe* that this session started.
+
+        *wheel* is how far WM_MOUSEWHEEL turns the wheel.
 
         Raise ForeignWindowError for any other window, and send nothing.
         """
         if (pid := self.window_pid(hwnd)) is None or pid not in self.simulators(exe):
             owner = f"it belongs to process {pid}, which is no {exe} of this session."
             raise cd.ForeignWindowError(f"Sent no mouse message to {hwnd:#x}: {owner}")
-        self._post_mouse(hwnd, message, MK_LBUTTON if held else 0, at)
+        buttons = (wheel & 0xFFFF) << 16 | (MK_LBUTTON if held else 0)
+        self._post_mouse(hwnd, message, buttons, at)
+
+    @cd._on_desktop_thread
+    def top_row(self, hwnd: int) -> int | None:
+        """Return the index of the first row that the list box *hwnd* shows, or None if it does not answer."""
+        return self._send(hwnd, LB_GETTOPINDEX)
 
     @cd._on_desktop_thread
     def _post_mouse(self, hwnd: int, message: int, buttons: int, at: Point) -> None:
@@ -131,6 +169,15 @@ class Window:
     y: int
 
 
+@dataclass(frozen=True)
+class _Target:
+    """The window *hwnd* of an *exe* that takes a touch, and what to add to a point for it."""
+
+    exe: str
+    hwnd: int
+    start: Point
+
+
 class Simulator:
     """The simulator while it runs a project. `simulate` makes it."""
 
@@ -141,15 +188,39 @@ class Simulator:
         screens: Iterable[Screen],
         out: Path,
         windows: tuple[int, int],
+        touched: int | None = None,
     ) -> None:
+        """*windows* are the window with the panel and the Screen List. *touched* is the window in the first one
+        that takes the touches, if it does not take them itself."""
         self.desktop, self.program, self.out = desktop, program, out
         self.screens = {s.number: s for s in sorted(screens, key=lambda s: s.number)}
         self._panel, self._list = windows
+        self._touched = self._panel if touched is None else touched
 
     def picture(self, name: str = "last") -> Picture:
         """Save a picture of the panel as ``name.png`` in the out folder, and return its pixels."""
         (x, y), (left, top) = self.program.origin, self.program.panel_at
-        return self._shot(self._panel, name, (x + left, y + top))
+        picture = self._shot(self._panel, name, (x + left, y + top))
+        for number, window in enumerate(self._opened()[1:], 1):
+            # Another one can close a window meanwhile.
+            with suppress(SimulatorError):
+                over = self._shot(window.hwnd, f"{name}-window{number}", (0, 0))
+                picture.cover(over, self._on_panel(window))
+        return picture
+
+    def _opened(self) -> list[cd.Window]:
+        """Return the window with the panel, and the ones that C-more opened over it. The last one is on top."""
+        pid = self.desktop.window_pid(self._panel) if self.program.opens_windows else None
+        windows = [] if pid is None else self.desktop.windows(pid)
+        panel = [w for w in windows if w.hwnd == self._panel]
+        known = self.program.panel_title, self.program.control_title
+        return [*panel, *reversed([w for w in windows if w.title not in known])]
+
+    def _on_panel(self, window: cd.Window) -> Point:
+        """Return the point of the panel where *window* starts."""
+        (x, y), (left, top) = self.program.origin, self.program.panel_at
+        panel = self._opened()[0]
+        return window.rect[0] - panel.rect[0] - x - left, window.rect[1] - panel.rect[1] - y - top
 
     def _shot(self, hwnd: int, name: str, origin: Point) -> Picture:
         if not self.desktop.screenshot(hwnd, path := self.out / f"{name}.png"):
@@ -158,6 +229,10 @@ class Simulator:
 
     def settle(self, timeout: float = 2.0) -> Picture:
         """Wait until the panel stops changing, or until *timeout*, and return the picture."""
+        if self.program.opens_windows:
+            # C-more disables the panel just before it shows a keypad.
+            what = "No window of the simulator took touches"
+            self.wait(what, lambda: any(w.enabled for w in self._opened()))
         return self._still(self.picture, timeout)
 
     def _still(self, look: Callable[[], Picture], timeout: float) -> Picture:
@@ -184,12 +259,38 @@ class Simulator:
     @property
     def shown(self) -> int | None:
         """The number of the screen that the panel shows, from the Screen List."""
+        if self.program.list_box:
+            numbers, chosen = self._rows()
+            return numbers[chosen] if chosen >= 0 else None
         x, y = self.program.first_row
         for numbers, picture in self._listed():
             for row, number in enumerate(numbers):
                 if picture.at(x, y + row * self.program.row_height) == self.program.chosen:
                     return number
         return None
+
+    def _rows(self) -> tuple[list[int], int]:
+        """Return the numbers in a Screen List that is a list box, and the index of the chosen row."""
+        if (box := self.desktop.list_box(self._list)) is None:
+            raise SimulatorError("The Screen List did not answer.")
+        items, chosen = box
+        return [int(item.partition(" - ")[0]) for item in items], chosen
+
+    def _row_of(self, number: int) -> int:
+        """Scroll a Screen List that is a list box to the screen *number*, and return the row where it is."""
+        numbers, _ = self._rows()
+        index, exe = numbers.index(number), self.program.control_exe
+        for _ in range(len(numbers) + 1):
+            first = self.desktop.top_row(self._list) or 0
+            if 0 <= index - first < self.program.rows:
+                return index - first
+            step = WHEEL_STEP if index < first else -WHEEL_STEP
+            self.desktop.mouse(exe, self._list, WM_MOUSEWHEEL, (0, 0), wheel=step)
+            self.wait(
+                "The Screen List did not scroll",
+                lambda first=first: self.desktop.top_row(self._list) != first,
+            )
+        raise SimulatorError(f"The Screen List did not scroll to the screen {number}.")
 
     def _listed(self) -> Iterator[tuple[list[int], Picture]]:
         """Yield the numbers of the screens that the Screen List shows, and a picture of the list.
@@ -249,26 +350,16 @@ class Simulator:
     def open(self, screen: int | str) -> None:
         """Choose *screen*, a number or a title, in the Screen List, and wait until it shows.
 
-        `Program.rows` says how many rows the list shows. *screen* must be one of the first or of the last
-        ones, because this class scrolls the list only to its two ends.
+        `Program.rows` says how many rows the list shows. If the list is no list box, *screen* must be one of the
+        first or of the last ones, because this class then scrolls the list only to its two ends.
         """
         numbers = [s.number for s in self.screens.values() if screen in (s.number, s.title)]
         if len(numbers) != 1:
             raise SimulatorError(f"The project has {len(numbers)} screens {screen!r}.")
         # `shown` can scroll the list, so ask it before the list scrolls to the row.
         before = self.picture().rows if self.shown != numbers[0] else None
-        for listed, _ in self._listed():
-            if numbers[0] in listed:
-                break
-        else:
-            most = self.program.rows
-            ends = (
-                f"the first {most}"
-                if self.program.bar_ends is None
-                else f"the first or the last {most}"
-            )
-            raise SimulatorError(f"{screen!r} is not in {ends} rows of the list.")
-        row, (x, y) = listed.index(numbers[0]), self.program.first_row
+        row = (self._row_of if self.program.list_box else self._drawn_row_of)(numbers[0])
+        x, y = self.program.first_row
         with self._pressed(self._list, (x, y + row * self.program.row_height)):
             time.sleep(0.15)
         self.wait(f"The panel did not show {screen!r}", lambda: self.shown == numbers[0])
@@ -277,6 +368,19 @@ class Simulator:
             time.sleep(0.05)
         self.settle()
 
+    def _drawn_row_of(self, number: int) -> int:
+        """Scroll a Screen List that the simulator draws to the screen *number*, and return the row where it is."""
+        for listed, _ in self._listed():
+            if number in listed:
+                return listed.index(number)
+        most = self.program.rows
+        ends = (
+            f"the first {most}"
+            if self.program.bar_ends is None
+            else f"the first or the last {most}"
+        )
+        raise SimulatorError(f"The screen {number} is not in {ends} rows of the list.")
+
     def press(
         self,
         text: str,
@@ -284,13 +388,14 @@ class Simulator:
         hold: float = 0.15,
         part: Part = (0.5, 0.5),
         window: Window | None = None,
+        may_miss: bool = False,
     ) -> None:
         """Press the object with the text, label or name *text* for *hold* seconds.
 
         *part* is the place in the object. (0, 0) is its top left corner, and (1, 1) the bottom right
-        one. *window* is the popup window that has the object.
+        one. *window* is the popup window that has the object. *may_miss* is that of `tap`.
         """
-        self.tap(self.place(text, part, window), hold)
+        self.tap(self.place(text, part, window), hold, may_miss=may_miss)
 
     def place(self, text: str, part: Part = (0.5, 0.5), window: Window | None = None) -> Point:
         """Return the point that `press` presses."""
@@ -307,9 +412,14 @@ class Simulator:
             yield
         self.settle()
 
-    def tap(self, at: Point, hold: float = 0.15) -> None:
-        """Press the point *at* of the panel for *hold* seconds, and wait until nothing changes."""
-        self._touch(at, hold)
+    def tap(self, at: Point, hold: float = 0.15, *, may_miss: bool = False) -> None:
+        """Press the point *at* of the panel for *hold* seconds, and wait until nothing changes.
+
+        If a modal window of the EA9 simulator blocks the point, raise SimulatorError. With *may_miss*, press
+        nothing instead, as a finger there does.
+        """
+        if not may_miss or self._target(self._panel, at) is not None:
+            self._touch(at, hold)
         self.settle()
 
     def _touch(self, at: Point, hold: float, after: float = 0.2) -> None:
@@ -323,11 +433,11 @@ class Simulator:
         self.settle()
 
     def _drag(self, hwnd: int, start: Point, end: Point, steps: int) -> None:
-        with self._pressed(hwnd, start, end):
+        with self._pressed(hwnd, start, end) as target:
             for n in range(1, steps + 1):
                 time.sleep(0.03)
                 x, y = (a + (b - a) * n // steps for a, b in zip(start, end, strict=True))
-                self._mouse(hwnd, WM_MOUSEMOVE, (x, y), held=True)
+                self._mouse(target, WM_MOUSEMOVE, (x, y), held=True)
 
     @property
     def keypad(self) -> int | None:
@@ -391,20 +501,72 @@ class Simulator:
         rect = obj.rect
         return x + rect.x + int(rect.width * part[0]), y + rect.y + int(rect.height * part[1])
 
-    def _mouse(self, hwnd: int, message: int, at: Point, *, held: bool = False) -> None:
-        exe = self.program.control_exe
-        if hwnd == self._panel:
-            exe, (left, top) = self.program.exe, self.program.panel_at
-            at = at[0] + left, at[1] + top
-        self.desktop.mouse(exe, hwnd, message, at, held=held)
+    def _target(self, hwnd: int, at: Point) -> _Target | None:
+        """Return what a touch on the point *at* of *hwnd* reaches, or None if it reaches nothing.
+
+        If C-more opened windows over the panel, it is the one on top. Windows sends no touch to a disabled
+        window, such as the panel below a modal window.
+        """
+        if hwnd != self._panel:
+            return _Target(self.program.control_exe, hwnd, (0, 0))
+        panel = _Target(self.program.exe, self._touched, self.program.panel_at)
+        if not self.program.opens_windows:
+            return panel
+        for window in reversed(self._opened()):
+            if window.hwnd == self._panel:
+                if not window.enabled:
+                    return None
+                continue
+            left, top = window.rect[:2]
+            x, y = self._on_panel(window)
+            point = left + at[0] - x, top + at[1] - y  # On the desktop.
+            if not _holds(window.rect, point):
+                continue
+            if not window.enabled:
+                return None
+            if window.title == self.program.letters_title and at not in self._letters():
+                raise SimulatorError(f"No press may go to {at} of the keypad for texts.")
+            # A question of the EA9 simulator has buttons of Windows.
+            for c in self.desktop.controls(window.hwnd):
+                if c.visible and c.enabled and _holds(c.rect, point):
+                    return _Target(
+                        self.program.exe, c.hwnd, (left - x - c.rect[0], top - y - c.rect[1])
+                    )
+            return _Target(self.program.exe, window.hwnd, (-x, -y))
+        inside = {c.hwnd: c for c in self.desktop.controls(self._panel)}
+        hwnd = self._touched
+        while (control := inside.get(hwnd)) is not None:
+            if not control.enabled:
+                return None  # The EA9 simulator disables one while a modal popup window is open.
+            hwnd = control.parent
+        return panel
+
+    def _letters(self) -> set[Point]:
+        """Return the points of the keypad for texts that a test may press."""
+        return {at for name, at in self.program.points.items() if name.startswith("letters ")}
+
+    def _mouse(self, target: _Target, message: int, at: Point, *, held: bool = False) -> None:
+        (left, top), hwnd = target.start, target.hwnd
+        self.desktop.mouse(target.exe, hwnd, message, (at[0] + left, at[1] + top), held=held)
 
     @contextmanager
-    def _pressed(self, hwnd: int, at: Point, end: Point | None = None) -> Generator[None]:
-        self._mouse(hwnd, WM_LBUTTONDOWN, at, held=True)
+    def _pressed(self, hwnd: int, at: Point, end: Point | None = None) -> Generator[_Target]:
+        target = self._target(hwnd, at)
+        if target is None:
+            raise SimulatorError(f"A press on {at} reaches nothing, because a window is disabled.")
+        self._mouse(target, WM_LBUTTONDOWN, at, held=True)
         try:
-            yield
+            yield target
         finally:
-            self._mouse(hwnd, WM_LBUTTONUP, end or at)
+            # In the EA9 simulator, a press on a key such as Enter closes the window before the release.
+            closes = self.program.opens_windows
+            if not (closes and self.desktop.window_pid(target.hwnd) is None):
+                self._mouse(target, WM_LBUTTONUP, end or at)
+
+
+def _holds(rect: tuple[int, int, int, int], point: Point) -> bool:
+    left, top, right, bottom = rect
+    return left <= point[0] < right and top <= point[1] < bottom
 
 
 def _texts(obj: StyledObject) -> set[str]:
@@ -418,10 +580,20 @@ def _check_tags(tags: Iterable[Tag]) -> None:
         raise ValueError(f"The simulator must not talk to a PLC. Not internal: {outside}.")
 
 
-def start(session: cr.Session, desktop: SimulatorDesktop, program: Program) -> tuple[int, int]:
+def _check_volume(screens: Iterable[Screen]) -> None:
+    if found := [s.number for s in screens if any(isinstance(o, VolumeControl) for o in s.objects)]:
+        raise ValueError(
+            "The simulator of the EA9 editor can set the volume of Windows. "
+            f"These screens have a `volume`: {found}."
+        )
+
+
+def start(
+    session: cr.Session, desktop: SimulatorDesktop, program: Program
+) -> tuple[tuple[int, int], int]:
     """Start the simulator for the open project.
 
-    Return the window with the panel and the one with the Screen List.
+    Return the window with the panel and the one with the Screen List, and the window that takes the touches.
     """
     session.command(program.command)
     if program.dialog is not None:
@@ -442,26 +614,39 @@ def start(session: cr.Session, desktop: SimulatorDesktop, program: Program) -> t
         if control and program.list_class:
             lists = [c for c in desktop.controls(control) if c.cls == program.list_class]
             control = lists[0].hwnd if lists else None
-        if panel and control:
-            return panel, control
+        touched = panel
+        if panel and program.touch_text:
+            inside = [c for c in desktop.controls(panel) if c.text == program.touch_text]
+            touched = inside[0].hwnd if inside else None
+        if panel and control and touched:
+            return (panel, control), touched
         time.sleep(0.1)
     raise SimulatorError(f"{program.exe} did not show its two windows in time.")
 
 
 @contextmanager
-def _editor(program: Program) -> Generator[tuple[cd.Desktop, int]]:
-    """Start the editor of *program* on a hidden desktop, EA1-PGM from a copy of its folder."""
-    owner, factory = "simulator", SimulatorDesktop
-    if program.editor != cd.MICRO:
-        with cd.cmore_session(owner, editor=program.editor, desktop_factory=factory) as started:
+def started_editor(program: Program, result: dict[str, Any]) -> Generator[tuple[cd.Desktop, int]]:
+    """Start the editor of *program* on a hidden desktop. EA1-PGM and EA-PGM 6.80 run from a copy of their
+    folder.
+
+    For these two, put what `micro_state.guard` found into *result*. If a file of the user changed, it raises
+    ChangedOutsideError and names the file.
+
+    EA-PGM 6.80 takes both slots of the C-more lock. Two of its simulators would write into the same folder, and
+    one that ran beside another did not show its windows.
+    """
+    owner, factory, editor = "simulator", SimulatorDesktop, program.editor
+    if editor == cd.CM5:
+        with cd.cmore_session(owner, editor=editor, desktop_factory=factory) as started:
             yield started
         return
+    micro = editor == cd.MICRO
     with (
-        cd.CmoreLock(cd.default_lock_path(), owner, micro=True) as lock,
-        micro_state.guard({}),
-        micro_copy.copied_program(lock) as exe,
+        cd.CmoreLock(cd.default_lock_path(), owner, micro=micro, alone=not micro) as lock,
+        micro_state.guard(result, None if micro else ea9_state.take),
+        micro_copy.copied_program(lock, editor=editor) as exe,
         cd.cmore_session(
-            owner, exe=exe, editor=cd.MICRO, desktop_factory=factory, held=lock
+            owner, exe=exe, editor=editor, desktop_factory=factory, held=lock
         ) as started,
     ):
         yield started
@@ -475,7 +660,8 @@ def _tags_of(session: cr.Session, program: Program) -> Iterable[Tag]:
     if program.editor == cd.MICRO:
         session.save_as(saved := session.out / "simulated.mgp")
         return read_micro(saved).tags.values()
-    exported = cr.export_kind(session, "tags", cr.KINDS["tags"], "simulated-tags")
+    kinds = cr.EA9_KINDS if program.editor == cd.EA9 else cr.KINDS
+    exported = cr.export_kind(session, "tags", kinds["tags"], "simulated-tags")
     return read_tags_csv(exported).values()
 
 
@@ -494,20 +680,27 @@ def simulate(
     *screens* are all screens of the project, also an empty one that C-more added. If one is missing,
     `Simulator.shown` can name a wrong screen, because it counts the rows of the Screen List. *tags* are
     the tags of the project. *out* is a folder for the pictures.
+
+    Raise ValueError if one of *screens* for the EA9 editor has a `volume`, because its simulator can set the
+    volume of Windows.
     """
-    # The user approved only some simulators, and that of C-more Micro only from a copy.
-    cd.check_command(program.command, program.editor, copied=program.editor == cd.MICRO)
+    screens = tuple(screens)
+    if program.editor == cd.EA9:
+        _check_volume(screens)
+    # Those of C-more Micro and of EA-PGM 6.80 run only from a copy.
+    cd.check_command(program.command, program.editor, copied=program.editor != cd.CM5)
     _check_tags(tags)
     with (
         patch.dict(os.environ, program.environment),
-        _editor(program) as (desktop, pid),
+        started_editor(program, {}) as (desktop, pid),
     ):
         assert isinstance(desktop, SimulatorDesktop)
         session = cr.Session(desktop, pid, out, cr.Settings(), False, program.editor)
         session.start()
         open_project(session)
         _check_tags(_tags_of(session, program))
-        sim = Simulator(desktop, program, screens, out, start(session, desktop, program))
+        windows, touched = start(session, desktop, program)
+        sim = Simulator(desktop, program, screens, out, windows, touched)
         sim.wait("The simulator showed no screen", lambda: sim.shown is not None, 30)
         sim.settle()
         yield sim
