@@ -65,6 +65,8 @@ _ERROR = Reason(
     "object of the editor. It shows nothing in that of pycmore.",
     (0, 1),
 )
+# In the Property List of C-more 9.03, the rows of an entry for the scaling and those of an up_down for the range were
+# gray.
 _SCALING = "The scaling is off in both objects."
 _MOMENTARY = Reason(
     _K.OPERATOR,
@@ -157,8 +159,8 @@ _MICRO_DIGITS = Reason(
 def _step_type(values: Mapping[str, tuple[Any, Any]]) -> Reason:
     return Reason(
         _K.NO_EFFECT,
-        "The editor leaves the data type out, and pycmore writes that of the tag. In C-more's simulators, both objects "
-        "added and subtracted alike.",
+        "The editor leaves the data type out, and pycmore writes that of the tag. In the simulators of the EA9 editor and "
+        "of C-more Micro, objects with and without it added and subtracted alike.",
         values,
     )
 

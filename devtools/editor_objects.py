@@ -12,6 +12,9 @@ a user does:
 2. It chooses the tags. If the editor asks for more, such as a picture, it gives that too. It changes nothing else.
 3. It presses OK. The editor puts the object on the screen.
 
+EA1-PGM loads no picture on the hidden desktop, not even one of its own folder. The dialog then shows a red cross, and
+the saved project has the object without a picture. The EA9 editor loads the same file.
+
 Then it saves the project as `saved.eap9` or `saved.mgp` in DIR with Save Project As. Name types, such as
 ``NumericEntry``, to make only their objects. `record` in DIR has a picture of each dialog before OK.
 
@@ -19,8 +22,8 @@ The Object List has no texts that another program can read. The script finds a t
 from the list of the types in ``EA_.ini`` in the program folder. It stops if the title of the dialog is not that of
 the type.
 
-The double-click and the click on a tab are posted mouse messages. The script sends no other mouse message and no menu
-command besides those of the runner. Any window that it does not expect stops the run.
+The double-click and the click on a tab are posted mouse messages. The script sends no other mouse message, and only the
+menu commands of the runner. Any window that it does not expect stops the run.
 
 `store` starts no program. It copies the saved project to the fixtures, and refuses one that names the user, the
 computer or a folder of a user. `tests/test_editor_objects.py` compares the objects in it with those of pycmore.

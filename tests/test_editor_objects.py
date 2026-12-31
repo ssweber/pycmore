@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from pycmore.cli import main
 from pycmore.ea9 import _micro
 from pycmore.ea9.kinds import CLASSES
 from pycmore.live._hidden import is_class
@@ -171,6 +172,18 @@ def test_pycmore_writes_what_the_editor_made(project: str, micro: bool, tmp_path
         for obj in found.objects(made.fixture(project, micro), micro)[1]
         if found.NAMES.get(obj.type_name, obj.type_name) not in refused
     ]
+
+
+@PROGRAMS
+def test_a_script_says_nothing_about_a_data_type_that_the_editor_left_out(
+    micro: bool, tmp_path: Path
+) -> None:
+    """The up and down buttons of the editors count in the type of their tag, as those of pycmore do."""
+    script = tmp_path / "old.py"
+    assert main(["write-script", str(made.fixture("numbers", micro)), str(script)]) == 0
+    code = script.read_text(encoding="utf-8")
+    assert code.count("up_down(") == len(made.NUMBERS)
+    assert "data_type" not in code
 
 
 def test_a_list_of_c_more_micro_is_a_list() -> None:
