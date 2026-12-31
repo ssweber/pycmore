@@ -87,6 +87,7 @@ from typing import Any
 from xml.etree import ElementTree
 
 import cmore_network
+import ea9_neighbor
 import ended_runs
 from ended_runs import PROCESS_QUERY_LIMITED_INFORMATION
 
@@ -514,7 +515,8 @@ class Desktop(_hidden.Desktop):
         """Start *exe* as the base class does, and accept only the commands of *editor*.
 
         Raise PanelNotAllowedError, before anything starts, if EA-PGM 9.03 or 6.80 has saved the address
-        of a panel that the user did not allow, or if the watch cannot read the connections. Raise
+        of a panel that the user did not allow, or if the watch cannot read the connections. For 6.80, also
+        raise it if another device has the address of that panel, as ``ea9_neighbor`` says. Raise
         AllowFileError if it cannot read which panels are allowed. ``cmore_network`` says why.
 
         Write into *temp* that this run made it, so that a later run can delete it.
@@ -526,13 +528,21 @@ class Desktop(_hidden.Desktop):
             folder = self.watch.folder
             allowed = cmore_network.allowed_addresses(folder)
             if editor in (CM5, EA9):
-                cmore_network.check_saved(self.saved_panels(exe), allowed, folder)
+                saved = self.saved_panels(exe)
+                cmore_network.check_saved(saved, allowed, folder)
+                if editor == EA9 and any(address.strip() for address in saved.values()):
+                    ea9_neighbor.check(saved.values(), allowed, self.neighbors())
             self.watch.start(allowed, self.connections, self._end_all)
         ended_runs.mark_temp_folder(temp)
         return super().launch(exe, temp, editor)
 
     def saved_panels(self, exe: Path) -> dict[str, str]:
         """Return what *exe* has saved for each panel. Only ``Win32Desktop`` reads it."""
+        return {}
+
+    def neighbors(self) -> dict[str, str]:
+        """Return the hardware address for each IP address in the neighbor table of Windows. Only
+        ``Win32Desktop`` reads it."""
         return {}
 
     def connections(self) -> set[cmore_network.Connection]:
@@ -1502,6 +1512,9 @@ class Win32Desktop(_hidden.Win32Desktop, Desktop):
     def saved_panels(self, exe: Path) -> dict[str, str]:
         version = self.file_version(exe)
         return {} if version is None else cmore_network.saved_panels(version)
+
+    def neighbors(self) -> dict[str, str]:
+        return ea9_neighbor.neighbors()
 
     def connections(self) -> set[cmore_network.Connection]:
         try:

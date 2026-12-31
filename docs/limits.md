@@ -29,7 +29,7 @@ AutomationDirect did not make pycmore and does not support it.
 
 ## Panels
 
-- **One project of test screens has run on a panel**, a CM5-T4W. Everything else was tried only in the programs and in the simulators of C-more 9.03 and C-more Micro.
+- **One project of test screens has run on a panel**, a CM5-T4W. Everything else was tried only in the programs and in the simulators of C-more 9.03, the EA9 editor and C-more Micro.
 - **Most imports were for** a CM5-T4W, a CM5-T7W or an EA3-T4CL.
 - **On the other panels and in portrait**, only the places and the sizes of a few objects were checked, in the programs.
 - **Nobody has tried an import** into a project for an EA9-T8CL, an EA9-T12CL or a panel whose name ends in `-R`.

@@ -77,7 +77,7 @@ def open_ea9_project(session: cr.Session, screens: tuple[Screen, ...]) -> None:
 
 CM5, EA9 = "9.03", "6.80"
 # Why a test does not run in the simulator of 6.80.
-_SOUND = "The simulator of 6.80 has code that sets the volume of Windows, and that screen has a `volume`."
+_SOUND = "The project for 6.80 leaves out that screen, because `simulate` refuses a `volume` there."
 NOT_IN_EA9 = {
     "test_the_buttons_of_a_volume_change_its_bars": _SOUND,
     "test_a_press_on_the_brightness_does_not_change_its_number": _SOUND,
@@ -108,6 +108,7 @@ def session(
         with cs.simulate(open_project, screens, project.TAGS, out) as running:
             yield running
     else:
+        screens = tuple(screen for screen in screens if screen.number != project.SYSTEM)
         opened = partial(open_ea9_project, screens=screens)
         with cs.simulate(opened, screens, project.TAGS, out, program=programs.EA9) as running:
             yield running
@@ -269,8 +270,8 @@ def test_a_modal_window_blocks_the_screen_and_takes_the_keypad(windows: cs.Simul
     sim = windows
     sim.press("D")
     plain = sim.value("Plain")
-    sim.press("Plain")
-    sim.press("D")
+    sim.press("Plain", may_miss=True)
+    sim.press("D", may_miss=True)
     assert (sim.value("Plain"), sim.value("Show_D")) == (plain, 1)
     assert sim.type("In D", "12", window=D)
     assert (sim.value("Number"), sim.value("Show_D")) == (12, 1)
@@ -293,7 +294,7 @@ def test_a_window_opens_from_a_window_and_stays_on_top(windows: cs.Simulator) ->
     sim.press("E", window=D)
     assert sim.picture().at(*BOX_E) == cs.color(project.YELLOW)
     # E is modal, so it also blocks the window that it came from.
-    sim.press("Close D", window=D)
+    sim.press("Close D", window=D, may_miss=True)
     assert (sim.value("Show_D"), sim.value("Show_E")) == (1, 1)
     sim.open(project.OTHER)
     sim.open(project.WINDOWS)

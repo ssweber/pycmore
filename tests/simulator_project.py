@@ -761,7 +761,8 @@ def write_for_ea9(folder: Path, screens: Iterable[BuiltScreen]) -> tuple[Path, d
     """Write *screens*, the messages and the events for the EA9 editor, which has the colors of its palette.
 
     The project is for an EA9-T7CL, and the screens fill only the top left part of its panel. The result is
-    that of `write`, without translations, because no run has imported some into the EA9 editor.
+    that of `write`, without translations, because no run has imported some into the EA9 editor. `simulate`
+    refuses the screen `SYSTEM` there, because it has a `volume`. So leave it out of *screens*.
     """
     project = folder / "simulator.eap9"
     imports = {"messages": folder / "messages.xls", "events-all": folder / "events.xls"}

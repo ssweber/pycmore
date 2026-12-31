@@ -1,8 +1,8 @@
 """Say whether a device other than the user's panel has the address that the EA9 editor 6.80 saved.
 
-DHCP can give the address to another device. So a run of the simulator of 6.80 calls `check` just before it
-starts the editor. `check` reads the neighbor table of Windows and the registry. It contacts nothing, and no
-message names an address.
+DHCP can give the address to another device. So `Desktop.launch` in `cmore_desktop` calls `check` before each
+start of the editor. `neighbors` reads the neighbor table of Windows. It contacts nothing, and no message
+names an address.
 """
 
 from __future__ import annotations
@@ -10,9 +10,7 @@ from __future__ import annotations
 import json
 import subprocess
 from collections.abc import Iterable, Mapping
-from pathlib import Path
 
-import cmore_desktop as cd
 import cmore_network
 
 _COMMAND = (
@@ -67,9 +65,7 @@ def problem(saved: Iterable[str], allowed: Iterable[str], table: Mapping[str, st
     return ""
 
 
-def check(folder: Path) -> None:
-    """Raise PanelNotAllowedError if `problem` finds one. *folder* has the list of the allowed panels."""
-    version = cd._hidden.read_file_version(cd.EA9.exe)
-    saved = cmore_network.saved_panels(version or ())
-    if text := problem(saved.values(), cmore_network.allowed_addresses(folder), neighbors()):
+def check(saved: Iterable[str], allowed: Iterable[str], table: Mapping[str, str]) -> None:
+    """Raise PanelNotAllowedError if `problem` finds one."""
+    if text := problem(saved, allowed, table):
         raise cmore_network.PanelNotAllowedError(text)

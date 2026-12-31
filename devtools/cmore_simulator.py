@@ -32,7 +32,6 @@ from unittest.mock import patch
 
 import cmore_desktop as cd
 import cmore_runner as cr
-import ea9_neighbor
 import ea9_state
 import micro_copy
 import micro_state
@@ -40,6 +39,7 @@ from simulator_programs import CM5, Color, Point, Program
 
 from pycmore.ea9._draw import PALETTE
 from pycmore.ea9._schema import LanguageText
+from pycmore.ea9.kinds.system_controls import VolumeControl
 from pycmore.ea9.micro import read_micro
 from pycmore.ea9.objects import Screen, StyledObject
 from pycmore.screens import box, when
@@ -388,13 +388,14 @@ class Simulator:
         hold: float = 0.15,
         part: Part = (0.5, 0.5),
         window: Window | None = None,
+        may_miss: bool = False,
     ) -> None:
         """Press the object with the text, label or name *text* for *hold* seconds.
 
         *part* is the place in the object. (0, 0) is its top left corner, and (1, 1) the bottom right
-        one. *window* is the popup window that has the object.
+        one. *window* is the popup window that has the object. *may_miss* is that of `tap`.
         """
-        self.tap(self.place(text, part, window), hold)
+        self.tap(self.place(text, part, window), hold, may_miss=may_miss)
 
     def place(self, text: str, part: Part = (0.5, 0.5), window: Window | None = None) -> Point:
         """Return the point that `press` presses."""
@@ -411,9 +412,14 @@ class Simulator:
             yield
         self.settle()
 
-    def tap(self, at: Point, hold: float = 0.15) -> None:
-        """Press the point *at* of the panel for *hold* seconds, and wait until nothing changes."""
-        self._touch(at, hold)
+    def tap(self, at: Point, hold: float = 0.15, *, may_miss: bool = False) -> None:
+        """Press the point *at* of the panel for *hold* seconds, and wait until nothing changes.
+
+        If a modal window of the EA9 simulator blocks the point, raise SimulatorError. With *may_miss*, press
+        nothing instead, as a finger there does.
+        """
+        if not may_miss or self._target(self._panel, at) is not None:
+            self._touch(at, hold)
         self.settle()
 
     def _touch(self, at: Point, hold: float, after: float = 0.2) -> None:
@@ -533,23 +539,22 @@ class Simulator:
             hwnd = control.parent
         return panel
 
-    def _mouse(
-        self, target: _Target | None, message: int, at: Point, *, held: bool = False
-    ) -> None:
-        if target is not None:
-            (left, top), hwnd = target.start, target.hwnd
-            self.desktop.mouse(target.exe, hwnd, message, (at[0] + left, at[1] + top), held=held)
+    def _mouse(self, target: _Target, message: int, at: Point, *, held: bool = False) -> None:
+        (left, top), hwnd = target.start, target.hwnd
+        self.desktop.mouse(target.exe, hwnd, message, (at[0] + left, at[1] + top), held=held)
 
     @contextmanager
-    def _pressed(self, hwnd: int, at: Point, end: Point | None = None) -> Generator[_Target | None]:
+    def _pressed(self, hwnd: int, at: Point, end: Point | None = None) -> Generator[_Target]:
         target = self._target(hwnd, at)
+        if target is None:
+            raise SimulatorError(f"A press on {at} reaches nothing, because a window is disabled.")
         self._mouse(target, WM_LBUTTONDOWN, at, held=True)
         try:
             yield target
         finally:
             # In the EA9 simulator, a press on a key such as Enter closes the window before the release.
-            opens = self.program.opens_windows and target is not None
-            if not (opens and self.desktop.window_pid(target.hwnd) is None):
+            closes = self.program.opens_windows
+            if not (closes and self.desktop.window_pid(target.hwnd) is None):
                 self._mouse(target, WM_LBUTTONUP, end or at)
 
 
@@ -567,6 +572,14 @@ def _texts(obj: StyledObject) -> set[str]:
 def _check_tags(tags: Iterable[Tag]) -> None:
     if outside := [tag.tag_name for tag in tags if not tag.is_internal]:
         raise ValueError(f"The simulator must not talk to a PLC. Not internal: {outside}.")
+
+
+def _check_volume(screens: Iterable[Screen]) -> None:
+    if found := [s.number for s in screens if any(isinstance(o, VolumeControl) for o in s.objects)]:
+        raise ValueError(
+            "The simulator of the EA9 editor can set the volume of Windows. "
+            f"These screens have a `volume`: {found}."
+        )
 
 
 def start(
@@ -612,7 +625,8 @@ def started_editor(
     """Start the editor of *program* on a hidden desktop. EA1-PGM and EA-PGM 6.80 run from a copy of their
     folder.
 
-    For these two, put what the guard over the user's files and settings found into *result*. With *alone*,
+    For these two, put what `micro_state.guard` found into *result*. If a file of the user changed, it raises
+    ChangedOutsideError and names the file. With *alone*,
     EA-PGM 6.80 or EA1-PGM starts only if no other run holds a slot of the C-more lock.
     """
     owner, factory, editor = "simulator", SimulatorDesktop, program.editor
@@ -623,15 +637,13 @@ def started_editor(
     micro = editor == cd.MICRO
     with (
         cd.CmoreLock(cd.default_lock_path(), owner, micro=micro, alone=alone) as lock,
-        micro_state.guard(result) if micro else ea9_state.guard(result),
+        micro_state.guard(result, None if micro else ea9_state.take),
         micro_copy.copied_program(lock, editor=editor) as exe,
-    ):
-        if not micro:
-            ea9_neighbor.check(lock.path.parent)
-        with cd.cmore_session(
+        cd.cmore_session(
             owner, exe=exe, editor=editor, desktop_factory=factory, held=lock
-        ) as started:
-            yield started
+        ) as started,
+    ):
+        yield started
 
 
 def _tags_of(session: cr.Session, program: Program) -> Iterable[Tag]:
@@ -662,7 +674,13 @@ def simulate(
     *screens* are all screens of the project, also an empty one that C-more added. If one is missing,
     `Simulator.shown` can name a wrong screen, because it counts the rows of the Screen List. *tags* are
     the tags of the project. *out* is a folder for the pictures.
+
+    Raise ValueError if one of *screens* for the EA9 editor has a `volume`, because its simulator can set the
+    volume of Windows.
     """
+    screens = tuple(screens)
+    if program.editor == cd.EA9:
+        _check_volume(screens)
     # Those of C-more Micro and of EA-PGM 6.80 run only from a copy.
     cd.check_command(program.command, program.editor, copied=program.editor != cd.CM5)
     _check_tags(tags)

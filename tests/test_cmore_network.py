@@ -31,6 +31,10 @@ class Networked(FakeDesktop):
         super().__init__()
         self._saved, self._remotes = saved, remotes or set()
         self.program = "EA-PGM.exe"
+        self.table: dict[str, str] = {}
+
+    def neighbors(self) -> dict[str, str]:
+        return self.table
 
     def saved_panels(self, exe: Path) -> dict[str, str]:
         return {"Info_1": self._saved}
@@ -307,6 +311,20 @@ def test_the_ea9_editor_looks_at_the_saved_panels_too(tmp_path: Path) -> None:
     assert allowed.started == [EXE]
 
 
+def test_the_ea9_editor_does_not_start_if_another_device_has_the_saved_address(
+    tmp_path: Path,
+) -> None:
+    lock = allow(tmp_path, PANEL, OTHER)
+    desktop = ready(Networked(PANEL), cd.EA9)
+    desktop.table = {PANEL: "00D07C000002", OTHER: "00D07C000001"}
+    with pytest.raises(net.PanelNotAllowedError, match="Nothing started") as caught:
+        run(desktop, lock, cd.EA9)
+    assert desktop.started == [] and PANEL not in str(caught.value)
+    desktop.table[PANEL] = desktop.table[OTHER]  # It is the panel, which had both addresses.
+    run(desktop, lock, cd.EA9)
+    assert desktop.started == [EXE]
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Only Windows has a registry.")
 def test_saved_panels_reads_the_values_of_both_editors(monkeypatch: pytest.MonkeyPatch) -> None:
     import winreg
@@ -408,5 +426,5 @@ def test_a_connection_inside_this_computer_does_not_count() -> None:
 
 
 def test_win32_desktop_reads_the_connections_and_the_saved_panels() -> None:
-    for name in ("saved_panels", "connections", "_prepare_process"):
+    for name in ("saved_panels", "connections", "neighbors", "_prepare_process"):
         assert name in vars(cd.Win32Desktop)

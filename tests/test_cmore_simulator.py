@@ -19,7 +19,17 @@ import pytest
 
 from pycmore.ea9._draw import PALETTE
 from pycmore.live._hidden import _png
-from pycmore.screens import PANEL_4IN, PLANT_LIGHT, Panel, Screen, button, numeric_display, row
+from pycmore.screens import (
+    PANEL_4IN,
+    PANEL_EA9_7IN,
+    PLANT_LIGHT,
+    Panel,
+    Screen,
+    button,
+    numeric_display,
+    row,
+    volume,
+)
 from pycmore.tags import Device, Tag, TagDataType, write_tags_csv
 
 DEVTOOLS = Path(__file__).resolve().parents[1] / "devtools"
@@ -328,7 +338,9 @@ def test_a_disabled_window_gets_no_touch(ea9: tuple[FakeWindows, cs.Simulator]) 
     fake.view_enabled = False
     fake.shown = [replace(POPUP, enabled=False), fake.panel]
     for at in ((10, 10), (200, 100)):
-        sim.tap(at, hold=0)
+        sim.tap(at, hold=0, may_miss=True)
+        with pytest.raises(cs.SimulatorError, match="reaches nothing"):
+            sim.tap(at, hold=0)
     assert fake.sent == []
 
 
@@ -424,12 +436,11 @@ def test_the_simulators_of_micro_and_ea9_run_from_a_copy(
         with step("session"):
             yield object.__new__(OwnerDesktop), 1
 
-    guarded, other = cs.micro_state, cs.ea9_state
-    if program.editor == cd.EA9:
-        guarded, other = other, guarded
-    monkeypatch.setattr(guarded, "guard", lambda _: step("guard"))
-    monkeypatch.setattr(other, "guard", lambda _: pytest.fail("the guard of another program"))
-    monkeypatch.setattr(cs.ea9_neighbor, "check", lambda _: steps.append("neighbors"))
+    def guard(_: dict[str, Any], look: Any = None) -> Any:
+        assert look == (cs.ea9_state.take if program.editor == cd.EA9 else None)
+        return step("guard")
+
+    monkeypatch.setattr(cs.micro_state, "guard", guard)
     copied = tmp_path / program.editor.exe_name
     monkeypatch.setattr(cs.micro_copy, "copied_program", lambda _, editor: step("copy", copied))
     monkeypatch.setattr(cd, "cmore_session", session)
@@ -441,8 +452,17 @@ def test_the_simulators_of_micro_and_ea9_run_from_a_copy(
         with cs.simulate(lambda _: None, (), TAGS, tmp_path, program=program):
             pass
     # The guard looks at the user's folders last, after the copy is gone.
-    begin = ["guard", "copy", *["neighbors"] * (program.editor == cd.EA9)]
-    assert steps == [*begin, "session", "end session", "end copy", "end guard"]
+    assert steps == ["guard", "copy", "session", "end session", "end copy", "end guard"]
+
+
+def test_no_screen_with_a_volume_runs_in_the_simulator_of_ea9(tmp_path: Path) -> None:
+    with Panel(PANEL_EA9_7IN) as hmi, Screen(7, "Sound"):
+        volume("Volume")
+    with pytest.raises(ValueError, match=r"`volume`: \[7\]"):
+        with cs.simulate(
+            lambda _: pytest.fail("C-more started"), hmi.screens, (), tmp_path, program=EA9
+        ):
+            pass
 
 
 def test_the_tags_of_the_open_project_decide(
