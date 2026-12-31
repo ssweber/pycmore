@@ -947,9 +947,9 @@ class NumericEntry(_Number):
 
     The help of the editor names the keypads 11004 and 11404 for a Floating_PT_32 tag. If the keypad of
     such an entry is the default (11401) or None, `write_ea9` writes 11404. It writes every other keypad as it
-    is, because the editor gives an entry on such a tag the keypad 11001. In the simulators of C-more 9.03
-    and of the EA9 editor, each of 11001 to 11004 and 11402 to 11404 had the keys for the sign and for the point
-    on such a tag.
+    is, because the editor gives an entry on such a tag the keypad 11001. In one run in the simulators of C-more
+    9.03 and of the EA9 editor, an entry with `decimals=1` on an internal tag had the keys for the sign and for
+    the point with each of 11001 to 11004 and 11402 to 11404.
     """
 
     SETTINGS: ClassVar[tuple[Prop, ...]] = (

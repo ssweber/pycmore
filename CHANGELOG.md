@@ -7,8 +7,9 @@
 ### Fixed
 
 - `write_micro` and `move_screens` now accept an up and down button and a lamp with a drawing that somebody made in C-more Micro. 0.4.0 refused such a button if its tag was unsigned, BCD or floating point, and it refused every such lamp.
-- `pycmore write-script` no longer writes "data_type was "signed"" above an up and down button whose tag has another type. The old button counted in the type of its tag.
-- `write_ea9` now accepts every keypad of the editor for a `Floating_PT_32` tag. 0.4.0 refused the one that the EA9 editor gives to each new entry.
+- `pycmore write-script` no longer writes a note that the data type of an up and down button was signed, if the old project does not name a type. The old button counted in the type of its tag.
+- `write_ea9` now accepts all eight number keypads of the EA9 editor for a `Floating_PT_32` tag. 0.4.0 refused the one that the EA9 editor gives to each new entry.
+- `read_micro` no longer reports a Tab Index in another order than the screen just because the screen has a trend. A trend has no Tab Index.
 
 ## 0.4.0 - 2026-12-31
 
