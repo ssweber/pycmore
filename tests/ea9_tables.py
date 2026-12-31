@@ -11,11 +11,12 @@ from __future__ import annotations
 import tempfile
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from pycmore.colors import Color
 from pycmore.ea9._records import format_project, parse_project
 from pycmore.events import AlarmAction, Event, TagTrigger
+from pycmore.live._editors import EA9
 from pycmore.live._jet import JetDatabase, Param, Statement
 from pycmore.messages import Message
 from pycmore.screens import PANEL_7IN, Panel, Screen, button, row, write_ea9
@@ -105,6 +106,20 @@ def _insert(table: str, row: dict[str, tuple[str, Any]]) -> Statement:
     marks = ", ".join("?" for _ in row)
     params = [Param(kind, value) for kind, value in row.values()]
     return Statement(f"INSERT INTO [{table}] ({columns}) VALUES ({marks})", params)
+
+
+Colored = TypeVar("Colored", Message, AlarmAction)
+
+
+def with_palette_numbers(record: Colored) -> Colored:
+    """Return *record* with the numbers of its colors, as a file of the EA9 editor has them."""
+
+    def number(color: Color) -> Color:
+        return Color.from_cmore(EA9.color_number(color))
+
+    return replace(
+        record, text_color=number(record.text_color), back_color=number(record.back_color)
+    )
 
 
 def write_project(path: Path) -> None:

@@ -55,6 +55,12 @@ class Program:
     points: Mapping[str, Point]  # In other windows and lists that C-more draws by itself.
     alarm_height: int  # The height of a row of an alarm list.
     color_bits: int = 0xFF  # The bits of each part of a color that the panel shows.
+    # Whether the Screen List is a list box of Windows. Then its rows are read, and the mouse wheel scrolls it.
+    list_box: bool = False
+    # The class of the window in the one with the panel that takes the touches, or None if that one takes them.
+    touch_class: str | None = None
+    # Whether C-more opens each keypad, each of its menus and each popup window as a window of Windows.
+    opens_windows: bool = False
 
 
 _DIGITS = {str(n): (99 + 41 * ((n - 1) % 3), 127 - 40 * ((n - 1) // 3)) for n in range(1, 10)}
@@ -113,6 +119,34 @@ CM5 = Program(
     }
     | _CM5_PASSWORD,
     alarm_height=18,
+)
+# The simulator of the EA9 editor 6.80, for an EA9-T7CL. It runs only from a copy of the program folder.
+EA9 = replace(
+    CM5,
+    editor=cd.EA9,
+    environment={},
+    list_class="ListBox",
+    list_origin=(2, 2),
+    first_row=(8, 6),
+    row_height=13,
+    rows=5,
+    bar_ends=None,
+    list_box=True,
+    touch_class="AfxFrameOrView100u",
+    opens_windows=True,
+    keypads={(250, 120): 0},  # In its title.
+    keys={str(n): (259 + 40 * ((n - 1) % 3), 232 - 40 * ((n - 1) // 3)) for n in range(1, 10)}
+    | {
+        "0": (259, 272),
+        "-": (259, 312),
+        ".": (299, 312),
+        "Enter": (514, 352),
+        "Cancel": (424, 352),
+    },
+    points={
+        "wheels last +": (485, 145),  # In the window of a thumbwheel with 4 wheels.
+        "wheels Enter": (340, 315),
+    },
 )
 # The keypad for a text of an EA3-T4CL. It fills the panel.
 _LETTERS = {

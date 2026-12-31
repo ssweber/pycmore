@@ -18,6 +18,7 @@ import sys
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,7 @@ sys.path.insert(0, str(DEVTOOLS))
 
 import cmore_runner as cr  # noqa: E402
 import cmore_simulator as cs  # noqa: E402
+import simulator_programs as programs  # noqa: E402
 
 from pycmore.ea9.kinds.messages import AlarmFilter  # noqa: E402
 from pycmore.ea9.kinds.meters import _NORMAL_COLOR  # noqa: E402
@@ -62,17 +64,55 @@ def open_project(session: cr.Session) -> None:
     session.save_as(out / "simulated.cmpv")
 
 
-@pytest.fixture(scope="module")
-def sim(tmp_path_factory: pytest.TempPathFactory) -> Generator[cs.Simulator]:
+def open_ea9_project(session: cr.Session, screens: tuple[Screen, ...]) -> None:
+    """Open the screens of the test project in the EA9 editor, and import its messages and events."""
+    source, imports = project.write_for_ea9(session.out, screens)
+    session.open(source)
+    for kind, file in imports.items():
+        log = session.out / f"{kind}-log.csv"
+        outcome = cr.import_file(session, kind, cr.EA9_KINDS[kind], file, False, log)
+        assert not outcome["log"], outcome
+
+
+CM5, EA9 = "9.03", "6.80"
+# Why a test does not run in the simulator of 6.80.
+_SOUND = "The simulator of 6.80 has code that sets the volume of Windows, and that screen has a `volume`."
+NOT_IN_EA9 = {
+    "test_the_buttons_of_a_volume_change_its_bars": _SOUND,
+    "test_a_press_on_the_brightness_does_not_change_its_number": _SOUND,
+    "test_a_qr_code_holds_the_text_of_its_call": _SOUND,
+    "test_the_first_touch_of_a_screen_that_is_off_only_turns_it_on": _SOUND,
+    "test_a_language_button_shows_the_translations_on_every_screen": (
+        "No run has imported translations into the EA9 editor."
+    ),
+}
+
+
+@pytest.fixture(scope="module", params=[CM5, EA9])
+def session(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Generator[cs.Simulator]:
     # The blank project has the empty screen 1.
     screens = (Screen(project.START, "Screen 1"), *project.build().screens)
     out = tmp_path_factory.mktemp("simulator")
-    with cs.simulate(open_project, screens, project.TAGS, out) as running:
-        yield running
+    if request.param == CM5:
+        with cs.simulate(open_project, screens, project.TAGS, out) as running:
+            yield running
+    else:
+        opened = partial(open_ea9_project, screens=screens)
+        with cs.simulate(opened, screens, project.TAGS, out, program=programs.EA9) as running:
+            yield running
+
+
+@pytest.fixture
+def sim(request: pytest.FixtureRequest, session: cs.Simulator) -> cs.Simulator:
+    name = request.function.__name__
+    if session.program == programs.EA9 and name in NOT_IN_EA9:
+        pytest.skip(NOT_IN_EA9[name])
+    return session
 
 
 pytestmark = pytest.mark.cmore
-POINTS = cs.CM5.points
 
 # The contents of a window start one pixel further in than its frame.
 A, D, ASK, E, F, T, STOP = (
@@ -144,9 +184,9 @@ def test_an_operator_drags_the_table_to_the_last_recipe_and_writes_it(sim: cs.Si
     # The number of the last recipe, the menu, Write, OK and the button that closes the table.
     sim.tap((16, 222))
     for name in ("menu", "Write", "OK"):
-        sim.tap(POINTS[f"table {name}"])
+        sim.tap(sim.program.points[f"table {name}"])
     time.sleep(1)
-    sim.tap(POINTS["table close"])
+    sim.tap(sim.program.points["table close"])
     assert [sim.value(f"Value_{n}") for n in (1, 2, 3)] == [121, 122, 123]
 
 
@@ -534,7 +574,9 @@ def alarms(sim: cs.Simulator, screen: int) -> list[tuple[int, bool]]:
 
 def shown_alarms(sim: cs.Simulator) -> list[tuple[int, bool]]:
     picture, found = sim.settle(), []
-    for y in range(POINTS["alarms first row"][1], LAST_ROW + 1, cs.CM5.alarm_height):
+    for y in range(
+        sim.program.points["alarms first row"][1], LAST_ROW + 1, sim.program.alarm_height
+    ):
         texts = [[picture.at(x, row) for x in range(40, 204)] for row in range(y - 3, y + 4)]
         back = texts[0][-1]
         width = max((n for text in texts for n, at in enumerate(text, 1) if at != back), default=0)
@@ -548,10 +590,10 @@ def shown_alarms(sim: cs.Simulator) -> list[tuple[int, bool]]:
 
 
 def confirm(sim: cs.Simulator, screen: int, row: int) -> None:
-    x, y = POINTS["alarms first row"]
+    x, y = sim.program.points["alarms first row"]
     sim.open(screen)
-    sim.tap((x, y + row * cs.CM5.alarm_height))
-    sim.tap(POINTS["alarms Confirm"])
+    sim.tap((x, y + row * sim.program.alarm_height))
+    sim.tap(sim.program.points["alarms Confirm"])
 
 
 def rows(confirmed: str, *numbers: int) -> list[tuple[int, bool]]:
@@ -566,7 +608,10 @@ def test_the_alarm_lists_of_a_project(sim: cs.Simulator) -> None:
         time.sleep(1.1)  # The time of an alarm has whole seconds.
     # Every list has the newest alarm at the top. The name of the column turns that around until the
     # screen opens again.
-    for screen, header in ((ACTIVE, POINTS["alarms Activated"]), (PAST, POINTS["past Activated"])):
+    for screen, header in (
+        (ACTIVE, sim.program.points["alarms Activated"]),
+        (PAST, sim.program.points["past Activated"]),
+    ):
         assert alarms(sim, screen) == rows("", 4, 3, 2, 1)
         sim.tap(header)
         assert shown_alarms(sim) == rows("", 1, 2, 3, 4)
@@ -626,14 +671,14 @@ def test_a_slider_with_decimals_writes_its_highest_limit_at_its_end(sim: cs.Simu
 
 
 def test_a_thumbwheel_with_too_few_wheels_loses_the_first_digit(sim: cs.Simulator) -> None:
-    enter = POINTS["wheels Enter"]
+    enter = sim.program.points["wheels Enter"]
     sim.open(project.NUMBER)
     sim.press("Set")
     sim.press("Four")
     sim.tap(enter)
     assert sim.value("Wheel") == 12345
     sim.press("Four")
-    sim.tap(POINTS["wheels last +"])
+    sim.tap(sim.program.points["wheels last +"])
     sim.tap(enter)
     assert sim.value("Wheel") == 2346
 
@@ -1112,7 +1157,7 @@ def test_an_operator_types_a_text(sim: cs.Simulator) -> None:
     sim.press("ab12")
     sim.press("Typed")
     for key in ("a", "b", "1", "2", "Enter"):
-        sim.tap(POINTS[f"letters {key}"])
+        sim.tap(sim.program.points[f"letters {key}"])
     assert inks(sim, "Shows Same_Typed") > 0
     assert sim.pixels("Shows Typed") == sim.pixels("Shows Same_Typed")
 
@@ -1311,7 +1356,10 @@ def test_a_round_button_takes_a_touch_in_its_corner(sim: cs.Simulator) -> None:
     assert sim.pixels("Translated") != before
     sim.press("1", part=corner)
     assert sim.pixels("Translated") == before
-    for text, close in (("Off", sim.place("Command")), ("Table", POINTS["table close"])):
+    for text, close in (
+        ("Off", sim.place("Command")),
+        ("Table", sim.program.points["table close"]),
+    ):
         sim.press(text, part=corner)
         # The screen is off, or the table covers it.
         assert sim.pixels("Translated") != before, text

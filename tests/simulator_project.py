@@ -8,6 +8,8 @@ the panel, so a test that changes it goes back to language 1.
 from __future__ import annotations
 
 import tempfile
+from collections.abc import Iterable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -24,12 +26,15 @@ from pycmore import (
     TagAction,
     TagDataType,
     TagTrigger,
+    format_events_all_xls,
+    format_messages_xls,
     write_events_all_xls,
     write_language_xls,
     write_messages_xls,
 )
 from pycmore.ea9._sizes import TITLE_HEIGHT
 from pycmore.ea9.kinds.messages import AlarmFilter
+from pycmore.ea9.objects import Screen as BuiltScreen
 from pycmore.screens import (
     PANEL_4IN,
     PLANT_LIGHT,
@@ -75,6 +80,7 @@ from pycmore.screens import (
     when,
     write_ea9,
 )
+from tests.ea9_tables import with_palette_numbers
 from tests.test_ea9_images import png
 
 BIT, S16, U16 = TagDataType.DISCRETE, TagDataType.SIGNED_INT_16, TagDataType.UNSIGNED_INT_16
@@ -748,4 +754,29 @@ def write(folder: Path) -> tuple[Path, dict[str, Path]]:
     write_messages_xls(imports["messages"], MESSAGES)
     write_events_all_xls(imports["events-all"], EVENTS)
     write_language_xls(imports["language"], TRANSLATIONS)
+    return project, imports
+
+
+def write_for_ea9(folder: Path, screens: Iterable[BuiltScreen]) -> tuple[Path, dict[str, Path]]:
+    """Write *screens*, the messages and the events for the EA9 editor, which has the colors of its palette.
+
+    The project is for an EA9-T7CL, and the screens fill only the top left part of its panel. The result is
+    that of `write`, without translations, because no run has imported some into the EA9 editor.
+    """
+    project = folder / "simulator.eap9"
+    imports = {"messages": folder / "messages.xls", "events-all": folder / "events.xls"}
+    write_ea9(project, screens, TAGS)
+    messages = [with_palette_numbers(message) for message in MESSAGES]
+    imports["messages"].write_bytes(format_messages_xls(messages, check_limits=False))
+    events = [
+        replace(
+            event,
+            actions=tuple(
+                with_palette_numbers(action) if isinstance(action, AlarmAction) else action
+                for action in event.actions
+            ),
+        )
+        for event in EVENTS
+    ]
+    imports["events-all"].write_bytes(format_events_all_xls(events, check_limits=False))
     return project, imports

@@ -18,7 +18,6 @@ from typing import Any
 
 import pytest
 
-from pycmore.colors import Color
 from pycmore.events import AlarmAction, Event, TagTrigger, format_events_xls
 from pycmore.live._editors import EA9
 from pycmore.live._workspace import format_events_json, format_messages_json
@@ -77,17 +76,6 @@ EVENTS = [
 Tables = dict[str, list[str]]
 
 
-def palette_file(message: Message) -> Message:
-    """Return *message* with the numbers of its colors, as a file of the EA9 editor has them."""
-
-    def number(color: Color) -> Color:
-        return Color.from_cmore(EA9.color_number(color))
-
-    return replace(
-        message, text_color=number(message.text_color), back_color=number(message.back_color)
-    )
-
-
 def write_files(folder: Path) -> dict[str, Path]:
     """Write the candidates as files that the EA9 editor imports."""
     folder.mkdir()
@@ -95,10 +83,8 @@ def write_files(folder: Path) -> dict[str, Path]:
     for event in EVENTS:
         (alarm,) = event.actions
         assert isinstance(alarm, AlarmAction)
-        colors = palette_file(Message(1, text_color=alarm.text_color, back_color=alarm.back_color))
-        alarm = replace(alarm, text_color=colors.text_color, back_color=colors.back_color)
-        events.append(replace(event, actions=(alarm,)))
-    messages = [palette_file(message) for message in MESSAGES]
+        events.append(replace(event, actions=(ea9_tables.with_palette_numbers(alarm),)))
+    messages = [ea9_tables.with_palette_numbers(message) for message in MESSAGES]
     contents = {
         "tags": ("tags.csv", format_tags_csv(TAGS).encode("cp1252")),
         "messages": ("messages.xls", format_messages_xls(messages, check_limits=False)),
@@ -237,7 +223,9 @@ def test_the_editor_has_the_message_limits_of_c_more_9_03(tmp_path: Path) -> Non
     project, source = tmp_path / "limits.eap9", tmp_path / "limits.xls"
     ea9_tables.write_project(project)
     accepted, refused = build_range_messages()
-    messages = [palette_file(replace(m, back_color=BLUE)) for m in (*accepted, *refused)]
+    messages = [
+        ea9_tables.with_palette_numbers(replace(m, back_color=BLUE)) for m in (*accepted, *refused)
+    ]
     source.write_bytes(format_messages_xls(messages, check_limits=False))
     with opened(cd.EA9, project, tmp_path / "out") as s:
         log = import_table(s, "messages", source)
