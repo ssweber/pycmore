@@ -223,27 +223,33 @@ class Dial:
             return [picture.at(x, y) for x in range(rect.x, rect.right)]
 
         y = max(range(rect.y, rect.bottom), key=lambda y: row(y).count(track))
+        # The handle is dark gray. A line around the track, which the EA9 editor draws, is black.
         handle = [
             rect.x + n
             for n, point in enumerate(row(y))
-            if 3 < n < rect.width - 4 and sum(point) < 330
+            if 3 < n < rect.width - 4 and 100 <= sum(point) < 330
         ]
         assert handle, self.name
         return ((handle[0] + handle[-1]) / 2 - left) / (right - left - 1)
 
     def _needle(self, look: vm.Look) -> float:
-        rect, picture, needle = look.obj.rect, look.picture, look.color(NEEDLE)
+        rect, picture = look.obj.rect, look.picture
         tag = Tag(vm.short(self.data_type), self.data_type)
         micro = look.program == vm.MICRO
         obj: Any = look.obj
         obj = obj.fitted(ProjectContents({tag.tag_name: tag}, None, micro))
         dial = obj._arc(obj._inside(Canvas(micro=micro), rect))
+
+        def red(x: int, y: int) -> bool:
+            r, g, b = picture.at(x, y)
+            return r - max(g, b) > 60
+
+        # The digits can cover the middle of the needle. Its tip is thin, so its points can be only partly red.
         points = [
             (x, y)
             for y in range(rect.y, rect.bottom)
             for x in range(rect.x, rect.right)
-            if picture.at(x, y) == needle
-            and math.dist((x, y), (dial.x, dial.y)) > dial.radius * 0.5
+            if red(x, y) and math.dist((x, y), (dial.x, dial.y)) > dial.radius * 0.4
         ]
         assert points, self.name
         mx, my = (sum(values) / len(points) for values in zip(*points, strict=True))
@@ -275,25 +281,36 @@ def dark_lines(picture: Picture, rect: Rect) -> list[tuple[int, int, int]]:
 
 
 def framed(picture: Picture, rect: Rect) -> Rect:
-    """Return the inside of the box with the digits in *rect*. It has a dark line on each side."""
-    lines = dark_lines(picture, rect)
-    for left, right, top in lines:
-        for other in lines:
-            bottom = other[2]
-            side = sum(picture.at(left, top + 5)) < 100
-            if other[:2] == (left, right) and 10 < bottom - top < 30 and side:
-                return Rect(left + 1, top + 1, right - left - 2, bottom - top - 1)
-    raise AssertionError(f"no box in {rect}: {lines}")
+    """Return the inside of the box with the digits in *rect*. It has a dark line at its top and on both sides."""
+
+    def sides(left: int, right: int, top: int) -> int:
+        """Return how far down there is a dark line both at *left* and at *right*."""
+        y = top
+        while y < rect.bottom and all(sum(picture.at(x, y)) < 100 for x in (left, right - 1)):
+            y += 1
+        return y - top
+
+    # No line below the box counts. In the EA9 editor, it can be a pixel below the object, and an old one can stay.
+    boxes = [
+        Rect(left + 1, top + 1, right - left - 2, high - 2)
+        for left, right, top in dark_lines(picture, rect)
+        if 10 < (high := sides(left, right, top)) < 32
+    ]
+    assert boxes, f"no box in {rect}"
+    # The track of a slider has such lines too, and is wider.
+    return min(boxes, key=lambda box: box.width)
 
 
 def bars() -> Iterator[Dial]:
     look = {"bar_color": FILLED, "track_color": TRACK}
-    yield from (Dial("bar", t, (236, 66), settings=look) for t in vm.TYPES)
+    yield from (Dial("bar", t, (236, 78), settings=look) for t in vm.TYPES)
 
 
-def gauges() -> Iterator[Dial]:
+def gauges(program: str) -> Iterator[Dial]:
+    # The digits must not cover the tip of the needle, and the arc is smaller on an EA9 panel.
+    size = (198, 180) if program == vm.EA9 else (158, 118)
     look = {"needle_color": NEEDLE}
-    yield from (Dial("gauge", t, (158, 118), settings=look) for t in vm.TYPES)
+    yield from (Dial("gauge", t, size, settings=look) for t in vm.TYPES)
 
 
 def sliders() -> Iterator[Dial]:
@@ -426,7 +443,7 @@ class Copy:
 def typed() -> Iterator[vm.Part]:
     for t in vm.TYPES:
         places = {} if t in vm.WHOLE_NUMBERS else {"decimals": 3}
-        yield Writer("numeric_entry", t, (170, 50), places)
+        yield Writer("numeric_entry", t, (176, 50), places)
         yield result(t)
 
 
@@ -511,7 +528,7 @@ PARTS: dict[str, Callable[[str], Sequence[vm.Part]]] = {
     "visible": lambda program: tuple(conditions()),
     "states": lambda program: tuple(states()),
     "bar": lambda program: tuple(bars()),
-    "gauge": lambda program: tuple(gauges()),
+    "gauge": lambda program: tuple(gauges(program)),
     "slider": lambda program: () if program == vm.MICRO else tuple(sliders()),
     "ticks": lambda program: tuple(ticks()),
     "formats": lambda program: tuple(formats()),

@@ -168,6 +168,9 @@ def test_a_typed_number_is_in_the_tag(run: Run, data_type: TagDataType) -> None:
     before, faults = 0.0, []
     for keys, wanted in TYPED[data_type]:
         taken = run.sim.type(vm.short(data_type), keys)
+        if wanted is None and taken and run.project.program == vm.EA9:
+            # The keypad of the EA9 editor ignores a digit that it has no room for, and shows the number without it.
+            wanted = int(keys[:-1])
         before = before if wanted is None else wanted
         if taken != (wanted is not None) or run.got(page, data_type, before):
             faults.append((keys, taken, run.got(page, data_type, before)))
