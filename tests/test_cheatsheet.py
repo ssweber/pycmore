@@ -279,7 +279,7 @@ If a number is taken, your message gets another one without a warning.
 Close C-more Micro and use `pycmore push --alarms` or `write_micro_alarms`.
     tests/test_micro_alarm_file.py: def test_the_example_of_the_guide
     tests/test_cli_alarms.py: def test_pull_diff_and_push
-    tests/test_cli_alarms.py: def test_every_command_refuses_while_c_more_micro_is_open
+    tests/test_cli_alarms.py: def test_push_refuses_while_c_more_micro_is_open
 **Recipe tables.** An import into C-more 9.03 keeps an old table with the same name.
     docs/research/ea9-architecture.md: sheet with that name, C-more keeps it, shows no message
 **Passwords.** `password="Managers"` locks a `Screen`, but not the start screen or a `Popup`.

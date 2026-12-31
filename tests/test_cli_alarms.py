@@ -269,16 +269,73 @@ def test_diff_shows_added_moved_and_removed_alarms(run: Alarms) -> None:
     }
 
 
-def test_every_command_refuses_while_c_more_micro_is_open(run: Alarms) -> None:
+@pytest.mark.parametrize("options", [[], ["--dry-run"]])
+def test_push_refuses_while_c_more_micro_is_open(run: Alarms, options: list[str]) -> None:
     run.edit(NEW)
     run.system.shown[7] = (MICRO_EXE, [TITLE])
     before = run.files()
-    for command in ("pull", "diff", "push"):
-        options = ["--alarms", "--force"] if command == "pull" else ["--alarms"]
-        code, name, message = run.error(command, *options)
-        assert (code, name) == (EXIT_CMORE, "cmore_open"), command
-        assert "Save your project there, close C-more Micro and run the command again." in message
-    assert run.files() == before
+    code, name, message = run.error("push", "--alarms", *options)
+    assert (code, name, run.files()) == (EXIT_CMORE, "cmore_open", before)
+    assert "Save your project there, close C-more Micro and run the command again." in message
+
+
+@pytest.mark.parametrize("blind", [False, True])
+def test_pull_and_diff_say_when_the_file_was_saved_if_c_more_micro_can_be_open(
+    run: Alarms, blind: bool
+) -> None:
+    saved = datetime(2026, 12, 17, 8, 5, 9).timestamp()  # In the time zone of this computer.
+    os.utime(run.file, (saved, saved))
+    assert run("pull", "--alarms")[1]["warnings"] == run("diff", "--alarms")[1]["warnings"] == []
+    run.system.shown[7] = (MICRO_EXE, [TITLE])
+    run.system.blind = blind
+    start = (
+        "pycmore could not find out whether C-more Micro is open. line3.mgp"
+        if blind
+        else "C-more Micro is open, and line3.mgp"
+    )
+    note = (
+        f"{start} was last saved on 2026-12-17 at 08:05:09. Alarms changed in C-more Micro since "
+        "then are not in it."
+    )
+    for command in ("pull", "diff"):
+        code, result = run(command, "--alarms")
+        assert (code, result["warnings"]) == (EXIT_OK, [note]), command
+        assert run.text(command, "--alarms")[1][-1] == note
+    # The note also stands below the reason why a push would refuse.
+    other = [replace(OLD[0], text="Changed in C-more"), *OLD[1:]]
+    run.file.write_bytes(_alarm_file.read_alarm_file(run.file).with_alarms(other)[0])
+    os.utime(run.file, (saved, saved))
+    code, lines = run.text("diff", "--alarms")
+    assert (code, lines[-1]) == (EXIT_OK, note) and "changed since the pull" in lines[-2]
+
+
+def test_the_note_stands_beside_an_alarm_whose_tag_is_not_saved_yet(run: Alarms) -> None:
+    run.edit([MicroAlarm("New", when("NEW TAG", "==", 1))])
+    run.system.shown[7] = (MICRO_EXE, [TITLE])
+    code, lines = run.text("diff", "--alarms")
+    text = "\n".join(lines)
+    assert code == EXIT_REFUSED and "no tag with that name" in text
+    assert "line3.mgp was last saved on " in text
+
+
+def test_a_save_during_the_read(run: Alarms, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The note has the time before the read, and an error about half a file says what to do."""
+    early, late = (datetime(2026, 12, 17, hour).timestamp() for hour in (8, 9))
+    os.utime(run.file, (early, early))
+    run.system.shown[7] = (MICRO_EXE, [TITLE])
+    read, half = _alarm_file.read_alarm_file, run.file.read_bytes()[:5000]
+
+    def save_and_read(path: Path) -> _alarm_file.AlarmFile:
+        os.utime(path, (late, late))
+        return read(path)
+
+    monkeypatch.setattr(_alarm_file, "read_alarm_file", save_and_read)
+    (note,) = run("pull", "--alarms")[1]["warnings"]
+    assert "on 2026-12-17 at 08:00:00." in note
+    run.file.write_bytes(half)
+    code, name, message = run.error("pull", "--alarms")
+    assert (code, name) == (EXIT_REFUSED, "file")
+    assert message.endswith("If C-more Micro is saving the file just now, run the command again.")
 
 
 MICRO_EXE = Path("C:/Program Files (x86)/AutomationDirect/C-more/EA1-PGM.exe")

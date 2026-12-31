@@ -12,7 +12,7 @@ object instead of text. The exit codes are:
   `.cmpv` file. For `check-languages`, also: the file has a problem. For `write-script`, pycmore
   wrote no script.
 - 2: The command line is not valid.
-- 3: `--alarms` found an open C-more Micro. Or pycmore found no single C-more with a project open,
+- 3: `push --alarms` found an open C-more Micro. Or pycmore found no single C-more with a project open,
   the command does not work in the program that has the project open, C-more is busy, or
   `screenshot` could not show a screen or could not put C-more back as it was. `screenshot` also
   exits with 3 if you stop it with Ctrl+C. `push` and `undo` exit with 3 if C-more could not count the uses
@@ -1638,7 +1638,7 @@ def _undo_text(pushed_at: str, target: Target, undo: Undo, *, dry_run: bool) -> 
 class AlarmsRead:
     """What `diff --alarms` and `push --alarms` read: the files of the workspace, and the `.mgp` file.
 
-    `written` is the hash of `alarms.json`.
+    `written` is the hash of `alarms.json`. `notes` has the text of `open_note`, if there is one.
     """
 
     folder: Path
@@ -1646,6 +1646,7 @@ class AlarmsRead:
     file: AlarmFile
     alarms: list[MicroAlarm]
     written: str | None
+    notes: list[str]
 
 
 def _alarm_base(folder: Path) -> AlarmBase | None:
@@ -1695,13 +1696,20 @@ def _alarm_path(args: argparse.Namespace, base: AlarmBase | None) -> Path:
     return path
 
 
-def _read_alarm_file(env: Env, path: Path) -> AlarmFile:
-    """Read the `.mgp` file at *path*. Refuse if C-more Micro is open, or if pycmore cannot read all alarms."""
-    from .ea9._alarm_file import AlarmFileError, read_alarm_file, refuse_open
+def _read_alarm_file(env: Env, path: Path, *, writes: bool = False) -> tuple[AlarmFile, list[str]]:
+    """Read the `.mgp` file at *path*. Refuse if pycmore cannot read all alarms.
+
+    If C-more Micro is open, a command that *writes* refuses. Another one gets a note with the time of the last save.
+    """
+    from .ea9._alarm_file import AlarmFileError, open_note, read_alarm_file, refuse_open
     from .live._jet import JetError
 
+    note = None
     try:
-        refuse_open(env.get_system(), "the command")
+        if writes:
+            refuse_open(env.get_system(), "the command")
+        else:
+            note = open_note(env.get_system(), path)
         file = read_alarm_file(path)
     except AlarmFileError as err:
         raise Failure(EXIT_CMORE, err.code, str(err)) from err
@@ -1710,7 +1718,10 @@ def _read_alarm_file(env: Env, path: Path) -> AlarmFile:
     except OSError as err:
         raise _alarm_file_failure(path, err) from err
     except ValueError as err:
-        raise Failure(EXIT_REFUSED, "file", str(err)) from err
+        saving = (
+            " If C-more Micro is saving the file just now, run the command again." if note else ""
+        )
+        raise Failure(EXIT_REFUSED, "file", f"{err}{saving}") from err
     if file.old.problems:
         raise Failure(
             EXIT_REFUSED,
@@ -1718,7 +1729,7 @@ def _read_alarm_file(env: Env, path: Path) -> AlarmFile:
             f"pycmore cannot read all alarms of {path}, so it wrote nothing.",
             file.old.problems,
         )
-    return file
+    return file, [note] if note else []
 
 
 def _pull_alarms(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
@@ -1749,7 +1760,7 @@ def _pull_alarms(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], li
         # After a rename, `base.json` still has the old name. If the user has pulled these alarms, they know.
         if project and not known and project.project.casefold() != path.name.casefold():
             raise _other_file(folder, project.project, path)
-    file = _read_alarm_file(env, path)
+    file, notes = _read_alarm_file(env, path)
     contents = format_alarms_json(file.alarms)
     try:
         written = alarms_hash(folder)
@@ -1768,7 +1779,7 @@ def _pull_alarms(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], li
             f"pycmore could not back up {folder / ALARMS_FILE} before the pull, so it replaced nothing: "
             f"{_os_reason(err)}",
         ) from err
-    warnings = _tags_of_backup(kept, base, file)
+    warnings = [*notes, *_tags_of_backup(kept, base, file)]
     data = {
         "file": str(path),
         "files": {"alarms": str(folder / ALARMS_FILE)},
@@ -1841,7 +1852,7 @@ def _other_file(folder: Path, other: str, path: Path) -> Failure:
     )
 
 
-def _read_alarms(env: Env, args: argparse.Namespace) -> AlarmsRead:
+def _read_alarms(env: Env, args: argparse.Namespace, *, writes: bool = False) -> AlarmsRead:
     from .live._alarms import alarms_hash, read_alarms_json
     from .live._workspace import ALARMS_FILE, WorkspaceError
 
@@ -1862,7 +1873,8 @@ def _read_alarms(env: Env, args: argparse.Namespace) -> AlarmsRead:
         ) from err
     except OSError as err:
         raise _alarm_file_failure(folder / ALARMS_FILE, err) from err
-    return AlarmsRead(folder, base, _read_alarm_file(env, path), alarms, written)
+    file, notes = _read_alarm_file(env, path, writes=writes)
+    return AlarmsRead(folder, base, file, alarms, written, notes)
 
 
 def _alarm_counts(changes: Sequence[Change], same: int) -> dict[str, dict[str, int]]:
@@ -1905,7 +1917,7 @@ def _alarm_report(read: AlarmsRead) -> tuple[dict[str, Any], list[str]]:
         "counts": _alarm_counts(changes, same),
         "changes": _changes_json(changes),
         "changed_in_cmore": ["alarms"] if refusal else [],
-        "warnings": [],
+        "warnings": [*read.notes],
     }
     counts = data["counts"]["alarms"]
     lines = [
@@ -1933,7 +1945,7 @@ def _new_alarms(read: AlarmsRead, data: dict[str, Any]) -> bytes:
             str(err).splitlines(),
             data,
         ) from err
-    data["warnings"] = [str(note) for note in notes]
+    data["warnings"] += [str(note) for note in notes]
     return new
 
 
@@ -1943,11 +1955,11 @@ def _diff_alarms(env: Env, args: argparse.Namespace) -> tuple[dict[str, Any], li
     refusal = _alarms_changed(read)
     data["push_refusal"] = {"code": "changed_since_pull", "message": refusal} if refusal else None
     if refusal:
-        return data, [*lines, refusal]
+        return data, [*lines, refusal, *read.notes]
     try:
         _new_alarms(read, data)
     except Failure as failure:
-        failure.first = lines
+        failure.first = [*lines, *read.notes]
         raise
     return data, [*lines, *data["warnings"]]
 
@@ -1996,7 +2008,7 @@ def _write_alarms(env: Env, args: argparse.Namespace, data: dict[str, Any]) -> l
     from .live._alarms import alarms_hash, write_alarm_base
     from .live._workspace import ALARMS_FILE
 
-    read = _read_alarms(env, args)
+    read = _read_alarms(env, args, writes=True)
     file, path = read.file, read.file.path
     report, lines = _alarm_report(read)
     data.update(report)
@@ -3058,7 +3070,7 @@ def _alarms_option(parser: argparse.ArgumentParser, text: str) -> None:
         nargs="?",
         const="",
         metavar="FILE",
-        help=f"{text}. Close C-more Micro first (default: the FILE of the last pull --alarms)",
+        help=f"{text} (default: the FILE of the last pull --alarms)",
     )
 
 
@@ -3125,7 +3137,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     p = commands.add_parser("diff", parents=[common], help="show what push would change")
     p.add_argument("dir", nargs="?", default=".", help=_WORKSPACE_HELP)
-    _alarms_option(p, "compare the alarms with the saved .mgp file of C-more Micro")
+    _alarms_option(
+        p, "compare the alarms with the saved .mgp file of C-more Micro. Save the project first"
+    )
     p = commands.add_parser("push", parents=[common], help="write the workspace to the project")
     p.add_argument("dir", nargs="?", default=".", help=_WORKSPACE_HELP)
     p.add_argument(
@@ -3137,7 +3151,8 @@ def _parser() -> argparse.ArgumentParser:
         "--backup-dir", help="folder for the backup of EA_.mdb (default: DIR/.pycmore/backups)"
     )
     _alarms_option(
-        p, "write the alarms into the saved .mgp file of C-more Micro, and copy the old file first"
+        p,
+        "copy the saved .mgp file of C-more Micro, then write the alarms into it. Close C-more Micro first",
     )
     p = commands.add_parser(
         "undo",
