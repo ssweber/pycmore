@@ -129,7 +129,7 @@ write_micro("tank.mgp", hmi, alarms=alarms)
 
 ### Change the alarms of a project
 
-**Save the project and close C-more Micro first.** Then change the alarms in its file:
+The alarms are only in the project file. **Save the project before the pull, and close C-more Micro before the push:**
 
 ```bash
 # Write the alarms of the project to plant/alarms.json, and edit that file.
@@ -157,7 +157,7 @@ pycmore push plant --alarms
 
 An alarm that you take out of the file is deleted at the push. Everything else in the project stays as it is.
 
-- **pycmore refuses while C-more Micro is open on your computer.** It cannot see a C-more Micro on another computer. If one has the same file open, its next save puts the old alarms back.
+- **`push` refuses while C-more Micro is open on your computer.** It cannot see a C-more Micro on another computer. If one has the same file open, its next save puts the old alarms back.
 - **Look at the result.** Open the project and check the alarms under Setup > Alarm Control Setup. Nobody has sent such a project to a panel yet.
 - **`pycmore undo` does not take this push back.** Close C-more Micro and rename `line3.mgp` to another name. Then rename `line3-old.mgp` to `line3.mgp`. You lose what you saved in the project after the push.
 

@@ -237,14 +237,14 @@ Language Edit finds the text of an alarm by the number of its action, and these 
 
 ## Alarms of a C-more Micro
 
-With `--alarms`, `pull`, `diff` and `push` work on the saved `.mgp` file and only on its alarms. [Change the alarms of a project](screens-micro.md#change-the-alarms-of-a-project) shows the steps. The commands refuse while C-more Micro is open on your computer, whatever project it shows.
+With `--alarms`, `pull`, `diff` and `push` work on the saved `.mgp` file and only on its alarms. [Change the alarms of a project](screens-micro.md#change-the-alarms-of-a-project) shows the steps. `push` refuses while C-more Micro is open on your computer, whatever project it shows. `pull` and `diff` then say when the file was last saved.
 
 - **`pull` remembers the file**, so `diff` and `push` need no name. If you moved or renamed it, name it once more, as in `pycmore push plant --alarms NEW.mgp`. While the old file is still there, they refuse another one.
 - **`alarms.json` holds the fields of [`MicroAlarm`](../reference/api/screens.md#pycmore.screens.MicroAlarm)**, in UTF-8. Leave out `backlight`, `beep` and `led` if the alarm does not use them.
 - **`push` replaces the whole list.** It refuses if the alarms in the file changed since the pull, if an alarm is not valid, or if the project does not have the tag. It also refuses if the tag of an alarm got another type, address or PLC. You can save other changes in C-more Micro between the pull and the push.
 - **The copy is beside the project file**, such as `line3-old.mgp`. pycmore never replaces or deletes a copy. `--backup-dir` does not work here.
 - `pull` backs up your edits of `alarms.json` as it does with [the other files](#backups-of-your-edits), and `restore` puts them back. The `records` of such a backup are the places of the alarms in the list.
-- The commands also refuse while another user of the computer has C-more Micro open. They do not see one that has just started and shows no window yet.
+- `push` also refuses while another user of the computer has C-more Micro open. It does not see one that has just started and shows no window yet.
 - After the write, `push` reads the file again and compares the alarms. If they differ, it exits with 4 and names the copy.
 
 ## What `undo` does

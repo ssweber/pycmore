@@ -269,16 +269,41 @@ def test_diff_shows_added_moved_and_removed_alarms(run: Alarms) -> None:
     }
 
 
-def test_every_command_refuses_while_c_more_micro_is_open(run: Alarms) -> None:
+@pytest.mark.parametrize("options", [[], ["--dry-run"]])
+def test_push_refuses_while_c_more_micro_is_open(run: Alarms, options: list[str]) -> None:
     run.edit(NEW)
     run.system.shown[7] = (MICRO_EXE, [TITLE])
     before = run.files()
-    for command in ("pull", "diff", "push"):
-        options = ["--alarms", "--force"] if command == "pull" else ["--alarms"]
-        code, name, message = run.error(command, *options)
-        assert (code, name) == (EXIT_CMORE, "cmore_open"), command
-        assert "Save your project there, close C-more Micro and run the command again." in message
-    assert run.files() == before
+    code, name, message = run.error("push", "--alarms", *options)
+    assert (code, name, run.files()) == (EXIT_CMORE, "cmore_open", before)
+    assert "Save your project there, close C-more Micro and run the command again." in message
+
+
+@pytest.mark.parametrize("blind", [False, True])
+def test_pull_and_diff_say_when_the_file_was_saved_if_c_more_micro_can_be_open(
+    run: Alarms, blind: bool
+) -> None:
+    saved = datetime(2026, 12, 17, 8, 5, 9).timestamp()  # In the time zone of this computer.
+    os.utime(run.file, (saved, saved))
+    assert run("pull", "--alarms")[1]["warnings"] == run("diff", "--alarms")[1]["warnings"] == []
+    run.system.shown[7] = (MICRO_EXE, [TITLE])
+    run.system.blind = blind
+    start = (
+        "pycmore could not find out whether C-more Micro is open. line3.mgp"
+        if blind
+        else "C-more Micro is open, and line3.mgp"
+    )
+    note = f"{start} was last saved on 2026-12-17 at 08:05:09. Alarms that you changed since then are not in it."
+    for command in ("pull", "diff"):
+        code, result = run(command, "--alarms")
+        assert (code, result["warnings"]) == (EXIT_OK, [note]), command
+        assert run.text(command, "--alarms")[1][-1] == note
+    # The note also stands below the reason why a push would refuse.
+    other = [replace(OLD[0], text="Changed in C-more"), *OLD[1:]]
+    run.file.write_bytes(_alarm_file.read_alarm_file(run.file).with_alarms(other)[0])
+    os.utime(run.file, (saved, saved))
+    code, lines = run.text("diff", "--alarms")
+    assert (code, lines[-1]) == (EXIT_OK, note) and "changed since the pull" in lines[-2]
 
 
 MICRO_EXE = Path("C:/Program Files (x86)/AutomationDirect/C-more/EA1-PGM.exe")

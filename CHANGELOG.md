@@ -10,7 +10,7 @@
 
 ### Added
 
-- `pycmore pull`, `diff` and `push` with `--alarms` change the alarms of a C-more Micro project that you have already, and `write_micro_alarms` does it from Python. Save the project and close C-more Micro first. pycmore copies the old file before it writes. [Guide](https://pyrung.com/pycmore/guides/screens-micro/#change-the-alarms-of-a-project)
+- `pycmore pull`, `diff` and `push` with `--alarms` change the alarms of a C-more Micro project that you have already, and `write_micro_alarms` does it from Python. Save the project before the pull, and close C-more Micro before the push. pycmore copies the old file before it writes. [Guide](https://pyrung.com/pycmore/guides/screens-micro/#change-the-alarms-of-a-project)
 
 ## 0.3.0 - 2026-12-30
 

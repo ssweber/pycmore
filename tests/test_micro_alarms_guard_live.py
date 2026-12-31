@@ -1,4 +1,6 @@
-"""Live test that the commands with `--alarms` and `write_micro_alarms` refuse while a real EA1-PGM 4.51 is open.
+"""Live test of the commands with `--alarms` and of `write_micro_alarms` while a real EA1-PGM 4.51 is open.
+
+`push` and `write_micro_alarms` refuse. `pull` and `diff` read the saved file and name the time of the save.
 
     PYCMORE_LIVE=1 uv run pytest tests/test_micro_alarms_guard_live.py
 
@@ -77,7 +79,7 @@ def _files(folder: Path) -> dict[str, bytes]:
     return {str(path): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
 
 
-def test_no_command_touches_the_alarms_until_ea1_pgm_has_ended(tmp_path: Path) -> None:
+def test_nothing_writes_the_alarms_until_ea1_pgm_has_ended(tmp_path: Path) -> None:
     if not cd.MICRO.exe.is_file():
         pytest.fail(f"This test needs C-more Micro 4.51, and there is no {cd.MICRO.exe}.")
     plant = tmp_path / "plant"
@@ -108,15 +110,21 @@ def test_no_command_touches_the_alarms_until_ea1_pgm_has_ended(tmp_path: Path) -
             assert isinstance(desktop, cd.Win32Desktop)
             kept = stack.enter_context(_kept_desktop(desktop.name))
             before = _files(plant)
-            for command in (pull, (*pull, "--force"), diff, push):
-                code, result = on_desktop(kept, partial(_run, *command))
-                assert code == EXIT_CMORE, result
-                assert result["error"]["code"] == "cmore_open"
-                assert f"(process ID {pid})" in result["error"]["message"]
+            code, result = on_desktop(kept, partial(_run, *diff))
+            assert (code, len(result["changes"])) == (EXIT_OK, 1), result
+            (note,) = result["warnings"]
+            assert note.startswith("C-more Micro is open, and line3.mgp was last saved on ")
+            code, result = on_desktop(kept, partial(_run, *push))
+            assert code == EXIT_CMORE, result
+            assert result["error"]["code"] == "cmore_open"
+            assert f"(process ID {pid})" in result["error"]["message"]
             with pytest.raises(AlarmFileError, match=rf"\(process ID {pid}\)") as refused:
                 on_desktop(kept, lambda: write_micro_alarms(project, WRITTEN))
             assert refused.value.code == "cmore_open"
             assert _files(plant) == before
+            code, result = on_desktop(kept, partial(_run, "pull", str(plant / "second"), *pull[2:]))
+            assert (code, result["warnings"]) == (EXIT_OK, [note]), result
+            assert '"Old"' in (plant / "second" / "alarms.json").read_text(encoding="utf-8")
 
             # This thread is on the desktop of the user, where the hidden EA1-PGM shows no window.
             system = Win32System()

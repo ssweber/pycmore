@@ -14,6 +14,7 @@ import struct
 import sys
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -230,6 +231,25 @@ def read_alarm_file(path: Path) -> AlarmFile:
     assert blank is not None  # The base has it.
     old = old_alarms(file.sections[_ALARMS] or b"", blank, names)
     return AlarmFile(path, data, file, project, names, tags, old)
+
+
+def open_note(system: System, path: Path) -> str | None:
+    """Return when the file at *path* was last saved, if a person can have a C-more Micro open.
+
+    Call it before you read the file. If C-more Micro saves the file in between, the note then names a time that is too
+    early, and not one that is too late.
+
+    Raises:
+        OSError: The file cannot be read.
+    """
+    saved = f"{path.name} was last saved on {datetime.fromtimestamp(path.stat().st_mtime):%Y-%m-%d at %H:%M:%S}"
+    missing = "Alarms that you changed since then are not in it."
+    try:
+        if not pids_shown(system, MICRO_EDITOR):
+            return None
+    except OSError:
+        return f"pycmore could not find out whether C-more Micro is open. {saved}. {missing}"
+    return f"C-more Micro is open, and {saved}. {missing}"
 
 
 def refuse_open(system: System, again: str) -> None:
