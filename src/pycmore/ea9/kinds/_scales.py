@@ -623,10 +623,10 @@ class Scale(Pointed):
         if self.rect.width >= least:
             return None
         text = (
-            f"is {self.rect.width} pixels wide. In the simulator of the EA9 editor, such an object can be without its "
-            f"digits. Make it at least {least} pixels wide, or use a smaller display.font."
+            f"is {self.rect.width} pixels wide. In the simulator of the EA9 editor, such an object may show no digits. "
+            f"Make it at least {least} pixels wide, or use a smaller display.font."
         )
-        short = f"{OBJECT} is too narrow for its digits, and an EA9 panel may leave them out"
+        short = f"{OBJECT} is too narrow for its digits, and an EA9 panel may show none"
         return Flaw(
             text, kind="text", short=short, advice=("Make it wider, or use a smaller font.",)
         )

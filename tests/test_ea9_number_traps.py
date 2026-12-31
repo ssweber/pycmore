@@ -9,7 +9,7 @@ import itertools
 import re
 import warnings
 from collections.abc import Callable
-from functools import partial
+from functools import partial, partialmethod
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,8 @@ from pycmore.ea9._draw import Lines
 from pycmore.ea9._number_formats import bcd_state
 from pycmore.ea9._object import StyledObject
 from pycmore.ea9._panels import EA9_PANELS
+from pycmore.ea9.kinds._scales import Scale
+from pycmore.ea9.kinds.up_downs import Thumbwheel
 from pycmore.screens import (
     CLASSIC,
     MATERIAL_DARK,
@@ -39,7 +41,9 @@ from pycmore.screens import (
     bar,
     button,
     clock,
+    column,
     gauge,
+    grid,
     lamp,
     language_button,
     numeric_display,
@@ -358,7 +362,7 @@ def test_the_size_or_the_font_that_a_message_advises_gets_no_message(name: str) 
 
 # A bar, a slider or a thumbwheel that is too narrow
 
-WITHOUT = "In the simulator of the EA9 editor, such an object can be without its digits."
+WITHOUT = "In the simulator of the EA9 editor, such an object may show no digits."
 LONG, SHORT, CODE = (
     Tag("Long", T.SIGNED_INT_32),
     Tag("Short", T.SIGNED_INT_16),
@@ -417,25 +421,67 @@ def about(size: Any, kind: Any, tag: Tag, font: Font, frame: Any, width: int) ->
     return " ".join(" ".join((*found.errors, *found.warnings)).split())
 
 
+def alone(add: Callable[[str], object]) -> None:
+    add("A")
+
+
+def in_a_row(add: Callable[[str], object]) -> None:
+    with row():
+        add("A")
+        add("B")
+
+
+def in_a_column(add: Callable[[str], object]) -> None:
+    with column():
+        add("A")
+
+
+def in_a_grid(add: Callable[[str], object]) -> None:
+    with grid(columns=2):
+        for name in "AB":
+            add(name)
+
+
 @pytest.mark.parametrize("theme", THEMES)
 @pytest.mark.parametrize("kind", [bar, gauge, slider, thumbwheel])
-def test_no_scale_and_no_thumbwheel_of_the_standard_width_is_without_digits_on_an_ea9_panel(
-    kind: Any, theme: str
+def test_no_object_with_the_standard_width_may_show_no_digits(
+    kind: Any, theme: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for size, tag, frame in itertools.product(
-        (PANEL_EA9_6IN, PANEL_EA9_7IN), (CODE,) if kind is thumbwheel else ENDS, ("simple", "3d2")
-    ):
-        options: Any = {} if kind is thumbwheel else {"limits": (-ENDS[tag], ENDS[tag])}
-        shown = {} if kind is thumbwheel else {"divisions.tick_numbers": False}
+    several: list[Any] = [alone, in_a_row, in_a_column, in_a_grid]
+    tags = {CODE: None} if kind is thumbwheel else {SHORT: (0, 100), LONG: (0, 1_000_000)}
 
-        def fill(
-            options: Any = options, tag: Tag = tag, settings: Any = shown | {"frame": frame}
-        ) -> None:
-            with row():
-                kind("", tag=tag, settings=settings, **options)
+    def found() -> dict[tuple[str, ...], list[str]]:
+        """Return the errors and the warnings of each case that has some."""
+        each = {}
+        for (name, size), place, (tag, limits) in itertools.product(
+            EA9_PANELS.items(), several, tags.items()
+        ):
+            options: Any = {} if limits is None else {"limits": limits}
 
-        found = said(size, fill, tag, theme=THEMES[theme])
-        assert EMPTY not in found and WITHOUT not in found, (size, tag, frame)
+            def build(
+                size: Any = size, place: Any = place, tag: Tag = tag, options: Any = options
+            ) -> None:
+                with Panel(size, THEMES[theme], tags=[tag]), Screen(1, "Main", title_bar=False):
+                    place(lambda label: kind(label, tag=tag, **options))
+
+            made = report(build)
+            if made.errors or made.warnings:
+                each[name, place.__name__, tag.tag_name] = [*made.errors, *made.warnings]
+        return each
+
+    now = found()
+    # Two of these objects can be too wide for the 320 pixels of the smallest panel.
+    assert {name for name, *_ in now} <= {"PANEL_EA9_6IN"}
+    monkeypatch.setattr(Scale, "_ea9_width", lambda *_: 0)
+    monkeypatch.setattr(
+        Thumbwheel, "_least_width", partialmethod(_without_ea9, Thumbwheel._least_width)
+    )  # noqa: SLF001
+    assert now == found()
+
+
+def _without_ea9(self: Any, least: Any, *args: Any, ea9: bool = False) -> int:
+    """Return the least width of a thumbwheel on a CM5."""
+    return least(self, *args)
 
 
 def test_only_the_ea9_panels_have_higher_objects(monkeypatch: pytest.MonkeyPatch) -> None:

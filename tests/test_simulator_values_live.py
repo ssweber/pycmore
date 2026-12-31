@@ -69,7 +69,7 @@ class Run:
         """Say what the display of *data_type* on *page* shows instead of *value*, or return None."""
         (cell,) = [c for c in page.cells if c.name == f"got {vm.short(data_type)}"]
         assert isinstance(cell, vm.Cell)
-        return cell.differs(self.look(page, cell.name, self.sim.settle()), cell.meant(value))
+        return cell.differs(self.look(page, cell.name, self.sim.settle()), value)
 
 
 @pytest.fixture(scope="module", params=list(vm.PANELS))
@@ -123,7 +123,7 @@ def test_each_object_shows_the_number_of_its_tag(run: Run, shown: str) -> None:
         for cell in page.cells:
             looks = [run.look(page, cell.name, picture) for picture in pictures]
             wrong = [fault for load, look in enumerate(looks) if (fault := cell.fault(look, load))]
-            if wrong and not vm.said(cell, run.project.program):
+            if wrong:
                 faults[cell.name] = wrong
             # If a cell takes the picture of each number for that of the next one, the test sees nothing.
             if shown != "ticks" and not any(
@@ -203,13 +203,16 @@ def test_each_button_of_a_selector_writes_its_number(run: Run, data_type: TagDat
     run.sim.open(page.number)
     count, faults = parts.buttons_of(data_type), []
     # A number that has bits above those of the buttons. A press must clear them.
-    other = max(vm.VALUES[data_type], key=abs)
-    if run.project.program == vm.MICRO and data_type in (T.SIGNED_INT_32, T.UNSIGNED_INT_32):
-        # A press leaves the upper 16 bits there, and pycmore warns about that.
-        other = 0
+    other = max(map(int, vm.VALUES[data_type]), key=abs)
+    kept = 0
+    (selector,) = [c for c in page.cells if c.name == f"selector {vm.short(data_type)}"]
+    if said := vm.said(selector, run.project.program):
+        assert "a press changes only the lower 16 bits of the tag" in " ".join(said)
+        kept = other >> 16 << 16
+        assert kept, "The warning is about no number here."
     for button in range(count):
         run.load(other, data_type)
         run.sim.press(vm.short(data_type), part=((button + 0.5) / count, 0.7))
-        if wrong := run.got(page, data_type, 2**button):
+        if wrong := run.got(page, data_type, kept + 2**button):
             faults.append((button, wrong))
     assert faults == []
