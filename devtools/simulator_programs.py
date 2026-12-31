@@ -169,7 +169,7 @@ EA9 = replace(
         "alarms Confirm": (437, 238),
         "slider start": (303, 110),
         "slider end": (480, 110),
-        "trend older": (22, 114),
+        "trend older": (65, 114),
         "trend newest": (145, 114),
         "trend pause": (258, 114),
         "trend clear": (298, 114),

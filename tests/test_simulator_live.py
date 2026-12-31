@@ -466,9 +466,8 @@ def test_a_dragged_trend_does_not_follow_the_present(sim: cs.Simulator) -> None:
     for left, top, right, bottom in (project.TREND_RECT, project.SCROLL_RECT):
         middle = (top + bottom) // 2
         sim.drag((left + 30, middle), (right - 30, middle))
-    if is_ea9(
-        sim
-    ):  # A finger does not drag the lines there, and only the trend with buttons shows the past.
+    if is_ea9(sim):
+        # A finger does not drag the lines there, and only the trend with buttons shows the past.
         press_in_trend(sim, "older")
     dragged = line(sim, project.SCROLL_RECT)
     sim.press("Level 80")
@@ -642,8 +641,8 @@ def test_the_alarm_lists_of_a_project(sim: cs.Simulator) -> None:
     for number in "1234":
         sim.press(number)
         time.sleep(1.1)  # The time of an alarm has whole seconds.
-    # Every list has the newest alarm at the top. The name of the column turns that around until the
-    # screen opens again.
+    # Every list has the newest alarm at the top. The name of the column turns that around, in 9.03 only until
+    # the screen opens again.
     for screen, header in (
         (ACTIVE, sim.program.points["alarms Activated"]),
         (PAST, sim.program.points["past Activated"]),
@@ -652,6 +651,9 @@ def test_the_alarm_lists_of_a_project(sim: cs.Simulator) -> None:
         sim.tap(header)
         assert shown_alarms(sim) == rows("", 1, 2, 3, 4)
         sim.open(EVERY)
+        if is_ea9(sim):  # There, the order stays, also when the screen opens again.
+            assert alarms(sim, screen) == rows("", 1, 2, 3, 4)
+            sim.tap(header)
         assert alarms(sim, screen) == rows("", 4, 3, 2, 1)
 
     # The other lists do not learn about a confirmation in the list of active alarms.
@@ -700,7 +702,8 @@ def test_a_slider_with_decimals_writes_its_highest_limit_at_its_end(sim: cs.Simu
     sim.open(project.LIMITS)
     assert sim.value("Slide") == 0
     # The finger goes from the handle past the end of the track. In 6.80, the track is lower than in the preview.
-    sim.drag(sim.program.points["slider start"], sim.program.points["slider end"])
+    points = sim.program.points
+    sim.drag(points["slider start"], points["slider end"], steps=40)
     assert sim.value("Slide") == 1000
 
 
@@ -781,7 +784,7 @@ def shown_by_gauge(sim: cs.Simulator, name: str) -> tuple[list[float], cs.Color]
     The needle points at 0 at the start of the scale, and at 1 at its end.
     """
     left, top, right, _ = edges(sim, name)
-    down, radius, digits = (161, 35, (-25, 132)) if is_ea9(sim) else (156, 45, (0, 124))
+    down, radius, digits = (161, 42, (-25, 132)) if is_ea9(sim) else (156, 45, (0, 124))
     x, y, picture = (left + right) // 2, top + down, sim.settle()
     found = []
     for part in (0, 0.2, 0.5, 0.8, 1):
@@ -817,7 +820,7 @@ def test_a_bar_with_decimals_is_as_long_as_its_number(sim: cs.Simulator) -> None
     sim.open(project.BARS)
     # The inside of the bars. In 6.80, they have a line around them.
     if is_ea9(sim):
-        first, last, wide, rows, high_pixels, base = 34, 195, 161, range(33, 139), 1.03, 138
+        first, last, wide, rows, high_pixels, base = 34, 195, 161, range(33, 139), 1.03, 136
     else:
         first, last, wide, rows, high_pixels, base = 24, 224, 180, range(24, 142), 1.05, 139
     # The bar From 25 has black from 25.0 to its number. Each number changes the bars, so a press that is
@@ -860,7 +863,7 @@ def test_a_slider_with_decimals_writes_both_limits(sim: cs.Simulator) -> None:
         for end, number in ((high, 500), (low, -500)):
             sim.press("Middle")
             assert sim.value(tag) == 0
-            sim.drag(start, end)
+            sim.drag(start, end, steps=40)
             assert sim.value(tag) == number
 
 
@@ -1410,7 +1413,8 @@ def test_a_round_button_takes_a_touch_in_its_corner(sim: cs.Simulator) -> None:
     sim.press("1")
     before = sim.pixels("Translated")
     sim.press("3", part=corner)
-    assert sim.pixels("Translated") != before
+    # The project for the EA9 editor has no translations.
+    assert (sim.pixels("Translated") != before) != is_ea9(sim)
     sim.press("1", part=corner)
     assert sim.pixels("Translated") == before
     for text, close in (
