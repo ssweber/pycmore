@@ -20,7 +20,7 @@ import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
-from itertools import count
+from itertools import count, pairwise
 from typing import Any, NamedTuple
 
 from cmore_simulator import Picture
@@ -292,12 +292,17 @@ class Reader:
     """
 
     def __init__(self, picture: Picture) -> None:
-        self._known: list[tuple[str, Glyph]] = []
+        known: dict[tuple[str, Glyph], None] = {}
         for n, words in enumerate(KNOWN):
             glyphs = letters(picture, Rect(*text_at(n)))
             letter = words.replace(" ", "")
             assert len(glyphs) == len(letter), (words, len(glyphs))
-            self._known += zip(letter, glyphs, strict=True)
+            known |= dict.fromkeys(zip(letter, (glyph._replace(top=0) for glyph in glyphs), strict=True))
+        halves = (0, 0.5)
+        self._known = [
+            (letter, shifted(glyph.ink(), right, down)) for letter, glyph in known for right in halves for down in halves
+        ]
+        self._read: dict[Glyph, str] = {}
         for n, words in enumerate(CHECKED, len(KNOWN)):
             seen = self.read(picture, Rect(*text_at(n)))
             assert seen == words.replace(" ", ""), (words, seen)
@@ -307,11 +312,19 @@ class Reader:
         return "".join(map(self._letter, letters(picture, rect)))
 
     def _letter(self, glyph: Glyph) -> str:
+        glyph = glyph._replace(top=0)
+        if glyph not in self._read:
+            best = self.near(glyph)
+            first, second = sorted(best, key=best.__getitem__)[:2]
+            self._read[glyph] = first if best[first] < 0.35 and best[first] < 0.8 * best[second] else "?"
+        return self._read[glyph]
+
+    def near(self, glyph: Glyph) -> dict[str, float]:
+        """Return how much *glyph* differs from each letter that this reader knows."""
         best: dict[str, float] = {}
         for letter, known in self._known:
-            best[letter] = min(best.get(letter, 9), known.differs(glyph))
-        first, second = sorted(best, key=best.__getitem__)[:2]
-        return first if best[first] < 0.35 and best[first] < 0.8 * best[second] else "?"
+            best[letter] = min(best.get(letter, 9), differ(known, glyph.ink()))
+        return best
 
 
 class Glyph(NamedTuple):
@@ -320,14 +333,38 @@ class Glyph(NamedTuple):
     top: int
     rows: tuple[tuple[float, ...], ...]
 
-    def differs(self, other: Glyph) -> float:
-        """Return how much of the ink of both letters is not at the same place. *other* can be a pixel beside it."""
-        return min(self._differs(other, aside) for aside in (-1, 0, 1))
+    def ink(self) -> Ink:
+        """Return the points of the letter as if its darkest one were black. Texts and numbers have other colors."""
+        darkest = max(map(max, self.rows))
+        return {(x, y): v / darkest for y, row in enumerate(self.rows) for x, v in enumerate(row) if v}
 
-    def _differs(self, other: Glyph, aside: int) -> float:
-        one, two = ({(x + dx, y): v for y, r in enumerate(g.rows) for x, v in enumerate(r)} for g, dx in ((self, 0), (other, aside)))
-        off = sum(abs(one.get(at, 0) - two.get(at, 0)) for at in one.keys() | two.keys())
-        return off / (sum(one.values()) + sum(two.values()))
+
+Ink = dict[tuple[int, int], float]
+
+
+def shifted(ink: Ink, right: float, down: float) -> Ink:
+    """Return *ink* as C-more draws it a part of a pixel further to the right and further down."""
+    moved: Ink = {}
+    for (x, y), dark in ink.items():
+        for dx, wide in ((0, 1 - right), (1, right)):
+            for dy, high in ((0, 1 - down), (1, down)):
+                if wide * high:
+                    moved[x + dx, y + dy] = moved.get((x + dx, y + dy), 0) + dark * wide * high
+    return moved
+
+
+def differ(one: Ink, two: Ink) -> float:
+    """Return how much of the ink of two letters is not at the same place, from 0 to 1.
+
+    *two* can be a pixel beside or below *one*, because each letter starts at its first dark point.
+    """
+
+    def off(dx: int, dy: int) -> float:
+        points = one.keys() | {(x + dx, y + dy) for x, y in two}
+        return sum(abs(one.get((x, y), 0) - two.get((x - dx, y - dy), 0)) for x, y in points)
+
+    least = min(off(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+    return least / (sum(one.values()) + sum(two.values()))
 
 
 def letters(picture: Picture, rect: Rect) -> list[Glyph]:
@@ -345,7 +382,12 @@ def letters(picture: Picture, rect: Rect) -> list[Glyph]:
         if dark and start is None:
             start = x
         elif not dark and start is not None:
-            found.append(_glyph([line[start:x] for line in lines]))
+            ends = [start, x]
+            if x - start > 1.5 * CHARACTER:
+                # Two letters touch. They part where a column has the least ink.
+                middle = range(start + CHARACTER // 2 + 1, x - CHARACTER // 2)
+                ends.insert(1, min(middle, key=lambda at: sum(line[at] for line in lines)))
+            found += [_glyph([line[a:b] for line in lines]) for a, b in pairwise(ends)]
             start = None
     return found
 
@@ -374,7 +416,7 @@ def shows(text: str, meant: Fraction, ends: tuple[str, str] = ("", "")) -> bool:
 def inside(obj: StyledObject) -> Rect:
     """Return the rectangle of the number of *obj*, inside its frame."""
     # The frame of an object that nobody can press is wider on a C-more Micro.
-    rect, edge = obj.rect, 2 if obj.PRESSABLE else 4
+    rect, edge = obj.rect, 1 if obj.PRESSABLE else 3
     return Rect(rect.x + edge, rect.y + edge, rect.width - 2 * edge, rect.height - 2 * edge)
 
 

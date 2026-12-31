@@ -653,11 +653,19 @@ class _Number(Pointed):
                 yield Flaw(said, kind="text", short=short, advice=("Use a space.",))
         tag, total = self._number_tag(project), self.total_digits
         # `limits=` says what the tag holds, and `_limits_problem` compares it with the digits.
-        if tag is None or total is None or self._has_limits() or not self.shows_number():
+        if tag is None or self._has_limits() or not self.shows_number():
             return
         whole = _is_whole(tag)
         places = self.fractional_digits or 0
         most = TYPE_DIGITS.get(tag.data_type, 0)
+        plain = not (self.use_decimal_point_tag or self.scaling.enabled)
+        # A CM5 and an EA9 panel show an exponent instead.
+        if project.micro and tag.data_type == TagDataType.FLOATING_PT_32 and places and plain:
+            if total is None or total >= most:
+                yield _cut_float(most, places, promise=isinstance(self, NumericDisplay) and most > places)
+                return
+        if total is None:
+            return
         what = "its tag" if tag.tag_name == getattr(self, "tag", None) else tag.tag_name
         if self.scaling.enabled:
             ends = (self.scaling.display1 or 0, self.scaling.display2 or 0)
@@ -1208,12 +1216,45 @@ class MoreDigits(NamedTuple):
             return f'"{self.setting}": {self.most} in settings'
         return f"digits={self.most}"
 
+    @property
+    def advice(self) -> str:
+        if self.setting:
+            return f'If "{self.setting}" is in settings=, pass a higher number there.'
+        return "Otherwise pass more digits=."
+
+
+class FewerDecimals(NamedTuple):
+    """What to do if the object already shows the most digits that its type can have."""
+
+    def __str__(self) -> str:
+        return "fewer decimals="
+
+    @property
+    def advice(self) -> str:
+        return "Otherwise pass fewer decimals=."
+
+
+def _cut_float(total: int, places: int, *, promise: bool) -> Flaw:
+    """Return the `Flaw` that a C-more Micro leaves out the first digits of a large Floating_PT_32 number.
+
+    The type has at most *total* digits there, and the *places* after the point count too.
+    """
+    highest = f"{'9' * (total - places) or 0}.{'9' * places}"
+    text = (
+        f"shows {total} digits, and {places} of them {'is' if places == 1 else 'are'} after the point. "
+        f"A{_beyond(highest, signed=True)}, the operator does not see the first digits. "
+        f"Pass fewer decimals=, {_unless(highest, signed=True, promise=promise)}"
+    )
+    long = "The operator does not see the first digits of a longer number."
+    longer = "its tag can hold any number", "any number"
+    return too_long(text, f"-{highest} to {highest}", longer, FewerDecimals(), long, promise=promise)
+
 
 def too_long(
     text: str,
     shows: str,
     longer: tuple[str, str],
-    more: MoreDigits,
+    more: MoreDigits | FewerDecimals,
     then: str,
     *,
     promise: bool = False,
@@ -1224,15 +1265,12 @@ def too_long(
     table. *then* says what the operator sees of a longer number.
     """
     end = ["To end this on a numeric_display, pass limits= with the real range."] * promise
-    helps = "Otherwise pass more digits=."
-    if more.setting:
-        helps = f'If "{more.setting}" is in settings=, pass a higher number there.'
     line, cell = longer
     return Flaw(
         text,
         kind="digits",
         short=f"{OBJECT} shows {shows}, {line}",
-        advice=(then, "Fine if the PLC never sends a longer number.", helps, *end),
+        advice=(then, "Fine if the PLC never sends a longer number.", more.advice, *end),
         row=Row(
             "{} numbers can be longer than their display shows.",
             ("shows", "tag can hold", "to show more"),
@@ -1265,12 +1303,23 @@ def few_digits(
     With *signed*, the lowest number is the same one with a minus sign, which C-more does not count. With *promise*,
     the function has a ``limits=`` for the numbers that the PLC sends.
     """
-    limit = f"bove {highest}{f' or below -{highest}' if signed else ''}"
-    sure = f"or make sure that the PLC never has a number a{limit}."
+    sure = _unless(highest, signed=signed, promise=promise)
+    limit = _beyond(highest, signed=signed)
+    return f"shows {count} of the {most} digits that {what} can have. A{limit}, {then}. Pass {more}, {sure}"
+
+
+def _beyond(highest: str, *, signed: bool) -> str:
+    """Return the text for the numbers that do not show, without its first letter."""
+    return f"bove {highest}{f' or below -{highest}' if signed else ''}"
+
+
+def _unless(highest: str, *, signed: bool, promise: bool) -> str:
+    """Return when the caller can leave the digits as they are. The arguments are those of `few_digits`."""
+    limit = _beyond(highest, signed=signed)
     if promise:
         lowest = f"-{highest}" if signed else "0"
-        sure = f"or, if the PLC never has a number a{limit}, pass limits=({lowest}, {highest}) too."
-    return f"shows {count} of the {most} digits that {what} can have. A{limit}, {then}. Pass {more}, {sure}"
+        return f"or, if the PLC never has a number a{limit}, pass limits=({lowest}, {highest}) too."
+    return f"or make sure that the PLC never has a number a{limit}."
 
 
 def range_of_settings(call: Call) -> Sequence[float] | None:
