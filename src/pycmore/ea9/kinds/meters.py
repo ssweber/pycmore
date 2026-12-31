@@ -468,6 +468,12 @@ class BarMeter(Scale):
         # In C-more's simulator, only the box of a bar that grows to the left was as narrow as its number.
         return text.strip() if self.object_style == BarStyle.LEFT and not self.micro else text
 
+    def ea9_room(self, box: int) -> int | None:
+        style = BarStyle.UP if self.object_style is None else self.object_style
+        # Measured in the simulator of 6.80 with 8 fonts of 12 to 24 points and 5 frames. It can be up to 20 pixels too
+        # large.
+        return 13 + math.ceil(box * 13 / 12) if style <= BarStyle.LEFT else None
+
     def straight(self, box: Box) -> Track | None:
         style = BarStyle.UP if self.object_style is None else self.object_style
         if style > BarStyle.LEFT:

@@ -28,10 +28,12 @@ from .._draw import (
     hex_color,
     rect_element,
     stroke_element,
+    text_edges,
 )
 from .._fonts import Font
 from .._micro import SCALE_FONT
 from .._object import (
+    OBJECT,
     Label,
     ProjectContents,
     Shows,
@@ -612,6 +614,44 @@ class Scale(Pointed):
     def number_warnings(self, project: ProjectContents) -> Iterator[str]:
         yield from super().number_warnings(project)
         yield from self._rounding(project)
+        # A call adds its object with a height of 1, and the layout sets the real size later.
+        if self.placed and self.rect.height > 1 and (flaw := self.empty_flaw(project)):
+            yield flaw
+
+    def empty_flaw(self, project: ProjectContents) -> Flaw | None:
+        least = self._ea9_width(project)
+        if self.rect.width >= least:
+            return None
+        text = (
+            f"is {self.rect.width} pixels wide. In the simulator of the EA9 editor, such an object can be without its "
+            f"digits. Make it at least {least} pixels wide, or use a smaller display.font."
+        )
+        short = f"{OBJECT} is too narrow for its digits, and an EA9 panel may leave them out"
+        return Flaw(
+            text, kind="text", short=short, advice=("Make it wider, or use a smaller font.",)
+        )
+
+    def _ea9_width(self, project: ProjectContents) -> int:
+        """Return the width at which the simulator of the EA9 editor shows the digits, or 0 if any will do."""
+        if not project.panel.ea9 or not self._shows_digits():
+            return 0
+        tag = self.known_tag(project, "tag")
+        data_type = tag.data_type if tag is not None and tag.data_type in TYPE_DIGITS else None
+        obj = self if data_type is None else self.completed(data_type)
+        widest = obj.widest(data_type)
+        assert widest is not None
+        line = Lines((widest.text,), self.display.font or DEFAULT_FONT)
+        room = self.ea9_room(line.number_width(widest.text, micro=False, ea9=True) + 6)
+        if room is None:
+            return 0
+        return text_edges(self.shown_frame(), self.shown_label(), groove=False)[0] + room
+
+    def ea9_room(self, box: int) -> int | None:
+        """Return the width inside the frame at which an EA9 panel shows digits whose box is *box* pixels wide.
+
+        None means that it shows them at every width that a CM5 needs. A gauge did in the simulator of 6.80.
+        """
+        return None
 
     def in_file(self, project: ProjectContents) -> tuple[Self, list[str], list[str]]:
         obj, problems, warnings = super().in_file(project)
@@ -1113,7 +1153,7 @@ class Scale(Pointed):
         # `room_problem` names it if the object gets too little.
         if width == 1:
             return width
-        needed = self._standard(0, width, project)
+        needed = max(self._standard(0, width, project), self._ea9_width(project))
         # For an object wider than the panel, the advice of `room_problem` helps more.
         return needed if needed <= project.panel.width else width
 
@@ -1124,7 +1164,8 @@ class Scale(Pointed):
 
         def works(obj: Scale) -> bool:
             problems = obj._shown_problems(Tag("", data_type), ())
-            return obj._fits(0, width, data_type) and not [*problems]
+            fits = obj._fits(0, width, data_type) and obj._ea9_width(project) <= width
+            return fits and not [*problems]
 
         if tag is None and self._fits(0, width, TagDataType.SIGNED_INT_16):
             return ["pass Panel(tags=...) or the Tag, if its type has short numbers"]

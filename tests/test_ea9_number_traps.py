@@ -35,8 +35,11 @@ from pycmore.screens import (
     Font,
     Panel,
     Screen,
+    Style,
+    bar,
     button,
     clock,
+    gauge,
     lamp,
     language_button,
     numeric_display,
@@ -46,6 +49,7 @@ from pycmore.screens import (
     row,
     screen_button,
     selector,
+    slider,
     text,
     text_display,
     text_entry,
@@ -350,6 +354,88 @@ def test_the_size_or_the_font_that_a_message_advises_gets_no_message(name: str) 
                 font = Font("Arial", int(points), bold=True)
                 assert about_size(size, theme, label, height=height, font=font) == [], message
     assert bool(fonts) == name.startswith("numeric")
+
+
+# A bar, a slider or a thumbwheel that is too narrow
+
+WITHOUT = "In the simulator of the EA9 editor, such an object can be without its digits."
+LONG, SHORT, CODE = (
+    Tag("Long", T.SIGNED_INT_32),
+    Tag("Short", T.SIGNED_INT_16),
+    Tag("Code", T.BCD_INT_16),
+)
+ENDS = {LONG: 2_000_000_000, SHORT: 30_000}
+
+
+def with_digits(
+    kind: Any, tag: Tag, font: Font, width: int, frame: Any = "simple"
+) -> Callable[[], object]:
+    if kind is thumbwheel:
+        style = Style(font=font, frame=frame)
+        return lambda: thumbwheel("", tag=tag, at=(2, 2, width, 120), style=style)
+    settings: Any = {"divisions.tick_numbers": False, "display.font": font}
+    limits, style = (-ENDS[tag], ENDS[tag]), Style(frame=frame)
+    return lambda: kind(
+        "", tag=tag, limits=limits, at=(2, 2, width, 120), settings=settings, style=style
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "tag", "font", "frame", "hidden", "shown"),
+    # Measured in 6.80. *hidden* is the largest width without digits, and *shown* the next one. pycmore can ask for up
+    # to 20 pixels more.
+    [
+        (bar, LONG, Font("Arial", 14, bold=True), "simple", 122, 124),
+        (bar, SHORT, Font("Arial", 18, bold=True), "simple", 89, 91),
+        (bar, LONG, Font("Arial", 24, bold=True), "simple", 223, 225),
+        (bar, LONG, Font("Verdana", 20, bold=True), "simple", 223, 225),
+        (bar, LONG, Font("Tahoma", 18, bold=True), "simple", 184, 186),
+        (bar, SHORT, Font("Arial", 18, bold=True), "3d2", 107, 109),
+        (bar, SHORT, Font("Arial", 18, bold=True), "double", 105, 107),
+        (slider, LONG, Font("Arial Black", 20, bold=True), "simple", 197, 199),
+        (thumbwheel, CODE, Font("Arial", 12, bold=True), "simple", 72, 76),
+        (thumbwheel, CODE, Font("Arial", 18, bold=True), "simple", 88, 92),
+    ],
+)  # fmt: skip
+def test_an_object_without_room_for_its_digits_gets_a_warning_on_an_ea9_panel(
+    kind: Any, tag: Tag, font: Font, frame: Any, hidden: int, shown: int
+) -> None:
+    what = EMPTY if kind is thumbwheel else WITHOUT
+    assert what in about(EA9, kind, tag, font, frame, hidden)
+    assert what not in about(EA9, kind, tag, font, frame, shown + 20)
+    assert what not in about(CM5, kind, tag, font, frame, hidden)
+
+
+def about(size: Any, kind: Any, tag: Tag, font: Font, frame: Any, width: int) -> str:
+    """Return the errors and the warnings about an object that is *width* pixels wide."""
+
+    def build() -> None:
+        with Panel(size, tags=[tag]), Screen(1, "Main", title_bar=False):
+            with_digits(kind, tag, font, width, frame)()
+
+    found = report(build)
+    return " ".join(" ".join((*found.errors, *found.warnings)).split())
+
+
+@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("kind", [bar, gauge, slider, thumbwheel])
+def test_no_scale_and_no_thumbwheel_of_the_standard_width_is_without_digits_on_an_ea9_panel(
+    kind: Any, theme: str
+) -> None:
+    for size, tag, frame in itertools.product(
+        (PANEL_EA9_6IN, PANEL_EA9_7IN), (CODE,) if kind is thumbwheel else ENDS, ("simple", "3d2")
+    ):
+        options: Any = {} if kind is thumbwheel else {"limits": (-ENDS[tag], ENDS[tag])}
+        shown = {} if kind is thumbwheel else {"divisions.tick_numbers": False}
+
+        def fill(
+            options: Any = options, tag: Tag = tag, settings: Any = shown | {"frame": frame}
+        ) -> None:
+            with row():
+                kind("", tag=tag, settings=settings, **options)
+
+        found = said(size, fill, tag, theme=THEMES[theme])
+        assert EMPTY not in found and WITHOUT not in found, (size, tag, frame)
 
 
 def test_only_the_ea9_panels_have_higher_objects(monkeypatch: pytest.MonkeyPatch) -> None:
