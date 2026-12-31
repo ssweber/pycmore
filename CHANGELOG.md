@@ -2,7 +2,9 @@
 
 <!-- Entries follow the CHANGELOG rule in the bob plugin's `writing` skill. -->
 
-## Unreleased
+## 0.4.0 - 2026-12-31
+
+If you made screens for an EA9 panel with 0.2.0 or 0.3.0, upgrade and make them again, because they can show and write wrong numbers. Fixed says which and what to do. You can now also change the alarms of a C-more Micro project that you have already.
 
 ### Breaking changes
 
