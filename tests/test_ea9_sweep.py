@@ -297,7 +297,7 @@ def test_a_call_with_the_same_numbers_is_refused(project: Any) -> None:
 
 
 @pytest.mark.parametrize("name", ["NumericEntry", "NumericDisplay"])
-def test_an_old_number_with_more_digits_than_its_tag_gets_a_warning(
+def test_an_old_number_with_more_digits_than_its_tag_is_written_without_a_warning(
     name: str, project: Any
 ) -> None:
     objects, contents, maps = project
@@ -307,9 +307,9 @@ def test_an_old_number_with_more_digits_than_its_tag_gets_a_warning(
         plain = replace(plain, range=Range())
     read, losses = _read(_record(plain, maps), contents, maps)
     assert [loss for loss in losses if not loss.note] == []
-    problems, warned = _written(replace(read, project=contents), contents)
-    assert problems == []
-    assert "has room for 5 digits, and its tag has at most 4" in flaw_of(warned[0]).line(named=True)
+    assert _written(replace(read, project=contents), contents) == ([], [])
+    problems, _ = _written(replace(read, project=None), contents)
+    assert any("at most 4 digits" in each for each in problems)
 
 
 def test_an_old_list_without_a_button_for_some_screens_gets_a_warning(project: Any) -> None:

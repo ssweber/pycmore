@@ -431,7 +431,7 @@ _LONGER = (
 )
 
 
-_AS_BEFORE = "The old project has the same settings. Fine if nobody missed anything there."
+_AS_BEFORE = "An object of an old project can have this. Check that the operator can read it."
 _LONG_SCALE = (
     "An EA9 panel shows these numbers in full. Fine if the screen stays on one. Otherwise pass a higher "
     "display.total_digits for the object, with dataclasses.replace."
@@ -927,10 +927,11 @@ class Scale(Pointed):
         # In a whole number, the point only divides the digits.
         needed = _whole_digits(low, high) + (0 if whole else part)
         if total > most:
-            yield _wrong(
+            if self._keeps_look():
+                return  # The operator sees the whole number.
+            yield Flaw(
                 f"{digits} is {total}. {what}, and its number has at most {most} digits. Leave out "
-                f"{digits}.",
-                f"has room for {total} digits, and its tag has at most {most}",
+                f"{digits}."
             )
         elif whole and part > total:
             yield Flaw(f"{decimals} is {part}. It must be at most {digits}, which is {total}.")

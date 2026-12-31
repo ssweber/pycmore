@@ -716,17 +716,6 @@ class _Number(Pointed):
         """Return whether an EA9 panel showed the object before with the same settings."""
         return is_from_ea9(self) and not project.micro
 
-    def old_warnings(self, project: ProjectContents) -> Iterator[Flaw]:
-        yield from super().old_warnings(project)
-        tag, total = self._number_tag(project), self.total_digits
-        most = self._most_digits(tag)
-        if self._keeps_look(project) and total is not None and most is not None and total > most:
-            says = f"has room for {total} digits, and its tag has at most {most}"
-            advice = "The operator sees the whole number."
-            yield Flaw(
-                f"{says}. {advice}", kind="numbers", short=f"{OBJECT} {says}", advice=(advice,)
-            )
-
     def _limit_digits(self, tag: Tag) -> int:
         """Return the digits that the limits need."""
         return 0
@@ -858,7 +847,7 @@ class _Number(Pointed):
             f"The tag {tag.tag_name!r} is of the type {tag.data_type}, and its number has at most"
         )
         if self.total_digits is not None and digits > most and self._keeps_look(project):
-            return  # `old_warnings` says so.
+            return  # The operator sees the whole number.
         if digits > most:
             argument = "digits" if path == "total_digits" else "decimals"
             yield (

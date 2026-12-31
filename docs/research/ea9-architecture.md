@@ -239,7 +239,7 @@ The EA9 editor leaves a setting out of the file if it has its default, and C-mor
 object, `write_ea9` can choose another value, such as ten digits for a Signed_int_32 tag where the default is five. So
 `with_defaults` in `src/pycmore/ea9/_ea9_defaults.py` puts the default into the field of each object that `read_ea9`
 reads, if `write_ea9` would write another value. The `choices` of a type name the settings for which `write_ea9` chooses
-one. `tests/test_ea9_sweep.py` checks that none is missing. An object can have a problem, so `with_defaults` never calls
+one. `tests/test_ea9_sweep.py` checks this for each setting whose default is known. An object can have a problem, so `with_defaults` never calls
 `fitted`, which needs a valid one.
 
 The tables of that file have these defaults, except those that `read_micro` needs too: the texts of buttons and the
@@ -1181,7 +1181,7 @@ These are the facts from the runs of 2026-12-31:
 `tests/test_editor_defaults_live.py` puts objects of the EA9 editor next to those that `read_ea9` and `write_ea9` make of
 them, in the simulators of the EA9 editor 6.80 and of C-more 9.03. C-more 9.03 gets them by an import. pycmore writes the
 default as a value there, so two equal pictures show that C-more uses it. That test has no trend, no QR code with nine
-different texts and no scale with too few digits. We saw these in runs of their own.
+different texts and no scale with too few digits. Those facts come from separate runs.
 
 - **Digits:** an entry, a display and the digits of a slider, a bar and a gauge have five. For 123456, 6.80 showed 23456 and
   9.03 showed `#####`. An entry with five digits on a Signed_int_32 tag accepted 1234567.
