@@ -548,6 +548,7 @@ class Thumbwheel(StyledObject):
 
     def number_warnings(self, project: ProjectContents) -> Iterator[str]:
         """Yield that the tag can have more digits than there are wheels, if it can."""
+        yield from super().number_warnings(project)
         tag, wheels = self.known_tag(project, "tag"), self.wheels
         most = self._most_wheels(tag)
         if tag is None or most is None or wheels is None or wheels >= most:
@@ -623,6 +624,12 @@ class Thumbwheel(StyledObject):
             height = (height + 11) * 8 / 7
         edges = text_edges(self.shown_frame(), self.shown_label(), groove=False)[1]
         return edges + math.ceil(height)
+
+    def ea9_height(self) -> int:
+        edges = text_edges(self.shown_frame(), self.shown_label(), groove=False)[1]
+        # Measured in the simulator with lines of 18 to 34 pixels. Enter and Cancel take 16 pixels there.
+        enter = 16 if self.object_style == ThumbwheelStyle.ENTER else 0
+        return edges + 2 * self._line().ea9_height + 18 + enter
 
     def standard_height(self, height: int, project: ProjectContents) -> int:
         return max(super().standard_height(height, project), self.least_height())

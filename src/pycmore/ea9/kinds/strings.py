@@ -199,6 +199,7 @@ class _String(StyledObject):
 
     def number_warnings(self, project: ProjectContents) -> Iterator[str]:
         """Yield that the tag can have a longer text than *longest_text*, if C-more would cut it off."""
+        yield from super().number_warnings(project)
         tag, fitting = self.known_tag(project, "tag"), self._fitting(project)
         if tag is None or self.longest_text is None or not self.placed:
             return

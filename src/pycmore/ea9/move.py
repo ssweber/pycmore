@@ -210,7 +210,8 @@ class _Mover:
         self.factor = min(self.across, self.down)
         if fit == "keep":
             self.across = self.down = self.factor
-        self.contents = ProjectContents(tags, {screen.number for screen in old.screens})
+        numbers = {screen.number for screen in old.screens}
+        self.contents = ProjectContents(tags, numbers, panel=panel)
         self.messages: dict[int, MicroMessage] = {}
         self.losses: list[Loss] = []
         # Why an object with this tag would do something else.
@@ -429,6 +430,8 @@ class _Mover:
             lose(why + f" The object has {has}." * says, path, value, note=True)
         if flaw := new.moved_flaw():
             lose(flaw, note=True)
+        for flaw in new.wrong_shows(self.contents):
+            lose(f"It {flaw}", note=True)
         if parts != (new,):
             text = ", and a text for its label" if len(parts) > 1 else ""
             reason = f"A CM5 has no such object. A picture takes its place{text}."

@@ -400,6 +400,14 @@ class Lines:
         return math.ceil(round(points * 4 / 3) * 1.15) + 2
 
     @property
+    def ea9_height(self) -> int:
+        """The height of a line in the simulator of the EA9 editor 6.80. It can be up to three pixels too large.
+
+        With less room than a line, the simulator shows nothing.
+        """
+        return self.micro_height + (1 if self.font.name == "Arial" else 2)
+
+    @property
     def _name(self) -> str:
         """The name of the font, or Arial for one that C-more does not ship."""
         name = self.font.name

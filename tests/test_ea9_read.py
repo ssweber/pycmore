@@ -52,6 +52,7 @@ from pycmore.screens import (
     PANEL_7IN,
     PANEL_10IN,
     PANEL_EA3_4IN,
+    PANEL_EA9_7IN,
     PANEL_EA9_12IN,
     PANEL_EA9_15IN,
     LayoutWarning,
@@ -297,6 +298,15 @@ def test_the_panel_is_that_of_the_screens(tmp_path: Path, size: Any) -> None:
 
 
 @windows
+def test_a_panel_that_can_be_a_cm5_or_an_ea9_panel_is_a_cm5(tmp_path: Path) -> None:
+    """The script says to pass the other constant for an EA9 panel."""
+    with Panel(PANEL_EA9_7IN, tags=[Tag("PUMP", TagDataType.DISCRETE)]) as hmi, Screen(1, "Main"):
+        button("Pump", tag="PUMP")
+    write_ea9(tmp_path / "a.eap9", hmi)
+    assert read_ea9(tmp_path / "a.eap9").panel is PANEL_7IN
+
+
+@windows
 @pytest.mark.parametrize(
     ("number", "size", "model", "constant"),
     [
@@ -320,6 +330,7 @@ def test_a_project_of_the_editor_names_its_panel(
     (tmp_path / "a.eap9").write_bytes(data)
     project = read_ea9(tmp_path / "a.eap9")
     assert (project.model, (project.panel.width, project.panel.height)) == (model, size)
+    assert project.panel.ea9
     assert panel_code(project, _TARGETS[False].panels) == (constant, "")
 
 
@@ -344,9 +355,15 @@ def test_a_script_names_the_other_panels_of_the_same_size(
     script = made_script(read_ea9(tmp_path / "a.eap9"), exact=False).text
     head = f"with Panel({constant}, tags=tags) as hmi:"
     assert head in script
-    note = f"The old file does not say which panel it is for. {others} the same size. {head}"
+    choose = ""
+    if constant == "PANEL_7IN":
+        choose = "Pass that one for an EA9 panel, because the warnings differ. "
+    note = (
+        f"The old file does not say which panel it is for. {others} the same size. {choose}{head}"
+    )
     # A long comment has two lines.
-    assert (note in " ".join(script.replace("\n# ", " ").split())) == (others is not None)
+    said = " ".join(script.replace("\n# ", " ").split())
+    assert (note in said) == (others is not None)
     assert ("does not say which panel" in script) == (others is not None)
 
 

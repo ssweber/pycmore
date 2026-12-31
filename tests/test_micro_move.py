@@ -1298,3 +1298,23 @@ def test_a_picture_from_the_dialog_reads_writes_and_moves(tmp_path: Path) -> Non
     assert [loss for loss in new.losses if not loss.note] == []
     moved = [each for each in new.screens[0].objects if isinstance(each, MultiStateBitmap)]
     assert [each.values for each in moved] == [(0, 1, 2, 3), (0, 1, 2, 4)]
+
+
+def test_an_entry_that_can_write_a_wrong_number_after_the_move_is_a_note() -> None:
+    whole, floating = Tag("N", T.UNSIGNED_INT_16), Tag("Shown", T.FLOATING_PT_32)
+    entry = NumericEntry(
+        "N",
+        Rect(10, 10, 120, 60),
+        tag="N",
+        use_display_tag=True,
+        display_tag="Shown",
+        fractional_digits=1,
+        micro=True,
+    )
+    for display, noted in ((floating, True), (replace(floating, data_type=whole.data_type), False)):
+        _, losses = _moved(entry, tags=(whole, display))
+        found = [
+            loss for loss in losses if "can write" in loss.reason or "wrong number" in loss.reason
+        ]
+        assert len(found) == noted
+        assert all(loss.note and loss.reason.startswith("It has decimals") for loss in found)

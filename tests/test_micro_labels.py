@@ -254,9 +254,10 @@ def test_the_size_counts_the_lines_of_each_language(words: tuple[str, str]) -> N
 @pytest.mark.parametrize("labels", [("A", "B", "C"), ("A\nX", "B\nX", "C\nX"), ("A", "B\nX", "C")])
 def test_objects_in_different_lines_share_a_message(size: Any, labels: tuple[str, ...]) -> None:
     def digits() -> None:
-        numeric_display(labels[0], tag="N", digits=2)
-        numeric_display(labels[1], tag="N", digits=2)
-        numeric_display(labels[2], tag="N", digits=2)
+        with grid(2):
+            numeric_display(labels[0], tag="N", digits=2)
+            numeric_display(labels[1], tag="N", digits=2)
+            numeric_display(labels[2], tag="N", digits=2)
 
     def low() -> None:
         with grid(2):

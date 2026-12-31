@@ -94,6 +94,9 @@ __all__ = [
     "numeric_entry",
 ]
 
+_UNSIGNED = (TagDataType.UNSIGNED_INT_16, TagDataType.UNSIGNED_INT_32)
+_BCD = (TagDataType.BCD_INT_16, TagDataType.BCD_INT_32)
+
 MAX_DIGITS = 11
 """The most digits that the editor allows for a number."""
 
@@ -377,6 +380,7 @@ class Pointed(StyledObject):
 
     def number_warnings(self, project: ProjectContents) -> Iterator[str]:
         """Yield what the caller must check, because a panel may show or compare other numbers."""
+        yield from super().number_warnings(project)
         places = get_field(self, self.POINT) or 0
         limits = [limit for p in self.IN_TAG if (limit := get_field(self, p)) is not None]
         scaled = get_field(self, "scaling.enabled")
@@ -409,16 +413,9 @@ class Pointed(StyledObject):
             short = f"{OBJECT} has limits, and another tag sets the point"
             advice = "If its tag holds whole numbers, pass limits= as the numbers in it, without a point."
             yield Flaw(text, kind="numbers", short=short, advice=advice)
-        if two and project.panel.ea9 and len(own) == len(other) == 1 and own != other:
-            text = (
-                "has display_tag, and only one of its two tags is of the type Floating_PT_32. In the simulator of "
-                "the EA9 editor, the keypad then had no minus sign and no point, or the panel wrote another number "
-                "than the typed one, such as 125 for 12.5. Use two tags that hold whole numbers, or two of the type "
-                "Floating_PT_32."
-            )
-            short = f"{OBJECT} can write a wrong number, because only one of its two tags is Floating_PT_32"
-            advice = "Use two tags that hold whole numbers, or two of the type Floating_PT_32."
-            yield Flaw(text, kind="numbers", short=short, advice=advice)
+        known = len(own) == len(other) == 1
+        if known and own != other and (places or by_tag):
+            pass  # `wrong_shows` has a warning for these two tags.
         elif two and len(own | other) == 2 and limits and (places or by_tag):
             text = (
                 "has limits, display_tag and a point. If only one of its two tags holds whole numbers, the keypad "
@@ -438,6 +435,56 @@ class Pointed(StyledObject):
             )
             short = f"{OBJECT} has limits, decimals and display_tag, and no one has tested what it compares"
             advice = "Enter a number above limits on your panel to test which numbers it compares."
+            yield Flaw(text, kind="numbers", short=short, advice=advice)
+
+    def _limited(self) -> bool:
+        return any(get_field(self, path) is not None for path in self.IN_TAG)
+
+    def wrong_shows(self, project: ProjectContents) -> Iterator[Flaw]:
+        yield from super().wrong_shows(project)
+        if not getattr(self, "use_display_tag", False) or not self.shows_number():
+            return
+        tag, other = (self.known_tag(project, path) for path in ("tag", "display_tag"))
+        if tag is None or other is None:
+            return
+        point = get_field(self, self.POINT) or getattr(self, "use_decimal_point_tag", False)
+        if _is_whole(tag) != _is_whole(other) and point:
+            keys = "The keys 1, 2 and 5 write 125, and not 12.5."
+            if _is_whole(tag):
+                keys = "The keypad shows 12 for the keys 1 and 2, and with one decimal that is 1.2 in the tag."
+            text = (
+                "has decimals and display_tag, and only one of its two tags is of the type Floating_PT_32. In "
+                f"C-more's simulator, the operator then enters a wrong number. {keys} Use two tags that hold whole "
+                "numbers, or two of the type Floating_PT_32."
+            )
+            if self._limited():
+                text += (
+                    " The keypad also shows the limits wrong, such as 1000 or 100..0 for 100.0. pycmore writes the "
+                    "limits for tag, not for display_tag."
+                )
+            short = f"{OBJECT} can write a wrong number, because only one of its two tags is Floating_PT_32"
+            advice = "Use two tags that hold whole numbers, or two of the type Floating_PT_32."
+            yield Flaw(text, kind="numbers", short=short, advice=advice)
+        elif (
+            project.micro and other.data_type == TagDataType.FLOATING_PT_32 and not self._limited()
+        ):
+            if tag.data_type not in (*_UNSIGNED, *_BCD):
+                return
+            text = (
+                "has a tag that holds no negative numbers, and a display_tag of the type Floating_PT_32. In C-more's "
+                "simulator, the keypad has a minus sign then, and -12 writes another number, such as 65524. Pass "
+                "limits=, or use two tags of the same type."
+            )
+            short = f"{OBJECT} writes a wrong number for -12, because only its display_tag is Floating_PT_32"
+            advice = "Pass limits=, or use two tags of the same type."
+            yield Flaw(text, kind="numbers", short=short, advice=advice)
+        elif tag.data_type in _UNSIGNED and other.data_type in _BCD and not project.micro:
+            text = (
+                "has an unsigned tag and a BCD display_tag. In C-more's simulator, the keypad shows letters then, such "
+                "as C for 12. It writes the right number. Use two unsigned tags, or two BCD tags."
+            )
+            short = f"the keypad of {OBJECT} shows C for 12, because its tag is unsigned and its display_tag BCD"
+            advice = "Use two unsigned tags, or two BCD tags."
             yield Flaw(text, kind="numbers", short=short, advice=advice)
 
     def tag_points(self) -> Iterator[tuple[str, int | str | Shows | None]]:
@@ -809,6 +856,9 @@ class _Number(Pointed):
     def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
         obj, notes = super().as_read(project)
         written = self._written_format(project)
+        if written is not None and self._shown_as() is None:
+            reason = f"write_ea9 writes {written.value}, the number for the data type of the tag."
+            notes.append(("DATATYPE", None, reason))
         return replace(obj, extra=tuple(item for item in obj.extra if item != written)), notes
 
     def _written_format(self, project: ProjectContents) -> Property | None:

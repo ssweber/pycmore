@@ -2,7 +2,8 @@
 
 Each object with a Floating_PT_32 tag stands next to the same object with a tag that holds whole numbers, whose point
 `decimals` puts in. The whole number is right in both simulators without the setting Data Type, so it shows what the other
-one must look like. The tests run only with ``PYCMORE_LIVE=1``. What a simulator shows is no proof for a panel.
+one must look like. The last tests are about a BCD tag, an entry with two types of tags, and an object that is too low.
+The tests run only with ``PYCMORE_LIVE=1``. What a simulator shows is no proof for a panel.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import sys
 import time
 import warnings
 from collections.abc import Generator
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -22,10 +24,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 import cmore_simulator as cs  # noqa: E402
 import simulator_programs as programs  # noqa: E402
 
+from pycmore.ea9._number_formats import bcd_state  # noqa: E402
 from pycmore.ea9.objects import Screen as Plain  # noqa: E402
 from pycmore.ea9.objects import StyledObject  # noqa: E402
 from pycmore.screens import (  # noqa: E402
+    CLASSIC,
     PANEL_4IN,
+    PANEL_EA9_6IN,
+    PANEL_EA9_7IN,
     PLANT_LIGHT,
     Panel,
     Screen,
@@ -33,15 +39,19 @@ from pycmore.screens import (  # noqa: E402
     gauge,
     numeric_display,
     numeric_entry,
+    picture,
     recipe_button,
     row,
     slider,
+    text_display,
+    thumbwheel,
     trend,
     up_down,
     write_ea9,
 )
 from pycmore.tags import Tag, TagDataType  # noqa: E402
 
+from .test_ea9_images import png  # noqa: E402
 from .test_simulator_live import import_project, line  # noqa: E402
 
 pytestmark = pytest.mark.cmore
@@ -51,11 +61,28 @@ PLACES = range(4)
 VALUES = tuple(map(Decimal, ("12.7", "-12.7", "0.04", "-0.256", "1234.567", "0")))
 TYPED = tuple(map(Decimal, ("-12", "-12.5", "0.04", "-0.256", "-20", "125")))
 STEPPED = Decimal("14.2")
+UNSIGNED, BCD = TagDataType.UNSIGNED_INT_16, TagDataType.BCD_INT_16
+STATES = (5, 10, 15, 16, 21, 42, 96)
+IN_BCD = (5, 10, 15, 16, 30, 42, 60, 96)
+"""Numbers in the BCD tag. 0 is no state, so `State` is 0 for a number that shows none."""
+PAIRS = {
+    # The tag, the display tag, the decimals, the keys, and the number that the panel writes.
+    "FW": (FLOAT, WHOLE, 1, "12.5", 125),
+    "WF": (WHOLE, FLOAT, 1, "12", 12),
+    "FW0": (FLOAT, WHOLE, 0, "12", 12),
+    "WF0": (WHOLE, FLOAT, 0, "12", 12),
+    "UB": (UNSIGNED, BCD, 1, "12.5", 125),
+    "BU": (BCD, UNSIGNED, 1, "12.5", 125),
+}
 TAGS = [
     *(Tag(name, FLOAT) for name in ("F", "Got", *(f"T{n}" for n in PLACES))),
     *(Tag(name, WHOLE) for name in ("Want", "Scaled_Want", *(f"W{n}" for n in PLACES))),
+    *(Tag(name, BCD) for name in ("B", "B_Typed")),
+    *(Tag(name, UNSIGNED) for name in ("U", "State", "Low")),
+    *(Tag(f"Tag_{name}", pair[0]) for name, pair in PAIRS.items()),
+    *(Tag(f"Shown_{name}", pair[1]) for name, pair in PAIRS.items()),
 ]
-SHOW, ENTER, BARS, GAUGES, SLIDERS, TRENDS, TYPE = range(10, 17)
+SHOW, ENTER, BARS, GAUGES, SLIDERS, TRENDS, TYPE, CODES, MIXED, HEIGHTS = range(10, 20)
 SCALED: Any = {
     "scaling.enabled": True,
     "scaling.plc1": -100,
@@ -77,7 +104,28 @@ def set_buttons(values: tuple[Decimal, ...], **options: Any) -> None:
             recipe_button(f"{value}", values={"F": value, "Got": value, **wanted}, **options)
 
 
-def build() -> Any:
+def low_objects() -> list[StyledObject]:
+    """Return objects of the standard size, and each again with the greatest height that shows nothing in 6.80."""
+    found: list[StyledObject] = []
+    for size, theme in ((PANEL_EA9_6IN, PLANT_LIGHT), (PANEL_EA9_7IN, CLASSIC)):
+        with warnings.catch_warnings(), Panel(size, theme, tags=TAGS) as hmi:
+            warnings.simplefilter("ignore")
+            with Screen(1, "Standard", title_bar=False), row():
+                thumbwheel("Low", tag="Low", digits=2, width=120)
+                numeric_display("", tag="Low", digits=2, width=70)
+        found += [obj for obj in hmi.screens[0].objects[-2:] if isinstance(obj, StyledObject)]
+    placed, right = [], 0
+    for n, obj in enumerate(found):
+        for name, height in (("shown", obj.rect.height), ("empty", obj.ea9_height() - 6)):
+            # The two heights are above each other.
+            top = 60 if name == "shown" else 220
+            rect = replace(obj.rect, x=right, y=top, height=height)
+            placed.append(replace(obj, name=f"{name} {n}", rect=rect))
+        right += found[n].rect.width + 4
+    return placed
+
+
+def build(folder: Path, *, ea9: bool) -> Any:
     size: Any = {"width": 115, "height": 52}
     options: Any = {"title_bar": False, "padding": 2, "gap": 2}
     with warnings.catch_warnings(), Panel(PANEL_4IN, PLANT_LIGHT, tags=TAGS) as hmi:
@@ -134,6 +182,59 @@ def build() -> Any:
                 numeric_display("N", tag="Want", name="Want", decimals=3, digits=7, **size)
                 numeric_display("N", tag="F", name="Stepped", decimals=3, digits=7, **size)
                 up_down("Step", tag="F", step=Decimal("0.5"), width=115, height=70)
+        files = {}
+        for n, state in enumerate(STATES):
+            files[state] = folder / f"{state}.png"
+            pixels = (b"\0" + bytes((30 * n, 250 - 30 * n, 100)) * 20) * 20
+            files[state].write_bytes(png(20, 20, 8, 2, pixels))
+        with Screen(CODES, "BCD", **options):
+            with row(gap=2):
+                for value in IN_BCD:
+                    state = bcd_state(value, STATES, cm5=not ea9) or 0
+                    values = {"B": value, "U": value, "State": state}
+                    recipe_button(f"{value}", values=values, width=56, height=36)
+            for tag, same_state in (("B", "B"), ("U", "State")):
+                with row(gap=2):
+                    common: Any = {"width": 100, "height": 50}
+                    numeric_display("", tag=tag, name=f"display {tag}", digits=4, **common)
+                    numeric_entry("", tag=tag, name=f"entry {tag}", digits=4, **common)
+                    states = {state: f"is {state}" for state in STATES}
+                    text_display("", tag=same_state, name=f"text {tag}", states=states, **common)
+                    picture(
+                        tag=same_state, name=f"picture {tag}", states=files, width=40, height=40
+                    )
+            with row(gap=2):
+                numeric_entry("", tag="B_Typed", name="typed", digits=4, **common)
+        with Screen(MIXED, "Mixed", **options):
+            with row(gap=2):
+                for value in (12, 125):
+                    recipe_button(f"{value}", values={"Want": value}, width=56, height=36)
+                numeric_display("", tag="Want", name="Want mixed", digits=4, width=115, height=44)
+            for names in (("FW", "WF"), ("FW0", "WF0"), ("UB", "BU")):
+                with row(gap=2):
+                    for name in names:
+                        settings = {"use_display_tag": True, "display_tag": f"Shown_{name}"}
+                        places = PAIRS[name][2]
+                        numeric_entry(
+                            f"E{name}",
+                            tag=f"Tag_{name}",
+                            decimals=places,
+                            digits=4,
+                            settings=settings,
+                            width=100,
+                            height=64,
+                        )
+                        numeric_display(
+                            "",
+                            tag=f"Tag_{name}",
+                            name=f"Got {name}",
+                            digits=4,
+                            width=115,
+                            height=44,
+                        )
+        with Screen(HEIGHTS, "Heights", **options), row(gap=2):
+            for value in (11, 23):
+                recipe_button(f"{value}", values={"Low": value}, width=56, height=36)
     return hmi
 
 
@@ -142,9 +243,14 @@ def sim(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Generator[cs.Simulator]:
     out, ea9 = tmp_path_factory.mktemp("numbers"), request.param == "6.80"
-    hmi = build()
-    write_ea9(out / "numbers.eap9", hmi)
-    screens = hmi.screens if ea9 else (Plain(1, "Screen 1"), *hmi.screens)
+    hmi = build(out, ea9=ea9)
+    *others, heights = hmi.screens
+    if ea9:
+        heights = replace(heights, objects=(*heights.objects, *low_objects()))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        write_ea9(out / "numbers.eap9", (*others, heights), hmi.tags)
+    screens = (*others, heights) if ea9 else (Plain(1, "Screen 1"), *hmi.screens)
 
     def opened(session: Any) -> None:
         if ea9:
@@ -274,3 +380,50 @@ def test_a_step_changes_a_floating_point_number(sim: cs.Simulator) -> None:
         sim.settle()
         # Three steps to one side, and three back.
         assert (sim.pixels("Stepped") == wanted) == (part[0] > 0.5)
+
+
+def test_a_bcd_tag_shows_and_gets_its_number(sim: cs.Simulator) -> None:
+    sim.open(CODES)
+    for value in IN_BCD:
+        sim.press(f"{value}")
+        assert same(sim, "display B", "display U"), value
+        assert same(sim, "entry B", "entry U"), value
+        assert sim.type("typed", f"{value}")
+        assert same(sim, "typed", "entry U"), value
+
+
+def test_states_compare_the_code_of_a_bcd_tag(sim: cs.Simulator) -> None:
+    sim.open(CODES)
+    seen = set()
+    for value in IN_BCD:
+        sim.press(f"{value}")
+        for kind in ("text", "picture"):
+            assert same(sim, f"{kind} B", f"{kind} U"), (kind, value)
+            seen.add((kind, b"".join(sim.pixels(f"{kind} B"))))
+    # At least 5, 10, 15 and 60 show a state of their own, and 16 shows none.
+    assert len(seen) >= 2 * 5
+
+
+@pytest.mark.parametrize("name", PAIRS)
+def test_an_entry_with_two_types_of_tags_can_write_another_number(
+    sim: cs.Simulator, name: str
+) -> None:
+    _, _, _, keys, wanted = PAIRS[name]
+    sim.open(MIXED)
+    sim.press(f"{wanted}")
+    assert sim.type(f"E{name}", keys)
+    assert same(sim, f"Got {name}", "Want mixed")
+
+
+def test_an_object_that_is_too_low_is_empty_on_an_ea9_panel(sim: cs.Simulator) -> None:
+    if sim.program is not programs.EA9:
+        pytest.skip("C-more 9.03 shows the digits.")
+    sim.open(HEIGHTS)
+    pictures = []
+    names = [obj.name for obj in low_objects()]
+    for value in ("11", "23"):
+        sim.press(value)
+        sim.settle()
+        pictures.append({name: sim.pixels(name) for name in names})
+    changed = {name for name in names if pictures[0][name] != pictures[1][name]}
+    assert changed == {name for name in names if name.startswith("shown")}

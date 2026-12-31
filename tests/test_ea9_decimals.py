@@ -407,7 +407,9 @@ def test_a_number_that_no_one_has_tested_gets_one_message(
     in_write = [each.text for each in project._object_warnings(written, contents)]  # noqa: SLF001
 
     texts = [[text for text in said if says in text] for said in (whole_texts(in_call), in_write)]
-    assert (len(texts[0]), len(texts[1])) == (known != FLOAT, 0)
+    # The call does not know the type of "N", and the write finds that only one of the two tags is a float.
+    mixed = options["settings"] == BY_DISPLAY and known == "N" and tag == WORD
+    assert (len(texts[0]), len(texts[1])) == (known != FLOAT, mixed)
     if high is not None:
         (obj,) = page.objects
         assert isinstance(obj, StyledObject)
@@ -532,7 +534,9 @@ def test_a_display_tag_on_a_micro_gets_one_warning() -> None:
             (warning,) = warned(
                 numeric_entry, tag, PANEL_EA3_4IN, limits=(0, 100), settings=settings
             )
-            if tag == "N" or other == SHOWN:
+            if tag == WORD and other == SHOWN:
+                assert "The keypad also shows the limits wrong" in warning
+            elif tag == "N":
                 assert "If only one of its two tags holds whole numbers" in warning
             else:
                 assert "which numbers a C-more Micro compares" in warning

@@ -956,6 +956,7 @@ class MultiStateBitmap(_Bitmap):
     DRAWN: ClassVar[frozenset[str]] = frozenset(
         {"pictures", "keep_ratio", "stretch", "back_colors", "transparent", "transparent_colors"}
     )
+    STATE_NUMBERS: ClassVar[str | None] = "values"
     # The preview shows the first state, and says nothing about the other values of the tag.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset({"count", "values", "other_value"})
     EXTRA_NAMES: ClassVar[Mapping[int, str]] = {

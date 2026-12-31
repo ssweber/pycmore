@@ -162,8 +162,8 @@ class Loss:
 
     `note` is True if `move_screens` moves the screens in spite of the loss. Only the look changes then, or
     there is something to set or check in C-more. In the result of `read_micro` and `read_ea9`, it is True for a
-    setting that has no effect, for a text display without a trigger, and for a tag whose text can be too long for
-    its object.
+    setting that has no effect, for a text display without a trigger, for a tag whose text can be too long for
+    its object, and for a Data Type that `write_ea9` adds.
     """
 
     screen: int | None
