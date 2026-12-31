@@ -265,6 +265,7 @@ class IncDecValue(StyledObject):
     )
     ROLES: ClassVar[tuple[str, ...]] = ("secondary",)
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
+    PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({_NO_TEXT})
     PRESSABLE: ClassVar[bool] = True
     DRAWN: ClassVar[frozenset[str]] = frozenset({"object_style"})
     # The tags, and what a press does to the number. An `up_down` does not show the number.

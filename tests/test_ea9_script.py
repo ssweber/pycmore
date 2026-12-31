@@ -18,12 +18,12 @@ from typing import Any
 import pytest
 
 from pycmore import Tag, TagDataType, screens
-from pycmore.ea9 import _images, _script
+from pycmore.ea9 import _images, _script, micro
 from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._ea9_defaults import ea9_defaults
 from pycmore.ea9._fonts import EA9_FONTS, stored_font
 from pycmore.ea9._images import Picture, PictureFile, decode_file, held_files
-from pycmore.ea9._micro import TYPES, page_settings
+from pycmore.ea9._micro import NOT_USED, TYPES, page_settings
 from pycmore.ea9._object import (
     Caption,
     Label,
@@ -2922,3 +2922,77 @@ def test_the_title_bars_stay_what_they_are(
         assert [name for name in ("back", "next") if f"{name}=" in line] == [*options]
     for new, old in zip(screens_of(script.text, project), hmi.screens, strict=True):
         assert _places(new, exact) == _places(old, exact)
+
+
+@windows
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_comment_names_each_setting_that_a_c_more_micro_did_not_use(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exact: bool
+) -> None:
+    scaling = Scaling(True, 0.0, 4095.0, 0.0, 150.0)
+    objects = (
+        NumericEntry(
+            "Limited",
+            Rect(10, 10, 110, 60),
+            tag="W",
+            scaling=scaling,
+            range=Range(True, 0.0, 100.0),
+        ),
+        NumericEntry(
+            "Other", Rect(130, 10, 110, 60), tag="W", use_display_tag=True, display_tag="Shown"
+        ),
+        NumericDisplay("Read", Rect(250, 10, 110, 60), tag="W", scaling=scaling),
+        with_fields(
+            BarMeter("Level", Rect(10, 80, 200, 80), tag="W", scaling=scaling),
+            {
+                "range.minimum": 0.0,
+                "range.maximum": 100.0,
+                "display.shown": False,
+                "divisions.tick_numbers": False,
+                "bipolar.enabled": True,
+                "bipolar.value": 50.0,
+                "bar_blink": True,
+            },
+        ),
+        with_fields(
+            AnalogMeter("Speed", Rect(230, 80, 150, 150), tag="W"),
+            {"range.minimum": 0.0, "range.maximum": 100.0, "display.shown": False},
+        ),
+    )
+    tags = [Tag("W", TagDataType.UNSIGNED_INT_16), Tag("Shown", TagDataType.UNSIGNED_INT_16)]
+    with monkeypatch.context() as patch:
+        # pycmore 0.4.0 wrote such objects.
+        patch.setattr(micro, "refusals", lambda *_, **__: iter(()))
+        write_micro(tmp_path / "old.mgp", [micro_candidates.micro_screen(1, "Main", objects)], tags)
+    old = replace(read_micro(tmp_path / "old.mgp"), path=Path("old.mgp"))
+    # Only EA1-PGM writes the tag of a band, so add what `read_micro` says about it.
+    screen, tag = old.screens[0], Unread("low.tag", "Shown", NOT_USED, None, True)
+    old = replace(
+        old,
+        screens=(
+            replace(
+                screen,
+                objects=tuple(
+                    replace(obj, unread=(tag,)) if isinstance(obj, AnalogMeter) else obj
+                    for obj in screen.objects
+                ),
+            ),
+        ),
+    )
+    scaled = (
+        "scaling.enabled was True, scaling.plc1 was 0, scaling.plc2 was 4095, scaling.display1 was 0, "
+        "scaling.display2 was 150."
+    )
+    several = "C-more Micro did not use these settings, so they are missing here: "
+    said = {
+        "Limited": f"{several}{scaled} The limits of the entry stay as they are, and they count for the number in "
+        "the tag. If they were meant for the scaled number, change them.",
+        "Other": f'{several}use_display_tag was True, display_tag was "SHOWN".',
+        "Read": several + scaled,
+        "Level": f"{several}bar_blink was True, bipolar.enabled was True, bipolar.value was 50, {scaled}",
+        "Speed": 'C-more Micro did not use this setting, so it is missing here: low.tag was "Shown".',
+    }
+    code = format_script(old, exact=exact)
+    # Each comment stands directly above the call of its object.
+    above = re.findall(r'((?: +# .*\n)+) +\w+\([^#]*?name="(\w+)"', code)
+    assert {name: re.sub(r"\s+(?:# )?", " ", text).strip(" #") for text, name in above} == said
