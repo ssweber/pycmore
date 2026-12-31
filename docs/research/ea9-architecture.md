@@ -838,7 +838,7 @@ simulators of C-more 9.03 and of the EA9 editor 6.80. With the box checked, thes
 
 - A small number is rounded to its decimals. With decimals, a negative one keeps its minus sign, as in -0.0. Without
   decimals it shows as 0. The digits of a bar and of a slider differ. In 6.80, they show -0 without decimals. In 9.03,
-  a slider shows 0.0 with one decimal.
+  a slider shows 0.0 and 0.00, without the sign.
 - If a number has more digits than TOTALDIGITS, C-more 9.03 shows `#` for each digit of TOTALDIGITS, without the prefix
   and the suffix. The EA9 editor 6.80 shows the last digits, so 12345678 with one decimal shows as 345678.0.
 - For 1e20, 6.80 showed 8000000. A float of 32 bits holds 100000002004087734272 there. So 6.80 seems to know only 15
