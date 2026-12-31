@@ -473,7 +473,8 @@ class BarMeter(Scale):
         if self.object_style is not None and self.object_style > BarStyle.LEFT:
             return None
         # This fits the least widths that were measured in the simulator of 6.80 with 9 fonts and 6 frames, in each
-        # direction. For a number with a sign and 10 digits in Arial, it is at most 2 pixels too large.
+        # direction. For a number with a sign and 10 digits in Arial, it is at most 2 pixels too large in a frame, and 13
+        # without one.
         digits = sum(map(str.isdigit, number))
         # An upright bar without divisions needs up to 8 pixels more for 5 digits, and none for 10.
         upright = self.object_style not in (BarStyle.RIGHT, BarStyle.LEFT)

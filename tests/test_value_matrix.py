@@ -271,9 +271,11 @@ def test_a_number_has_its_commas_and_its_leading_zeros() -> None:
 
 
 def test_a_number_that_a_c_more_micro_cuts_keeps_its_commas_and_zeros() -> None:
-    """The simulator of an EA3-T4CL showed these two texts."""
+    """The simulator of an EA3-T4CL showed these texts."""
     cut = vm.Meant(Fraction(-8_888_888), F32, vm.MICRO, 1, commas=True)
     assert cut.warned(()) == "-888,888.0"
+    begins = vm.Meant(Fraction("1000567.75"), F32, vm.MICRO, 1, commas=True)
+    assert begins.warned(()) == "000,567.8"
     zero = vm.Meant(Fraction(12_345_678), F32, vm.MICRO, 1, zeros=True)
     assert zero.warned(()) == "000000.0"
 

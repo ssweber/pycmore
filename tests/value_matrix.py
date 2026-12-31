@@ -433,7 +433,10 @@ class Meant:
     def _text(self, digits: str, minus: bool) -> str:
         digits = digits.zfill(self.total) if self.zeros else digits
         split = len(digits) - self.places
-        whole = f"{int(digits[:split]):,}" if self.commas else digits[:split]
+        whole = digits[:split]
+        if self.commas:
+            # In the simulator of C-more Micro, a cut number kept its zeros and their commas: 000,567.8.
+            whole = re.sub(r"(?<=\d)(?=(\d{3})+$)", ",", whole)
         text = whole + ("." + digits[split:] if self.places else "")
         return f"{self.ends[0]}{'-' * minus}{text}{self.ends[1]}"
 
