@@ -9,6 +9,10 @@ until a screen here has it.
 0, both ends of the type, the numbers beside them, small ones, and numbers whose bits mean something else in another
 type. So every object of a screen gets every number of its type, and no combination is left out there.
 
+**What is right.** `Meant.right` accepts only the decimals and the commas that the call asked for. So it finds a digit
+that is missing at either end. If pycmore warns about an object, `Meant.warned` calculates from the text of the
+warning which numbers it is about and what the panel shows for them. Every other number of that object must be right.
+
 **The formats.** `formats` does not have each combination of decimals, scaling, prefix, justify and digits. It has 0 to
 3 decimals for every type of tag, and each of the other settings once with every type. It combines two settings only
 where one changes what the other does: decimals with too few digits, and decimals with scaling.
@@ -20,7 +24,7 @@ import re
 import struct
 import warnings
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field, replace
 from fractions import Fraction
 from itertools import pairwise
 from typing import Any, NamedTuple, Protocol
@@ -34,6 +38,7 @@ from pycmore.ea9._panels import PanelSize
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import NUMERIC, WHOLE_NUMBERS, Each, TagRef
 from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.kinds.numbers import TYPE_DIGITS
 from pycmore.tags import Tag, TagDataType
 
 T = TagDataType
@@ -94,10 +99,10 @@ VALUES: dict[TagDataType, tuple[float, ...]] = {
         *(0, 99_999_999, 99_999_998, 1, 10, 60, 80_000_000),
         *(12_345_678, 16_777_217, 9999, 10_000, 65_536),
     ),
-    # A recipe can write at most 6 digits, and 6 of them after the point.
     T.FLOATING_PT_32: (
-        *(0, 999_999, -999_999, 0.000001, -0.000001, 12.7, -12.7),
-        *(0.125, 99.96, -0.256, 2.5, 1234.56),
+        *(0, 999_999, -999_999, 12_345_678, -0.000001, -12.7, 0.125, 99.96, -0.256),
+        # With 0, 2 and 3 decimals, each of these has 7 digits and a minus sign. So it fills the narrowest object.
+        *(-8_888_888, -88_888.8, -8888.88),
     ),
 }
 LOADS = tuple("ABCDEFGHIJKL")
@@ -197,39 +202,58 @@ class Cell:
         function: Callable[..., None] = getattr(sc, self.function)
         function(self.label, tag=self.tag, name=self.name, at=(*at, *self.size), **options)
 
-    def meant(self, value: float) -> Fraction:
-        """Return the number that the operator must read while the tag holds *value*."""
+    def meant(self, value: float, program: str, places: int | None = None) -> Meant:
+        """Return what the object must show while the tag holds *value*. *places* is for a `pointed` one."""
         number = stored(value, self.data_type)
         if self.scale:
-            # With scaling, C-more puts the point into the scaled number. The ends here allow for that.
             number = self.scale.of(number)
-        if self.data_type in WHOLE_NUMBERS:
-            number /= 10**self.places
-        return number
+        elif self.data_type in WHOLE_NUMBERS:
+            number /= 10 ** (self.places if places is None else places)
+        settings = self.options.get("settings", {})
+        return Meant(
+            number,
+            self.data_type,
+            program,
+            self.places if places is None else places,
+            self.options.get("digits") or TYPE_DIGITS[self.data_type],
+            self.ends,
+            commas=settings.get("comma_separator", False),
+            zeros=settings.get("justify") == "leading_zeros",
+        )
 
     def fault(self, look: Look, load: int) -> str | None:
         """Say what is wrong on the picture of *look* while the tag holds the number of *load*, or return None."""
-        meant = self.meant(VALUES[self.data_type][load])
-        return self.differs(look, meant / 10 ** (load % 4) if self.pointed else meant)
+        value = VALUES[self.data_type][load]
+        return self.differs(look, value, load % 4 if self.pointed else None)
 
-    def differs(self, look: Look, meant: Fraction) -> str | None:
-        """Say what the picture of *look* shows instead of *meant*, or return None."""
+    def differs(self, look: Look, value: float, places: int | None = None) -> str | None:
+        """Say what the picture of *look* shows if it is wrong while the tag holds *value*, or return None."""
         seen = look.reader.read(look.picture, inside(look.obj))
-        return None if shows(seen, meant, self.ends) else f"{float(meant)!r} -> {seen!r}"
+        meant = self.meant(value, look.program, places)
+        wanted = meant.warned(said(self, look.program))
+        if seen == wanted if wanted is not None else meant.right(seen):
+            return None
+        return f"{value!r} -> {seen!r}" + (f", not {wanted!r}" if wanted is not None else "")
 
 
 LOOKS = re.compile("is recommended for a finger|below the smallest_text of")
 """The warnings about the size of an object. They say nothing about a number."""
 
 
+_SAID: dict[tuple[str, str], tuple[str, ...]] = {}
+
+
 def said(cell: Part, program: str) -> tuple[str, ...]:
     """Return the warnings that pycmore gives about *cell* on a screen of its own, without those of `LOOKS`."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        with sc.Panel(PANELS[program], sc.PLANT_LIGHT, tags=TAGS) as hmi:
-            with sc.Screen(1, "Alone", title_bar=False):
-                cell.add(program)
-    return tuple(each for each in hmi.warnings if not LOOKS.search(each))
+    key = program, repr(cell)
+    if key not in _SAID:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with sc.Panel(PANELS[program], sc.PLANT_LIGHT, tags=TAGS) as hmi:
+                with sc.Screen(1, "Alone", title_bar=False):
+                    cell.add(program)
+        _SAID[key] = tuple(each for each in hmi.warnings if not LOOKS.search(each))
+    return _SAID[key]
 
 
 FEW, GAP = 3, 1
@@ -254,16 +278,158 @@ def formats(data_type: TagDataType) -> Iterator[tuple[str, dict[str, Any]]]:
     yield "twice d1", {"scale": twice, "places": 1}
 
 
+_NARROW = re.compile(r"at least (\d+) pixels wide")
+
+
+def narrowest(cell: Cell, program: str) -> Cell:
+    """Return *cell* with the smallest width that pycmore accepts without a warning.
+
+    pycmore says that the longest number has room there. So a digit that has none is a fault.
+    """
+    width = 8
+    while True:
+        cell = replace(cell, size=(width, cell.size[1]))
+        try:
+            texts = said(cell, program)
+        except sc.LayoutError as error:
+            texts = (str(error),)
+        needed = [int(found[1]) for text in texts if (found := _NARROW.search(text))]
+        if not needed:
+            return cell
+        assert max(needed) > width, texts
+        width = max(needed)
+
+
 def numbers(function: str, program: str) -> list[Cell]:
     """Return a `numeric_display` or a `numeric_entry` for each type of tag and each format."""
-    wide = 118  # Four of them fit beside each other on a 4 inch panel.
     return [
-        Cell(f"{function[8]} {short(t)} {name}", function, t, short(t), (wide, 28), **more)
+        narrowest(
+            Cell(f"{function[8]} {short(t)} {name}", function, t, short(t), (0, 28), **more),
+            program,
+        )
         for t in TYPES
         for name, more in formats(t)
         # `write_micro` refuses a number with scaling.
         if program != MICRO or "scale" not in more
     ]
+
+
+# ---------------------------------------------------------------- right and wrong numbers
+
+_BEYOND = re.compile(
+    r"Above ([\d.,]*\d)(?: or below (-[\d.,]*\d))?, the operator (sees|does not see) (.+?)\.(?: |$)"
+)
+_POINT = "makes the scaled number a whole number and only puts a point into it"
+SEVEN = 7
+"""How many digits of a Floating_PT_32 number each program shows."""
+
+
+@dataclass(frozen=True)
+class Meant:
+    """The *number* that an object must show, and the format that its call asked for."""
+
+    number: Fraction
+    data_type: TagDataType
+    program: str
+    places: int = 0
+    total: int = SEVEN
+    ends: tuple[str, str] = ("", "")
+    _: KW_ONLY
+    commas: bool = False
+    zeros: bool = False
+
+    def right(self, text: str) -> bool:
+        """Return whether *text* is the number, with exactly the decimals and the commas of the call.
+
+        C-more 9.03 and the EA9 editor show a Floating_PT_32 number with an exponent if it has too many digits, or if it
+        is not 0 and is smaller than the last decimal. The decimals are then those of the call too.
+        """
+        first, last = self.ends
+        if len(text) < len(first + last) or not (text.startswith(first) and text.endswith(last)):
+            return False
+        text = text[len(first) : len(text) - len(last)]
+        part = rf"\.\d{{{self.places}}}" if self.places else ""
+        if self.has_exponent():
+            if not re.fullmatch(rf"-?[1-9]{part}e[+-]\d\d", text):
+                return False
+            mantissa, _, power = text.partition("e")
+        else:
+            whole = r"\d{1,3}(,\d{3})*" if self.commas else r"\d+" if self.zeros else r"0|[1-9]\d*"
+            if not re.fullmatch(rf"-?({whole}){part}", text):
+                return False
+            mantissa, power = text.replace(",", ""), "0"
+            if self.zeros and sum(map(str.isdigit, mantissa)) != self.total:
+                return False
+        if text.startswith("-") and self.number >= 0:
+            return False
+        size = Fraction(10) ** int(power)
+        # A number of 32 bits in the middle of two shown ones can go to either side.
+        off = size / 10**self.places * Fraction(501, 1000)
+        return abs(Fraction(mantissa) * size - self.number) <= off
+
+    def digits(self) -> str:
+        """Return the digits that the number needs, without its point."""
+        return str(int(abs(self.number) * 10**self.places + Fraction(1, 2)))
+
+    def has_exponent(self) -> bool:
+        if self.data_type in WHOLE_NUMBERS or self.program == MICRO:
+            return False
+        tiny = 0 < abs(self.number) < Fraction(1, 10**self.places)
+        return tiny or len(self.digits()) > self.total
+
+    def warned(self, warnings: Sequence[str]) -> str | None:
+        """Return the wrong text that the panel shows for the number, as one of the *warnings* says, or None.
+
+        None means that the number must be right. A warning that nothing here knows is an error.
+        """
+        for text in warnings:
+            if _POINT in text:
+                shown = str(int(abs(self.number) + Fraction(1, 2))).zfill(self.places + 1)
+                if self.number == 0:
+                    return None
+                return self._text(shown, self.number < 0)
+            assert (found := _BEYOND.search(text)), text
+            top, bottom, _, what = found.groups()
+            high, low = (Fraction((each or "0").replace(",", "")) for each in (top, bottom))
+            beyond = self.number > high or (bottom is not None and self.number < low)
+            if not beyond:
+                continue
+            if set(what) == {"#"}:
+                return what
+            if what.startswith("a number with an exponent"):
+                assert self.has_exponent(), (self, text)
+                continue
+            if last := re.fullmatch(r"only the last (\d+) digits", what):
+                assert int(last[1]) == self.total, (self, text)
+            else:
+                assert what in ("the whole number", "the first digits"), text
+                assert self.program == MICRO, text
+            return self._cut()
+        if (
+            self.data_type == T.FLOATING_PT_32
+            and self.program == MICRO
+            and self.without_a_warning()
+        ):
+            return self._cut()
+        return None
+
+    def without_a_warning(self) -> bool:
+        """Return whether a C-more Micro shows the number wrong as `docs/limits.md` says, and pycmore gives no warning.
+
+        `test_the_numbers_without_a_warning_are_in_the_docs` checks the sentences there.
+        """
+        return self.places < 3 and len(self.digits()) > SEVEN
+
+    def _cut(self) -> str:
+        """Return the text with only the last digits. A C-more Micro shows 0 for a float of 10,000,000 or more."""
+        if self.data_type not in WHOLE_NUMBERS and abs(self.number) >= 10**7:
+            return self._text("0" * (self.places + 1), minus=False)
+        return self._text(self.digits()[-self.total :], self.number < 0)
+
+    def _text(self, digits: str, minus: bool) -> str:
+        split = len(digits) - self.places
+        text = digits[:split] + ("." + digits[split:] if self.places else "")
+        return f"{self.ends[0]}{'-' * minus}{text}{self.ends[1]}"
 
 
 # ---------------------------------------------------------------- reading
@@ -419,22 +585,6 @@ def letters(picture: Picture, rect: Rect) -> list[Glyph]:
 def _glyph(lines: Sequence[Sequence[float]]) -> Glyph:
     inked = [n for n, line in enumerate(lines) if max(line) > 0.25]
     return Glyph(inked[0], tuple(tuple(line) for line in lines[inked[0] : inked[-1] + 1]))
-
-
-def shows(text: str, meant: Fraction, ends: tuple[str, str] = ("", "")) -> bool:
-    """Return whether *text* is the number *meant* between the *ends*, as exact as its last digit says."""
-    first, last = ends
-    if not (text.startswith(first) and text.endswith(last)):
-        return False
-    number = text[len(first) : len(text) - len(last)].replace(",", "")
-    mantissa, _, power = number.partition("e")
-    try:
-        shown = Fraction(mantissa) * Fraction(10) ** int(power or 0)
-    except ValueError:
-        return False
-    unit = Fraction(10) ** (int(power or 0) - len(mantissa.partition(".")[2]))
-    # A number of 32 bits in the middle of two shown ones can go to either side.
-    return abs(shown - meant) <= unit * Fraction(501, 1000)
 
 
 def inside(obj: StyledObject) -> Rect:

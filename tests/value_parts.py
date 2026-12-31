@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import operator
+import re
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -90,6 +91,11 @@ def conditions() -> Iterator[Condition]:
 # ---------------------------------------------------------------- states
 
 
+_CODE = re.compile(
+    r"C-more compares the BCD code\. .* it shows (?:the state (\d+)|nothing) for (\d+)\."
+)
+
+
 @dataclass(frozen=True)
 class States:
     """A `text_display` that shows a text for some numbers. Each text is the number that it stands for."""
@@ -119,9 +125,22 @@ class States:
 
     def fault(self, look: vm.Look, load: int) -> str | None:
         value = int(vm.VALUES[self.data_type][load])
-        wanted = str(value) if value in self.numbers else ""
+        wanted = self.shown(value, vm.said(self, look.program))
         seen = look.reader.read(look.picture, vm.inside(look.obj))
-        return None if seen == wanted else f"{value} -> {seen!r}"
+        return None if seen == wanted else f"{value} -> {seen!r}, not {wanted!r}"
+
+    def shown(self, value: int, warnings: Sequence[str]) -> str:
+        """Return the text for *value*. If one of the *warnings* says so, C-more compares its BCD code."""
+        for text in warnings:
+            assert (found := _CODE.search(text)), text
+            state, number = found.groups()
+            # What the warning says about one number must follow from the same rule.
+            assert self._state(int(number, 16)) == (state or ""), text
+            value = int(str(value), 16)
+        return self._state(value)
+
+    def _state(self, number: int) -> str:
+        return str(number) if number in self.numbers else ""
 
 
 def states() -> Iterator[States]:
@@ -138,8 +157,9 @@ FILLED, TRACK, BACK, NEEDLE = 21, 80, 14, 20
 
 
 def ends_of(data_type: TagDataType) -> tuple[float, float]:
-    """Return the smallest and the largest number of *data_type* in `value_matrix.VALUES`."""
-    return min(vm.VALUES[data_type]), max(vm.VALUES[data_type])
+    """Return the ends of the range of a scale whose tag is of *data_type*."""
+    # `limits=` of a Floating_PT_32 tag can have at most 7 digits, together with those after the point.
+    return vm.WHOLE_NUMBERS.get(data_type, (-999_999, 999_999))
 
 
 @dataclass(frozen=True)
@@ -156,11 +176,10 @@ class Dial:
         return f"{self.function} {vm.short(self.data_type)}"
 
     def part(self, load: int) -> float:
-        """Return which part of the range is below the number of *load*."""
+        """Return which part of the range is below the number of *load*. A larger number stays at the end."""
         low, high = map(Fraction, ends_of(self.data_type))
-        return float(
-            (vm.stored(vm.VALUES[self.data_type][load], self.data_type) - low) / (high - low)
-        )
+        value = vm.stored(vm.VALUES[self.data_type][load], self.data_type)
+        return float((min(max(value, low), high) - low) / (high - low))
 
     def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
         function: Callable[..., None] = getattr(sc, self.function)
@@ -191,10 +210,10 @@ class Dial:
             return f"{value} -> {seen:.0%}, not {wanted:.0%}"
         if look.program == vm.MICRO:
             return None
+        assert not (said := vm.said(self, look.program)), said
         digits = look.reader.read(look.picture, framed(look.picture, look.obj.rect))
-        if vm.shows(digits, vm.stored(value, self.data_type)):
-            return None
-        return f"{value} -> {digits!r}"
+        meant = vm.Meant(vm.stored(value, self.data_type), self.data_type, look.program)
+        return None if meant.right(digits) else f"{value} -> {digits!r}"
 
     def _filled(self, look: vm.Look) -> float:
         rect, picture = look.obj.rect, look.picture
@@ -401,8 +420,11 @@ def result(data_type: TagDataType, tag: str = "", width: int = 156, places: int 
     """
     short = vm.short(data_type)
     places = 0 if data_type in vm.WHOLE_NUMBERS else places
+    # Here, a C-more Micro has room for 7 digits. No test writes a larger number.
+    limits = (-9999.999, 9999.999) if places == 3 else None
+    size = (width, 44)
     return vm.Cell(
-        f"got {short}", "numeric_display", data_type, tag or short, (width, 44), places=places
+        f"got {short}", "numeric_display", data_type, tag or short, size, places, limits=limits
     )
 
 
@@ -447,8 +469,8 @@ class Copy:
 
 def typed() -> Iterator[vm.Part]:
     for t in vm.TYPES:
-        places = {} if t in vm.WHOLE_NUMBERS else {"decimals": 3}
-        yield Writer("numeric_entry", t, (176, 50), places)
+        places = {} if t in vm.WHOLE_NUMBERS else {"decimals": 3, "limits": (-9999.999, 9999.999)}
+        yield Writer("numeric_entry", t, (176, 60), places)
         yield result(t)
 
 
@@ -456,7 +478,8 @@ def stepped() -> Iterator[vm.Part]:
     for t in vm.TYPES:
         # Two pairs fit beside each other on a 4 inch panel, so each pair is on one screen.
         yield Writer("up_down", t, (118, 76), {"step": 1})
-        yield result(t, width=118)
+        # The number of 32 bits with 3 decimals needs more room. It is the last type, and alone in its row.
+        yield result(t, width=118 if t in vm.WHOLE_NUMBERS else 150)
 
 
 def copied(program: str) -> Iterator[vm.Part]:
@@ -560,14 +583,16 @@ def build(program: str, parts: Iterable[str] = tuple(PARTS)) -> Project:
     """Return the project with the screens of *parts* for the simulator of *program*."""
     size, number, pages = vm.PANELS[program], count(3), []
     plain: Any = {"title_bar": False, "padding": 0, "gap": 0}
+    # `value_matrix.narrowest` opens a panel of its own for each cell, so take the cells before this one opens.
+    found = {part: PARTS[part](program) for part in parts}
     with warnings.catch_warnings(), sc.Panel(size, sc.PLANT_LIGHT, tags=vm.TAGS) as hmi:
         warnings.simplefilter("ignore")
         with sc.Screen(2, vm.CALIBRATION, **plain):
             vm.calibration(program)
-        for part in parts:
-            if not PARTS[part](program):
+        for part, cells in found.items():
+            if not cells:
                 continue
-            for n, placed in enumerate(flow(PARTS[part](program), size, LOAD_HEIGHT + 4), 1):
+            for n, placed in enumerate(flow(cells, size, LOAD_HEIGHT + 4), 1):
                 page = Page(part, next(number), f"{part} {n}", tuple(cell for cell, _ in placed))
                 pages.append(page)
                 with sc.Screen(page.number, page.title, **plain):

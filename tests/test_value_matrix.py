@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import sys
 from collections import defaultdict
+from dataclasses import replace
 from fractions import Fraction
 from functools import cache
 from pathlib import Path
@@ -18,12 +19,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
 from pycmore.ea9._object import StyledObject, get_field  # noqa: E402
 from pycmore.ea9._schema import Each, TagRef  # noqa: E402
+from pycmore.tags import TagDataType  # noqa: E402
 
 from . import value_matrix as vm  # noqa: E402
 from . import value_parts as parts  # noqa: E402
 
 LIVE, MICRO = "test_simulator_live.py", "test_simulator_micro_"
 NUMBERS = "test_simulator_numbers_live.py"
+T = TagDataType
 
 Paths = dict[tuple[str, str], tuple[str, str]]
 
@@ -179,23 +182,141 @@ def test_every_screen_has_a_button_for_each_number(program: str) -> None:
         assert {*(f"RC_{load}" for load in vm.LOADS), *(cell.name for cell in page.cells)} <= names
 
 
+S32, F32 = T.SIGNED_INT_32, T.FLOATING_PT_32
+
+
 @pytest.mark.parametrize(
-    ("text", "meant", "right"),
+    ("text", "number", "data_type", "places", "right"),
     [
-        ("-32768", -32768, True),
-        ("-3276", -32768, False),  # The last digit is missing.
-        ("32768", -32768, False),
-        ("2345.678", Fraction("12345.678"), False),  # The first digit is missing.
-        ("12,345.7", Fraction("12345.678"), True),
-        ("12,345.6", Fraction("12345.678"), False),
-        ("-8.89e+09", -8888880000, True),
-        ("-8.89e+0", -8888880000, False),
-        ("####", 12345, False),
-        ("", 0, False),
-        ("?5", 15, False),
+        ("-32768", -32768, S32, 0, True),
+        ("-3276", -32768, S32, 0, False),  # The last digit is missing.
+        ("32768", -32768, S32, 0, False),
+        ("032768", 32768, S32, 0, False),
+        ("2345.678", "12345.678", S32, 3, False),  # The first digit is missing.
+        ("12345.7", "12345.7", S32, 1, True),
+        ("12345.6", "12345.7", S32, 1, False),
+        ("12,34,5", 12345, S32, 0, False),
+        ("12,345", 12345, S32, 0, False),  # The call asked for no commas.
+        ("####", 12345, S32, 0, False),
+        ("", 0, S32, 0, False),
+        ("?5", 15, S32, 0, False),
+        # A room that is too narrow takes the last decimal away. What is left looks like a rounded number.
+        ("999999.00", 999_999, F32, 3, False),
+        ("12.70", "12.7", F32, 3, False),
+        ("0.12", "0.125", F32, 3, False),
+        ("13", "12.7", F32, 1, False),
+        ("0", "0.4", F32, 1, False),
+        ("0.4", "0.4", F32, 1, True),
+        ("12.700", "12.7", F32, 3, True),
+        ("13", "12.7", F32, 0, True),
+        ("-8.89e+09", -8_888_880_000, F32, 2, True),
+        ("-8.89e+0", -8_888_880_000, F32, 2, False),
+        ("-8.9e+09", -8_888_880_000, F32, 2, False),
+        ("-1e-06", "-0.000001", F32, 0, True),
+        ("0", "-0.000001", F32, 0, False),
+        ("1.27e+01", "12.7", F32, 2, False),  # The number has room without an exponent.
     ],
 )
-def test_a_wrong_number_is_a_fault(text: str, meant: float | Fraction, right: bool) -> None:
-    assert vm.shows(text, Fraction(meant)) == right
-    assert vm.shows(f"x{text}k", Fraction(meant), ("x", "k")) == right
-    assert not vm.shows(text, Fraction(meant), ("x", "k"))
+def test_a_wrong_number_is_a_fault(
+    text: str, number: float | str, data_type: TagDataType, places: int, right: bool
+) -> None:
+    meant = vm.Meant(Fraction(number), data_type, vm.CM5, places)
+    assert meant.right(text) == right
+    assert replace(meant, ends=("x", "k")).right(f"x{text}k") == right
+    assert not replace(meant, ends=("x", "k")).right(text)
+
+
+def test_a_number_has_its_commas_and_its_leading_zeros() -> None:
+    meant = vm.Meant(Fraction("1234567.8"), S32, vm.CM5, 1, 10, commas=True)
+    assert meant.right("1,234,567.8")
+    assert not meant.right("1234567.8")
+    assert not meant.right("1,234,567.")
+    meant = vm.Meant(Fraction("-1.5"), S32, vm.CM5, 3, 10, zeros=True)
+    assert meant.right("-0000001.500")
+    assert not meant.right("-000001.500")
+
+
+def cells(program: str) -> list[tuple[vm.Cell, tuple[str, ...]]]:
+    """Return each `Cell` of the table with the warnings about it."""
+    project = parts.build(program)
+    found = [cell for page in project.pages for cell in page.cells if isinstance(cell, vm.Cell)]
+    return [(cell, vm.said(cell, program)) for cell in found]
+
+
+@pytest.mark.parametrize("program", vm.PANELS)
+def test_each_warning_is_about_a_number_of_the_table(program: str) -> None:
+    """The live test compares these texts with the panel. A warning without a wrong number would hide nothing there."""
+    idle, right = [], []
+    for cell, said in cells(program):
+        for load, value in enumerate(vm.VALUES[cell.data_type]):
+            meant = cell.meant(value, program, load % 4 if cell.pointed else None)
+            text = meant.warned(said)
+            if text is not None and meant.right(text):
+                right.append((cell.name, value, text))
+        if said and not any(
+            told(cell, program, value, said) for value in vm.VALUES[cell.data_type]
+        ):
+            idle.append(cell.name)
+    assert (idle, right) == ([], [])
+
+
+def told(cell: vm.Cell, program: str, value: float, said: tuple[str, ...]) -> bool:
+    """Return whether *value* shows as one of the warnings *said* says: wrong, or with an exponent."""
+    meant = cell.meant(value, program)
+    exponent = any("a number with an exponent" in text for text in said)
+    return meant.warned(said) is not None or (exponent and len(meant.digits()) > meant.total)
+
+
+@pytest.mark.parametrize("program", vm.PANELS)
+def test_each_wrong_state_of_a_bcd_tag_follows_from_its_warning(program: str) -> None:
+    for state in parts.states():
+        said, numbers = vm.said(state, program), vm.VALUES[state.data_type]
+        wrong = [
+            n
+            for n in map(int, numbers)
+            if state.shown(n, said) != (str(n) if n in state.numbers else "")
+        ]
+        assert bool(wrong) == bool(said), state.name
+
+
+def test_the_numbers_without_a_warning_are_in_the_docs() -> None:
+    """A C-more Micro shows these numbers wrong, and pycmore does not warn about them."""
+    found = {
+        (cell.places, value)
+        for cell, said in cells(vm.MICRO)
+        for value in vm.VALUES[cell.data_type]
+        if not said and cell.meant(value, vm.MICRO).warned(said) is not None
+    }
+    assert found == {
+        (0, 12_345_678),
+        *((1, n) for n in (12_345_678, -8_888_888)),
+        (2, 999_999),
+        (2, -999_999),
+        (2, 12_345_678),
+        (2, -8_888_888),
+    }
+    limits = Path(__file__).parents[1] / "docs" / "limits.md"
+    text = " ".join(limits.read_text(encoding="utf-8").split())
+    assert "With `decimals=1`, 1,234,567.8 shows as 234567.8." in text
+    assert "From 10,000,000 on, it shows 0." in text
+    assert "pycmore warns only from `decimals=3` on" in text
+
+
+@pytest.mark.parametrize("program", vm.PANELS)
+def test_the_longest_numbers_fill_the_narrowest_object(program: str) -> None:
+    """If no number is as long as the room, the live test cannot see that the last digit has none."""
+    short = [
+        cell.name
+        for cell, _ in cells(program)
+        if cell.data_type == F32
+        and cell.function in ("numeric_display", "numeric_entry")
+        and "digits" not in cell.options
+        and not cell.scale
+        and max(
+            len(cell.meant(n, program).digits())
+            for n in vm.VALUES[F32]
+            if len(cell.meant(n, program).digits()) <= vm.SEVEN
+        )
+        < vm.SEVEN
+    ]
+    assert short == []
