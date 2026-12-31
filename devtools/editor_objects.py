@@ -8,7 +8,7 @@ project with tags and an almost empty screen, and opens it. For each entry of `t
 a user does:
 
 1. It double-clicks the type in the Object List. The editor shows the dialog of a new object.
-2. It chooses the tags, and changes nothing else.
+2. It chooses the tags. If the editor asks for more, such as a picture, it gives that too. It changes nothing else.
 3. It presses OK. The editor puts the object on the screen.
 
 Then it saves the project as `saved.eap9` or `saved.mgp` in DIR with Save Project As. Name types, such as
@@ -18,8 +18,8 @@ The Object List has no texts that another program can read. The script finds a t
 from the list of the types in ``EA_.ini`` in the program folder. It stops if the title of the dialog is not that of
 the type.
 
-The double-click is a posted mouse message. The script sends no other mouse message and no menu command besides those
-of the runner. Any window that it does not expect stops the run.
+The double-click and the click on a tab are posted mouse messages. The script sends no other mouse message and no menu
+command besides those of the runner. Any window that it does not expect stops the run.
 
 `store` starts no program. It copies the saved project to the fixtures, and refuses one that names the user, the
 computer or a folder of a user. `tests/test_editor_objects.py` compares the objects in it with those of pycmore.
@@ -53,6 +53,7 @@ from tests import editor_objects as wanted
 
 EDITORS = {"ea9": cd.EA9, "micro": cd.MICRO}
 CB_SHOWDROPDOWN = 0x014F
+WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON = 0x0201, 0x0202, 1
 # EA_.ini lists these two types, and the Object List of the EA9 editor 6.80 does not show them.
 NOT_SHOWN = {"EACalender", "EAAlarmMessage"}
 TAG_DATABASE = "Tag Name Database"
@@ -67,6 +68,14 @@ class ObjectDesktop(SheetDesktop):
         self._check_owner(hwnd, RunnerError, "open the list of")
         if self._send(hwnd, CB_SHOWDROPDOWN, int(shown)) is None:
             raise RunnerError("The box with the tags did not answer.")
+
+    @cd._on_desktop_thread
+    def click(self, hwnd: int, x: int, y: int) -> None:
+        """Post a click on the point *x*, *y* of the client area of *hwnd*."""
+        self._check_owner(hwnd, RunnerError, "click in")
+        for message, buttons in ((WM_LBUTTONDOWN, MK_LBUTTON), (WM_LBUTTONUP, 0)):
+            if not self._api.user32.PostMessageW(hwnd, message, buttons, y << 16 | x):
+                raise self._api.error()
 
 
 def object_list(folder: Path) -> list[tuple[str | None, str]]:
@@ -123,11 +132,15 @@ class Maker:
         window = self.session.settle(
             step,
             (),
-            target=lambda w: w.owner == main.hwnd and w.enabled and title(w.title),
-            background=lambda w: w.owner == main.hwnd and not w.enabled,
+            target=lambda w: w.owner != 0 and w.enabled and title(w.title),
+            background=self._behind,
         )
         time.sleep(0.7)  # The dialog fills its boxes after it has appeared.
         return window
+
+    def _behind(self, window: cd.Window) -> bool:
+        """Return whether *window* is a dialog that waits for another one."""
+        return window.owner != 0 and not window.enabled
 
     def open(self, type_name: str) -> cd.Window:
         """Double-click *type_name* in the Object List, and return the dialog of the new object."""
@@ -184,14 +197,18 @@ class Maker:
         self.desktop.select_row(rows.hwnd, fitting.index(tag))
         self.close(dialog, "OK")
 
-    def press(self, dialog: cd.Window, text: str) -> None:
-        """Press the button *text* of *dialog*."""
-        button = next(
+    def _button(self, dialog: cd.Window, text: str, number: int = 0) -> cd.Control:
+        """Return the button *text* of *dialog*. *number* counts the ones with this text from the left."""
+        found = [
             c
             for c in self.desktop.controls(dialog.hwnd)
             if c.visible and cd.is_class(c.cls, "button") and (c.text or "").replace("&", "") == text
-        )
-        self.desktop.press(button.hwnd)
+        ]
+        return sorted(found, key=lambda c: c.rect[0])[number]
+
+    def press(self, dialog: cd.Window, text: str) -> None:
+        """Press the button *text* of *dialog*."""
+        self.desktop.press(self._button(dialog, text).hwnd)
 
     def close(self, dialog: cd.Window, text: str) -> None:
         """Press the button *text* of *dialog* and wait until it has closed."""
@@ -208,8 +225,10 @@ class Maker:
         boxes = self.tag_boxes(dialog)
         if len(boxes) != entry.boxes:
             raise RunnerError(f"{entry}: the dialog has {len(boxes)} boxes for a tag.")
-        for (box, dots), tag in zip(boxes, entry.tags, strict=False):
-            self.choose(box, dots, tag)
+        if boxes:
+            for (box, dots), tag in zip(boxes, entry.tags, strict=False):
+                self.choose(box, dots, tag)
+        self._do(dialog, entry)
         self.session.dump("_".join((entry.type_name, *entry.tags)))
         self.press(dialog, "OK")
         if problem := self._refused(dialog):
@@ -218,6 +237,94 @@ class Maker:
         assert main is not None
         self.session.settle(entry.type_name, (), finished=lambda m: m.enabled)
         return problem
+
+    def _do(self, dialog: cd.Window, entry: wanted.Entry) -> None:
+        """Do the steps of *entry* in *dialog*, and in the dialogs that it opens."""
+        dialogs = [dialog]
+        for name, *values in entry.steps:
+            here, value = dialogs[-1], values[0] if values else ""
+            if name == "tab":
+                self._open_tab(here, value)
+            elif name == "tag":
+                self.choose(*self.tag_boxes(here)[0], entry.tags[0])
+            elif name == "press":
+                self.press(here, value)
+            elif name == "add picture":
+                self._choose_picture(here, self._add_picture(here))
+            elif name == "disk":
+                self._choose_picture(here, self._button(here, "Disk", int(value or 0)))
+            elif name == "list":
+                self._choose_item(here, value)
+            elif name == "number":
+                boxes = [
+                    c
+                    for c in self.desktop.controls(here.hwnd)
+                    if c.visible and c.enabled and cd.is_class(c.cls, "edit") and not c.text
+                ]
+                self.desktop.set_text(boxes[0].hwnd, value)
+            elif name == "dialog":
+                dialogs.append(self._dialog("dialog", lambda text, title=value: text == title))
+            elif name == "leave":
+                self.close(dialogs.pop(), value)
+                self._dialog("leave", lambda text, title=dialogs[-1].title: text == title)
+            else:
+                raise ValueError(f"{entry.type_name}: no step has the name {name!r}.")
+            time.sleep(0.7)
+
+    def _open_tab(self, dialog: cd.Window, title: str) -> None:
+        """Click the tab *title* of *dialog*, and check that its page shows.
+
+        The tabs have no texts that another program can read. So the script tries one place after the other.
+        """
+        kinds = ("tpagecontrol", "systabcontrol32")
+
+        def controls() -> list[cd.Control]:
+            return [c for c in self.desktop.controls(dialog.hwnd) if c.visible]
+
+        tabs = next(c for c in controls() if any(kind in c.cls.casefold() for kind in kinds))
+        for x in range(20, tabs.rect[2] - tabs.rect[0], 15):
+            self.desktop.click(tabs.hwnd, x, 12)
+            time.sleep(0.3)
+            pages = [c for c in controls() if c.text == title and c.rect[1] - tabs.rect[1] < 40]
+            # A group on another page can have the same text, but no group is so wide.
+            if any(c.rect[2] - c.rect[0] > 400 for c in pages):
+                return
+        raise RunnerError(f"The dialog {dialog.title!r} shows no tab {title!r}.")
+
+    def _choose_picture(self, dialog: cd.Window, button: cd.Control) -> None:
+        """Press *button* and choose the picture in the file dialog that it opens."""
+        self.desktop.press(button.hwnd)
+        picture = self.session.out / "picture.bmp"
+        self.session.file_dialog("picture", "Open", picture, background=self._behind)
+        self._dialog("picture", lambda text: text == dialog.title)
+
+    def _add_picture(self, dialog: cd.Window) -> cd.Control:
+        """Return the button "Add New". In the EA9 editor it has no text. It is left of "Delete"."""
+        delete = self._button(dialog, "Delete")
+        found = [
+            c
+            for c in self.desktop.controls(dialog.hwnd)
+            if c.visible
+            and cd.is_class(c.cls, "button")
+            and c.rect[1] == delete.rect[1]
+            and c.rect[2] < delete.rect[0]
+        ]
+        return found[0]
+
+    def _choose_item(self, dialog: cd.Window, text: str) -> None:
+        """Choose *text* in the only list of *dialog* that has it."""
+        found = []
+        for box in self.desktop.controls(dialog.hwnd):
+            if box.visible and box.enabled and cd.is_class(box.cls, "combobox"):
+                self.desktop.show_list(box.hwnd, True)
+                time.sleep(0.3)
+                items = self.desktop.combo_box(box.hwnd)
+                if items is not None and text in items[0]:
+                    found.append(box)
+                    self.desktop.select(box.hwnd, text)
+                self.desktop.show_list(box.hwnd, False)
+        if len(found) != 1:
+            raise RunnerError(f"{len(found)} lists of {dialog.title!r} have {text!r}, not one.")
 
     def _refused(self, dialog: cd.Window) -> str:
         """Wait until *dialog* has closed, and return "".
@@ -247,6 +354,7 @@ def run(project: str, editor: cd.Editor, out: Path, only: Sequence[str]) -> dict
     entries = [e for e in wanted.entries(project, micro) if not only or e.type_name in only]
     blank, saved = out / f"blank{editor.suffix}", out / f"saved{editor.suffix}"
     wanted.write_blank(blank, micro)
+    (out / "picture.bmp").write_bytes(wanted.picture())
     result: dict[str, Any] = {
         "git": cr.git_state(),
         "editor": editor.name,

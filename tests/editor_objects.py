@@ -6,19 +6,28 @@ else there.
 
 from __future__ import annotations
 
+import struct
 from dataclasses import dataclass
 from pathlib import Path
 
-from pycmore.ea9._panels import PANEL_7IN, PANEL_EA3_4IN
-from pycmore.ea9.build import Panel, Screen
-from pycmore.ea9.kinds.texts import text
-from pycmore.ea9.micro import write_micro
-from pycmore.ea9.project import write_ea9
+from pycmore.screens import (
+    PANEL_7IN,
+    PANEL_EA3_4IN,
+    Panel,
+    Popup,
+    Screen,
+    button,
+    recipe_table_button,
+    text,
+    write_ea9,
+    write_micro,
+)
 from pycmore.tags import Tag, TagDataType
 
 T = TagDataType
 FIXTURES = Path(__file__).parent / "fixtures"
 PROJECTS = ("numbers", "others")
+SHEET = "Doughs"
 
 TAGS = [
     Tag("BIT_1", T.DISCRETE),
@@ -52,15 +61,34 @@ TITLES = {
 
 @dataclass(frozen=True)
 class Entry:
-    """An object: its type, the tags to choose, and how many boxes for a tag its dialog has."""
+    """An object: its type, the tags to choose, and how many boxes for a tag its dialog has.
+
+    *steps* are what else the editor asks for before it accepts the object. `Maker._do` in
+    `devtools/editor_objects.py` does them.
+    """
 
     type_name: str
     tags: tuple[str, ...] = ()
     boxes: int = 0
+    steps: tuple[tuple[str, ...], ...] = ()
 
 
-def _each(type_name: str, tags: tuple[str, ...], boxes: int = 1) -> list[Entry]:
-    return [Entry(type_name, (tag,), boxes) for tag in tags]
+def _each(
+    type_name: str,
+    tags: tuple[str, ...],
+    boxes: int = 1,
+    steps: tuple[tuple[str, ...], ...] = (),
+) -> list[Entry]:
+    return [Entry(type_name, (tag,), boxes, steps) for tag in tags]
+
+
+_PEN = (("tab", "Pen"), ("tag",))
+_MESSAGE = (("tab", "Message"), ("press", "Add New"))
+_IMAGE = (("tab", "Image"), ("add picture",))
+_RECIPE = (
+    *(("tab", "Recipe"), ("press", "Add"), ("dialog", "Add/Edit Recipe")),
+    *(("tag",), ("number", "1"), ("press", "Add"), ("leave", "Close")),
+)
 
 
 _EA9 = {
@@ -74,6 +102,10 @@ _EA9 = {
         *_each("Thumbwheel", ("U16", "B16")),
         *_each("RadioButton", BINARY),
         *_each("LookupText", WHOLE),
+        *_each("MultiStateIndicator", WHOLE, steps=_MESSAGE),
+        *_each("MultiStateBitmap", WHOLE, steps=_IMAGE),
+        *_each("LineTrendGraph", NUMBERS, 0, _PEN),
+        *_each("Recipe", NUMBERS, 0, _RECIPE),
     ],
     "others": [
         Entry("PushButton", ("BIT_1",), 1),
@@ -99,15 +131,12 @@ _EA9 = {
         Entry("IncDecHour"),
         Entry("AlarmMessage2"),
         Entry("QR"),
-        Entry("Recipe"),
-        Entry("CallRecipe"),
-        Entry("LineTrendGraph"),
-        Entry("ShowPopupWindow", ("BIT_1",), 1),
-        Entry("StaticBitmap"),
-        Entry("AnimationBitmap"),
-        Entry("DynamicBitmap", ("BIT_1",), 1),
-        Entry("BitmapButton", BITS, 2),
-        *_each("MultiStateBitmap", WHOLE),
+        Entry("CallRecipe", steps=(("list", SHEET),)),
+        Entry("ShowPopupWindow", ("BIT_1",), 1, (("list", "3"),)),
+        Entry("StaticBitmap", steps=(("disk",),)),
+        Entry("AnimationBitmap", steps=(("add picture",),)),
+        Entry("DynamicBitmap", ("BIT_1",), 1, (("disk", "0"), ("disk", "1"))),
+        Entry("BitmapButton", BITS, 2, (("disk", "0"), ("disk", "1"))),
     ],
 }
 _MICRO = {
@@ -119,6 +148,8 @@ _MICRO = {
         *_each("BarGraph", NUMBERS),
         *_each("RadioButton", BINARY),
         *_each("LookupText", WHOLE),
+        *_each("MultiStateBitmap", WHOLE, steps=_IMAGE),
+        *_each("LineGraph", NUMBERS, 0, _PEN),
     ],
     "others": [
         Entry("PushButton", ("BIT_1",), 1),
@@ -136,12 +167,9 @@ _MICRO = {
         Entry("ScreenSelector"),
         Entry("AdjustContrast"),
         Entry("RecipeButton"),
-        Entry("HistoricalGraph"),
-        Entry("LineGraph"),
-        Entry("StaticBitmap"),
-        Entry("DynamicBitmap", ("BIT_1",), 1),
-        Entry("BitmapButton", BITS, 2),
-        *_each("MultiStateBitmap", WHOLE),
+        Entry("StaticBitmap", steps=(("disk",),)),
+        Entry("DynamicBitmap", ("BIT_1",), 1, (("disk", "0"), ("disk", "1"))),
+        Entry("BitmapButton", BITS, 2, (("disk", "0"), ("disk", "1"))),
     ],
 }
 
@@ -164,11 +192,27 @@ def fitting(tag: str, count: int) -> tuple[str, ...]:
     return found[0]
 
 
+def picture() -> bytes:
+    """Return a BMP file with 20 x 20 red pixels."""
+    pixels = b"\x20\x20\xc0" * 20 * 20
+    size = 54 + len(pixels)
+    head = struct.pack("<2sIHHI", b"BM", size, 0, 0, 54)
+    return head + struct.pack("<IiiHHIIiiII", 40, 20, 20, 1, 24, 0, len(pixels), 0, 0, 0, 0) + pixels
+
+
 def write_blank(path: Path, micro: bool) -> None:
-    """Write a project with `TAGS` and one screen that has only a short text."""
-    with (
-        Panel(PANEL_EA3_4IN if micro else PANEL_7IN, tags=TAGS) as hmi,
-        Screen(1, "One", title_bar=False),
-    ):
-        text("x", at=(2, 2, 40, 30))
+    """Write a project with `TAGS`, where screen 1 has only a short text.
+
+    The one for the EA9 editor also has a recipe sheet and a popup window, because an object can need them.
+    """
+    with Panel(PANEL_EA3_4IN if micro else PANEL_7IN, tags=TAGS) as hmi:
+        with Screen(1, "One", title_bar=False):
+            text("x", at=(2, 2, 40, 30))
+        if not micro:
+            with Screen(2, "Two", title_bar=False):
+                recipes = {"White": {"S16": 1}, "Rye": {"S16": 2}}
+                recipe_table_button("Table", sheet=SHEET, recipes=recipes, at=(10, 10, 200, 80))
+                button("Open", tag="BIT_2", action="set_on", at=(250, 10, 200, 80))
+            with Popup(3, "Three", tag="BIT_2"):
+                text("y", at=(2, 2, 40, 30))
     (write_micro if micro else write_ea9)(path, hmi)
