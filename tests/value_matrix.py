@@ -337,8 +337,8 @@ class Meant:
     _: KW_ONLY
     commas: bool = False
     zeros: bool = False
-    #: Whether the object shows a very small or a very large number with an exponent. A slider does not.
-    exponent: bool = True
+    #: Whether the object rounds a number that has only zeros in its decimals to 0. The others show it with an exponent.
+    rounds: bool = False
 
     def right(self, text: str) -> bool:
         """Return whether *text* is the number, with exactly the decimals and the commas of the call.
@@ -374,10 +374,10 @@ class Meant:
         return str(int(abs(self.number) * 10**self.places + Fraction(1, 2)))
 
     def has_exponent(self) -> bool:
-        if self.data_type in WHOLE_NUMBERS or self.program == MICRO or not self.exponent:
+        if self.data_type in WHOLE_NUMBERS or self.program == MICRO:
             return False
         tiny = 0 < abs(self.number) < Fraction(1, 10**self.places)
-        return tiny or len(self.digits()) > self.total
+        return (tiny and not self.rounds) or len(self.digits()) > self.total
 
     def warned(self, warnings: Sequence[str]) -> str | None:
         """Return the wrong text that the panel shows for the number, as one of the *warnings* says, or None.

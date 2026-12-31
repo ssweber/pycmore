@@ -222,7 +222,8 @@ class Dial:
             vm.stored(value, self.data_type),
             self.data_type,
             look.program,
-            exponent=self.function != "slider",
+            # In C-more 9.03, a slider shows 0 for 0.125, and a bar shows 1e-01.
+            rounds=self.function == "slider" and look.program == vm.CM5,
         )
         return None if meant.right(digits) else f"{value} -> {digits!r}"
 

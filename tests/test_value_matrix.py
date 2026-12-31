@@ -278,11 +278,12 @@ def test_a_number_that_a_c_more_micro_cuts_keeps_its_commas_and_zeros() -> None:
     assert zero.warned(()) == "000000.0"
 
 
-def test_a_slider_shows_a_small_number_without_an_exponent() -> None:
+def test_a_slider_of_a_cm5_shows_only_a_large_number_with_an_exponent() -> None:
     meant = vm.Meant(Fraction(1, 8), F32, vm.CM5)
     assert meant.right("1e-01") and not meant.right("0")
-    slider = replace(meant, exponent=False)
+    slider = replace(meant, rounds=True)
     assert slider.right("0") and not slider.right("1e-01")
+    assert replace(slider, number=Fraction(12_345_678)).right("1e+07")
 
 
 def cells(program: str) -> list[tuple[vm.Cell, tuple[str, ...]]]:
