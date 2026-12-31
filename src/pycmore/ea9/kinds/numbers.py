@@ -671,6 +671,9 @@ class _Number(Pointed):
         by_tag = self.use_decimal_point_tag
         known = not (by_tag or (self.scaling.enabled and (project.micro or places)))
         if total >= most:
+            # Such an object got here with limits only if they need more digits than it has.
+            if known and self._keeps_look(project) and (needed := self._limit_digits(tag)) > total:
+                yield old_range_flaw(total, needed, project)
             return
         if by_tag:
             places = 0
@@ -847,7 +850,7 @@ class _Number(Pointed):
             f"The tag {tag.tag_name!r} is of the type {tag.data_type}, and its number has at most"
         )
         if self.total_digits is not None and digits > most and self._keeps_look(project):
-            return  # The operator sees the whole number.
+            return  # `number_warnings` says it if the limits need still more.
         if digits > most:
             argument = "digits" if path == "total_digits" else "decimals"
             yield (
@@ -1321,6 +1324,19 @@ def old_digits_flaw(tag: Tag, path: str, total: int, places: int, project: Proje
     shows = f"{f'-{highest}' if signed else f'{0:.{places}f}'} to {highest}"
     long = _longer_numbers(project, old=True)
     return too_long(text, shows, (f"its tag can hold {holds}", holds), more, long)
+
+
+def old_range_flaw(total: int, needed: int, project: ProjectContents) -> Flaw:
+    """Return the warning that an old object shows *total* digits, and that its limits need *needed*."""
+    says = f"shows {total} digits, and its limits need {needed}"
+    advice = (
+        _longer_numbers(project, old=True),
+        "Fine if the PLC never sends a longer number. Otherwise lower the decimals of the object, with "
+        "dataclasses.replace.",
+    )
+    return Flaw(
+        f"{says}. {' '.join(advice)}", kind="digits", short=f"{OBJECT} {says}", advice=advice
+    )
 
 
 def few_digits(

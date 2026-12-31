@@ -312,6 +312,52 @@ def test_an_old_number_with_more_digits_than_its_tag_is_written_without_a_warnin
     assert any("at most 4 digits" in each for each in problems)
 
 
+@pytest.mark.parametrize("name", ["BarMeter", "AnalogMeter", "Slider"])
+@pytest.mark.parametrize(
+    ("total", "places", "highest", "said"),
+    [
+        (7, 5, 1000, "shows 7 digits, and its limits need 9"),
+        (8, 5, 1000, "shows 8 digits, and its limits need 9"),
+        (8, 0, 5, "shows its number with 0 decimals"),
+        (8, 1, 1000, None),
+    ],
+)
+def test_enough_digits_for_the_tag_can_be_too_few_for_the_limits(
+    name: str, total: int, places: int, highest: float, said: str | None, project: Any
+) -> None:
+    if name == "AnalogMeter" and highest < 200:
+        pytest.skip("the bands of this gauge go up to 200")
+    digits = {"display.total_digits": total, "display.fractional_digits": places}
+    obj = _old(project, name, _FLOAT, 0, highest, **digits, **{"display.shown": True})
+    problems, warned = _written(obj, project[1])
+    assert problems == []
+    shorts = [flaw_of(text).line(named=True) for text in warned]
+    about = [
+        line for line in shorts if "digits, and its limits" in line or "shows its number" in line
+    ]
+    assert len(about) == (said is not None), shorts
+    assert said is None or said in about[0]
+
+
+@pytest.mark.parametrize("total", [7, 8])
+def test_an_old_entry_can_have_too_few_digits_for_its_limits(total: int, project: Any) -> None:
+    objects, contents, maps = project
+    entry = replace(
+        objects["NumericEntry"],
+        tag=NUMBERS[_FLOAT].tag_name,
+        total_digits=total,
+        fractional_digits=5,
+        range=Range(enabled=True, minimum=0, maximum=1000),
+        unread=(),
+    )
+    read, _ = _read(_record(entry, maps), contents, maps)
+    problems, warned = _written(replace(read, project=contents), contents)
+    assert problems == []
+    assert [f"shows {total} digits, and its limits need 9" in str(text) for text in warned] == [
+        True
+    ]
+
+
 def test_an_old_list_without_a_button_for_some_screens_gets_a_warning(project: Any) -> None:
     objects, contents, maps = project
     whole = with_fields(objects["ScreenSelector"], {"next_page": False, "previous_page": False})

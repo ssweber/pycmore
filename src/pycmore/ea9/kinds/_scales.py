@@ -70,6 +70,7 @@ from .numbers import (
     Scaling,
     digit_count,
     old_digits_flaw,
+    old_range_flaw,
     range_problems,
     set_limits,
 )
@@ -669,13 +670,19 @@ class Scale(Pointed):
     def _few_digits(self, tag: Tag, project: ProjectContents) -> Iterator[Flaw]:
         """Yield that the digits show fewer digits than *tag* can have, if they do."""
         total, places = self.display.total_digits, self.display.fractional_digits or 0
-        if (
-            total is None
-            or not self._shows_digits()
-            or total >= TYPE_DIGITS[TagDataType(tag.data_type)]
-        ):
+        if total is None or not self._shows_digits():
             return
-        yield old_digits_flaw(tag, "display.total_digits", total, places, project)
+        if total < TYPE_DIGITS[TagDataType(tag.data_type)]:
+            yield old_digits_flaw(tag, "display.total_digits", total, places, project)
+        elif (needed := self._range_digits(tag)) > total:
+            yield old_range_flaw(total, needed, project)
+
+    def _range_digits(self, tag: Tag) -> int:
+        """Return how many digits the numbers of the range need."""
+        low, high = self.limits() or (0, 100)
+        # In a whole number, the point only divides the digits.
+        part = 0 if tag.data_type in WHOLE_NUMBERS else self.display.fractional_digits or 0
+        return _whole_digits(low, high) + part
 
     def _rounding(self, project: ProjectContents) -> Iterator[str]:
         """Yield that C-more rounds the numbers next to the divisions, if it does.
@@ -923,12 +930,9 @@ class Scale(Pointed):
         what = f"The tag {tag.tag_name!r} is of the type {tag.data_type}"
         digits = self._said("display.total_digits")
         decimals = self._said("display.fractional_digits")
-        whole = tag.data_type in WHOLE_NUMBERS
-        # In a whole number, the point only divides the digits.
-        needed = _whole_digits(low, high) + (0 if whole else part)
-        if total > most:
-            if self._keeps_look():
-                return  # The operator sees the whole number.
+        whole, needed = tag.data_type in WHOLE_NUMBERS, self._range_digits(tag)
+        # On an old object, digits that the tag never needs change nothing.
+        if total > most and not self._keeps_look():
             yield Flaw(
                 f"{digits} is {total}. {what}, and its number has at most {most} digits. Leave out "
                 f"{digits}."
