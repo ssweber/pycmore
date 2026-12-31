@@ -33,10 +33,13 @@ TAGS = [
     Tag("TEXT_1", T.ASCII_STRING, data_count=20),
 ]
 BITS = ("BIT_1", "BIT_2")
+BINARY = ("S16", "U16", "S32", "U32")
 WHOLE = ("S16", "U16", "S32", "U32", "B16", "B32")
 NUMBERS = (*WHOLE, "F32")
 # The tags that the Tag Name Database of C-more Micro shows for a box, in its order.
-_GROUPS = (BITS, WHOLE, NUMBERS, ("TEXT_1",), (*BITS, *NUMBERS))
+# Two system tags are bits.
+_BITS = ("SYS DISABLE SYSTEM", "SYS GO TO SETUP MENU", *BITS)
+_GROUPS = (_BITS, BINARY, WHOLE, NUMBERS, ("TEXT_1",), (*_BITS, *NUMBERS))
 
 # The titles of the dialogs that are not the names in the Object List.
 TITLES = {
@@ -69,7 +72,7 @@ _EA9 = {
         *_each("AnalogMeter", NUMBERS),
         *_each("BarMeter", NUMBERS),
         *_each("Thumbwheel", ("U16", "B16")),
-        *_each("RadioButton", ("S16", "U16", "S32", "U32")),
+        *_each("RadioButton", BINARY),
         *_each("MultiStateIndicator", WHOLE),
         *_each("LookupText", WHOLE),
     ],
@@ -115,7 +118,7 @@ _MICRO = {
         *_each("IncDecValue", NUMBERS),
         *_each("AnalogMeter", NUMBERS),
         *_each("BarGraph", NUMBERS),
-        *_each("RadioButton", ("S16", "U16", "S32", "U32")),
+        *_each("RadioButton", BINARY),
         *_each("LookupText", WHOLE),
     ],
     "others": [

@@ -184,21 +184,26 @@ class Maker:
         self.desktop.select_row(rows.hwnd, fitting.index(tag))
         self.close(dialog, "OK")
 
-    def close(self, dialog: cd.Window, text: str) -> None:
-        """Press the button *text* of *dialog* and wait until it has closed."""
+    def press(self, dialog: cd.Window, text: str) -> None:
+        """Press the button *text* of *dialog*."""
         button = next(
             c
             for c in self.desktop.controls(dialog.hwnd)
             if c.visible and cd.is_class(c.cls, "button") and (c.text or "").replace("&", "") == text
         )
         self.desktop.press(button.hwnd)
+
+    def close(self, dialog: cd.Window, text: str) -> None:
+        """Press the button *text* of *dialog* and wait until it has closed."""
+        self.press(dialog, text)
         end = time.monotonic() + self.session.settings.grace
         while any(w.hwnd == dialog.hwnd for w in self.desktop.windows(self.session.pid)):
             if time.monotonic() >= end:
                 raise RunnerError(f"The dialog {dialog.title!r} stayed up after {text}.")
             time.sleep(0.1)
 
-    def make(self, entry: wanted.Entry) -> None:
+    def make(self, entry: wanted.Entry) -> str:
+        """Make the object of *entry*. Return "", or why the program refused it."""
         dialog = self.open(entry.type_name)
         boxes = self.tag_boxes(dialog)
         if len(boxes) != entry.boxes:
@@ -206,10 +211,33 @@ class Maker:
         for (box, dots), tag in zip(boxes, entry.tags, strict=False):
             self.choose(box, dots, tag)
         self.session.dump("_".join((entry.type_name, *entry.tags)))
-        self.close(dialog, "OK")
+        self.press(dialog, "OK")
+        if problem := self._refused(dialog):
+            self.close(dialog, "Cancel")
         main = self.session.main
         assert main is not None
         self.session.settle(entry.type_name, (), finished=lambda m: m.enabled)
+        return problem
+
+    def _refused(self, dialog: cd.Window) -> str:
+        """Wait until *dialog* has closed, and return "".
+
+        If the program shows an error instead, press OK there and return its text. *dialog* stays up then.
+        """
+        end = time.monotonic() + self.session.settings.grace
+        while True:
+            windows = self.desktop.windows(self.session.pid)
+            if all(w.hwnd != dialog.hwnd for w in windows):
+                return ""
+            for box in windows:
+                texts = [c.text for c in self.desktop.controls(box.hwnd) if c.visible and c.text]
+                errors = [text for text in texts if text.startswith("Error ")]
+                if box.cls == "#32770" and box.owner == dialog.hwnd and errors and len(texts) == 2:
+                    self.close(box, "OK")
+                    return errors[0]
+            if time.monotonic() >= end:
+                raise RunnerError(f"The dialog {dialog.title!r} stayed up after OK.")
+            time.sleep(0.1)
 
 
 def run(project: str, editor: cd.Editor, out: Path, only: Sequence[str]) -> dict[str, Any]:
@@ -223,6 +251,7 @@ def run(project: str, editor: cd.Editor, out: Path, only: Sequence[str]) -> dict
         "git": cr.git_state(),
         "editor": editor.name,
         "made": [],
+        "refused": [],
         "status": "failed",
         "error": None,
     }
@@ -245,8 +274,10 @@ def run(project: str, editor: cd.Editor, out: Path, only: Sequence[str]) -> dict
             maker = Maker(session, desktop, system)
             try:
                 for entry in entries:
-                    maker.make(entry)
-                    result["made"].append([entry.type_name, *entry.tags])
+                    problem = maker.make(entry)
+                    result["refused" if problem else "made"].append(
+                        [entry.type_name, *entry.tags, *([problem] if problem else [])]
+                    )
             except Exception as exc:
                 if getattr(exc, "dump", None) is None:
                     session.dump("stopped")
@@ -254,7 +285,7 @@ def run(project: str, editor: cd.Editor, out: Path, only: Sequence[str]) -> dict
             session.save_as(saved)
             session.close()
         result["saved"] = {"file": saved.name, "sha256": cr.sha256(saved)}
-        result["status"] = "ok"
+        result["status"] = "refused" if result["refused"] else "ok"
     except Exception as exc:
         result["error"] = cr.scrub(cr.error_text(exc), out)
     finally:
@@ -286,7 +317,7 @@ def main() -> int:
         store(args.project, EDITORS[args.editor], out)
         return 0
     result = run(args.project, EDITORS[args.editor], out, args.types)
-    print(json.dumps({key: result[key] for key in ("status", "error", "made")}, indent=1))
+    print(json.dumps({key: result[key] for key in ("status", "error", "refused")}, indent=1))
     return 0 if result["status"] == "ok" else 1
 
 
