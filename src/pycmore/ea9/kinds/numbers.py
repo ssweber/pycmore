@@ -786,9 +786,9 @@ class _Number(Pointed):
     def _exponent_width(self, project: ProjectContents) -> int:
         """Return the width that the standard size has for a number with an exponent, or 0."""
         found = self._exponents(project)
-        # The standard width counts only the one near 0, on a small panel and without a prefix or a suffix.
+        # The standard width counts them only on a small panel and without a prefix or a suffix.
         plain = project.panel.small and not (self.prefix or self.suffix)
-        return found[0].needs if found and plain else 0
+        return max((each.needs for each in found), default=0) if plain else 0
 
     def _exponents(self, project: ProjectContents) -> list[_Exponent]:
         """Return the longest numbers that C-more shows with an exponent: one near 0, and a large one.

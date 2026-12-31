@@ -11,7 +11,7 @@
 
 ### Changed
 
-- `numeric_display` and `numeric_entry` with a `Floating_PT_32` tag are now wider on 4 inch panels if you pass no width: 114, 133, 146 and 159 pixels for 0 to 3 decimals, instead of 110. C-more shows a number near 0 with an exponent, such as -0.004 as -4.0e-03, and at 110 pixels the operator saw almost nothing of it. If a row no longer fits, pass fewer `decimals=` or `digits=`.
+- `numeric_display` and `numeric_entry` with a `Floating_PT_32` tag are now wider on 4 inch panels if you pass no width: 120, 139, 152 and 165 pixels for 0 to 3 decimals, instead of 110. C-more shows a very small or a very large number with an exponent, such as -0.004 as -4.0e-03, and at 110 pixels the operator saw almost nothing of it. If a row no longer fits, pass fewer `decimals=` or `digits=`.
   - If you pass a width that is too small, it stays, and you get a warning. The same holds for a tag that the call knows only by its name.
 
 ## 0.4.0 - 2026-12-31

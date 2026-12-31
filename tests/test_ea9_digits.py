@@ -396,8 +396,8 @@ def exponent_warnings(fill: Callable[[], object], size: PanelSize = PANEL_4IN) -
 @pytest.mark.parametrize(
     ("size", "widths"),
     [
-        (PANEL_4IN, [114, 133, 146, 159]),
-        (PANEL_EA9_6IN, [110, 110, 110, 114]),
+        (PANEL_4IN, [120, 139, 152, 165]),
+        (PANEL_EA9_6IN, [110, 110, 110, 120]),
         (PANEL_7IN, [200, 200, 200, 200]),
         (PANEL_EA3_4IN, None),
     ],
@@ -407,7 +407,7 @@ def test_the_standard_width_has_room_for_an_exponent(
     add: Any, size: PanelSize, widths: list[int] | None
 ) -> None:
     def fill(places: int, tag: Tag = FLOAT) -> None:
-        add("N", tag=tag, decimals=places, limits=(-9, 9) if places else None)
+        add("N", tag=tag, decimals=places)
 
     found = [built(partial(fill, places), size).rect.width for places in range(4)]
     if widths is None:
@@ -416,14 +416,14 @@ def test_the_standard_width_has_room_for_an_exponent(
         assert max(found) <= max(widths)
         return
     assert found == widths
-    assert [exponent_warnings(partial(fill, places), size) for places in (1, 3)] == [[], []]
+    assert [exponent_warnings(partial(fill, places), size) for places in range(4)] == [[]] * 4
 
 
 def test_a_number_with_room_for_its_exponent_keeps_its_size() -> None:
     def width(**options: Any) -> int:
         return built(lambda: numeric_display("N", **options), PANEL_4IN).rect.width
 
-    assert width(tag=FLOAT, digits=5) == width(tag=FLOAT, digits=3, decimals=1) == 110
+    assert width(tag=FLOAT, digits=5) == width(tag=FLOAT, digits=3) == 110
     # No number shows with an exponent, because none is near 0 or too long.
     assert width(tag=FLOAT, decimals=2, limits=(0.01, 42)) == 110
     assert width(tag=FLOAT, decimals=2, limits=(-42, -0.01)) == 110
@@ -442,13 +442,25 @@ def test_a_narrow_number_gives_one_warning_about_its_exponent(add: Any) -> None:
     def fill(**options: Any) -> None:
         add("N", tag=FLOAT, decimals=1, width=112, **options)
 
+    (large,) = exponent_warnings(fill)
+    assert "Make it at least 139 pixels wide." in " ".join(large.split())
     (warning,) = exponent_warnings(partial(fill, limits=(-9, 9)))
     assert (
-        ' is 112 pixels wide. C-more shows a very small or a very large number with an exponent, such as '
+        " is 112 pixels wide. C-more shows a very small or a very large number with an exponent, such as "
         "-0.004 as -4.0e-03. At this width, the operator sees almost nothing of it. Make it at least 133 pixels wide."
     ) in " ".join(warning.split())
     assert exponent_warnings(partial(fill, limits=(1, 9))) == []
     assert exponent_warnings(partial(fill, limits=(1, 9)), PANEL_EA9_6IN) == []
+
+
+def test_a_large_number_below_0_needs_more_room_than_one_near_0() -> None:
+    """In the simulator of C-more 9.03, the plus sign in -9.0e+09 made it wider than -4.0e-03."""
+
+    def fill() -> None:
+        numeric_display("N", tag=FLOAT, decimals=1, width=135)
+
+    (warning,) = exponent_warnings(fill)
+    assert "such as -1000000.0 as -1.0e+06. " in " ".join(warning.split())
 
 
 def test_a_known_type_gets_no_advice_to_name_it() -> None:
