@@ -1181,7 +1181,8 @@ default as a value there, so two equal pictures show that C-more uses it:
 - **Pictures:** a transparent picture without a color leaves out white, also inside the drawing.
 - **Texts of buttons:** a selector shows "On #1" and "Off #1", and a selector with a button for off shows "Button #1".
 - **QR code:** the file has a text for each language. With nine different texts, the code changed with the language in 6.80.
-- **Dynamic Text:** while its trigger is off, only the text disappears. The frame stays.
+- **Dynamic Text:** while its trigger is off, only the text disappears. The frame stays. In 9.03, the text also shows
+  before anything has written the trigger.
 - **Message Display:** its number type can be 0 to 3. All four showed the same texts.
 - **Trend:** with the data types 0 and 1, the scale has no decimals. For the same whole limits, the data type 2 with 0
   decimals looked the same.

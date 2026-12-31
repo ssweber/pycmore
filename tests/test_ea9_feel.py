@@ -667,6 +667,8 @@ SUGGESTED = {
     ("alarm_list", "history"): {"columns.confirmed", "columns.deactivated", "sort.order"},
     ("recipe_table_button", "recipes"): {"sheet_rows"},
     ("screen_button", "to"): {"content.text_color", "content.back_color"},
+    ("selector", "states"): {"on_texts"},
+    ("selector", "tags"): {"on_texts"},
     ("trend", "tag"): {"line_names"},
     ("trend", "tags"): {"line_names"},
     ("trend", "minutes"): {"stored_points", "time_format"},
