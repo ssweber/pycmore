@@ -331,9 +331,11 @@ class Ticks:
         return f"ticks {vm.short(self.data_type)}"
 
     def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
-        settings: dict[str, Any] = {"divisions.major": 1}
-        if program != vm.MICRO:
-            settings |= {"divisions.font": vm.FONTS[program], "display.shown": False}
+        settings = {
+            "divisions.major": 1,
+            "divisions.font": vm.FONTS[program],
+            "display.shown": False,
+        }
         sc.bar(
             "",
             tag=vm.short(self.data_type),
@@ -364,7 +366,7 @@ def ticks() -> Iterator[Ticks]:
 # ---------------------------------------------------------------- more tags
 
 
-def formats() -> Iterator[vm.Cell]:
+def formats(program: str) -> Iterator[vm.Cell]:
     """Yield the numbers whose format, or whose number, comes from another tag."""
     size = (156, 28)
     for function in ("numeric_display", "numeric_entry"):
@@ -381,6 +383,8 @@ def formats() -> Iterator[vm.Cell]:
                     pointed=True,
                     options={"settings": settings},
                 )
+    if program == vm.MICRO:
+        return  # pycmore refuses a display tag there.
     for t in vm.TYPES:
         settings = {"use_display_tag": True, "display_tag": vm.short(t)}
         name = f"display tag {vm.short(t)}"
@@ -530,8 +534,9 @@ PARTS: dict[str, Callable[[str], Sequence[vm.Part]]] = {
     "bar": lambda program: tuple(bars()),
     "gauge": lambda program: tuple(gauges(program)),
     "slider": lambda program: () if program == vm.MICRO else tuple(sliders()),
-    "ticks": lambda program: tuple(ticks()),
-    "formats": lambda program: tuple(formats()),
+    # On a C-more Micro, these numbers have a font of their own, which the `Reader` does not know.
+    "ticks": lambda program: () if program == vm.MICRO else tuple(ticks()),
+    "formats": lambda program: tuple(formats(program)),
     "typed": lambda program: tuple(typed()),
     "stepped": lambda program: tuple(stepped()),
     "copied": lambda program: tuple(copied()),

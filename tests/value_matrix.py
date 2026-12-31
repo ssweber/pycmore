@@ -1,15 +1,17 @@
 """The table of `tests/test_simulator_values_live.py`: which objects show, compare or write the number of which tag.
 
 `ROWS` comes from the code. It has a row for each setting of each object type that names a tag, with each type of tag
-that the setting accepts. `tests/test_value_matrix.py` checks that the screens here use each row, or that `ELSEWHERE`
-says which test does. So a type of object that somebody adds fails there until a screen here has it.
+that the setting accepts. `tests/test_value_matrix.py` checks that the screens of `value_parts` use each row. For a row
+that none uses, it names another test or says that there is none. So a type of object that somebody adds fails there
+until a screen here has it.
 
 **The values.** A press on one button writes a number into the tag of each type at once. `VALUES` has these numbers:
 0, both ends of the type, the numbers beside them, small ones, and numbers whose bits mean something else in another
 type. So every object of a screen gets every number of its type, and no combination is left out there.
 
-**The formats.** `FORMATS` does not have each combination of decimals, scaling, prefix and digits. Each two of these
-occur together at least once, and each number of decimals occurs with every type of tag.
+**The formats.** `formats` does not have each combination of decimals, scaling, prefix, justify and digits. It has 0 to
+3 decimals for every type of tag, and each of the other settings once with every type. It combines two settings only
+where one changes what the other does: decimals with too few digits, and decimals with scaling.
 """
 
 from __future__ import annotations
