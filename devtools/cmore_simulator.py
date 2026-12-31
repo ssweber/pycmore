@@ -625,15 +625,15 @@ def start(
 
 
 @contextmanager
-def started_editor(
-    program: Program, result: dict[str, Any], *, alone: bool = False
-) -> Generator[tuple[cd.Desktop, int]]:
+def started_editor(program: Program, result: dict[str, Any]) -> Generator[tuple[cd.Desktop, int]]:
     """Start the editor of *program* on a hidden desktop. EA1-PGM and EA-PGM 6.80 run from a copy of their
     folder.
 
     For these two, put what `micro_state.guard` found into *result*. If a file of the user changed, it raises
-    ChangedOutsideError and names the file. With *alone*,
-    EA-PGM 6.80 or EA1-PGM starts only if no other run holds a slot of the C-more lock.
+    ChangedOutsideError and names the file.
+
+    EA-PGM 6.80 takes both slots of the C-more lock. Two of its simulators would write into the same folder, and
+    one that ran beside another did not show its windows.
     """
     owner, factory, editor = "simulator", SimulatorDesktop, program.editor
     if editor == cd.CM5:
@@ -642,7 +642,7 @@ def started_editor(
         return
     micro = editor == cd.MICRO
     with (
-        cd.CmoreLock(cd.default_lock_path(), owner, micro=micro, alone=alone) as lock,
+        cd.CmoreLock(cd.default_lock_path(), owner, micro=micro, alone=not micro) as lock,
         micro_state.guard(result, None if micro else ea9_state.take),
         micro_copy.copied_program(lock, editor=editor) as exe,
         cd.cmore_session(

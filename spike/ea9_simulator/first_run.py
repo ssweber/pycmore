@@ -97,7 +97,7 @@ def run(out: Path, result: dict[str, Any]) -> None:
             cs.marks("Lit", 0, 1)
     write_ea9(project := out / "first.eap9", hmi)
     result["project"] = {"file": project.name, "sha256": cr.sha256(project)}
-    with cs.started_editor(PROGRAM, result, alone=True) as (desktop, pid):
+    with cs.started_editor(PROGRAM, result) as (desktop, pid):
         assert isinstance(desktop, cs.SimulatorDesktop)
         s = cr.Session(desktop, pid, out, cr.Settings(), True, cd.EA9)
         try:

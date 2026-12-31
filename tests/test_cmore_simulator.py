@@ -449,7 +449,7 @@ def test_the_simulators_of_micro_and_ea9_run_from_a_copy(
     def session(owner: str, **options: Any) -> Generator[tuple[Any, int]]:
         assert options["exe"] == tmp_path / program.editor.exe_name
         assert options["editor"] == program.editor
-        assert options["held"].allows_micro == (program.editor == cd.MICRO)
+        assert options["held"].allows_micro
         with step("session"):
             yield object.__new__(OwnerDesktop), 1
 
@@ -457,6 +457,14 @@ def test_the_simulators_of_micro_and_ea9_run_from_a_copy(
         assert look == (cs.ea9_state.take if program.editor == cd.EA9 else None)
         return step("guard")
 
+    alone = []
+
+    class Lock(cd.CmoreLock):
+        def __init__(self, *args: Any, **options: Any) -> None:
+            alone.append(options["alone"])
+            super().__init__(*args, **options)
+
+    monkeypatch.setattr(cd, "CmoreLock", Lock)
     monkeypatch.setattr(cs.micro_state, "guard", guard)
     copied = tmp_path / program.editor.exe_name
     monkeypatch.setattr(cs.micro_copy, "copied_program", lambda _, editor: step("copy", copied))
@@ -468,6 +476,7 @@ def test_the_simulators_of_micro_and_ea9_run_from_a_copy(
     with pytest.raises(ValueError, match="Not internal"):
         with cs.simulate(lambda _: None, (), TAGS, tmp_path, program=program):
             pass
+    assert alone == [program.editor == cd.EA9]  # Two simulators of 6.80 never run side by side.
     # The guard looks at the user's folders last, after the copy is gone.
     assert steps == ["guard", "copy", "session", "end session", "end copy", "end guard"]
 
