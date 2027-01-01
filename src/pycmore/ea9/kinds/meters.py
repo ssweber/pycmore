@@ -22,6 +22,7 @@ from .._draw import (
     decimal,
     hex_color,
     rect_element,
+    text_edges,
 )
 from .._object import ProjectContents, Shows, get_field, with_fields
 from .._palette import contrast
@@ -49,6 +50,7 @@ from .._schema import (
 from .._values import shown
 from ..themes import STATES, role_advice
 from ._scales import (
+    EMPTY_EXPONENT,
     FILL_COLOR,
     LIMITS,
     NO_FILL,
@@ -285,6 +287,7 @@ class BarMeter(Scale):
     ROLES: ClassVar[tuple[str, ...]] = ("reading",)
     # In the simulator, a bar left no pixels below its label besides one line of the label.
     MICRO_REST: ClassVar[int | None] = 0
+    CUT_EXPONENT: ClassVar[str] = EMPTY_EXPONENT
     DRAWN: ClassVar[frozenset[str]] = Scale.DRAWN | {
         *("object_style", "bar_color", "track_color", "start_angle", "sweep", "bar_width"),
         *(f"target.{name}" for name in ("enabled", "source", "value", "tag", "color")),
@@ -475,6 +478,11 @@ class BarMeter(Scale):
     def _exponents(self, project: ProjectContents) -> list[Exponent]:
         # The digits of a ring have no box, and nobody has measured how C-more cuts them.
         return [] if self._is_ring() else super()._exponents(project)
+
+    def _exponent_edges(self) -> int:
+        # Measured with one font, for a frame of each depth in `_draw.py`.
+        edges = text_edges(self.shown_frame(), self.shown_label(), groove=True)[0]
+        return edges + 6 * (not self.shown_frame()) + self._has_narrow_digits()
 
     def _is_ring(self) -> bool:
         return self.object_style is not None and self.object_style > BarStyle.LEFT

@@ -32,14 +32,25 @@ from pycmore.ea9.move import move_screens
 from pycmore.ea9.project import _base
 from pycmore.ea9.svg import to_svg
 from pycmore.screens import (
+    CLASSIC,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
     PANEL_4IN,
     PANEL_7IN,
+    PANEL_10IN,
+    PANEL_12IN,
+    PANEL_15IN,
+    PANEL_22IN,
     PANEL_EA3_4IN,
     PANEL_EA9_7IN,
+    PANEL_RHMI,
+    PLANT_DARK,
     PLANT_LIGHT,
+    PLANT_LIGHT_PLAIN_BUTTONS,
     Font,
     Panel,
     Screen,
+    Style,
     bar,
     gauge,
     numeric_display,
@@ -252,6 +263,34 @@ def test_a_script_says_which_digits_the_panel_loses(size: Any, exponents: bool, 
     panel = replace(size, exponents=exponents)
     contents = ProjectContents({"Float": FLOAT}, None, panel=panel)
     assert lost_digits(replace(obj, total_digits=11), obj, contents).endswith(says)
+
+
+@writes_tags
+@pytest.mark.parametrize(
+    ("size", "says"),
+    [
+        # An EA9 panel and a CM5 have this size, and the file does not say which one it is for.
+        (
+            EA9,
+            "A longer number shows without its first digits on an EA9 panel, and as #### on a CM5 panel. For example, "
+            "1234567.0 shows as 234567.0 on an EA9 panel, and as ####### on a CM5 panel.",
+        ),
+        (PANEL_12IN, "A longer number shows as ####. For example, 1234567.0 shows as #######."),
+    ],
+)
+def test_a_script_names_both_results_if_it_cannot_know_the_panel(
+    tmp_path: Path, size: Any, says: str
+) -> None:
+    def entry() -> None:
+        numeric_entry("N", tag="Float", decimals=1)
+
+    write_ea9(tmp_path / "old.eap9", screens(size, entry, exponents=False).screens, [FLOAT])
+    old = read_ea9(tmp_path / "old.eap9")
+    (page,) = old.screens
+    more = tuple(replace(obj, total_digits=11) for obj in objects(old))
+    old = replace(old, screens=(replace(page, objects=more),))
+    script = made_script(old, target=tmp_path / "made.py").text
+    assert says in " ".join(script.replace("#  ", "#").replace(" # ", " ").split())
 
 
 def test_an_ea9_panel_warns_as_a_micro_does() -> None:
@@ -527,6 +566,108 @@ def test_other_bars_give_no_warning_about_an_exponent() -> None:
     assert bar_warnings(**narrow, look="right", font=ARIAL) == ""
     assert bar_warnings(look="right") == ""
     assert bar_warnings(EA9, height=110, width=110, look="right") == ""
+
+
+@pytest.mark.parametrize(
+    ("add", "options", "frame", "beside"),
+    [
+        (bar, {"look": "up"}, "none", 8),
+        (bar, {"look": "up"}, "simple", 2),
+        (bar, {"look": "up"}, "raised", 37),
+        (bar, {"look": "right"}, "raised", 37),
+        (bar, {"look": "up"}, "double", 27),
+        (bar, {"look": "up"}, "3d4", 18),
+        (bar, {"look": "up"}, "classic2", 23),
+        (bar, {"look": "up"}, "gray2", 17),
+        (slider, {}, "none", 8),
+        (slider, {}, "simple", 8),
+        (slider, {}, "raised", 40),
+    ],
+)
+def test_the_frame_decides_how_wide_an_exponent_needs_a_bar(
+    add: Any, options: dict[str, Any], frame: Any, beside: int
+) -> None:
+    """*beside* is how many pixels wider than the text an object with a label was when C-more 9.03 showed its digits.
+
+    One pixel less, it showed none. The screen opened with -44444444 in the tag, in the simulator for a CM5-T7W.
+    `spike/exponent/frames.py` measured this. The text has a space for each digit in front of the number.
+    """
+    # This limit of the slider is -10.00000 with 5 decimals, which is a digit too many.
+    limits, digits = ((0, 1), 7) if add is bar else ((-9.999996, 1), 6)
+    least = {7: 148, 6: 140}[digits] + beside
+
+    def said(width: int) -> list[str]:
+        def build() -> None:
+            settings: Any = {"display.font": COURIER, "divisions.shown": False}
+            more: Any = {"style": Style(frame=frame), "at": (8, 80, width, 138), **options}
+            with Panel(CM5, PLANT_LIGHT, tags=[FLOAT]), Screen(1, "A"):
+                add(
+                    "N",
+                    tag="Float",
+                    limits=limits,
+                    digits=digits,
+                    decimals=5,
+                    settings=settings,
+                    **more,
+                )
+
+        found = report(build)
+        assert not found.errors
+        return [text for text in found.warnings if "an exponent" in text]
+
+    assert said(least) == []
+    (text,) = said(least - 1)
+    assert "If the screen opens with such a number, the digits stay empty." in text
+    assert f"Make it at least {least} pixels wide." in text
+
+
+CM5_PANELS = (PANEL_4IN, PANEL_7IN, PANEL_10IN, PANEL_12IN, PANEL_15IN, PANEL_22IN, PANEL_RHMI)
+THEMES = (
+    CLASSIC,
+    PLANT_LIGHT,
+    PLANT_DARK,
+    PLANT_LIGHT_PLAIN_BUTTONS,
+    MATERIAL_LIGHT,
+    MATERIAL_DARK,
+)
+
+
+@pytest.mark.parametrize("size", [*CM5_PANELS, PANEL_7IN.portrait])
+@pytest.mark.parametrize("theme", THEMES)
+def test_an_exponent_fits_at_each_standard_size(size: Any, theme: Any) -> None:
+    sides = ("up", "down", "right", "left")
+    kinds: list[tuple[Any, dict[str, Any]]] = [(gauge, {})]
+    kinds += [(add, {"look": look}) for add in (bar, slider) for look in sides]
+
+    def build() -> None:
+        with Panel(size, theme, tags=[FLOAT]):
+            number = 0
+            for add, options in kinds:
+                for places in range(4):
+                    for label in ("", "N"):
+                        number += 1
+                        with Screen(number, f"S{number}", title_bar=False):
+                            add(label, tag="Float", limits=(0, 100), decimals=places, **options)
+
+    found = report(build)
+    assert not found.errors
+    assert [text for text in found.warnings if "an exponent" in text] == []
+
+
+def test_an_upright_bar_grows_only_for_an_exponent() -> None:
+    def wide(size: Any, theme: Any, places: int, **options: Any) -> int:
+        with Panel(size, theme, tags=[FLOAT], **options) as hmi, Screen(1, "A", title_bar=False):
+            bar("N", tag="Float", limits=(0, 100), decimals=places, look="up")
+        return objects(hmi)[0].rect.width
+
+    def both(size: Any, theme: Any) -> list[tuple[int, int]]:
+        """Return the widths without and with exponents, for 0 to 3 decimals."""
+        return [(wide(size, theme, n, exponents=False), wide(size, theme, n)) for n in range(4)]
+
+    assert both(PANEL_4IN, CLASSIC) == [(113, 113), (117, 125), (117, 133), (120, 142)]
+    assert both(PANEL_7IN, CLASSIC)[2:] == [(168, 168), (168, 177)]
+    assert both(PANEL_4IN, MATERIAL_LIGHT)[2:] == [(110, 110), (110, 113)]
+    assert all(before == after for before, after in both(PANEL_4IN, PLANT_LIGHT))
 
 
 @pytest.mark.parametrize("add", [bar, slider, gauge])

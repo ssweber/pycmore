@@ -443,6 +443,11 @@ _LONG_SCALE = (
 )
 
 
+EMPTY_EXPONENT = (
+    "the operator sees only a part of it. If the screen opens with such a number, the digits stay empty"
+)
+
+
 def _wrong(text: str, shows: str, advice: str = _AS_BEFORE) -> Flaw:
     """Return the flaw with the *text* for a call.
 
@@ -479,6 +484,8 @@ class Scale(Pointed):
     """True if the 3D frame has a groove, as on an object that only shows a number."""
     EA9_EXPONENTS: ClassVar[bool] = False
     """True if an EA9 panel shows a number next to a division with an exponent, as the simulator of 6.80 did."""
+    CUT_EXPONENT: ClassVar[str] = CUT_EXPONENT
+    """What the operator sees of a number with an exponent if the object is too narrow for it on a CM5."""
     # Scaling changes the number, not how it is drawn.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(prop.path for prop in SCALING)
 
@@ -655,15 +662,14 @@ class Scale(Pointed):
         if self.placed and self.rect.height > 1:
             if flaw := self.empty_flaw(project):
                 yield flaw
-            if flaw := exponent_flaw(self.rect.width, self._exponents(project), CUT_EXPONENT):
+            if flaw := exponent_flaw(self.rect.width, self._exponents(project), self.CUT_EXPONENT):
                 yield flaw
 
     def _exponents(self, project: ProjectContents) -> list[Exponent]:
         """Return the numbers of `_exponent_numbers` that a CM5 shows with an exponent.
 
-        C-more 9.03 puts a space for each digit beside the exponent, and centers this text in the object. A narrower
-        object cuts both of its ends. `spike/exponent/bars.py` measured this with three fonts and the frame of the
-        themes. The EA9 editor 6.80 showed the exponent of a bar whole.
+        C-more 9.03 puts a space for each digit beside the exponent. The EA9 editor 6.80 showed the exponent of a bar
+        whole.
         """
         tag = self.known_tag(project, "tag")
         if tag is None or tag.data_type != TagDataType.FLOATING_PT_32 or not project.exponents:
@@ -673,7 +679,7 @@ class Scale(Pointed):
         self = self.on_panel(project)
         display = self.completed(tag.data_type).display
         total, places = display.total_digits or 0, display.fractional_digits or 0
-        edges = text_edges(self.shown_frame(), self.shown_label(), groove=False)[0]
+        edges = self._exponent_edges()
         found = []
         for number in self._exponent_numbers(total, places):
             text = number_text(
@@ -681,13 +687,23 @@ class Scale(Pointed):
             )
             if "e" in text:
                 wide = text.strip() if self._has_narrow_digits() else text
-                line = Lines((wide,), display.font or DEFAULT_FONT)
-                found.append(Exponent(edges + int(line.width(wide)[0]), number, text.strip()))
+                # C-more 9.03 rounded 88.6 and 96.9 pixels of Arial up, and 105.3 down.
+                width = int(Lines((wide,), display.font or DEFAULT_FONT).width(wide)[0] + 0.5)
+                found.append(Exponent(edges + width, number, text.strip()))
         return found
 
     def _exponent_width(self, project: ProjectContents) -> int:
         """Return the width at which a CM5 shows the longest number with an exponent whole, or 0 if there is none."""
         return max((each.needs for each in self._exponents(project)), default=0)
+
+    def _exponent_edges(self) -> int:
+        """Return the width that a CM5 needs beside a number with an exponent and its spaces.
+
+        `spike/exponent/frames.py` measured it in the simulator of C-more 9.03. A gauge cuts a wider text. A bar and
+        a slider cut it too if the number changes while the screen is open. If the screen opens with it, they show no
+        digits until it opens again.
+        """
+        return text_edges(self.shown_frame(), self.shown_label(), groove=False)[0]
 
     def _exponent_numbers(self, total: int, places: int) -> tuple[Fraction, ...]:
         """Return the numbers that must fit if they have an exponent: a small one and a large one."""

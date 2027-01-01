@@ -51,6 +51,7 @@ def cases() -> list[Case]:
     more = [Case(name, "N", "right") for name in ("simple", "raised")]
     more += [Case(name, "N", "left") for name in ("simple", "raised", "none")]
     more += [Case(name, "N", "right", "slider") for name in ("simple", "raised", "none")]
+    more += [Case(name, "", "round", "gauge") for name in ("simple", "raised", "none")]
     return [
         case
         for case in [*found, *more]
@@ -68,10 +69,14 @@ def text_width(case: Case) -> int:
 
 def add(case: Case, at: tuple[int, int, int, int]) -> None:
     settings: dict[str, Any] = {"divisions.tick_numbers": False, "display.text_color": NEEDLE}
-    settings |= {"display.font": FONT, "track_color": 80}
+    settings |= {"display.font": FONT}
+    if case.function != "gauge":
+        settings["track_color"] = 80
     if case.function == "bar":
         settings["bar_color"] = 80
-    options: dict[str, Any] = {"limits": (0, 1), "decimals": PLACES, "look": case.look, "at": at}
+    options: dict[str, Any] = {"limits": (0, 1), "decimals": PLACES, "at": at}
+    if case.function != "gauge":
+        options["look"] = case.look
     style = sc.Style(frame=case.frame)
     getattr(sc, case.function)(
         case.label, tag="F", name=f"W{at[2]}", settings=settings, style=style, **options

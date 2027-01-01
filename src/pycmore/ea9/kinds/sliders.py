@@ -39,6 +39,7 @@ from .._schema import (
 )
 from ._scales import (
     BUTTON,
+    EMPTY_EXPONENT,
     FILL_COLOR,
     LIMITS,
     SLIDER_TRACK,
@@ -125,6 +126,7 @@ class Slider(Scale):
     # `PRESSABLE` stays False, because no size of the slider makes its handle large enough for a
     # finger. `size_problem` checks the track.
     SUNKEN: ClassVar[bool] = False
+    CUT_EXPONENT: ClassVar[str] = EMPTY_EXPONENT
     DRAWN: ClassVar[frozenset[str]] = Scale.DRAWN | {"object_style", "input_type", "track_color"}
 
     _: KW_ONLY
@@ -159,6 +161,10 @@ class Slider(Scale):
     def _zeros(self) -> dict[str, Any]:
         # C-more 9.03 rounds a small number of a slider also if the panel shows exponents.
         return {"minus_zero": self.ea9, "rounds": not self.ea9}
+
+    def _exponent_edges(self) -> int:
+        # Measured with one font, in the frames None, Simple and 3D 1.
+        return super()._exponent_edges() + 6
 
     def _exponent_numbers(self, total: int, places: int) -> tuple[Fraction, ...]:
         # A small number has no exponent on a CM5. A large one matters only within the limits.
