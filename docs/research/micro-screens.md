@@ -278,7 +278,9 @@ Some values are missing too:
   14 other frames of EA9 on every object. The functions of `pycmore.ea9.build` give the nearest frame of
   these five and warn. We compared pictures of C-more 9.03 and EA1-PGM 4.51 to choose the nearest frame.
 - **Fill effects:** EA1-PGM draws the ten effects Mixed1 to Mixed5a as an empty box or as a solid color.
-  pycmore refuses them. The other 45 look as their names in EA9 say.
+  pycmore refuses them. Of the other 45, the 22 with an `a`, such as `horizontal_1a`, go to white in EA9. EA1-PGM and
+  its simulator draw them as dark as the ones without an `a`, and its dialog does not offer them. pycmore refuses them
+  too, and its message names the dark effect. `read_micro` reads a light effect as the dark one and lists it in `losses`.
 - **Line styles:** EA1-PGM draws the edge of a rectangle or a circle as a solid line. pycmore refuses the
   dashed and the dotted style there. A line can have them.
 - **Keypads:** a numeric entry has only the keypad of the system. The two default keypads of pycmore, 11401

@@ -21,6 +21,9 @@
   - With `CLASSIC` and a label on a 4 inch panel, 1, 2 and 3 decimals need 126, 134 and 142 pixels instead of 117 to 120. On larger panels, 3 decimals need 177 instead of 168. The other themes need more only on a 4 inch panel from 3 decimals on, or with 5 decimals. With a larger font, every theme and every `look=` except a ring can need more on every CM5.
   - Some full rows no longer fit, and you then get a warning. Examples with 3 decimals are four bars with a `MATERIAL` theme on a 4 inch panel, and seven with `CLASSIC` on a 15 inch panel. Pass fewer `decimals=`.
 - `slider` with `CLASSIC` is now 10 pixels higher on a 6 inch EA9 panel if you pass neither a label nor a `height=`. With the `PLANT` themes, it is 2 pixels higher. With `look="up"` or `look="down"` and `CLASSIC`, it is up to 4 pixels wider. In the simulator of the EA9 editor, the slider with `CLASSIC` showed no digits.
+- The functions of `pycmore.screens` now refuse two looks on a C-more Micro that had no effect in its simulator. 0.4.0 accepted both without a warning.
+  - Nothing blinks there, so leave out settings such as `on.text_blink`.
+  - The light fill effects, such as `vertical_1a`, are as dark as the others there. Use the effect without the `a`.
 - `bar`, `slider` and `thumbwheel` now give a warning on an EA9 panel if your `width=` or `height=` is so small that the panel may show no digits. Pass the size that the message names, or a smaller font.
 
 ### Added

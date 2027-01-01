@@ -32,7 +32,18 @@ from ._number_formats import number_format
 from ._object import StyledObject, get_field, with_fields
 from ._passwords import NO_PASSWORD, PasswordGroups
 from ._records import ObjectRecord, Property
-from ._schema import LABEL, LANGUAGES, Alignment, Choice, Each, FillEffect, Frame, Justify, listed
+from ._schema import (
+    LABEL,
+    LANGUAGES,
+    Alignment,
+    Choice,
+    Each,
+    FillEffect,
+    Frame,
+    Justify,
+    One,
+    listed,
+)
 from ._values import cut, shown, word_list
 
 MAX_TAG_NAME = MICRO_LIMITS.tag_name
@@ -154,7 +165,12 @@ def function_keys(
 _FRAME = 0x21FB
 # EA1-PGM draws the effects Mixed1 to Mixed5a as an empty box or as a solid color.
 _MIXED = {*range(112, 118), *range(128, 132)}
-_EFFECTS = {int(effect): int(effect) for effect in sorted(FillEffect) if effect not in _MIXED}
+# The other effects with an "a" go to white in EA9. EA1-PGM and its simulator draw them as dark as the ones without
+# an "a", and its dialog does not offer them.
+_LIGHT = {int(effect): int(effect) & 0xFF for effect in sorted(FillEffect) if effect > 0xFF}
+_EFFECTS = {
+    int(effect): int(effect) for effect in sorted(FillEffect) if effect not in {*_MIXED, *_LIGHT}
+}
 _VALUES: Mapping[int, Mapping[int, int | None]] = {
     **dict.fromkeys((0x328D, 0x3292, 0x3297), _EFFECTS),
     # Print.ini in the program folder has the numbers of the frames: None is 0, Theme 1, Line 2, Button-1 3,
@@ -1015,6 +1031,10 @@ def refusals(
         # A value that EA1-PGM has for other types has no effect on a type without the setting.
         there = prop.id in kind.values or kind.has(prop.id) or type_name in IN_PARTS
         rule, each = prop.rule, (value,)
+        if isinstance(rule, One):
+            rule = rule.rule
+        if isinstance(rule, Choice) and rule.enum is FillEffect:
+            values = _EFFECTS
         if isinstance(rule, Each) and prop.id in kind.values:
             rule, each = rule.rule, [one for one in value if one is not None]
         if values is not None and all(
@@ -1035,6 +1055,9 @@ def refusals(
             elif enum is not None:
                 choices = shown(enum(next(iter(values))))
             reason = f"In C-more Micro, it can be only {choices}."
+            if enum is FillEffect and value in _LIGHT:
+                dark = shown(FillEffect(_LIGHT[value]))
+                reason = f"C-more Micro draws it dark, like {dark}. Use that one, or leave it out."
             yield Refusal(prop.path, value, reason)
     if refusal := _joined_refusal(obj, kind):
         yield refusal
@@ -1245,6 +1268,10 @@ def ea9_record(
             kept.append(item)
         elif found := [n for n, own in values.items() if own is not None and own == item.value]:
             kept.append(Property(item.id, found[0]))
+        elif values is _EFFECTS and item.value in _LIGHT:
+            kept.append(Property(item.id, _LIGHT[item.value]))
+            why = f"C-more Micro draws this effect dark, so the object has {shown(FillEffect(_LIGHT[item.value]))}."
+            lost.append((item, why))
         # In the list of each type, Button-1 follows Line.
         elif item.id == _FRAME and item.value == (values[Frame.SIMPLE] or 0) + 1:
             kept.append(Property(item.id, Frame.THREE_D_1))
