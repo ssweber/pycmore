@@ -570,9 +570,10 @@ def test_which_scales_of_an_ea9_panel_have_an_exponent(kind: Any) -> None:
     assert ("C-more shows a number with an exponent" in problems(EA9)) is (kind is AnalogMeter)
 
 
-@pytest.mark.parametrize("add", [bar, slider])
-def test_a_grown_number_leaves_room_for_an_exponent(add: Any) -> None:
-    def font(size: Any, add: Any = add, **options: Any) -> Any:
+def test_a_grown_number_leaves_room_for_an_exponent() -> None:
+    """The sizes are points. 0.4.0 gave 48 to the bar and to the slider."""
+
+    def font(size: Any, add: Any = bar, **options: Any) -> Any:
         def scale() -> None:
             add("N", tag="Float", limits=(0, 100), font="grow", at=(8, 8, 290, 200))
 
@@ -581,24 +582,30 @@ def test_a_grown_number_leaves_room_for_an_exponent(add: Any) -> None:
 
     assert [font(CM5), font(CM5, exponents=False)] == [40, 48]
     assert font(EA9) == font(EA9, exponents=False)
-    # An exponent always fits in a gauge, so its font does not change.
+    # An exponent always fits in a gauge, and no number within the limits of this slider has one.
     assert font(CM5, gauge) == font(CM5, gauge, exponents=False)
+    assert font(CM5, slider) == font(CM5, slider, exponents=False) == 48
 
 
 @pytest.mark.parametrize("exponents", [True, False])
-def test_a_narrow_slider_of_a_cm5_cuts_a_large_exponent(exponents: bool) -> None:
-    def build() -> None:
-        with Panel(CM5, PLANT_LIGHT, tags=[FLOAT], exponents=exponents), Screen(1, "A"):
-            settings: Any = {"display.font": LARGE, "divisions.shown": False}
-            for n, width in enumerate((126, 139, 140)):
-                place = (8, 60 + 120 * n, width, 110)
-                slider("", tag="Float", limits=(0, 100), decimals=0, settings=settings, at=place)
+def test_a_slider_of_a_cm5_warns_only_about_an_exponent_within_its_limits(exponents: bool) -> None:
+    """999.96 has 4 digits and 1 decimal here. C-more rounds it to 1000.0, which needs 5 digits."""
 
-    said = [text for text in report(build).warnings if "an exponent" in text]
-    assert len(said) == 2 * exponents
-    if said:
-        assert all("Make it at least 140 pixels wide" in text for text in said)
-        assert all("C-more shows a very large number with an exponent" in text for text in said)
+    def warned(high: float) -> list[str]:
+        def build() -> None:
+            with Panel(CM5, PLANT_LIGHT, tags=[FLOAT], exponents=exponents), Screen(1, "A"):
+                settings: Any = {"display.font": Font("Courier New", 24), "divisions.shown": False}
+                options: Any = {"digits": 4, "decimals": 1, "settings": settings}
+                slider("", tag="Float", limits=(0, high), at=(8, 80, 160, 110), **options)
+
+        found = report(build)
+        assert not found.errors
+        return [text for text in found.warnings if "an exponent" in text]
+
+    assert warned(999.9) == []
+    said = warned(999.96)
+    assert len(said) == exponents
+    assert all("very large number with an exponent, such as 999.96 as 1.0e+03" in s for s in said)
 
 
 def test_the_size_keeps_the_setting_of_an_old_project() -> None:

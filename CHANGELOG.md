@@ -12,7 +12,7 @@
 - `numeric_display` and `numeric_entry` are now wider if you pass no `width=`, so a full row may no longer fit. C-more shows a very small or a very large `Floating_PT_32` number with an exponent, such as -0.004 as -4.0e-03, and at the old width the operator saw almost nothing of it. If a row has no room, pass the real range of the tag as `limits=`, or fewer `decimals=`. `Panel(..., exponents=False)` brings the old widths back, except where a last digit was missing.
   - On a 4 inch panel, a `Floating_PT_32` number with a label and 0 to 3 decimals needs 120, 139, 152 and 165 pixels instead of 110. With a suffix, larger panels are affected too. On a 7 inch CM5, 2 decimals and " bar" need 238 pixels instead of 200.
   - On an EA9 panel, a whole number needs up to 9 pixels more, because the last digit was missing. A `Floating_PT_32` number with the suffix " MWh" can need 65 more.
-  - `font="grow"` now chooses a smaller font for a `Floating_PT_32` number, so that the exponent fits too. In an object of 200 x 96 pixels on a 7 inch CM5, 1 decimal gets 32 points instead of 40. On a CM5, a `bar` and a `slider` get a smaller font too: 40 points instead of 48 at 290 x 200 pixels with `limits=(0, 100)`.
+  - `font="grow"` now chooses a smaller font for a `Floating_PT_32` number, so that the exponent fits too. A `numeric_display` of 200 x 96 pixels with 1 decimal on a 7 inch CM5 gets 26 points instead of 32. A `bar` of 290 x 200 pixels with `limits=(0, 100)` gets 40 instead of 48 there.
 - `numeric_display` and `numeric_entry` on an EA9 panel now refuse a `width=` at which the last digit is missing. In the simulator of the EA9 editor, -8888.888 showed as -8888.88, and 0.4.0 gave no error. Pass the width that the message names, or leave `width=` out.
 - `bar` is now up to 19 pixels wider on a 6 inch EA9 panel if you pass no `width=`. In the simulator of the EA9 editor, a bar that is a little too narrow shows no digits at all. A `bar`, a `slider` or a `thumbwheel` for which your `width=` is too small now gives a warning.
 
@@ -23,7 +23,7 @@
 
 ### Fixed
 
-- `numeric_display` and `numeric_entry` now give a warning if a number with an exponent does not fit in your `width=`. At such a width, the simulator of the EA9 editor showed -8.89e+09 as -8.89e+0. A `bar` and a `slider` give the same warning on a CM5.
+- `numeric_display` and `numeric_entry` now give a warning if a number with an exponent does not fit in your `width=`. At such a width, the simulator of the EA9 editor showed -8.89e+09 as -8.89e+0. A `bar` gives the same warning on a CM5.
 - `numeric_display` and `numeric_entry` with 3 or more decimals on a `Floating_PT_32` tag now give a warning on a C-more Micro, which has only 7 digits for such a number. In the simulator of an EA3-T4CL, 12345.678 with `decimals=3` showed as 2345.678. Pass fewer `decimals=`, or, on a `numeric_display`, the real range as `limits=`.
 - `selector` with `states=` on a 32-bit tag now gives a warning on a C-more Micro, because a press changes only the lower 16 bits of the tag. In the simulator of an EA3-T4CL, the button for 2 wrote -65534 into a tag that held -1. Use a 16-bit tag. It is fine if nothing else writes the tag.
 - `pycmore write-script` now names, in a comment, each setting of an old C-more Micro project that had no effect there, such as the scaling of a number. The script leaves these settings out.

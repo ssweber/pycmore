@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass
 from decimal import Decimal
 from enum import IntEnum
+from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Unpack
 
 from .._calls import Call, Common, adds
@@ -158,6 +159,10 @@ class Slider(Scale):
     def _zeros(self) -> dict[str, Any]:
         # C-more 9.03 rounds a small number of a slider also if the panel shows exponents.
         return {"minus_zero": self.ea9, "rounds": not self.ea9}
+
+    def _exponent_numbers(self, total: int, places: int) -> tuple[Fraction, ...]:
+        # A small number has no exponent on a CM5. A large one matters only within the limits.
+        return tuple(Fraction(str(limit)) for limit in self.limits() or ())
 
     def ea9_room(self, box: int) -> int:
         return box + 4

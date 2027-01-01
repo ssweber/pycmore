@@ -629,7 +629,7 @@ class Scale(Pointed):
                 yield flaw
 
     def _exponents(self, project: ProjectContents) -> list[Exponent]:
-        """Return the small and the large number that a CM5 shows with an exponent.
+        """Return the numbers of `_exponent_numbers` that a CM5 shows with an exponent.
 
         C-more 9.03 puts a space for each digit beside the exponent, and centers this text in the object. A narrower
         object cuts both of its ends. `spike/exponent/bars.py` measured this with three fonts and the frame of the
@@ -645,7 +645,7 @@ class Scale(Pointed):
         total, places = display.total_digits or 0, display.fractional_digits or 0
         edges = text_edges(self.shown_frame(), self.shown_label(), groove=False)[0]
         found = []
-        for number in (-Fraction(1, 25 * 10**places), -(Fraction(10) ** (total - places))):
+        for number in self._exponent_numbers(total, places):
             text = number_text(
                 number, tag.data_type, total, places, None, micro=False, **self._zeros()
             )
@@ -654,6 +654,10 @@ class Scale(Pointed):
                 line = Lines((wide,), display.font or DEFAULT_FONT)
                 found.append(Exponent(edges + int(line.width(wide)[0]), number, text.strip()))
         return found
+
+    def _exponent_numbers(self, total: int, places: int) -> tuple[Fraction, ...]:
+        """Return the numbers that must fit if they have an exponent: a small one and a large one."""
+        return -Fraction(1, 25 * 10**places), -(Fraction(10) ** (total - places))
 
     def _has_narrow_digits(self) -> bool:
         """Return whether the box of the digits is as narrow as the number."""
