@@ -24,6 +24,7 @@ from cmore_simulator import Picture
 from pycmore import screens as sc
 from pycmore.ea9._devices import ProjectDevices
 from pycmore.ea9._draw import Canvas
+from pycmore.ea9._number_formats import is_bcd_code
 from pycmore.ea9._object import ProjectContents, StyledObject, with_fields
 from pycmore.ea9._panels import PanelSize
 from pycmore.ea9._rect import Rect
@@ -207,11 +208,15 @@ def states() -> Iterator[States]:
         yield States(data_type, (2, 4, 6, 8, 10, 11))
 
 
-def pictures() -> Iterator[Pictures]:
+def pictures(program: str) -> Iterator[Pictures]:
     for each in states():
         # pycmore refuses a picture for any other number.
-        numbers = zip(each.loads, each.numbers, strict=True)
-        yield Pictures(each.data_type, tuple(n for n, number in numbers if 0 <= number < 2**31))
+        numbers = {n: number for n, number in zip(each.loads, each.numbers, strict=True)}
+        loads = [n for n, number in numbers.items() if 0 <= number < 2**31]
+        if program == vm.MICRO and each.data_type in (T.BCD_INT_16, T.BCD_INT_32):
+            # With another number, EA1-PGM does not start the simulator. pycmore warns about it.
+            loads = [n for n in loads if is_bcd_code(numbers[n])]
+        yield Pictures(each.data_type, tuple(loads))
 
 
 # ---------------------------------------------------------------- bits
@@ -461,7 +466,8 @@ def framed(picture: Picture, rect: Rect) -> Rect:
     boxes = [
         Rect(left + 1, top + 1, right - left - 2, high - 2)
         for left, right, top in dark_lines(picture, rect)
-        if 10 < (high := sides(left, right, top)) < 32
+        # The center of the needle of a gauge is a dark disc.
+        if right - left > 24 and 10 < (high := sides(left, right, top)) < 32
     ]
     if not boxes:
         inside = range(rect.x + 2, rect.right - 2)
@@ -540,7 +546,7 @@ def rings() -> Iterator[Ring]:
     for n in range(1, 5):
         yield from (Ring(t, f"circle_{n}") for t in (T.SIGNED_INT_16, T.FLOATING_PT_32))
     # The longest exponent.
-    yield Ring(T.FLOATING_PT_32, "circle_1", (176, 176), (0, 1), decimals=5, beside=36)
+    yield Ring(T.FLOATING_PT_32, "circle_1", (176, 176), (0, 1), decimals=5, beside=40)
 
 
 _SIZE = re.compile(r"at least (?:(\d+) x \d+|(\d+) pixels wide)")
@@ -663,11 +669,11 @@ class Zones(Dial):
             part = n / 20
             if min(abs(part - edge), abs(part - needle)) < 0.06:
                 continue
-            points = [dial.point(part, dial.radius * share / 100) for share in range(86, 112, 2)]
+            points = [dial.point(part, dial.radius * share / 100) for share in range(66, 112, 2)]
             around = [look.picture.at(round(x), round(y)) for x, y in points]
             seen = [name for name, color in colors.items() if color in around]
-            if number < self.ends()[0]:
-                # Measured in C-more 9.03, which then draws neither band.
+            if look.program == vm.CM5 and number < self.ends()[0]:
+                # C-more 9.03 then draws neither band.
                 wanted = []
             else:
                 wanted = ["low" if part < edge else "high"]
@@ -678,7 +684,9 @@ class Zones(Dial):
 
 def zones(program: str) -> Iterator[Zones]:
     size = (158, 118)
-    for bands in (("low", "high"), ("low_low", "high_high")):
+    inner, outer = ("low", "high"), ("low_low", "high_high")
+    # While the outer bands are off, the EA9 editor shows `high` in red if its edge comes from a tag.
+    for bands in (outer,) if program == vm.EA9 else (inner, outer):
         yield from (Zones("gauge", t, size, bands=bands) for t in vm.TYPES)
 
 
@@ -962,7 +970,7 @@ class Focus:
     function: str
     data_type: TagDataType
     load: int
-    size: tuple[int, int] = (110, 50)
+    size: tuple[int, int] = (116, 58)
 
     @property
     def name(self) -> str:
@@ -976,7 +984,9 @@ class Focus:
             "focus.condition": "equal",
             "focus.value": int(vm.VALUES[self.data_type][self.load]),
         }
-        more: dict[str, Any] = {"at": (*at, *self.size), "settings": settings, "name": self.name}
+        # The line around the object can lie outside it.
+        place = at[0] + 4, at[1] + 4, self.size[0] - 8, self.size[1] - 8
+        more: dict[str, Any] = {"at": place, "settings": settings, "name": self.name}
         if self.function == "text_entry":
             # No load writes this tag.
             sc.text_entry("", tag=vm.COPIED_WORDS, longest_text=1, **more)
@@ -990,10 +1000,14 @@ class Focus:
 
 
 def has_focus(look: vm.Look) -> bool:
-    """Return whether C-more draws its blue line around the object."""
-    rect, color = look.obj.rect, (0, 0, 255 & vm.PROGRAMS[look.program].color_bits)
-    points = ((x, y) for x in range(rect.x, rect.right) for y in range(rect.y, rect.y + 3))
-    return sum(look.picture.at(x, y) == color for x, y in points) > rect.width // 2
+    """Return whether C-more draws its blue line around the object.
+
+    In the EA9 editor, the line has dots and lies outside the object.
+    """
+    rect = look.obj.rect
+    places = ((x, y) for x in range(rect.x, rect.right) for y in range(rect.y - 3, rect.y + 3))
+    colors = (look.picture.at(x, y) for x, y in places)
+    return sum(red < 60 > green and blue > 200 for red, green, blue in colors) > rect.width // 2
 
 
 @dataclass(frozen=True)
@@ -1034,7 +1048,7 @@ class Signals:
             "", tag="C U16", name="Number", settings=settings[vm.NOTE], **there(300, 0, 130, 60)
         )
         words: dict[str, Any] = {"settings": settings[vm.LOADED], "longest_text": 1}
-        sc.text_entry("", tag=vm.COPIED_WORDS, name="Text", **words, **there(300, 64, 130, 60))
+        sc.text_entry("", tag=vm.COPIED_WORDS, name="Text", **words, **there(300, 76, 130, 60))
 
     def fault(self, look: vm.Look, load: int) -> str | None:
         """Return None. A test of its own presses these objects."""
@@ -1131,7 +1145,7 @@ PARTS: dict[str, Callable[[str], Sequence[vm.Part]]] = {
     "entry": lambda program: vm.numbers("numeric_entry", program),
     "visible": lambda program: tuple(conditions()),
     "states": lambda program: tuple(states()),
-    "pictures": lambda program: tuple(pictures()),
+    "pictures": lambda program: tuple(pictures(program)),
     # `write_micro` refuses a shape with a tag.
     "shapes": lambda program: () if program == vm.MICRO else tuple(shapes()),
     "bar": lambda program: tuple(bars(program)),

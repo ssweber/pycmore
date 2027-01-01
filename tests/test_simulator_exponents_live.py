@@ -270,6 +270,9 @@ def test_each_number_shows_as_in_the_preview(run: Any, part: str) -> None:
             sim.settle()
             picture = sim.picture(f"{screen.title}_{letter}".replace(" ", "_"))
             for obj in shown:
+                if obj.scaling.enabled and abs(value) > 1e15:
+                    # An EA9 panel shows the last 7 digits, and here they depend on how C-more rounds.
+                    continue
                 seen, wanted = read(program, picture, obj, reader), preview(obj, value)
                 if seen != wanted:
                     faults.append((screen.title, obj.name, value, seen, wanted))

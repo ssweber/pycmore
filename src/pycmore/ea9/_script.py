@@ -1478,10 +1478,8 @@ class _Writer:
 
         The error of pycmore advises fewer decimals. Here, the operator would then see another number than before.
         """
-        places, tag = (
-            item.arguments.get("decimals") or 0,
-            self.project.tags.get(item.has.get("tag") or ""),
-        )
+        places = item.arguments.get("decimals") or 0
+        tag = self.project.tags.get(item.has.get("tag") or "")
         if not places or tag is None or tag.data_type not in WHOLE_NUMBERS:
             return None
         if places <= (most := TYPE_DIGITS[TagDataType(tag.data_type)]):
