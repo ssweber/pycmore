@@ -241,7 +241,31 @@ SAME_ON_A_MICRO = {
 }
 
 
+# In C-more's simulators, these frames look the same. 3D6 has a groove of its own in an object that shows something,
+# and none in one that an operator presses.
+_SAME_FRAMES = {frozenset(("DEFAULT", "THREE_D_5"))}
+_SAME_FRAMES_TO_PRESS = {
+    frozenset(pair) for pair in combinations(("DEFAULT", "THREE_D_5", "THREE_D_6"), 2)
+}
+_SHOWS = (
+    *("AnalogMeter", "BarMeter", "DynamicText", "IndicatorLight", "MultiStateIndicator"),
+    *("NumericDisplay", "ValveIndicator"),
+)
+_PRESSED = (
+    *("BitmapButton", "IndicatorButton", "NumericEntry", "PushButton", "RadioButton", "Slider"),
+    *("Switch", "TextEntry", "Thumbwheel", "TriStateSwitch"),
+)
 ALIKE = {
+    **{(kind, "frame"): _SAME_FRAMES for kind in _SHOWS},
+    **{(kind, "frame"): _SAME_FRAMES_TO_PRESS for kind in _PRESSED},
+    # An `a` effect goes from the back color to white, and the entry is white.
+    ("NumericEntry", "value.back_effect"): {
+        frozenset((f"{name}_{number}A", f"{name}_{number + 1}A"))
+        for name, number in (
+            *product(("HORIZONTAL", "VERTICAL", "DIAGONAL_UP", "DIAGONAL_DOWN"), (1, 3)),
+            ("CENTER", 1),
+        )
+    },
     # The docstring of `to_svg` says that a switch is a simple drawing. It points at the same text as in C-more.
     ("Switch", "object_style"): {
         frozenset(("SLIDE_ACROSS", "LEVER_ACROSS")),

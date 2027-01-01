@@ -17,10 +17,7 @@ from ..tags import Tag, TagDataType
 from ._calls import COMPARISONS, KINDS
 from ._checks import held_problem
 from ._draw import (
-    FRAME_3D,
-    FRAME_DOUBLE,
     FRAME_NONE,
-    FRAME_SIMPLE,
     PAD,
     Box,
     Canvas,
@@ -39,6 +36,7 @@ from ._object import TEXT_GROUPS, StyledObject, get_field, with_fields
 from ._panels import PanelSize
 from ._records import ObjectRecord
 from ._schema import STYLE, VISIBILITY, Condition, LanguageText
+from ._shapes import MICRO_FRAMES
 from ._values import shown, word_list
 from .kinds.popup_windows import ShowPopupWindow
 from .objects import RawObject, Screen
@@ -92,13 +90,19 @@ def _drawn(cls: type[StyledObject]) -> frozenset[str]:
 
 
 @cache
-def _solid(cls: type[StyledObject]) -> frozenset[str]:
-    """Return the paths of the fill effects of *cls*.
-
-    The preview fills with one color. That is the fill effect 0, which the editor calls Solid.
-    """
+def _effects(cls: type[StyledObject]) -> frozenset[str]:
+    """Return the paths of the fill effects of *cls*."""
     groups = cls.groups().items()
     return frozenset(f"{name}.back_effect" for name, group in groups if group in TEXT_GROUPS)
+
+
+def _shows_effect(obj: StyledObject, path: str, state: str, micro: bool) -> bool:
+    """Return whether the preview draws the fill effect at *path*. Some types draw their background themselves."""
+    pictures = []
+    for each in (obj, with_fields(obj, {path: 0})):
+        each.draw(canvas := Canvas(micro=micro), state)
+        pictures.append(canvas.out)
+    return pictures[0] != pictures[1]
 
 
 def _unused_groups(obj: StyledObject, face: Face | None) -> set[str]:
@@ -132,10 +136,10 @@ def _condition(obj: StyledObject) -> str | None:
     return f"{visibility.tag} {sign} {value}"
 
 
-def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]:
+def _differences(obj: StyledObject, face: Face | None, state: str, micro: bool) -> list[str]:
     """Return the settings of *obj* that the picture with *face* may not show."""
     cls = type(obj)
-    drawn, solid = _drawn(cls) | obj.drawn_now(micro), _solid(cls)
+    drawn, effects = _drawn(cls) | obj.drawn_now(micro), _effects(cls)
     unused = _unused_groups(obj, face)
     no_look = _NO_LOOK | cls.NO_LOOK
     paths = {prop.id: prop.path for prop in cls.SETTINGS}
@@ -156,7 +160,9 @@ def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]
         each = set(value) if isinstance(value, tuple) else {value}
         if each == {cls.PLAIN.get(prop.path, ...)}:
             continue
-        if prop.path in drawn or prop.path in no_look or (prop.path in solid and value == 0):
+        if prop.path in drawn or prop.path in no_look:
+            continue
+        if prop.path in effects and (value == 0 or _shows_effect(obj, prop.path, state, micro)):
             continue
         found.append(names.get(prop.path, prop.path))
     for item in obj.extra:
@@ -165,7 +171,7 @@ def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]
         name = paths.get(item.id) or cls.setting_name(item.id) or f"property {item.id:#06x}"
         if not _used(name, unused):
             continue
-        if name in drawn or name in solid:
+        if name in drawn or name in effects:
             # The preview draws this setting, but no field has the value.
             found.append(f"{name} (not read)")
         elif name in no_look or item.id in no_look:
@@ -179,8 +185,7 @@ def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]
 
     # Without a back color, the preview draws a thin border in place of the frame.
     bare = face is not None and face.back is None
-    frames = (FRAME_SIMPLE,) if micro else (FRAME_SIMPLE, FRAME_3D, FRAME_DOUBLE)
-    if frame not in (None, FRAME_NONE) and (bare or frame not in frames):
+    if frame not in (None, FRAME_NONE) and (bare or (micro and frame not in MICRO_FRAMES)):
         found.append(f"frame {shown(frame)}")
     return list(dict.fromkeys(found))
 
@@ -375,8 +380,8 @@ def to_svg(
     An object gets a magenta dashed outline on top of all objects if it has a setting that the
     preview does not draw and that may change the look. The `<title>` of the object names the
     settings. The preview draws the texts, the colors, the fonts, the alignment, the label, the
-    digits and the frames ``none``, ``simple``, ``raised`` and ``double``. For a C-more Micro, it draws
-    only ``none`` and ``simple``.
+    digits, the frames and the fill effects. Of a frame or a fill effect, some pixels can have another
+    shade than on the panel. For a C-more Micro, it draws the five frames that `write_micro` writes.
     These settings have no mark, because they do not change the look: the name, the description,
     the tags, the action, the screen that a button shows, the delays, the sound, the password, the
     lock, the keypad, the range, scaling, focus, notification and the style of a numeric entry. The
@@ -384,10 +389,11 @@ def to_svg(
     those two. `StyledObject.NO_LOOK` of each type has the complete list. Every other setting that
     an object has is marked, also if its value is 0. Examples are:
 
-    - a fill effect other than Solid, blinking or interlock
+    - blinking or interlock
+    - a fill effect that the picture does not show, such as that of a text without a back color
     - `visibility.enabled` without a tag, or with a part of the condition that no field can hold
     - DATATYPE, a decimal point that comes from a tag, or on a CM5 `justify` without a value of the tag
-    - every other frame, and the frame of a static text without a back color
+    - the frame of a static text without a back color
     - DISPLAYFRAME on an object with no frame type
     - a value in `extra` that the field cannot hold, such as a font number that was not in
       the font map
@@ -540,7 +546,7 @@ def to_svg(
             notes.append(f"Shown while {condition}.")
         shown_while = len(notes)
         face = obj.face(state)
-        if differences := _differences(obj, face, micro):
+        if differences := _differences(obj, face, state, micro):
             notes.append(f"Not shown: {', '.join(differences)}.")
         if guess := obj.guess():
             notes.append(guess)

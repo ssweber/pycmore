@@ -16,10 +16,8 @@ from .._draw import (
     Lines,
     add_text,
     draw_control,
-    hex_color,
     image_element,
     micro_inside,
-    rect_element,
     stroke_element,
     text_lines,
 )
@@ -293,8 +291,6 @@ class GraphicIndicatorLight(StyledObject):
         draw_control(canvas, self.rect, frame, label, face)
         if min(room.width, room.height) < 1:
             return
-        if not clear:  # `draw_control` shades the inside of a frame, and C-more Micro does not.
-            canvas.out.append(rect_element(room, hex_color(WHITE)))
         if found is None:
             canvas.out.append(stroke_element(room, "#808080"))
             name = Lines((drawing.name.lower().replace("_", " "),), _NAME_FONT)
