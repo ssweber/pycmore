@@ -550,7 +550,9 @@ def test_no_object_with_the_standard_width_may_show_no_digits(
     monkeypatch.setattr(
         Thumbwheel, "_least_width", partialmethod(_without_ea9, Thumbwheel._least_width)
     )  # noqa: SLF001
-    added = {number for panel, numbers in found.items() for number in numbers - with_a_message(panel)}
+    added = {
+        number for panel, numbers in found.items() for number in numbers - with_a_message(panel)
+    }
     wide = {
         number
         for number, (place, tag, _) in cases.items()

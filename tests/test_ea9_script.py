@@ -2985,8 +2985,7 @@ def test_a_comment_names_each_setting_that_a_c_more_micro_did_not_use(
     )
     several = "C-more Micro did not use these settings, so they are missing here: "
     said = {
-        "Limited": f"{several}{scaled} The limits of the entry stay as they are, and they count for the number in "
-        "the tag. If they were meant for the scaled number, change them.",
+        "Limited": f"{several}{scaled} The limits of the entry count for the number in the tag. If they were meant for the scaled number, change them.",
         "Other": f'{several}use_display_tag was True, display_tag was "SHOWN".',
         "Read": several + scaled,
         "Level": f"{several}bar_blink was True, bipolar.enabled was True, bipolar.value was 50, {scaled}",

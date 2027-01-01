@@ -1316,20 +1316,14 @@ def number_problem(path: str, value: float | None, tag: Tag | None, argument: st
 
     *argument* sets the number in `pycmore.screens`.
     """
-    if value is None or tag is None:
+    if value is None or tag is None or (ends := _ends(tag)) is None:
         return None
-    if tag.data_type == TagDataType.FLOATING_PT_32:
-        low, high = -_FLOAT_LIMIT, _FLOAT_LIMIT
-    elif tag.data_type in WHOLE_NUMBERS:
-        low, high = WHOLE_NUMBERS[tag.data_type]
-        if value != int(value):
-            return (
-                f"{path} is {shown(value)}. The tag {tag.tag_name!r} is of the type "
-                f"{tag.data_type}, which holds whole numbers. Pass a whole number."
-                f"{in_build(argument)}"
-            )
-    else:
-        return None
+    if _is_whole(tag) and value != int(value):
+        return (
+            f"{path} is {shown(value)}. The tag {tag.tag_name!r} is of the type {tag.data_type}, "
+            f"which holds whole numbers. Pass a whole number.{in_build(argument)}"
+        )
+    low, high = ends
     if low <= value <= high:
         return None
     return (
@@ -1365,7 +1359,7 @@ def _changed_limits(
     """Yield the path, the old value and the reason of each limit that differs."""
     for path, was, now in zip(LIMITS_IN_TAG, old, new, strict=True):
         if was != now:
-            why = f"An entry for a {tag.data_type} tag cannot have this limit. pycmore changed it to {shown(now)}."
+            why = f"A tag of the type {tag.data_type} cannot hold it, so read_micro changed it to {shown(now)}."
             same = " The operator can enter the same numbers as before."
             yield path, was, why + same * _is_whole(tag)
 
