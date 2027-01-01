@@ -295,10 +295,11 @@ def _panel(first: bytes) -> tuple[int, int]:
 
 def _section_losses(sections: Sequence[bytes | None]) -> Iterator[Loss]:
     """Yield a loss for each of *sections* that nothing here reads and that is not that of a blank project."""
-    base = _base().sections
+    base, first = _base().sections, sections[0]
+    assert first is not None  # parse_project checked it.
     for number, own in enumerate(sections):
         blank = base[number] if number < len(base) else None
-        if number == PANEL_MANAGER and blank and (sections[0] or b"")[_PANEL_TYPE] == _RHMI:
+        if number == PANEL_MANAGER and blank and first[_PANEL_TYPE] == _RHMI:
             # A new project for this panel has another number here.
             blank = blank[:68] + bytes([blank[68] | 0x01]) + blank[69:]
         if number in (_DATABASE, _PICTURES, SHEETS):
