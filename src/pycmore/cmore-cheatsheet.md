@@ -144,7 +144,7 @@ The first argument is the label above the object, or the text on a button. `""` 
 | `language_button("Deutsch", language=2)` | change the language | no |
 | `system_button("Screen off", action="screen_off")` | turn the screen off to clean it | no |
 
-Each also accepts `width=`, `height=`, `grow=`, `at=`, `visible=`, `style=`, `name=` and `settings=`, but a `line` has only a length. `settings=` is for [the options that have no argument of their own](https://pyrung.com/pycmore/reference/api/screen-settings/), as in `lamp("Fault", tag="Fault", settings={"on.text_blink": True})`.
+Each also accepts `width=`, `height=`, `grow=`, `at=`, `visible=`, `style=`, `name=` and `settings=`, but a `line` has only a length. `settings=` is for [the options that have no argument of their own](https://pyrung.com/pycmore/reference/api/screen-settings/), as in `lamp("Fault", tag="Fault", settings={"label.position": "bottom"})`.
 
 ## Roles
 

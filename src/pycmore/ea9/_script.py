@@ -64,12 +64,14 @@ from ._micro import (
     FUNCTION_KEYS,
     NOT_USED,
     SCRIPT_ADDS,
+    STILL,
     TYPES,
     _other_target,
     background,
     function_keys,
     groups_off,
     missing,
+    refusals,
 )
 from ._micro_alarms import MicroAlarm, alarm_tags, problems_of
 from ._micro_messages import MicroMessage, message_problems
@@ -1889,6 +1891,8 @@ class _Writer:
                         found["rect"] = old.rect
                 before_bar = None if item else page.moved.get(obj.name)
                 odd = {**each.left_out} if (each := item or before_bar) else {}
+                still = _blinking(old) if self.project.panel.micro else {}
+                found = {p: v for p, v in found.items() if p not in still}
                 # No field holds these, so the theme does not decide them.
                 odd |= {each.setting: each.reason for each in old.unread if not each.no_effect}
                 there = {p: v for p, v in found.items() if p in odd or not self.is_look(page, p, v)}
@@ -1920,7 +1924,7 @@ class _Writer:
                         if not any(state in why for state in states):
                             said.append(f"About {path}: {why}")
                     (item.comments if item else page.said).append(" ".join(said))
-                if self.project.panel.micro and (idle := " ".join(_unused(old))):
+                if self.project.panel.micro and (idle := " ".join(_unused(old, still))):
                     if item:
                         item.comments.append(idle)
                     else:
@@ -2447,13 +2451,24 @@ _NO_EFFECT = (NOT_USED, "It has no effect", "A part of it has no effect", "There
 """How the reason of an `Unread` starts if C-more Micro does not use the setting."""
 
 
-def _unused(old: StyledObject) -> list[str]:
+def _blinking(old: StyledObject) -> dict[str, Any]:
+    """Return the settings of *old* for a blink. `read_micro` keeps them, and a C-more Micro does not use them."""
+    return {
+        refusal.path: refusal.value
+        for refusal in refusals(old, in_call=True)
+        if refusal.path and refusal.reason == STILL
+    }
+
+
+def _unused(old: StyledObject, still: Mapping[str, Any]) -> list[str]:
     """Return the sentences about the settings of *old* that had no effect on the C-more Micro.
 
     `read_micro` took them out of the object, so nothing in the script has them. What EA1-PGM itself gives a new object
-    is left out here.
+    is left out here. *still* has the settings of *old* for a blink, which the object keeps.
     """
     not_used: dict[str, list[str]] = {}
+    if still:
+        not_used[""] = [f"{path} was {flat(code(value))}" for path, value in still.items()]
     said = []
     for path, value, reason, held, _ in old.unread:
         if isinstance(value, tuple) and value and isinstance(value[0], str):
