@@ -34,7 +34,7 @@ from pycmore.ea9._calls import KINDS, Common, Kind
 from pycmore.ea9._ea9_defaults import ea9_defaults
 from pycmore.ea9._object import StyledObject, get_field, with_fields
 from pycmore.ea9._panels import PanelSize
-from pycmore.ea9._schema import Flag, FontRef, Int, Setting, offered
+from pycmore.ea9._schema import FillEffect, Flag, FontRef, Int, Setting, offered
 from pycmore.ea9._sizes import SMALL_FONTS, Size
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
@@ -103,8 +103,11 @@ class Sheet:
 
     function: str
     groups: Mapping[str, tuple[Row, ...]]
-    #: What a simulator shows in another way than the preview, by the key of the variant and the program.
+    #: What a simulator shows in another way than the preview, or in another way than the other simulators, by the key of
+    #: the variant and the program. Somebody looked at the pictures and wrote it down. 1 or 2 pixels do not count.
     differs: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    #: What differs in every picture of a program.
+    everywhere: Mapping[str, str] = field(default_factory=dict)
 
     def variants(self) -> Iterator[Variant]:
         for rows in self.groups.values():
@@ -253,7 +256,7 @@ class Maker:
             size = _SWATCH if own and part == "back_effect" else None
             first = _key(name, values[0])
             made = [
-                self._of_setting(name, value, own, size, first if size else None)
+                self._of_setting(name, value, own, size, first if size and value != values[0] else None)
                 for value in values
             ]
             if own:
@@ -326,9 +329,9 @@ def _button() -> Sheet:
         Row(
             "width=…, height=…",
             (
-                of("wide", "width=228, height=60", size=(228, 60)),
-                of("square", "width=60, height=60", size=(60, 60)),
-                of("high", "width=110, height=94", size=(110, 94)),
+                of("wide", "width=228, height=60", size=(228, 60), plain=None),
+                of("square", "width=60, height=60", size=(60, 60), plain=None),
+                of("high", "width=110, height=94", size=(110, 94), plain=None),
             ),
         ),
     ]
@@ -366,7 +369,14 @@ def _button() -> Sheet:
                 of("two-texts", 'on="Runs"', on="Runs", plain=None),
                 of("two-texts-on", 'on="Runs"', on="Runs", state="on"),
                 of("plain-on", "without on=", state="on", plain=None),
-                of("pressed", "a finger on it", tag=OTHER, action="set_off", state="pressed"),
+                of(
+                    "pressed",
+                    "a finger on it",
+                    on="Runs",
+                    tag=OTHER,
+                    state="pressed",
+                    plain="two-texts",
+                ),
             ),
             code=False,
         ),
@@ -381,10 +391,39 @@ def _button() -> Sheet:
         ),
         *rows["States"],
     ]
-    return Sheet("button", {name: tuple(rows[name]) for name in GROUPS}, _BUTTON_DIFFERS)
+    groups = {name: tuple(rows[name]) for name in GROUPS}
+    return Sheet("button", groups, _differs_of_a_button(make), _EVERYWHERE)
 
 
-_BUTTON_DIFFERS: Mapping[str, Mapping[str, str]] = {}
+_EVERYWHERE = {
+    "4.51": 'The frame "simple" is a thin black line without the shading at the lower edge, which the preview draws.'
+}
+_AT_THE_EDGE = "The text is closer to the frame than in the preview."
+
+
+def _differs_of_a_button(make: Maker) -> dict[str, dict[str, str]]:
+    found: dict[str, dict[str, str]] = {
+        "frame-raised": {"4.51": "The frame has a black shadow at the right and below."},
+        "frame-double": {"4.51": "The frame is two thin lines."},
+        "long": dict.fromkeys(
+            ("6.80", "4.51"), "The letters are wider than in the preview. The text reaches the frame."
+        ),
+        "font-courier-new-16": {"9.03": "The text is paler, and 3 pixels higher."},
+        "label-position-bottom": dict.fromkeys(
+            ("9.03", "6.80"), "The shading at the lower edge is over the label, and not over the button."
+        ),
+        **dict.fromkeys(
+            ("off-text-blink", "on-text-blink"), {"4.51": "The text does not blink."}
+        ),
+    }
+    for side in ("left", "right"):
+        for key in ("off-alignment", "off-alignment-top", "off-alignment-bottom", "label-alignment"):
+            found[f"{key}-{side}"] = dict.fromkeys(PROGRAMS, _AT_THE_EDGE)
+    for word in offered(FillEffect):
+        if word.endswith("a") and not word.startswith("mixed"):
+            text = f'It is as dark as "{word[:-1]}". Only CM5 and EA9 make it lighter.'
+            found[_key("off.back_effect", word)] = {"4.51": text}
+    return found
 
 
 def _words(make: Maker, argument: str, words: Iterable[str]) -> tuple[Variant, ...]:
@@ -466,13 +505,15 @@ def same_settings(one: StyledObject, two: StyledObject) -> bool:
 
 _HEAD = re.compile(r'width="\d+" height="\d+" viewBox="[^"]*"')
 _TITLE = re.compile(r"<title>(.*?)</title>", re.DOTALL)
+_LENGTH = re.compile(r' textLength="[^"]*"')
 _NOT_SHOWN = re.compile(r"Not shown: (.*?)\.(?: |$)")
 
 
 def preview(function: str, variant: Variant, program: str) -> str:
     """Return the part of the preview of pycmore with *variant*, as SVG. Raise `Lacks` if there is none."""
     screen, _, _ = build(function, variant, program)
-    state = "on" if variant.state == "on" else "off"
+    # A finger on a button with the standard action turns its bit on.
+    state = "off" if variant.state == "off" else "on"
     picture = to_svg(screen, PROGRAMS[program].panel, state=state)
     width, height = (side + 2 * MARGIN for side in variant.size)
     head = f'width="{width}" height="{height}" viewBox="0 0 {width} {height}"'
@@ -487,9 +528,10 @@ def not_drawn(picture: str) -> str | None:
     return None
 
 
-def shown_by(picture: str) -> str:
-    """Return *picture* without its titles, which have the name of the variant."""
-    return _TITLE.sub("", picture)
+def drawn(picture: str) -> str:
+    """Return the objects of *picture*, without what differs between two panels or only names an object."""
+    _, _, objects = _TITLE.sub("", picture).rpartition("<g>")
+    return _LENGTH.sub("", objects)
 
 
 def available(sheet: Sheet, program: str) -> Sequence[Variant]:

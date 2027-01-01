@@ -97,7 +97,7 @@ def _take(sim: cs.Simulator, sheet: Sheet, page: Page) -> dict[str, list[bytes]]
     found = _shoot(sim, page, "off")
     for variant, at in page.of("pressed"):
         with sim.held(variant.key):
-            time.sleep(0.5)
+            time.sleep(0.5)  # An EA3-T4CL needs some time to show the press.
             found[variant.key] = [_crop(sim.picture(), variant, at)]
     if page.of("on"):
         sim.press(TURN)
@@ -149,7 +149,7 @@ def save(sheet: Sheet, program: str, pictures: Mapping[str, Sequence[bytes]], fo
     calls = {}
     for key, pair in pictures.items():
         for n, data in enumerate(pair):
-            (folder / f"{key}{'-2' * n}.png").write_bytes(data)
+            (folder / f"{key}{'.second' * n}.png").write_bytes(data)
         calls[key] = {"call": sheet.variant(key).call(sheet.function), "pictures": len(pair)}
     text = json.dumps(calls, indent=1)
     (folder / LIST).write_text(text + "\n", encoding="utf-8", newline="\n")

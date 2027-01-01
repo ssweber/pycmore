@@ -110,7 +110,7 @@ class Pictures:
         entry = self._lists[program].get(variant.key)
         if entry is None or entry["call"] != variant.call(self.sheet.function):
             return []
-        files = [f"{variant.key}{'-2' * n}.png" for n in range(int(str(entry["pictures"])))]
+        files = [f"{variant.key}{'.second' * n}.png" for n in range(int(str(entry["pictures"])))]
         return [(self.folder / program / file).read_bytes() for file in files]
 
 
@@ -124,16 +124,37 @@ def first_preview(sheet: Sheet, variant: Variant) -> tuple[str, str]:
     raise ValueError(f"No program has the variant {variant.key}.")
 
 
+def _own_preview(sheet: Sheet, variant: Variant, program: str) -> str | None:
+    """Return the preview for *program*, if it has another look than that of `first_preview`, or None.
+
+    None also means that it only marks the object.
+    """
+    svg = specimens.preview(sheet.function, variant, program)
+    first, _ = first_preview(sheet, variant)
+    same = specimens.drawn(svg) == specimens.drawn(first)
+    return None if same or specimens.not_drawn(svg) else svg
+
+
 def _cells(sheet: Sheet, variant: Variant, pictures: Pictures | None) -> list[Cell]:
-    """Return the cells of *variant*: the preview, and with *pictures* one for each program."""
+    """Return the cells of *variant*: the preview, and with *pictures* one for each program.
+
+    If a program has another preview, there is a cell for that too.
+    """
     svg, _ = first_preview(sheet, variant)
-    cells = [Cell("Preview" if pictures else "", (_svg(svg),))]
-    for program, (name, _, _) in PROGRAMS.items() if pictures else ():
-        assert pictures is not None
+    label = "Preview" if pictures else ""
+    if specimens.not_drawn(svg):
+        label = "Preview: only a mark"
+    cells = [Cell(label, (_svg(svg),))]
+    for program, (name, _, _) in PROGRAMS.items():
         try:
             built = specimens.build(sheet.function, variant, program)
         except Lacks as error:
-            cells.append(Cell(name, word="does not have it", reason=str(error)))
+            if pictures:
+                cells.append(Cell(name, word="does not have it", reason=str(error)))
+            continue
+        if own := _own_preview(sheet, variant, program):
+            cells.append(Cell(f"Preview for {name}", (_svg(own),)))
+        if pictures is None:
             continue
         shown = pictures.of(variant, program)
         if not shown:
@@ -145,12 +166,19 @@ def _cells(sheet: Sheet, variant: Variant, pictures: Pictures | None) -> list[Ce
     return cells
 
 
-def notes(sheet: Sheet, variant: Variant, *, docs: bool) -> list[tuple[str, str]]:
-    """Return the sentences below *variant*, each with the name of what it is about."""
-    found = []
-    svg, _ = first_preview(sheet, variant)
-    if specimens.not_drawn(svg):
-        found.append(("Preview", "It does not draw this setting, and marks the object."))
+def _twin(row: Row, variant: Variant, program: str, pictures: Pictures) -> Variant | None:
+    """Return the variant before *variant* in *row* that looks the same in the simulator of *program*, or None."""
+    shown = pictures.of(variant, program)
+    before = row.variants[: row.variants.index(variant)]
+    same = (each for each in before if shown and each.state == variant.state and each.size == variant.size)
+    return next((each for each in same if pictures.of(each, program) == shown), None)
+
+
+def notes(
+    sheet: Sheet, row: Row, variant: Variant, pictures: Pictures | None
+) -> list[tuple[str, str]]:
+    """Return the sentences below *variant*, each with the name of the program that it is about."""
+    found, docs = [], pictures is None
     for program, (name, _, _) in PROGRAMS.items():
         try:
             built = specimens.build(sheet.function, variant, program)
@@ -162,6 +190,8 @@ def notes(sheet: Sheet, variant: Variant, *, docs: bool) -> list[tuple[str, str]
             found.append((name, f'The object gets "{built.instead}" instead.'))
         if text := sheet.differs.get(variant.key, {}).get(program):
             found.append((name, text))
+        elif pictures and not built.instead and (twin := _twin(row, variant, program, pictures)):
+            found.append((name, f"It looks the same as {twin.caption}."))
     return _joined(found)
 
 
@@ -178,7 +208,7 @@ def _is_standard(sheet: Sheet, variant: Variant) -> bool:
     if variant.plain is None:
         return False
     plain = sheet.variant(variant.plain)
-    if (plain.size, plain.state, plain.text) != (variant.size, variant.state, variant.text):
+    if (plain.state, plain.text) != (variant.state, variant.text):
         return False
     for program in PROGRAMS:
         try:
@@ -210,7 +240,7 @@ def _card(sheet: Sheet, variant: Variant, row: Row, pictures: Pictures | None) -
     text = escape(variant.caption)
     out.append(f"<figcaption>{text if plain_words else f'<code>{text}</code>'}")
     out += [f'<span class="standard">{chip}</span>' for chip in chips if chip]
-    for name, sentence in notes(sheet, variant, docs=pictures is None):
+    for name, sentence in notes(sheet, row, variant, pictures):
         out.append(f'<p class="note"><b>{escape(name)}:</b> {escape(sentence)}</p>')
     out.append("</figcaption></figure>")
     return "\n".join(out)
@@ -228,7 +258,9 @@ def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
         programs = ", ".join(f"{p.name} is {p.long}" for p in PROGRAMS.values())
         lead = (
             f"Every way that a {name} can look, with the code for it. Each picture beside the preview comes from the "
-            f"simulator: {programs}. A yellow frame means that the simulator shows something else than the preview."
+            f"simulator: {programs}. A yellow frame means that the picture is not what the preview or the other "
+            "programs show, and a note below says what differs. If the preview does not draw a setting, it only marks "
+            "the object with a dashed magenta line."
         )
     else:
         lead = f"Every way that a {name} can look, with the code for it. The pictures are previews of pycmore."
@@ -266,7 +298,9 @@ def _differences(sheet: Sheet) -> str:
             for program, text in sheet.differs.get(variant.key, {}).items()
         ):
             found.setdefault(about, []).append(variant)
-    out = ['<section id="differs"><h2>What differs from the preview</h2><dl>']
+    out = ['<section id="differs"><h2>What differs</h2><dl>']
+    for program, text in sheet.everywhere.items():
+        out.append(f"<dt>{PROGRAMS[program].name}</dt><dd>{escape(text)} This is so in every picture.</dd>")
     for (name, text), variants in found.items():
         links = ", ".join(f'<a href="#{v.key}">{escape(v.caption)}</a>' for v in variants)
         out.append(f"<dt>{escape(name)}</dt><dd>{escape(text)} {links}</dd>")
