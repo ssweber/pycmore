@@ -416,7 +416,6 @@ def test_write_script_writes_utf_8(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
 
 @windows
-@windows
 def test_an_upright_bar_that_fits_only_upright_is_in_the_script(tmp_path: Path) -> None:
     tags = [Tag("F", TagDataType.FLOATING_PT_32)]
     style = Style(font=Font("Arial", 28))
@@ -452,6 +451,7 @@ def test_a_slider_whose_digits_are_too_few_is_in_the_script(tmp_path: Path) -> N
     assert made.display.total_digits != 5
 
 
+@windows
 def test_a_number_with_too_many_decimals_gets_no_advice_that_changes_it(tmp_path: Path) -> None:
     number = NumericDisplay("N", Rect(0, 0, 200, 60), tag="W", total_digits=7, fractional_digits=6)
     project = with_objects(small(tmp_path), number)
@@ -464,6 +464,7 @@ def test_a_number_with_too_many_decimals_gets_no_advice_that_changes_it(tmp_path
     assert "Pass fractional_digits" not in said
 
 
+@windows
 def test_project_without_a_path_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="has no path"):
         write_script(tmp_path / "made.py", replace(small(tmp_path), path=None))
