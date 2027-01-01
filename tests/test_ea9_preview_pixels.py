@@ -7,13 +7,14 @@ editor 6.80 and of C-more Micro 4.51. Each entry has the object, its size, and t
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from pycmore import screens as sc
-from pycmore.ea9._schema import FillEffect, Frame, offered
+from pycmore.ea9._schema import FillEffect, Frame, words
 from pycmore.ea9.svg import to_svg
 from tests.svg_pixels import pixels, rgb
 
@@ -45,3 +46,29 @@ def test_the_preview_has_the_colors_of_the_simulator(entry: dict[str, Any]) -> N
         if max(abs(a - b) for a, b in zip(drawn, rgb(measured), strict=True)) > near:
             wrong.append((x, y, measured, "".join(f"{round(part):02x}" for part in drawn)))
     assert wrong == [], "x, y, the color in the simulator, the color in the preview"
+
+
+@pytest.mark.parametrize("program", SIZES)
+def test_each_fill_effect_and_each_frame_was_measured(program: str) -> None:
+    found = [entry["settings"] for entry in MEASURED if entry["program"] == program]
+    effects, frames = set(words(FillEffect)) - {"solid"}, set(words(Frame))
+    if program == "4.51":
+        # C-more Micro has five frames, and neither the mixed effects nor the light ones.
+        effects = {word for word in effects if not (word[-1] == "a" or word.startswith("mixed"))}
+        frames = {"none", "simple", "default", "raised", "double"}
+    assert {each.get("off.back_effect") for each in found} - {None, "solid"} == effects
+    assert {each["frame"] for each in found} == frames
+
+
+@pytest.mark.parametrize("frame", ["simple", "default", "raised", "double"])
+@pytest.mark.parametrize("width", [1, 2, 3, 5, 6, 8, 20])
+@pytest.mark.parametrize("function", ["lamp", "button"])
+def test_a_small_object_on_a_micro_keeps_its_frame_inside(
+    function: str, width: int, frame: str
+) -> None:
+    with sc.Panel(sc.PANEL_EA3_4IN) as hmi, sc.Screen(1, "Main", title_bar=False):
+        call = getattr(sc, function)
+        call("", tag="Bit", at=(50, 50, width, 40), settings={"frame": frame})
+    picture = to_svg(hmi.screens[0], sc.PANEL_EA3_4IN)
+    corners = [pair for each in re.findall(r'points="([^"]+)"', picture) for pair in each.split()]
+    assert all(50 <= float(pair.split(",")[0]) <= 50 + width for pair in corners)

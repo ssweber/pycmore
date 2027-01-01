@@ -300,12 +300,12 @@ def _light_to_dark(middle: float) -> tuple[_Stops, _Stops]:
     return ((0, 1), (middle, 0), (1, None)), ((0, None), (1 - middle, 0), (1, 1))
 
 
-# Mixed3 and Mixed5 look like a pipe with an edge on each side.
-_PIPE: _Stops = ((0, -2 / 3), (0.06, -1 / 6), (0.06, 0.88), (0.5, -1 / 6), (0.93, 0), (1, -0.45))
-_PIPE_A: _Stops = (
-    *((0, -0.5), (0.06, -1 / 6), (0.07, 0), (0.5, -1 / 6)),
-    *((0.93, 0.88), (0.93, 0), (1, -0.6)),
+# Mixed3 and Mixed5 look like a pipe with an edge on each side. Mixed3a and Mixed5a are the same from the other side.
+_PIPE: _Stops = (
+    *((0, -2 / 3), (1 / 16, 0), (1 / 16, 0.9), (7 / 16, -0.1)),
+    *((1 / 2, -1 / 6), (15 / 16, 0), (1, -0.5)),
 )
+_PIPE_A: _Stops = tuple((1 - at, factor) for at, factor in reversed(_PIPE))
 
 _ACROSS: Mapping[int, tuple[_Line, _Stops]] = {
     **{FillEffect.HORIZONTAL_1 + n: (_BELOW, stops) for n, stops in enumerate(_VARIANTS)},
@@ -331,13 +331,8 @@ _ACROSS_EA9: Mapping[int, tuple[_Line, _Stops]] = {
 }
 """The effects of `_ACROSS` whose color has another place on an EA9 panel."""
 _DIAGONAL = range(FillEffect.DIAGONAL_UP_1, FillEffect.DIAGONAL_DOWN_4 + 1)
-_BENT = ((0, 0), (0.1, 0.055), (0.25, 0.2), (0.4, 0.385), (0.5, 0.5))
-_BENT = (*_BENT, *((1 - at, 1 - part) for at, part in reversed(_BENT[:-1])))
-"""How the color of a diagonal effect changes on an EA9 panel and on a C-more Micro: slowly at both corners.
-
-Each pair has a place on the line of the gradient, and the place from which that line has its color in C-more 9.03. The
-panel itself bends the lines of one color a little. Here they are straight, so some pixels differ by up to 10 of 255.
-"""
+_BANDS = 32
+"""How many bands of one color the preview draws for a diagonal effect of an EA9 panel or a C-more Micro."""
 
 
 def _end(effect: int, *, pale: bool) -> float:
@@ -355,14 +350,49 @@ def _factor(stops: Sequence[tuple[float, float]], at: float) -> float:
     return stops[-1][1]
 
 
-def _gradient(
-    color: int, line: _Line, stops: _Stops, end: float, *, bent: bool = False
-) -> tuple[str, str]:
-    """Return a gradient as the element that defines it and as the value of `fill`. *bent* is for `_BENT`."""
+def _diagonal_elements(
+    box: Box, color: int, stops: _Stops, end: float, *, mirrored: bool
+) -> list[str]:
+    """Return a diagonal effect as an EA9 panel and a C-more Micro draw it. *mirrored* is for the one from the right.
+
+    Each line of one color goes from the left side to the top. On a wide object, its left end moves from the top to the
+    bottom corner while its other end moves the same number of pixels to the right corner. So only the lines of a square
+    are parallel. The half behind the diagonal is the same, turned by 180 degrees.
+    """
+    width, height = box.width, box.height
     factors = [(at, end if factor is None else factor) for at, factor in stops]
-    if bent:
-        factors = [(at, _factor(factors, before)) for at, before in _BENT]
-    parts = [(decimal(at), shade(color, factor)) for at, factor in factors]
+
+    def ends(at: float) -> tuple[tuple[float, float], tuple[float, float]]:
+        """Return the lower left and the upper right end of the line at the place *at*, from 0 to 1."""
+        if at > 0.5:
+            (x1, y1), (x2, y2) = ends(1 - at)
+            return (width - x2, height - y2), (width - x1, height - y1)
+        rest = min(width, height) * (1 - 2 * at)
+        return (0, height - rest), (width - rest, 0)
+
+    def point(x: float, y: float) -> str:
+        return f"{decimal(box.right - x if mirrored else box.x + x)},{decimal(box.y + y)}"
+
+    result = []
+    for n in range(_BANDS):
+        (left, top), (next_left, next_top) = ends(n / _BANDS), ends((n + 1) / _BANDS)
+        corners = [left, top, next_top, next_left]
+        if n == 0:
+            corners = [(0, 0), next_top, next_left]
+        elif n == _BANDS - 1:
+            corners = [left, top, (width, height)]
+        points = " ".join(point(*corner) for corner in corners)
+        fill = shade(color, _factor(factors, (n + 0.5) / _BANDS))
+        result.append(f'<polygon points="{points}" fill="{fill}" shape-rendering="crispEdges"/>')
+    return result
+
+
+def _gradient(color: int, line: _Line, stops: _Stops, end: float) -> tuple[str, str]:
+    """Return a gradient as the element that defines it and as the value of `fill`."""
+    parts = [
+        (f"{at:.4f}".rstrip("0").rstrip("."), shade(color, end if factor is None else factor))
+        for at, factor in stops
+    ]
     # The name has all that the gradient depends on, so that the same name never has two looks.
     name = "-".join(["fill", "".join(map(str, line)), *(f"{at}_{fill[1:]}" for at, fill in parts)])
     x1, y1, x2, y2 = line
@@ -431,13 +461,13 @@ def _edged_elements(box: Box, color: int, *, turned: bool) -> list[str]:
         part(edge, 0, long_in, short, -0.75),
         part(edge, edge, long_in, short_in, 0),
     ]
-    fade = short // 12
+    fade = short // 16
     for n in range(fade):
-        factor = -0.45 * (1 - n / fade)
+        factor = -0.5 * (1 - (n + 0.5) / (fade + 0.4))
         result.append(part(edge, edge + n, long_in, 1, factor))
         result.append(part(edge, short - edge - 1 - n, long_in, 1, factor))
     result.append(part(edge, edge, 1, short_in, 2 / 3))
-    result.append(part(long - edge - 1, edge, 1, short_in, -0.75))
+    result.append(part(long - edge, edge, 1, short_in, -0.75))
     return result
 
 
@@ -463,9 +493,12 @@ def fill_elements(
         result += _edged_elements(inner, color, turned=effect == FillEffect.MIXED_2A)
     elif effect and min(inner.width, inner.height) > 1:
         place = box if effect & 0xFF in _ACROSS else inner
-        bent = pale and effect & 0xFF in _DIAGONAL
+        end = _end(effect, pale=pale)
         for corners, line, stops in _parts(place, effect, pale=pale):
-            definition, fill = _gradient(color, line, stops, _end(effect, pale=pale), bent=bent)
+            if pale and effect & 0xFF in _DIAGONAL:
+                result += _diagonal_elements(place, color, stops, end, mirrored=line[0] == 1)
+                continue
+            definition, fill = _gradient(color, line, stops, end)
             result += [definition, polygon_element(corners, fill)]
     if ellipse is None:
         return result
