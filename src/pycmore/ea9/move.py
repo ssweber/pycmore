@@ -27,6 +27,7 @@ from ._micro import (
 )
 from ._micro_messages import MicroMessage
 from ._object import Caption, ProjectContents, StyledObject, get_field, held, with_fields
+from ._panel_manager import EA9_NAMES, EA9_STYLES
 from ._panels import CM5_PANELS, EA9_PANELS, RHMI_SIZES, PanelSize
 from ._passwords import PasswordGroups
 from ._records import Property
@@ -283,6 +284,12 @@ class _Mover:
                 self.losses.append(loss)
             elif loss.kind == "Alarm" and loss.setting is not None:
                 self.losses.append(replace(loss, note=True))
+            elif loss.kind == "Panel Manager":
+                if name := EA9_NAMES.get(str(loss.setting)):
+                    reason = "That is the setting of the old project. Set it in the new one too."
+                    if isinstance(loss.value, str) and loss.value not in EA9_STYLES:
+                        reason = "That is the style of the old project. The new one has no such style, so choose another."
+                    self.losses.append(replace(loss, reason=reason, setting=name))
             elif loss.kind in ("Section", "Alarms"):
                 reason = "A part that pycmore cannot read does not move. A function may be missing."
                 self.losses.append(replace(loss, reason=reason, note=True))
