@@ -109,6 +109,36 @@ def test_a_text_that_reaches_the_frame_but_fits_has_no_warning(size: PanelSize) 
     assert list(obj.text_flaws(micro=size.micro)) == []
 
 
+def rows(root: ET.Element, x: int) -> list[str]:
+    """Return the color of each pixel in the column *x* of a picture that has only flat rectangles there."""
+    colors: dict[int, str] = {}
+    for item in root.iter(f"{NS}rect"):
+        left, top, width, height = (float(item.get(n, 0)) for n in ("x", "y", "width", "height"))
+        if item.get("fill") != "none" and left <= x < left + width:
+            colors.update({y: item.get("fill", "")[1:] for y in range(int(top), int(top + height))})
+    return [colors[y] for y in sorted(colors)]
+
+
+@pytest.mark.parametrize("size", [CM5, EA9], ids=["CM5", "EA9"])
+def test_a_label_at_the_bottom_has_the_shade_of_the_simple_frame(size: PanelSize) -> None:
+    settings: Any = {
+        "frame": "simple",
+        "label.position": "bottom",
+        "label.back_color": 13,
+        "off.back_color": 24,
+    }
+    root = picture(
+        lambda: button("", label="H", tag="Run", at=(0, 0, 80, 70), settings=settings), size
+    )
+    colors = rows(root, 12)[:70]
+    shade = ["cbc8cb", "bbb8bb", "aba8ab", "a09ea0", "8e8c8e"]
+    assert colors[60:70] == [color for color in shade for _ in range(2)]
+    # The black line is next to the button, and the white one next to the label.
+    line = colors.index("000000")
+    assert colors[line + 1] == "ffffff" and line == pytest.approx(48, abs=2)
+    assert colors[line - 1] == "a4a200"  # The button keeps its own shade.
+
+
 def test_a_text_at_a_side_of_a_round_lamp_is_where_the_simulator_shows_it() -> None:
     settings: Any = {"off.alignment": "left"}
     root = picture(

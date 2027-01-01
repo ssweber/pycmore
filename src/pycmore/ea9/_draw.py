@@ -334,12 +334,18 @@ def _simple_face(box: Box, color: int) -> list[str]:
     result.append(rect_element(Box(box.x, box.y, box.width, min(1, box.height)), edge))
     result.append(rect_element(Box(box.x, box.y, min(1, box.width), box.height), edge))
     result.append(rect_element(Box(box.right - 1, box.y, min(1, box.width), box.height), edge))
+    return result + _bottom_shade(box, color)
+
+
+def _bottom_shade(box: Box, color: int) -> list[str]:
+    """Return the shade along the bottom of a box with *color* in the Simple frame, if it has room for it."""
     factors = (-0.05, -0.125, -0.2, -0.25, -1 / 3)
-    if box.height >= 4 * len(factors):
-        for index, factor in enumerate(factors):
-            y = box.bottom - 2 * (len(factors) - index)
-            result.append(rect_element(Box(box.x, y, box.width, 2), shade(color, factor)))
-    return result
+    if box.height < 4 * len(factors):
+        return []
+    return [
+        rect_element(Box(box.x, box.bottom - 2 * n, box.width, 2), shade(color, factor))
+        for n, factor in zip(range(len(factors), 0, -1), factors, strict=True)
+    ]
 
 
 @dataclass(frozen=True)
@@ -1438,18 +1444,17 @@ def draw_control(
             out += _simple_face(box, label_back)
         else:
             out.append(rect_element(box, hex_color(label_back)))
+            if below and frame == FRAME_SIMPLE and not micro:
+                out += _bottom_shade(box, label_back)
         lined = frame in (FRAME_SIMPLE, FRAME_3D, FRAME_DOUBLE) or (
             not micro and (face.circle or frame == FRAME_NONE)
         )
         if lined and inside.height:
-            black = inside.bottom + 1 if below else inside.y - 2
-            white = inside.bottom if below else inside.y - 1
-            if below and frame == FRAME_NONE:
-                black, white = white, black
+            black = inside.bottom if below else inside.y - 2
             # In the Simple frame, the black line is one pixel short on each side.
             line = inside if frame in (FRAME_3D, FRAME_DOUBLE) else inside.inset(1, 0, 1, 0)
             out.append(rect_element(Box(line.x, black, line.width, 1), "#000000"))
-            out.append(rect_element(Box(inside.x, white, inside.width, 1), "#ffffff"))
+            out.append(rect_element(Box(inside.x, black + 1, inside.width, 1), "#ffffff"))
 
     if face.circle:
         text_box = _draw_round(canvas, rect, frame, label, face, room)
