@@ -275,7 +275,7 @@ def test_the_readers_and_the_script_name_each_setting(
     text = (tmp_path / "s.py").read_text(encoding="utf-8")
     shown = {True: "on", False: "off"}[value] if isinstance(value, bool) else value
     if name == "Start Screen Number":
-        shown = f"{value} (the old project has no such screen)"
+        shown = f"{value} (this script has no such screen)"
     assert text.count(f"\n- {name}: {shown}\n") == 1
     assert (
         " ".join(text.split()).count("The old project has these settings in the Panel Manager") == 1

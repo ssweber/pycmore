@@ -28,7 +28,7 @@ were on December 31, 2026 and January 1, 2027. No test repeats them.
 | Display Large Key Pad On Panel | bit 0x04 of byte 67 | off | With the bit, the keypad of an entry in the simulator of 9.03 was larger. |
 | Disable Exponent Notation | bit 0x20 of byte 67 | off | See [the architecture](ea9-architecture.md#disable-exponent-notation). `PanelSize.exponents` has it. |
 | Default Frame Style | text at 76 | 3D5 | With Aqua, an entry with the frame `default` had a blue frame in the simulator of 9.03. The runs tried no other name. The names are from frame.ini of the EA9 editor. |
-| Alarm Banner Text Size | the last 2 bytes of each language | 9 | The dialog offers 9, 14 and 18. In the simulator of 9.03, the banner was higher with 14, and higher still with 18. |
+| Alarm Banner Text Size | the last 2 bytes of each language | 9 | The dialog offers 9, 14 and 18, as PanelMgr.dll of 9.03 and of the EA9 editor says. In the simulator of 9.03, the banner was higher with 14, and higher still with 18. |
 
 An entry of a language is its name, a byte, its font and two sizes of 2 bytes. The nine entries end 13 bytes before the end
 of the section, in the base of pycmore and in the nine samples of the EA9 editor. Before them are the password groups,

@@ -2105,7 +2105,7 @@ class _Writer:
         assert isinstance(loss.value, int)
         new = self.numbers.get(loss.value)
         if new is None:
-            return f"{loss.value} (the old project has no such screen)"
+            return f"{loss.value} (this script has no such screen)"
         return new if new == loss.value else f"{new} ({loss.value} in the old project)"
 
     def head(self, lost: int, problems: Sequence[str], others: int) -> str:
