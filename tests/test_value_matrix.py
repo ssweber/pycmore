@@ -216,6 +216,26 @@ def test_every_screen_has_a_button_for_each_number(program: str) -> None:
         assert {*(f"RC_{load}" for load in vm.LOADS), *(cell.name for cell in page.cells)} <= names
 
 
+@pytest.mark.parametrize("program", vm.PANELS)
+def test_the_sessions_have_each_screen_once_and_reach_all_of_them(program: str) -> None:
+    most = parts.most_screens(program)
+    projects = parts.sessions(program, parts.PARTS)
+    titles = [page.title for project in projects for page in project.pages]
+    assert titles == [page.title for page in parts.build(program).pages]
+    # The project in C-more 9.03 has one more screen.
+    assert most is None or all(len(project.screens) < most for project in projects)
+    assert len(projects) == (2 if program == vm.CM5 else 1)
+
+
+def test_the_parts_have_the_order_of_the_tests() -> None:
+    """In another order, the tests in 9.03 change between the two sessions, and each start takes three minutes."""
+    text = (Path(__file__).parent / "test_simulator_values_live.py").read_text(encoding="utf-8")
+    start = text.index("SHOWN = (")
+    shown = re.findall(r'"(\w+)"', text[start : text.index(")", start)])
+    marks = re.findall(r'^@pytest\.mark\.part\("(\w+)"\)', text, re.M)
+    assert [*shown, *marks] == list(parts.PARTS)
+
+
 S32, F32 = T.SIGNED_INT_32, T.FLOATING_PT_32
 
 
@@ -271,11 +291,21 @@ def test_a_number_has_its_commas_and_its_leading_zeros() -> None:
 
 
 def test_a_number_that_a_c_more_micro_cuts_keeps_its_commas_and_zeros() -> None:
-    """The simulator of an EA3-T4CL showed these two texts."""
+    """The simulator of an EA3-T4CL showed these texts."""
     cut = vm.Meant(Fraction(-8_888_888), F32, vm.MICRO, 1, commas=True)
     assert cut.warned(()) == "-888,888.0"
+    begins = vm.Meant(Fraction("1000567.75"), F32, vm.MICRO, 1, commas=True)
+    assert begins.warned(()) == "000,567.8"
     zero = vm.Meant(Fraction(12_345_678), F32, vm.MICRO, 1, zeros=True)
     assert zero.warned(()) == "000000.0"
+
+
+def test_a_warning_that_names_too_many_numbers_is_an_error() -> None:
+    meant = vm.Meant(Fraction("1234.5"), F32, vm.MICRO, 3)
+    said = "Above {}, the operator does not see the first digits."
+    assert meant.warned([said.format("9999.999")]) is None
+    with pytest.raises(AssertionError):
+        meant.warned([said.format("999.999")])
 
 
 def test_a_slider_of_a_cm5_shows_only_a_large_number_with_an_exponent() -> None:
@@ -346,11 +376,8 @@ def test_the_numbers_without_a_warning_are_in_the_docs() -> None:
     }
     assert found == {
         (0, 12_345_678),
-        *((1, n) for n in (12_345_678, -8_888_888)),
-        (2, 999_999),
-        (2, -999_999),
-        (2, 12_345_678),
-        (2, -8_888_888),
+        *((1, n) for n in (1_000_567.75, 12_345_678, -8_888_888)),
+        *((2, n) for n in (999_999, 1_000_567.75, 12_345_678, -8_888_888)),
     }
     limits = Path(__file__).parents[1] / "docs" / "limits.md"
     text = " ".join(limits.read_text(encoding="utf-8").split())

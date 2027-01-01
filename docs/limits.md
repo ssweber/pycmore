@@ -35,7 +35,8 @@ AutomationDirect did not make pycmore and does not support it.
 - **Nobody has tried an import** into a project for an EA9-T8CL, an EA9-T12CL or a panel whose name ends in `-R`.
 - **A C-more Micro shows only 7 digits** of a `Floating_PT_32` number, and the decimals count too. With `decimals=1`, 1,234,567.8 shows as 234567.8. From 10,000,000 on, it shows 0. This is from the simulator of the EA3-T4CL.
 - **An EA9 panel also shows only the last 7 digits** if you pass `exponents=False` to `Panel`. With `decimals=1`, 12,345,678 shows as 345678.0. A CM5 shows `#######`. This is from the simulators.
-- **Not every missing digit gives a warning.** pycmore warns only from `decimals=3` on, or about too few `digits=`. For a CM5, it warns only about too few `digits=`. Only a `numeric_display` or a `numeric_entry` without `limits=` gets these warnings. So pycmore never warns that the PLC can send a number outside your `limits=`. With scaling or a tag that sets the point, `decimals=3` gives none either.
+- **Not every missing first digit gives a warning.** pycmore warns only from `decimals=3` on, or about too few `digits=`. For a CM5, it warns only about too few `digits=`. In your own calls, only a `numeric_display` or a `numeric_entry` without `limits=` gets these warnings. So pycmore never warns that the PLC can send a number outside your `limits=`. With scaling or a tag that sets the point, `decimals=3` gives none either.
+- **On an EA9 panel, a ring shows the nearest limit** when the number is outside `limits=`, for example 100 for 120. A ring is a `bar` with a look such as `"circle_1"`. Pass wider limits, or put a `numeric_display` next to it. This is from the simulator of the EA9 editor.
 
 ## What the command does not write
 

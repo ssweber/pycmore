@@ -100,8 +100,8 @@ _NO_TICKS = Reason(
 _FULL_COLOR = Reason(
     _K.LOOK,
     "C-more can leave out one color of a picture. pycmore draws the whole picture, unless the caller chooses that "
-    "color. The objects of the EA9 editor turn this on and name no color, and nobody knows which one C-more leaves "
-    "out then.",
+    "color. The objects of the EA9 editor turn this on and name no color. The simulator of the editor then left out "
+    "white.",
 )
 
 
@@ -576,6 +576,113 @@ MICRO: Mapping[tuple[str, str], Reason] = {
     ),
 }
 """The reasons for a setting of one type, only in C-more Micro."""
+
+
+_FILLED = "The editor left out the default, and pycmore writes it."
+_WINDOW = "EA1-PGM calculates it for its own window."
+_PICTURE_SIZE = "The editor calculates it from the picture and the object."
+_ANOTHER_NUMBER = "It is the number of the same picture in another file."
+_POSITION = "It is the position of the object in the order of the keys. pycmore gives each object the next one."
+_ONE_TEXT = "C-more shows no text of these buttons."
+_TYPE_OF_TAG = "pycmore writes the type of the tag. The buttons work the same without it."
+_SAME_TREND = "The numbers of the scale and the lines are the same with 2."
+_NO_DECIMALS = "With the data type of the editor, C-more shows no decimals."
+_NINE_TEXTS = (
+    "The editor stores the text once for each language, and here the nine texts are the same."
+)
+_BELOW_ZERO = "Only numbers below 0 look different on the scale, and a note says it."
+_NO_COUNT = (
+    "The editor left out the defaults. Reset Count is off, because this view does not have it."
+)
+REWRITTEN: Mapping[bool, Mapping[tuple[str, str], str]] = {
+    False: {
+        ("", "DISPLAYFRAME"): "The editor calculates it from the frame.",
+        ("IncDecValue", "data_type"): _TYPE_OF_TAG,
+        ("BarMeter", "0x4719"): "The editor calculates it from the rectangle.",
+        ("BarMeter", "0x471a"): "The editor calculates it from the rectangle.",
+        ("RadioButton", "on_texts"): _FILLED,
+        ("RadioButton", "off_texts"): _FILLED,
+        ("TriStateSwitch", "texts"): _FILLED,
+        ("MultiStateIndicator", "number_type"): "C-more shows the same texts with 0 and with 1.",
+        (
+            "MultiStateIndicator",
+            "texts",
+        ): "The dialog of the editor adds a tab after the last text.",
+        **{
+            ("MultiStateIndicator", name): _FILLED
+            for name in ("numbers", "text_colors", "back_colors")
+        },
+        ("MultiStateBitmap", "values"): _FILLED,
+        ("MultiStateBitmap", "transparent_colors"): _FILLED,
+        **{
+            key: _PICTURE_SIZE
+            for key in (
+                *(("MultiStateBitmap", "0xc2dd"), ("StaticBitmap", "0xc2dd")),
+                *(("DynamicBitmap", "0x42c9"), ("DynamicBitmap", "0x42d0")),
+                *(("BitmapButton", "0x42c9"), ("BitmapButton", "0x42d0")),
+            )
+        },
+        **{
+            key: _ANOTHER_NUMBER
+            for key in (
+                *(("StaticBitmap", "picture"), ("AnimationBitmap", "picture")),
+                *(("DynamicBitmap", "on.picture"), ("DynamicBitmap", "off.picture")),
+                *(("BitmapButton", "on.picture"), ("BitmapButton", "off.picture")),
+            )
+        },
+        ("LineTrendGraph", "DATATYPE"): _SAME_TREND,
+        ("LineTrendGraph", "decimals"): _NO_DECIMALS,
+        ("LineTrendGraph", "0x267e"): "The editor writes another number each time that it saves.",
+        ("LineTrendGraph", "line_colors"): _FILLED,
+        **{
+            ("LineTrendGraph", name): "The editor writes 16 entries, also for one line."
+            for name in ("line_names", "line_styles", "point_styles")
+        },
+        ("Recipe", "numbers"): _FILLED,
+        **{("ValveIndicator", name): _FILLED for name in ("texts", "text_colors", "back_colors")},
+        ("ScreenSelector", "screens"): "It has no effect, because the list shows every screen.",
+        ("AlarmMessage2", "buttons.each"): _NO_COUNT,
+        ("QR", "text"): _NINE_TEXTS,
+        ("QR", "0xe70a"): "It is the same text again.",
+    },
+    True: {
+        **{("", f"0x377{n}"): _WINDOW for n in (2, 3, 4, 5)},
+        **{("AnalogMeter", f"0x377{n}"): _WINDOW for n in "bcd"},
+        ("", "0x2778"): _POSITION,
+        ("IncDecValue", "data_type"): _TYPE_OF_TAG,
+        ("IncDecValue", "content.text"): "C-more draws two buttons with triangles, and no text.",
+        ("Recipe", "numbers"): _FILLED,
+        ("AnalogMeter", "object_style"): _FILLED,
+        ("AnalogMeter", "divisions.decimals"): _FILLED,
+        ("BarMeter", "divisions.decimals"): _FILLED,
+        ("BarMeter", "0x1784"): "A bar with divisions always has a line around it.",
+        ("RadioButton", "on_texts"): _FILLED,
+        ("RadioButton", "off_texts"): _FILLED,
+        ("TriStateSwitch", "texts"): _FILLED,
+        ("LineTrendGraph", "DATATYPE"): _BELOW_ZERO,
+        ("LineTrendGraph", "decimals"): _NO_DECIMALS,
+        **{
+            ("LineTrendGraph", name): _FILLED
+            for name in ("x_axis.title", "y_axis.title", "line_colors")
+        },
+        **{
+            ("LineTrendGraph", name): "Each line has the usual style of a C-more Micro."
+            for name in ("line_styles", "point_styles")
+        },
+        ("GraphicIndicatorLight", "0x11fa"): "It changed nothing in the simulator.",
+        ("TextEntry", "value.font"): "It is the number of the same font in another file.",
+        ("AdjustContrast", "value.font"): "It is the number of the same font in another file.",
+        ("Rectangle", "off_color"): "The box has no fill, so nobody sees the color.",
+        ("Rectangle", "0x36bc"): "The box has no fill, so nobody sees the color.",
+        ("ChangeScreen", "LABELTEXT"): "The button shows no label.",
+        ("ScreenSelector", "on.text_blink"): "The button that opens the list has no such look.",
+        ("ScreenSelector", "next_page"): "EA1-PGM has no such setting for this list.",
+        ("ScreenSelector", "previous_page"): "EA1-PGM has no such setting for this list.",
+        ("ScreenSelector", "screens"): "It has no effect, because the list shows every screen.",
+    },
+}
+"""Why a setting differs after pycmore read an object of the editor and wrote it again, for EA9 (False) and C-more
+Micro (True). A row without a type is for every type."""
 
 
 def reason(type_name: str, setting: str, micro: bool) -> Reason | None:

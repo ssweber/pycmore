@@ -338,9 +338,9 @@ def test_each_setting_is_in_its_field(tmp_path: Path, name: str, source: Any) ->
         for loss in project.losses
         if not _is_older(loss.setting)
     ]
-    # Without the scaling, a tag that holds whole numbers cannot have the limit 950.5.
-    refused = [(3, "NE Full", None)] if older else []
-    assert sorted(lost, key=str) == sorted(button_1 + all_screens + refused, key=str)
+    # The tag of this entry holds whole numbers, and the file has the limit 950.5.
+    rounded = [(3, "NE Full", "range.maximum")] if older else []
+    assert sorted(lost, key=str) == sorted(button_1 + all_screens + rounded, key=str)
     assert project.tags == {tag.tag_name: tag for tag in tags}
     assert [screen.title for screen in project.screens] == [s.title for s in screens]
     for wanted, screen in zip(screens, project.screens, strict=True):
@@ -350,11 +350,9 @@ def test_each_setting_is_in_its_field(tmp_path: Path, name: str, source: Any) ->
             assert obj.extra == ()
             for prop in own.SETTINGS:
                 expected, found = get_field(own, prop.path), get_field(obj, prop.path)
-                if prop.path in (others := older.get(str(own.name), {})):
+                if _is_older(prop.path) and prop.path in older.get(str(own.name), {}):
                     # The notes have the scaling and the display tag, and the object is without them.
-                    expected = (
-                        others[prop.path] if prop.path == "range.maximum" else prop.rule.unset
-                    )
+                    expected = prop.rule.unset
                 if expected is None and found in ADDED:
                     continue
                 if (

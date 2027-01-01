@@ -475,16 +475,21 @@ def test_a_number_with_room_for_its_exponent_keeps_its_size() -> None:
 
 @pytest.mark.parametrize("add", NUMBERS)
 def test_a_narrow_number_gives_one_warning_about_its_exponent(add: Any) -> None:
-    def fill(**options: Any) -> None:
-        add("N", tag=FLOAT, decimals=1, width=112, **options)
+    def fill(decimals: int = 1, **options: Any) -> None:
+        add("N", tag=FLOAT, decimals=decimals, width=112, **options)
 
     (large,) = exponent_warnings(fill)
-    assert "Make it at least 139 pixels wide." in " ".join(large.split())
+    advice = "Make it at least 139 pixels wide, or use a smaller font."
+    assert advice in " ".join(large.split())
     (warning,) = exponent_warnings(partial(fill, limits=(-9, 9)))
     assert (
         " is 112 pixels wide. C-more shows a very small or a very large number with an exponent, such as "
-        "-0.004 as -4.0e-03. At this width, the operator sees almost nothing of it. Make it at least 133 pixels wide."
+        "-0.004 as -4.0e-03. At this width, the operator sees almost nothing of it. Make it at least 133 pixels wide, "
+        "or use a smaller font."
     ) in " ".join(warning.split())
+    # The advice names no fewer decimals=, because the number does not fit without them either.
+    for limits in (None, (-9, 9)):
+        assert len(exponent_warnings(partial(fill, 0, limits=limits))) == 1
     assert exponent_warnings(partial(fill, limits=(1, 9))) == []
     assert exponent_warnings(partial(fill, limits=(1, 9)), PANEL_EA9_6IN) == []
 
@@ -580,6 +585,25 @@ def test_the_cure_for_numbers_without_room_gives_no_other_warning(
     assert f"narrower, pass {said}." in warning
     for cure in cures:
         assert warned(**cure) == []
+
+
+@pytest.mark.parametrize("decimals", [1, 2])
+def test_equal_numbers_in_a_grid_get_the_same_advice(decimals: int) -> None:
+    """The columns of this grid are 246, 245 and 245 pixels wide, and a number with 1 decimal needs 246."""
+
+    def warned(decimals: int) -> list[str]:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False), grid(columns=3):
+                for name in "ABC":
+                    numeric_display(name, tag=FLOAT, decimals=decimals, suffix=" MWh")
+        return [*hmi.warnings]
+
+    (warning,) = warned(decimals)
+    names = ", ".join(f'numeric_display "{name}" ({FLOAT.tag_name})' for name in "AB")
+    names += f' and numeric_display "C" ({FLOAT.tag_name})'
+    assert f"To make {names} narrower, pass {LIMITS}, or pass decimals=0." in warning
+    assert warned(0) == []
 
 
 def test_the_width_in_an_error_is_enough_for_an_exponent_too() -> None:

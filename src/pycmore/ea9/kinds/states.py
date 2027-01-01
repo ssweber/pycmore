@@ -132,7 +132,8 @@ class MultiStateIndicator(StyledObject):
       `back_blinks` can be None.
     - a number two times, or one that the tag cannot hold
     - a Floating_PT_32 tag, because C-more finds no text for a number such as 1.5
-    - a `number_type` other than 1
+    - a `number_type` other than 1. In the simulators of the EA9 editor 6.80 and of C-more 9.03, 0 to 3 showed the
+      same texts for a Signed_int_16 tag, so `read_ea9` always returns 1.
 
     C-more Micro does not have the type. `parts` has the objects that take its place there.
     """
@@ -212,10 +213,16 @@ class MultiStateIndicator(StyledObject):
 
     def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
         obj, notes = super().as_read(project)
-        tag = self.known_tag(project, "tag")
-        if tag is None or tag.data_type != TagDataType.UNSIGNED_INT_32:
-            return obj, notes
-        return replace(obj, numbers=self.numbers and tuple(n % 2**32 for n in self.numbers)), notes
+        tag, kind = self.known_tag(project, "tag"), obj.number_type
+        ids = {prop.path: prop.id for prop in self.SETTINGS}
+        if kind != NUMBER_TYPE and all(item.id != ids["number_type"] for item in obj.extra):
+            obj = replace(obj, number_type=NUMBER_TYPE)
+            if kind is not None:
+                why = f"It has no effect. pycmore writes {NUMBER_TYPE}."
+                notes = [*notes, ("number_type", kind, why)]
+        if tag is not None and tag.data_type == TagDataType.UNSIGNED_INT_32 and obj.numbers:
+            obj = replace(obj, numbers=tuple(n % 2**32 for n in obj.numbers))
+        return obj, notes
 
     def wrong_numbers(self, project: ProjectContents) -> Iterator[Flaw]:
         # On a C-more Micro, the conditions of the `parts` compare the number, and not the bits of a BCD tag.

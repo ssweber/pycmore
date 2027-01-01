@@ -536,6 +536,7 @@ _SelectorSettings = TypedDict("_SelectorSettings", {
     "look": SelectorStyle,
     "back_color": int,
     "back_effect": FillEffect,
+    "on_texts": tuple[str | tuple[str, ...] | None, ...],
     "press_delay": float,
     "sound": SoundType,
     "locked": bool,

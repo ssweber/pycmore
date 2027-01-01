@@ -39,6 +39,8 @@ from .._object import (
     ValueStyle,
     colored,
     get_field,
+    is_from_ea9,
+    is_old,
     with_fields,
 )
 from .._records import ObjectRecord, Property
@@ -293,7 +295,8 @@ def number_text(
     *exponents*, they treat it as any other number, and round the small one. With *rounds*, only the small one is
     rounded. *minus_zero* says whether a negative number that is rounded to 0 keeps its minus sign, as in ``-0.0``. If
     it is None, the number keeps its sign only if it has decimals. A C-more Micro shows the last digits, and 0 for a
-    Floating_PT_32 tag with 10,000,000 or more. It has no spaces for unused digits.
+    Floating_PT_32 tag with 10,000,000 or more. It has no spaces for unused digits. If all of its digits are after the
+    point, it shows no 0 before the point, such as .32767.
     """
     whole, sign, number = data_type in WHOLE_NUMBERS, "-" if value < 0 else "", abs(value)
     if not whole:
@@ -317,7 +320,8 @@ def number_text(
         sign = sign if (places if minus_zero is None else minus_zero) else ""
     tiny = 0 < number < Fraction(1, 10**places) and not rounds
     if micro or whole or not exponents or (len(digits) <= total and not tiny):
-        digits = digits.zfill(total if justify == Justify.LEADING_ZEROS else places + 1)
+        least = min(places + 1, total) if micro else places + 1
+        digits = digits.zfill(total if justify == Justify.LEADING_ZEROS else least)
         free = 0 if micro else total - len(digits)
         text, part = digits[: len(digits) - places], digits[len(digits) - places :]
         text = re.sub(r"(?<=\d)(?=(\d{3})+$)", ",", text) if commas else text
@@ -349,7 +353,7 @@ class Pointed(StyledObject):
 
     def in_file(self, project: ProjectContents) -> tuple[Self, list[str], list[str]]:
         if self.from_call is None:
-            return self, [], []
+            return self, [], self.warnings_left(project)
         obj, problems, (call, _) = self, [], self.from_call
         limited = any(get_field(o, path) is not None for o in (self, call) for path in self.IN_TAG)
         paths = (self.POINT, *self.IN_TAG, *self.OTHER_POINT) if limited else ()
@@ -547,10 +551,22 @@ class Exponent(NamedTuple):
 CUT_EXPONENT = "the operator does not see its last digits, so the number looks like another one"
 
 
-def exponent_flaw(width: int, found: Sequence[Exponent], sees: str) -> Flaw | None:
+def fewer_places_help(places: int, limits: Sequence[float], works: Callable[[int], bool]) -> bool:
+    """Return whether *works* is True for fewer digits after the point than *places*, with which *limits* stay whole."""
+    return any(
+        works(fewer)
+        for fewer in range(places)
+        if all(round(each, fewer) == each for each in limits)
+    )
+
+
+def exponent_flaw(
+    width: int, found: Sequence[Exponent], sees: str, *, most: int, fewer: str
+) -> Flaw | None:
     """Return the `Flaw` that an object of *width* cuts one of the numbers *found*, or None.
 
-    *sees* says what the operator sees of such a number.
+    *sees* says what the operator sees of such a number. *most* is the width of the panel. *fewer* names the setting that
+    takes digits after the point away, or is empty if that does not help.
     """
     needed = max((each.needs for each in found), default=0)
     if width >= needed:
@@ -559,14 +575,18 @@ def exponent_flaw(width: int, found: Sequence[Exponent], sees: str) -> Flaw | No
     # A slider on a CM5 rounds a small number.
     small = any(abs(each.number) < 1 for each in found)
     which = "a very small or a very large number" if small else "a very large number"
+    smaller = f"use a smaller font{' or ' * bool(fewer)}{fewer}"
+    ways, short_ways = f"U{smaller[1:]}", f"U{smaller[1:]}"
+    if needed <= most:
+        ways = f"Make it at least {needed} pixels wide, or {smaller}"
+        short_ways = f"Make the object wider, or {smaller}"
     said = (
         f"is {width} pixels wide. C-more shows {which} with an exponent, such as "
-        f"{shown(float(number))} as {text}. At this width, {sees}. Make it at least "
-        f"{needed} pixels wide."
+        f"{shown(float(number))} as {text}. At this width, {sees}. {ways}."
     )
     advice = (
         f"C-more shows {which} with an exponent. If it does not fit, {sees}.",
-        "Make the object wider. Fine if the PLC never sends such a number.",
+        f"{short_ways}. Fine if the PLC never sends such a number.",
     )
     short = f"{OBJECT} is {width} pixels wide, and needs {needed} for a number such as {text}"
     return Flaw(said, kind="digits", short=short, advice=advice)
@@ -659,6 +679,12 @@ class _Number(Pointed):
         """Return the tag whose number the object shows, or None if *project* does not have it."""
         return self.known_tag(project, "tag" if self.shown_tag() == self.tag else "display_tag")
 
+    def _is_plain_float(self, project: ProjectContents) -> bool:
+        """Return whether the object shows a Floating_PT_32 tag without scaling and without a tag for the point."""
+        tag = self._number_tag(project)
+        is_float = tag is not None and tag.data_type == TagDataType.FLOATING_PT_32
+        return is_float and not (self.use_decimal_point_tag or self.scaling.enabled)
+
     def _most_digits(self, tag: Tag | None) -> int | None:
         """Return the most digits that a number of *tag* has, or None for no tag or one without numbers."""
         return None if tag is None else self._digits_of_type(tag.data_type)
@@ -684,11 +710,16 @@ class _Number(Pointed):
                 said = f"has a tab in its {name}. C-more 9.03 shows it as a space. Use a space."
                 short = f"{OBJECT} has a tab in its {name}, and C-more shows it as a space"
                 yield Flaw(said, kind="text", short=short, advice=("Use a space.",))
-        if flaw := self._exponent_flaw(project):
+        # `old_warnings` of an object of an old project would repeat it, and a panel showed that object before.
+        if not is_old(self) and (flaw := self._exponent_flaw(project)):
             yield flaw
         tag, total = self._number_tag(project), self.total_digits
+        if tag is None or not self.shows_number():
+            return
         # `limits=` says what the tag holds, and `_limits_problem` compares it with the digits.
-        if tag is None or self._limits() is not None or not self.shows_number():
+        if self._limits() is not None and not (
+            total is not None and self._keeps_look(project) and self._limit_digits(tag) > total
+        ):
             return
         whole = _is_whole(tag)
         places = self.fractional_digits or 0
@@ -698,9 +729,11 @@ class _Number(Pointed):
         cut = places >= _CUT_DECIMALS and plain
         if project.cuts_numbers and tag.data_type == TagDataType.FLOATING_PT_32 and cut:
             if total is None or total >= most:
-                yield _cut_float(
-                    most, places, promise=isinstance(self, NumericDisplay) and most > places
-                )
+                old = is_old(self)
+                # An object of an old project can have more digits than the type.
+                digits = max(most, total or 0)
+                promise = isinstance(self, NumericDisplay) and digits > places and not old
+                yield _cut_float(digits, places, FewerDecimals(old), promise=promise)
                 return
         if total is None:
             return
@@ -712,24 +745,21 @@ class _Number(Pointed):
         by_tag = self.use_decimal_point_tag
         known = not (by_tag or (self.scaling.enabled and places))
         if total >= most:
+            # Such an object got here with limits only if they need more digits than it has.
+            if known and self._keeps_look(project) and (needed := self._limit_digits(tag)) > total:
+                yield old_range_flaw(total, needed, project)
             return
         if by_tag:
             places = 0
-        sees = "does not see the whole number"
-        if not project.micro:
-            sees = (
-                f"sees only the last {total} digits" if project.panel.ea9 else f"sees {'#' * total}"
-            )
-            if not whole and project.exponents:
-                sees = "sees a number with an exponent, such as 1e+04"
-            elif not whole and project.panel.ea9:
-                sees += ". The first ones are missing"
-        more = MoreDigits(most, "total_digits" if "total_digits" in (self.given or ()) else "")
+        sees = _sees_of_longer(total, whole=whole, project=project, old=is_old(self))
+        more = MoreDigits.of(self, "total_digits", most)
         highest = f"{'9' * (total - places) or 0}{'.' * bool(places)}{'9' * places}"
         signed = tag.data_type in SIGNED or self.scaling.enabled
         # `limits=` counts the 0 before the point, so it refuses the highest number without a digit there.
         # If a tag sets the point, nobody knows here which numbers fit.
-        promise = isinstance(self, NumericDisplay) and total > places and not by_tag
+        promise = (
+            isinstance(self, NumericDisplay) and total > places and not by_tag and not more.field
+        )
         said = few_digits(
             what,
             total,
@@ -751,18 +781,21 @@ class _Number(Pointed):
                 holds = " to ".join(f"{end / 10**places:.{places}f}" for end in ends)
             else:
                 holds = "any number"
-        long = "The operator does not see the whole of a longer number."
-        if not project.micro:
-            long = "A longer number shows as ####"
-            if project.panel.ea9:
-                long = "A longer number shows without its first digits"
-            long += " or with an exponent." if project.exponents else "."
+        long = _longer_numbers(project, old=is_old(self))
         longer = f"{what} can hold {holds}", holds if what == "its tag" else f"{holds} ({what})"
         if self.scaling.enabled:
             # A number of the PLC can be outside these ends, so they are not the numbers that the tag can hold.
             goes = f"goes from {holds}" if known else f"needs {holds}"
             longer = f"its scaling {goes}", f"{holds} (scaling)"
         yield too_long(said, shows, longer, more, long, promise=promise)
+
+    def _keeps_look(self, project: ProjectContents) -> bool:
+        """Return whether an EA9 panel showed the object before with the same settings."""
+        return is_from_ea9(self) and not project.micro
+
+    def _limit_digits(self, tag: Tag) -> int:
+        """Return the digits that the limits need."""
+        return 0
 
     def _limits(self) -> tuple[float, float] | None:
         """Return the lowest and the highest number that the tag can have, or None if the caller did not say it."""
@@ -888,7 +921,19 @@ class _Number(Pointed):
         sees = "the operator sees almost nothing of it"
         if project.panel.ea9:
             sees = CUT_EXPONENT
-        return exponent_flaw(self.rect.width, self._exponents(project), sees)
+        width, most, found = self.rect.width, project.panel.width, self._exponents(project)
+        needed = self._exponent_width(project)
+        # If the panel is too narrow, fewer digits help only together with a larger width.
+        room = width if needed <= most else most
+
+        def works(places: int) -> bool:
+            return replace(self, fractional_digits=places)._exponent_width(project) <= room
+
+        helps = needed > width and fewer_places_help(
+            self.fractional_digits or 0, self._limits() or (), works
+        )
+        fewer = "fewer decimals=" if helps else ""
+        return exponent_flaw(width, found, sees, most=most, fewer=fewer)
 
     def _width_problem(self, width: int, project: ProjectContents) -> str | None:
         """Return why the longest number does not fit in an object that is *width* pixels wide, or None."""
@@ -972,6 +1017,10 @@ class _Number(Pointed):
         what = (
             f"The tag {tag.tag_name!r} is of the type {tag.data_type}, and its number has at most"
         )
+        if self.total_digits is not None and digits > most and is_old(self):
+            # In the three simulators, such an object showed the same number. With fewer digits, a number with more
+            # decimals than `most` gets another point, and a C-more Micro leaves out the first digits of a float.
+            return
         if digits > most:
             argument = "digits" if path == "total_digits" else "decimals"
             yield (
@@ -998,6 +1047,9 @@ class _Number(Pointed):
         if (written := self._written_format(project)) and self._shown_as() is None:
             obj = replace(obj, extra=(*obj.extra, written))
         return obj
+
+    def choices(self, project: ProjectContents) -> Mapping[str, Any]:
+        return {"total_digits": self._most_digits(self._number_tag(project))}
 
     def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
         obj, notes = super().as_read(project)
@@ -1177,8 +1229,9 @@ class NumericEntry(_Number):
         if self.range.enabled:
             # The limits are those of the scaled number, which can be outside the type of the tag.
             tag = None if self.scaling.enabled else self.known_tag(project, "tag")
-            found = [*range_problems(self.range, tag, self.said)]
-            yield from found or self._limit_problems(project)
+            if not (is_old(self) and self._takes_hardly_any(tag)):
+                found = [*range_problems(self.range, tag, self.said)]
+                yield from found or self._limit_problems(project)
         # With NO_KEYPAD, `ignored` refuses the keypad.
         if self.keypad is None or self.object_style == EntryStyle.NO_KEYPAD:
             return
@@ -1189,18 +1242,56 @@ class NumericEntry(_Number):
                 f"Pass one of {choices}."
             )
 
+    def _takes_hardly_any(self, tag: Tag | None) -> bool:
+        """Return whether the limits are on and have at most one number of *tag* between them.
+
+        If the minimum is above the maximum, the limits are wrong, and the result is False.
+        """
+        low, high = self.range.minimum, self.range.maximum
+        if not self.range.enabled or low is None or high is None or tag is None or low > high:
+            return False
+        low, high = limits_in_tag(low, high, tag)
+        return low >= high
+
+    def number_warnings(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().number_warnings(project)
+        tag = None if self.scaling.enabled else self.known_tag(project, "tag")
+        # `problems` refuses these limits on a new entry.
+        if is_old(self) and self._takes_hardly_any(tag):
+            low, high = (f"{end or 0:.12g}" for end in (self.range.minimum, self.range.maximum))
+            says = f"has the limits {low} and {high}, so an operator can enter at most one number"
+            check = "Check its limits."
+            yield Flaw(f"{says}. {check}", kind="digits", short=f"{OBJECT} {says}", advice=(check,))
+
     def _limit_problems(self, project: ProjectContents) -> Iterator[str]:
         """Yield that the digits that `fitted` sets are too few for the limits, if they are."""
         most = self._most_digits(tag := self._number_tag(project))
         if tag is None or most is None or self.total_digits is not None:
             return
-        limits = (self.range.minimum or 0, self.range.maximum or 0)
-        # The limits of a tag that holds whole numbers include the digits after the point. They are in
-        # `tag`, also if the entry shows `display_tag`.
-        own = self.known_tag(project, "tag") or tag
-        places = 0 if _is_whole(own) and not self.scaling.enabled else self.fractional_digits or 0
-        if (needed := _digits_of(limits, places)) > most:
+        # The limits are in `tag`, also if the entry shows `display_tag`.
+        if (needed := self._limit_digits(self.known_tag(project, "tag") or tag)) > most:
             yield _limits_too_long(needed, tag, most)
+
+    def _limit_digits(self, tag: Tag) -> int:
+        limits = (self.range.minimum or 0, self.range.maximum or 0)
+        # The limits of a tag that holds whole numbers include the digits after the point.
+        whole = _is_whole(tag) and not self.scaling.enabled
+        return _digits_of(limits, 0 if whole else self.fractional_digits or 0)
+
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        obj, notes = super().as_read(project)
+        if not project.micro and obj.keypad is None and obj._is_on_float(project):
+            why = f"The file does not name it. write_ea9 writes {_FLOAT_KEYPAD}, the keypad for a Floating_PT_32 tag."
+            notes = [*notes, ("keypad", None, why)]
+        tag, limits = obj.known_tag(project, "tag"), obj.range
+        low, high = limits.minimum, limits.maximum
+        # An older pycmore accepted each limit if the scaling was on, which a C-more Micro does not use.
+        if project.micro and limits.enabled and tag and low is not None and high is not None:
+            fits = limits_in_tag(low, high, tag)
+            if fits[0] < fits[1]:
+                notes = [*notes, *_changed_limits((low, high), fits, tag)]
+                obj = replace(obj, range=replace(limits, minimum=fits[0], maximum=fits[1]))
+        return obj, notes
 
     def fitted(self, project: ProjectContents) -> Self:
         obj = super().fitted(project)
@@ -1285,25 +1376,63 @@ def set_limits(call: Call, limits: object, more: Mapping[str, Any] | None = None
 _FLOAT_LIMIT = 1e10
 
 
+def lost_digits(
+    old: StyledObject, made: StyledObject, project: ProjectContents, *, unknown: bool = False
+) -> str:
+    """Return what the operator sees if *made* shows fewer digits of a Floating_PT_32 tag than *old*, or "".
+
+    *unknown* says that the panel can be a CM5 or an EA9 panel.
+    """
+    if not (
+        isinstance(old, _Number) and isinstance(made, _Number) and made._is_plain_float(project)
+    ):
+        return ""
+    before, after = old.total_digits or 0, made.fitted(project).total_digits or 0
+    places = made.fractional_digits or 0
+    # A longer whole number does not fit a Floating_PT_32 tag exactly.
+    value = "1234567"[: max(before - places, 0)]
+    if before <= after or places != (old.fractional_digits or 0) or len(value) <= after - places:
+        return ""
+
+    def text(total: int, *, ea9: bool = project.panel.ea9) -> str:
+        return number_text(
+            Fraction(value),
+            TagDataType.FLOATING_PT_32,
+            total,
+            places,
+            None,
+            micro=project.micro,
+            ea9=ea9,
+            exponents=project.exponents,
+        ).strip()
+
+    saw, sees = text(before), text(after)
+    longer = "C-more shows a longer number with an exponent."
+    if project.micro:
+        longer = "A C-more Micro leaves out the first digits of a longer number."
+    elif not project.exponents:
+        longer = _longer_numbers(project, old=unknown)
+        if unknown:
+            sees = f"{text(after, ea9=True)} on an EA9 panel, and as {text(after, ea9=False)} on a CM5 panel"
+    return (
+        f"The old object showed {before} digits, and this one shows {after}. {longer} For example, {saw} shows as "
+        f"{sees}."
+    )
+
+
 def number_problem(path: str, value: float | None, tag: Tag | None, argument: str) -> str | None:
     """Return why the number at *path* does not fit the data type of *tag*, or None.
 
     *argument* sets the number in `pycmore.screens`.
     """
-    if value is None or tag is None:
+    if value is None or tag is None or (ends := _ends(tag)) is None:
         return None
-    if tag.data_type == TagDataType.FLOATING_PT_32:
-        low, high = -_FLOAT_LIMIT, _FLOAT_LIMIT
-    elif tag.data_type in WHOLE_NUMBERS:
-        low, high = WHOLE_NUMBERS[tag.data_type]
-        if value != int(value):
-            return (
-                f"{path} is {shown(value)}. The tag {tag.tag_name!r} is of the type "
-                f"{tag.data_type}, which holds whole numbers. Pass a whole number."
-                f"{in_build(argument)}"
-            )
-    else:
-        return None
+    if _is_whole(tag) and value != int(value):
+        return (
+            f"{path} is {shown(value)}. The tag {tag.tag_name!r} is of the type {tag.data_type}, "
+            f"which holds whole numbers. Pass a whole number.{in_build(argument)}"
+        )
+    low, high = ends
     if low <= value <= high:
         return None
     return (
@@ -1311,6 +1440,37 @@ def number_problem(path: str, value: float | None, tag: Tag | None, argument: st
         f"which holds {low:.0f} to {high:.0f}. Pass a number in that range, or change the tag."
         f"{in_build(argument)}"
     )
+
+
+def limits_in_tag(low: float, high: float, tag: Tag) -> tuple[float, float]:
+    """Return the lowest and the highest number of *tag* from *low* to *high*.
+
+    If there is none, the first number is higher than the second. An entry of a C-more Micro with the limits 0.5 and
+    950.5 on a `Signed_int_16` tag took 1 to 950 in the simulator.
+    """
+    if (ends := _ends(tag)) is None:
+        return low, high
+    if _is_whole(tag):
+        low, high = math.ceil(low), math.floor(high)
+    return max(low, ends[0]), min(high, ends[1])
+
+
+def _ends(tag: Tag) -> tuple[float, float] | None:
+    """Return the lowest and the highest limit that an entry of *tag* can have, or None for a tag without numbers."""
+    if tag.data_type == TagDataType.FLOATING_PT_32:
+        return -_FLOAT_LIMIT, _FLOAT_LIMIT
+    return WHOLE_NUMBERS.get(tag.data_type)
+
+
+def _changed_limits(
+    old: tuple[float, float], new: tuple[float, float], tag: Tag
+) -> Iterator[tuple[str, object, str]]:
+    """Yield the path, the old value and the reason of each limit that differs."""
+    for path, was, now in zip(LIMITS_IN_TAG, old, new, strict=True):
+        if was != now:
+            why = f"A tag of the type {tag.data_type} cannot hold it, so read_micro changed it to {shown(now)}."
+            same = " The operator can enter the same numbers as before."
+            yield path, was, why + same * _is_whole(tag)
 
 
 def range_problems(
@@ -1341,15 +1501,28 @@ class MoreDigits(NamedTuple):
 
     most: int
     #: The setting in ``settings=``, or "" for the argument ``digits=``.
-    setting: str
+    setting: str = ""
+    #: The field of an object that a reader made, or "" for the object of a call.
+    field: str = ""
+
+    @classmethod
+    def of(cls, obj: StyledObject, name: str, most: int) -> Self:
+        """Return that *obj* needs *most* digits in its field *name*."""
+        if is_old(obj):
+            return cls(most, field=name)
+        return cls(most, name if name in (obj.given or ()) else "")
 
     def __str__(self) -> str:
+        if self.field:
+            return f"{self.field}={self.most} for the object"
         if self.setting:
             return f'"{self.setting}": {self.most} in settings'
         return f"digits={self.most}"
 
     @property
     def advice(self) -> str:
+        if self.field:
+            return f"Otherwise pass a higher {self.field} for the object, with dataclasses.replace."
         if self.setting:
             return f'If "{self.setting}" is in settings=, pass a higher number there.'
         return "Otherwise pass more digits=."
@@ -1358,30 +1531,31 @@ class MoreDigits(NamedTuple):
 class FewerDecimals(NamedTuple):
     """What to do if the object already shows the most digits that its type can have."""
 
+    #: Whether a reader made the object. Then there is no call with a ``decimals=``.
+    old: bool = False
+
     def __str__(self) -> str:
-        return "fewer decimals="
+        return "a lower fractional_digits for the object" if self.old else "fewer decimals="
 
     @property
     def advice(self) -> str:
-        return "Otherwise pass fewer decimals=."
+        return f"Otherwise pass {self}{', with dataclasses.replace' * self.old}."
 
 
-def _cut_float(total: int, places: int, *, promise: bool) -> Flaw:
+def _cut_float(total: int, places: int, fewer: FewerDecimals, *, promise: bool) -> Flaw:
     """Return the `Flaw` that a panel leaves out the first digits of a large Floating_PT_32 number.
 
-    The type has at most *total* digits there, and the *places* after the point count too.
+    The object shows *total* digits there, and the *places* after the point count too.
     """
     highest = f"{'9' * (total - places) or 0}.{'9' * places}"
     text = (
         f"shows {total} digits, and {places} of them {'is' if places == 1 else 'are'} after the point. "
         f"A{_beyond(highest, signed=True)}, the operator does not see the first digits. "
-        f"Pass fewer decimals=, {_unless(highest, signed=True, promise=promise)}"
+        f"Pass {fewer}, {_unless(highest, signed=True, promise=promise)}"
     )
     long = "The operator does not see the first digits of a longer number."
     longer = "its tag can hold any number", "any number"
-    return too_long(
-        text, f"-{highest} to {highest}", longer, FewerDecimals(), long, promise=promise
-    )
+    return too_long(text, f"-{highest} to {highest}", longer, fewer, long, promise=promise)
 
 
 def too_long(
@@ -1415,6 +1589,64 @@ def too_long(
                 *end,
             ),
         ),
+    )
+
+
+def _sees_of_longer(total: int, *, whole: bool, project: ProjectContents, old: bool) -> str:
+    """Return what the operator sees of a number with more than *total* digits, after the word "the operator"."""
+    if project.micro:
+        return "does not see the whole number"
+    if not whole and project.exponents:
+        return "sees a number with an exponent, such as 1e+04"
+    last, signs = f"only the last {total} digits", "#" * total
+    if old:
+        # The project can be on its way to the other panel.
+        return f"sees {last} on an EA9 panel, and {signs} on a CM5 panel"
+    if project.panel.ea9:
+        return f"sees {last}" if whole else f"sees {last}. The first ones are missing"
+    return f"sees {signs}"
+
+
+def _longer_numbers(project: ProjectContents, *, old: bool) -> str:
+    """Return the sentence about longer numbers that stands below a table."""
+    if project.micro:
+        return "The operator does not see the whole of a longer number."
+    first, signs = "A longer number shows without its first digits", "as ####"
+    if old:
+        if not project.exponents:
+            return f"{first} on an EA9 panel, and {signs} on a CM5 panel."
+        return f"{first} on an EA9 panel, {signs} on a CM5 panel, or with an exponent on both."
+    shows = first if project.panel.ea9 else f"A longer number shows {signs}"
+    return f"{shows} or with an exponent." if project.exponents else f"{shows}."
+
+
+def old_digits_flaw(tag: Tag, path: str, total: int, places: int, project: ProjectContents) -> Flaw:
+    """Return the warning that an old object shows only *total* digits of *tag*. *path* is the field with that number."""
+    whole, most = _is_whole(tag), TYPE_DIGITS[TagDataType(tag.data_type)]
+    highest = f"{'9' * (total - places) or 0}{'.' * bool(places)}{'9' * places}"
+    more, signed = MoreDigits(most, field=path), tag.data_type in SIGNED
+    sees = f"the operator {_sees_of_longer(total, whole=whole, project=project, old=True)}"
+    text = few_digits("its tag", total, most, highest, sees, more, signed=signed)
+    holds = "any number"
+    if whole:
+        holds = " to ".join(
+            f"{end / 10**places:.{places}f}" for end in WHOLE_NUMBERS[tag.data_type]
+        )
+    shows = f"{f'-{highest}' if signed else f'{0:.{places}f}'} to {highest}"
+    long = _longer_numbers(project, old=True)
+    return too_long(text, shows, (f"its tag can hold {holds}", holds), more, long)
+
+
+def old_range_flaw(total: int, needed: int, project: ProjectContents) -> Flaw:
+    """Return the warning that an old object shows *total* digits, and that its limits need *needed*."""
+    says = f"shows {total} digits, and its limits need {needed}"
+    advice = (
+        _longer_numbers(project, old=True),
+        "Fine if the PLC never sends a longer number. Otherwise pass more digits or fewer decimals for the "
+        "object, with dataclasses.replace.",
+    )
+    return Flaw(
+        f"{says}. {' '.join(advice)}", kind="digits", short=f"{OBJECT} {says}", advice=advice
     )
 
 

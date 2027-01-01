@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import io
+import re
 import sys
 import warnings
 from collections.abc import Callable
@@ -21,31 +22,44 @@ from pycmore.ea9._container import MICRO, parse_container
 from pycmore.ea9._devices import ProjectDevices
 from pycmore.ea9._object import ProjectContents
 from pycmore.ea9._panels import PanelSize
+from pycmore.ea9._records import Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Justify
 from pycmore.ea9._script import made_script
 from pycmore.ea9.kinds._scales import DigitalDisplay, Divisions
 from pycmore.ea9.kinds.meters import AnalogMeter, BarMeter
-from pycmore.ea9.kinds.numbers import Pointed, Range, number_text
+from pycmore.ea9.kinds.numbers import Pointed, Range, lost_digits, number_text
 from pycmore.ea9.kinds.sliders import Slider
 from pycmore.ea9.move import move_screens
 from pycmore.ea9.project import _base
 from pycmore.ea9.svg import to_svg
 from pycmore.screens import (
+    CLASSIC,
+    MATERIAL_DARK,
+    MATERIAL_LIGHT,
     PANEL_4IN,
     PANEL_7IN,
+    PANEL_10IN,
+    PANEL_12IN,
+    PANEL_15IN,
+    PANEL_22IN,
     PANEL_EA3_4IN,
     PANEL_EA9_7IN,
+    PANEL_RHMI,
+    PLANT_DARK,
     PLANT_LIGHT,
+    PLANT_LIGHT_PLAIN_BUTTONS,
     Font,
     Panel,
     Screen,
+    Style,
     bar,
     gauge,
     numeric_display,
     numeric_entry,
     read_ea9,
     read_micro,
+    row,
     slider,
     write_ea9,
     write_micro,
@@ -228,6 +242,58 @@ def test_the_warnings_about_too_few_digits_say_what_the_panel_shows() -> None:
     (ea9,) = warned(EA9, digits=4, decimals=1)
     assert "the operator sees only the last 4 digits. The first ones are missing." in ea9
     assert "an exponent" not in cm5 + ea9
+
+
+@pytest.mark.parametrize(
+    ("size", "exponents", "says"),
+    [
+        (CM5, True, "with an exponent. For example, 1234567.000 shows as 1.235e+06."),
+        (
+            CM5,
+            False,
+            "A longer number shows as ####. For example, 1234567.000 shows as #######.",
+        ),
+        (EA9, True, "with an exponent. For example, 1234567.000 shows as 1.235e+06."),
+        (
+            EA9,
+            False,
+            "A longer number shows without its first digits. For example, 1234567.000 shows as 4567.000.",
+        ),
+    ],
+)
+def test_a_script_says_which_digits_the_panel_loses(size: Any, exponents: bool, says: str) -> None:
+    (obj,) = objects(screens(size, lambda: numeric_display("N", tag="Float", decimals=3)))
+    panel = replace(size, exponents=exponents)
+    contents = ProjectContents({"Float": FLOAT}, None, panel=panel)
+    assert lost_digits(replace(obj, total_digits=11), obj, contents).endswith(says)
+
+
+@writes_tags
+@pytest.mark.parametrize(
+    ("size", "says"),
+    [
+        # An EA9 panel and a CM5 have this size, and the file does not say which one it is for.
+        (
+            EA9,
+            "A longer number shows without its first digits on an EA9 panel, and as #### on a CM5 panel. For example, "
+            "1234567.0 shows as 234567.0 on an EA9 panel, and as ####### on a CM5 panel.",
+        ),
+        (PANEL_12IN, "A longer number shows as ####. For example, 1234567.0 shows as #######."),
+    ],
+)
+def test_a_script_names_both_results_if_it_cannot_know_the_panel(
+    tmp_path: Path, size: Any, says: str
+) -> None:
+    def entry() -> None:
+        numeric_entry("N", tag="Float", decimals=1)
+
+    write_ea9(tmp_path / "old.eap9", screens(size, entry, exponents=False).screens, [FLOAT])
+    old = read_ea9(tmp_path / "old.eap9")
+    (page,) = old.screens
+    more = tuple(replace(obj, total_digits=11) for obj in objects(old))
+    old = replace(old, screens=(replace(page, objects=more),))
+    script = made_script(old, target=tmp_path / "made.py").text
+    assert says in " ".join(script.replace("#  ", "#").replace(" # ", " ").split())
 
 
 def test_an_ea9_panel_warns_as_a_micro_does() -> None:
@@ -503,6 +569,270 @@ def test_other_bars_give_no_warning_about_an_exponent() -> None:
     assert bar_warnings(**narrow, look="right", font=ARIAL) == ""
     assert bar_warnings(look="right") == ""
     assert bar_warnings(EA9, height=110, width=110, look="right") == ""
+
+
+@pytest.mark.parametrize(
+    ("add", "options", "frame", "beside"),
+    [
+        (bar, {"look": "up"}, "none", 8),
+        (bar, {"look": "up"}, "simple", 2),
+        (bar, {"look": "up"}, "raised", 37),
+        (bar, {"look": "right"}, "raised", 37),
+        (bar, {"look": "up"}, "double", 27),
+        (bar, {"look": "up"}, "3d4", 18),
+        (bar, {"look": "up"}, "classic2", 23),
+        (bar, {"look": "up"}, "gray2", 17),
+        (slider, {}, "none", 8),
+        (slider, {}, "simple", 8),
+        (slider, {}, "raised", 40),
+    ],
+)
+def test_the_frame_decides_how_wide_an_exponent_needs_a_bar(
+    add: Any, options: dict[str, Any], frame: Any, beside: int
+) -> None:
+    """*beside* is how many pixels wider than the text an object with a label was when C-more 9.03 showed its digits.
+
+    One pixel less, it showed none. The screen opened with -44444444 in the tag, in the simulator for a CM5-T7W.
+    `spike/exponent/frames.py` measured this. The text has a space for each digit in front of the number.
+    """
+    # This limit of the slider is -10.00000 with 5 decimals, which is a digit too many.
+    limits, digits = ((0, 1), 7) if add is bar else ((-9.999996, 1), 6)
+    least = {7: 148, 6: 140}[digits] + beside
+
+    def said(width: int) -> list[str]:
+        def build() -> None:
+            settings: Any = {"display.font": COURIER, "divisions.shown": False}
+            more: Any = {"style": Style(frame=frame), "at": (8, 80, width, 138), **options}
+            with Panel(CM5, PLANT_LIGHT, tags=[FLOAT]), Screen(1, "A"):
+                add(
+                    "N",
+                    tag="Float",
+                    limits=limits,
+                    digits=digits,
+                    decimals=5,
+                    settings=settings,
+                    **more,
+                )
+
+        found = report(build)
+        assert not found.errors
+        return [text for text in found.warnings if "an exponent" in text]
+
+    assert said(least) == []
+    (text,) = said(least - 1)
+    assert "If the screen opens with such a number, the digits stay empty." in text
+    # With fewer decimals, pycmore refuses the limit of the slider.
+    fewer = " or fewer decimals=" if add is bar else ""
+    assert f"Make it at least {least} pixels wide, or use a smaller font{fewer}." in text
+
+
+CM5_PANELS = (PANEL_4IN, PANEL_7IN, PANEL_10IN, PANEL_12IN, PANEL_15IN, PANEL_22IN, PANEL_RHMI)
+THEMES = (
+    CLASSIC,
+    PLANT_LIGHT,
+    PLANT_DARK,
+    PLANT_LIGHT_PLAIN_BUTTONS,
+    MATERIAL_LIGHT,
+    MATERIAL_DARK,
+)
+
+
+@pytest.mark.parametrize("size", [*CM5_PANELS, PANEL_7IN.portrait])
+@pytest.mark.parametrize("theme", THEMES)
+def test_an_exponent_fits_at_each_standard_size(size: Any, theme: Any) -> None:
+    sides = ("up", "down", "right", "left")
+    kinds: list[tuple[Any, dict[str, Any]]] = [(gauge, {})]
+    kinds += [(add, {"look": look}) for add in (bar, slider) for look in sides]
+
+    def build() -> None:
+        with Panel(size, theme, tags=[FLOAT]):
+            number = 0
+            for add, options in kinds:
+                for places in range(4):
+                    for label in ("", "N"):
+                        number += 1
+                        with Screen(number, f"S{number}", title_bar=False):
+                            add(label, tag="Float", limits=(0, 100), decimals=places, **options)
+
+    found = report(build)
+    assert not found.errors
+    assert [text for text in found.warnings if "an exponent" in text] == []
+
+
+def screens_with(texts: tuple[str, ...]) -> set[str]:
+    """Return the title of each screen that *texts* name."""
+    return {found[1] for text in texts if (found := re.search(r'Screen \d+ "(.*?)"', text))}
+
+
+@pytest.mark.parametrize("theme", [CLASSIC, PLANT_LIGHT])
+@pytest.mark.parametrize(
+    ("size", "by", "known"),
+    [
+        (PANEL_4IN.portrait, "theme", True),
+        (PANEL_4IN.portrait, "style", True),
+        (PANEL_4IN.portrait, "style", False),
+        (PANEL_4IN, "style", True),
+    ],
+)
+def test_what_builds_without_exponents_builds_with_them(
+    size: Any, theme: Any, by: str, known: bool
+) -> None:
+    """With a large font, an exponent can need more than the panel has."""
+    fonts = [Font("Arial", 28), Font("Arial", 36), Font("Courier New", 16, bold=True)]
+    kinds: list[tuple[Any, dict[str, Any]]] = [(numeric_display, {})]
+    kinds += [(gauge, {"limits": (0, 100)}), (slider, {"limits": (0, 100)})]
+    kinds += [(bar, {"limits": (0, 100), "look": look}) for look in ("up", "right")]
+
+    def refused(font: Font, exponents: bool) -> set[str]:
+        """Return the screens with an error."""
+        drawn = replace(theme, button_font=font, value_font=font) if by == "theme" else theme
+        more: dict[str, Any] = {"style": Style(font=font)} if by == "style" else {}
+
+        def build() -> None:
+            with Panel(size, drawn, tags=[FLOAT] if known else None, exponents=exponents):
+                number = 0
+                for add, options in kinds:
+                    for places in (1, 3, 5):
+                        number += 1
+                        with Screen(number, f"{add.__name__} {options} {places}", title_bar=False):
+                            add("N", tag="Float", decimals=places, **options, **more)
+
+        errors = report(build).errors
+        found = screens_with(tuple(line for text in errors for line in text.splitlines()))
+        assert bool(found) == bool(errors)
+        return found
+
+    for font in fonts:
+        assert refused(font, True) <= refused(font, False), font
+
+
+def test_a_bar_keeps_the_width_of_its_digits_if_an_exponent_needs_more_than_the_panel() -> None:
+    size = PANEL_4IN.portrait
+    style = Style(font=Font("Arial", 28))
+
+    def build(**options: Any) -> Any:
+        with Panel(size, CLASSIC, tags=[FLOAT], **options) as hmi, Screen(1, "A", title_bar=False):
+            bar("N", tag="Float", limits=(0, 100), decimals=3, look="up", style=style)
+        return hmi
+
+    with pytest.warns(UserWarning, match="an exponent") as caught:
+        (obj,) = objects(build())
+    (text,) = (" ".join(str(each.message).split()) for each in caught)
+    assert obj.rect.width == objects(build(exponents=False))[0].rect.width == 212
+    # No width that the panel has is enough, so the warning names none.
+    assert "stay empty. Use a smaller font or fewer decimals=." in text
+
+
+@pytest.mark.parametrize(
+    ("size", "theme", "count", "places", "fewer"),
+    [
+        (PANEL_4IN, MATERIAL_LIGHT, 4, 3, 2),
+        (PANEL_15IN, CLASSIC, 7, 3, 2),
+        (PANEL_4IN.portrait, CLASSIC, 2, 2, 0),
+    ],
+)
+def test_the_advice_for_a_full_row_of_bars_names_fewer_decimals(
+    size: Any, theme: Any, count: int, places: int, fewer: int
+) -> None:
+    def warned(places: int, **options: Any) -> str:
+        def build() -> None:
+            with Panel(size, theme, tags=[FLOAT]), Screen(1, "A", title_bar=False), row():
+                for n in range(count):
+                    bar(f"{n}", tag="Float", limits=(0, 100), decimals=places, look="up", **options)
+
+        found = report(build)
+        assert not found.errors
+        return " ".join(found.warnings)
+
+    assert f"narrower, pass decimals={fewer}, or set display.shown" in warned(places)
+    assert warned(fewer) == ""
+    assert "or use a smaller font or fewer decimals=." in warned(places, grow=1)
+    assert warned(fewer, grow=1) == ""
+
+
+def test_the_advice_about_an_exponent_names_decimals_only_if_there_are_some() -> None:
+    at: Any = {"height": 110, "width": 80, "look": "right"}
+    assert "Make it at least 101 pixels wide, or use a smaller font." in bar_warnings(**at)
+
+
+@pytest.mark.parametrize("add", [bar, numeric_display, numeric_entry])
+def test_the_advice_about_an_exponent_names_decimals_only_if_fewer_help(add: Any) -> None:
+    style = Style(font=Font("Arial", 14))
+    options: Any = {"look": "up"} if add is bar else {}
+
+    def warned(size: Any, limits: Any, places: int, width: int) -> tuple[Any, list[str]]:
+        def build() -> None:
+            with Panel(size, PLANT_LIGHT, tags=[FLOAT]), Screen(1, "A"):
+                more = {"at": (8, 80, width, 138)} if add is bar else {"width": width}
+                add(
+                    "N", tag="Float", limits=limits, decimals=places, style=style, **options, **more
+                )
+
+        found = report(build)
+        return found.errors, [text for text in found.warnings if "an exponent" in text]
+
+    named = missing = 0
+    for limits in ((0, 0.5), (0, 100)):
+        for places in (1, 2, 3):
+            for width in range(90, 170, 8):
+                errors, found = warned(PANEL_4IN, limits, places, width)
+                if errors or not found:
+                    continue
+                fewer = [warned(PANEL_4IN, limits, n, width) for n in range(places)]
+                says = "fewer decimals=" in found[0]
+                helps = any(not errors and not found for errors, found in fewer)
+                assert says == helps, (limits, places, width)
+                named, missing = named + says, missing + (not says)
+    assert named
+    assert missing
+
+
+def test_the_advice_for_a_full_row_names_no_decimals_if_the_row_stays_full() -> None:
+    """With 2 decimals, each bar would still have its usual width of 168 pixels."""
+
+    def build() -> None:
+        with Panel(PANEL_7IN, CLASSIC, tags=[FLOAT]), Screen(1, "A", title_bar=False), row():
+            for n in range(5):
+                bar(f"{n}", tag="Float", limits=(0, 0.5), decimals=4, look="up")
+
+    found = report(build)
+    assert not found.errors
+    assert found.warnings
+    assert all("decimals=" not in text for text in found.warnings)
+
+
+@pytest.mark.parametrize("cls", [BarMeter, AnalogMeter, Slider])
+@pytest.mark.parametrize("setting", [0x2684, 0x2685, 0x26F7, 0x3691])
+def test_an_old_scale_can_have_a_setting_that_no_field_holds(cls: Any, setting: int) -> None:
+    """These are the digits, the decimals and the divisions. No field holds 200 of them."""
+    odd = (Property(setting, 200),)
+    limits = Range(minimum=0, maximum=100)
+    old = cls("Old", Rect(0, 0, 60, 150), tag="Float", range=limits, extra=odd)
+    found = [*old.number_warnings(ProjectContents({"Float": FLOAT}, None, panel=CM5))]
+    exponent = [text for text in found if "an exponent" in text]
+    assert len(exponent) == (cls is not Slider)
+    assert all("fewer decimals=" not in text for text in exponent)
+
+
+def test_an_upright_bar_grows_only_for_an_exponent() -> None:
+    """In C-more's simulator, a bar with 1 to 3 decimals showed -44444444 whole at each of these widths.
+
+    Where the width grows, a bar one pixel narrower showed none. `spike/exponent/standard.py` measured this.
+    """
+
+    def wide(size: Any, theme: Any, places: int, **options: Any) -> int:
+        with Panel(size, theme, tags=[FLOAT], **options) as hmi, Screen(1, "A", title_bar=False):
+            bar("N", tag="Float", limits=(0, 100), decimals=places, look="up")
+        return objects(hmi)[0].rect.width
+
+    def both(size: Any, theme: Any) -> list[tuple[int, int]]:
+        """Return the widths without and with exponents, for 0 to 3 decimals."""
+        return [(wide(size, theme, n, exponents=False), wide(size, theme, n)) for n in range(4)]
+
+    assert both(PANEL_4IN, CLASSIC) == [(113, 113), (117, 126), (117, 134), (120, 142)]
+    assert both(PANEL_7IN, CLASSIC)[2:] == [(168, 168), (168, 177)]
+    assert both(PANEL_4IN, MATERIAL_LIGHT)[2:] == [(110, 110), (110, 113)]
+    assert all(before == after for before, after in both(PANEL_4IN, PLANT_LIGHT))
 
 
 @pytest.mark.parametrize("add", [bar, slider, gauge])

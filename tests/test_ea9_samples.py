@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 import struct
+import sys
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
@@ -24,6 +25,8 @@ from pycmore.ea9._object import StyledObject
 from pycmore.ea9._records import ObjectRecord, ProjectRecord, format_project, parse_project
 from pycmore.ea9._rect import Rect
 from pycmore.ea9.kinds.trends import LineTrendGraph, TrendLine, TrendPoint
+from pycmore.ea9.objects import RawObject
+from pycmore.screens import read_ea9
 
 SAMPLES = Path(r"C:\Program Files (x86)\AutomationDirect\C-more_EA9_V6\Project")
 HASHES: dict[str, str] = {
@@ -96,6 +99,18 @@ def _pictures(project: ProjectRecord) -> dict[Picture, int]:
     """Return the number of each picture of *project*."""
     data = project.sections[_IMAGES]
     return {} if data is None else {i.picture(): i.number for i in parse_images(data).pictures}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
+@pytest.mark.parametrize("name", sorted(HASHES))
+def test_read_ea9_reads_each_sample(folder: Path, name: str) -> None:
+    """`sample_box_conveyor.eap9` has a recipe with a system tag, whose type the file does not have."""
+    _sample(folder, name)
+    project = read_ea9(folder / name)
+    assert project.screens
+    for screen in project.screens:
+        for obj in screen.objects:
+            assert isinstance(obj, StyledObject | RawObject)
 
 
 @pytest.mark.parametrize("name", sorted(HASHES))

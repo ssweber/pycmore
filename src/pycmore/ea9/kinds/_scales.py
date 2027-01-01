@@ -39,6 +39,8 @@ from .._object import (
     Shows,
     ValueStyle,
     get_field,
+    is_from_ea9,
+    is_old,
     with_fields,
 )
 from .._panels import PANEL_7IN, PanelSize
@@ -73,7 +75,10 @@ from .numbers import (
     Scaling,
     digit_count,
     exponent_flaw,
+    fewer_places_help,
     number_text,
+    old_digits_flaw,
+    old_range_flaw,
     range_problems,
     set_limits,
 )
@@ -121,9 +126,10 @@ class Divisions:
     `major` is the number of large parts of the range, and `minor` the number of small parts of each
     large one. If `major` is None, `write_ea9` calculates it from the range.
 
-    `decimals` is only for a Floating_PT_32 tag. C-more then gives the digits as many digits after
-    the point as these numbers, so `write_ea9` writes one number for `decimals` and for
-    `DigitalDisplay.fractional_digits`. If both are None, it calculates that number.
+    `decimals` is only for a Floating_PT_32 tag. C-more 9.03 shows the digits of a bar or a gauge with as many
+    decimals as these numbers, and an EA9 panel shows them with `DigitalDisplay.fractional_digits`. So
+    `write_ea9` writes one number for both. If both are None, it calculates that number. An object from an old
+    project can have two numbers, and `write_ea9` keeps them.
     """
 
     shown: bool | None = None
@@ -432,6 +438,24 @@ _LONGER_DIGITS = "In C-more's simulator, the digits of a bar showed 1e+04 for 12
 _LONGER = f"C-more writes a longer number next to a division with an exponent, such as 1.00e+02. {_LONGER_DIGITS}"
 
 
+_AS_BEFORE = "An object of an old project can have this. Check that the operator can read it."
+_LONG_SCALE = (
+    "An EA9 panel shows these numbers in full. Fine if the screen stays on one. Otherwise pass a higher "
+    "display.total_digits for the object, with dataclasses.replace."
+)
+
+
+EMPTY_EXPONENT = "the operator sees only a part of it. If the screen opens with such a number, the digits stay empty"
+
+
+def _wrong(text: str, shows: str, advice: str = _AS_BEFORE) -> Flaw:
+    """Return the flaw with the *text* for a call.
+
+    For an old object, *shows* is what the operator sees, after the name of the object, and *advice* what to do.
+    """
+    return Flaw(text, kind="numbers", short=f"{NAME} {shows}", advice=(advice,))
+
+
 @dataclass(frozen=True)
 class Scale(Pointed):
     """The fields that a slider, a bar and a gauge have in common."""
@@ -460,6 +484,8 @@ class Scale(Pointed):
     """True if the 3D frame has a groove, as on an object that only shows a number."""
     EA9_EXPONENTS: ClassVar[bool] = False
     """True if an EA9 panel shows a number next to a division with an exponent, as the simulator of 6.80 did."""
+    CUT_EXPONENT: ClassVar[str] = CUT_EXPONENT
+    """What the operator sees of a number with an exponent if the object is too narrow for it on a CM5."""
     # Scaling changes the number, not how it is drawn.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(prop.path for prop in SCALING)
 
@@ -591,6 +617,15 @@ class Scale(Pointed):
         tag, self = project.tags.get(self.tag or ""), self.on_panel(project)
         return self if tag is None else self.completed(tag.data_type)
 
+    def choices(self, project: ProjectContents) -> Mapping[str, Any]:
+        tag, total = self.known_tag(project, "tag"), "display.total_digits"
+        if tag is None or tag.data_type not in TYPE_DIGITS:
+            return {total: None}
+        obj = replace(self, extra=()).completed(tag.data_type)
+        paths = ("divisions.major", "divisions.decimals", "display.fractional_digits", total)
+        # The object needs none of the others, such as decimals for a tag that holds whole numbers.
+        return {path: value for path in paths if (value := get_field(obj, path)) is not None}
+
     def compared(self, tag: Tag | None) -> Tag | None:
         """Return the tag whose data type the range must fit, or None if any range fits.
 
@@ -608,7 +643,9 @@ class Scale(Pointed):
         yield from found
         if found or tag is None:
             return
-        if [*self._shown_problems(tag, (), rounded=not self.micro)]:
+        if self._keeps_look():
+            yield from (flaw for flaw in self._shown_problems(tag, ()) if not flaw.short)
+        elif [*self._shown_problems(tag, (), rounded=not self.micro)]:
             yield from self._shown_problems(tag, self._ways_out(tag))
         elif self.placed and self.given is not None and tag.data_type in TYPE_DIGITS:
             # The layout has checked the size without the data type of the tag.
@@ -625,15 +662,44 @@ class Scale(Pointed):
         if self.placed and self.rect.height > 1:
             if flaw := self.empty_flaw(project):
                 yield flaw
-            if flaw := exponent_flaw(self.rect.width, self._exponents(project), CUT_EXPONENT):
+            width, most, found = self.rect.width, project.panel.width, self._exponents(project)
+            needed, fewer = max((each.needs for each in found), default=0), ""
+            # If the panel is too narrow, fewer digits help only together with a larger width.
+            room = width if needed <= most else most
+            if needed > width and self._fewer_places_help(room, project):
+                fewer = "fewer decimals" if is_old(self) else "fewer decimals="
+            sees = self.CUT_EXPONENT
+            if flaw := exponent_flaw(width, found, sees, most=most, fewer=fewer):
                 yield flaw
+
+    def _fewer_places_help(self, width: int, project: ProjectContents) -> bool:
+        """Return whether an exponent fits in *width* with fewer digits after the point."""
+        obj = replace(self, extra=())
+
+        def works(places: int) -> bool:
+            return obj._with_places(places)._works_at(width, project)
+
+        return fewer_places_help(self._places(project), self.limits() or (), works)
+
+    def _with_places(self, places: int) -> Self:
+        """Return the object with *places* digits after the point, in the digits and next to the divisions."""
+        return with_fields(
+            self, {"divisions.decimals": places, "display.fractional_digits": places}
+        )
+
+    def _works_at(self, width: int, project: ProjectContents) -> bool:
+        """Return whether the object fits in *width* and shows the right numbers."""
+        tag = self.known_tag(project, "tag")
+        data_type = TagDataType.SIGNED_INT_32 if tag is None else tag.data_type
+        needed = max(self._ea9_width(project), self._exponent_width(project))
+        fits = self._fits(0, width, data_type) and needed <= width
+        return fits and not [*self._shown_problems(Tag("", data_type), ())]
 
     def _exponents(self, project: ProjectContents) -> list[Exponent]:
         """Return the numbers of `_exponent_numbers` that a CM5 shows with an exponent.
 
-        C-more 9.03 puts a space for each digit beside the exponent, and centers this text in the object. A narrower
-        object cuts both of its ends. `spike/exponent/bars.py` measured this with three fonts and the frame of the
-        themes. The EA9 editor 6.80 showed the exponent of a bar whole.
+        C-more 9.03 puts a space for each digit beside the exponent. The EA9 editor 6.80 showed the exponent of a bar
+        whole.
         """
         tag = self.known_tag(project, "tag")
         if tag is None or tag.data_type != TagDataType.FLOATING_PT_32 or not project.exponents:
@@ -641,9 +707,9 @@ class Scale(Pointed):
         if project.panel.ea9 or not self._shows_digits():
             return []
         self = self.on_panel(project)
-        display = self.completed(tag.data_type).display
+        display = replace(self, extra=()).completed(tag.data_type).display
         total, places = display.total_digits or 0, display.fractional_digits or 0
-        edges = text_edges(self.shown_frame(), self.shown_label(), groove=False)[0]
+        edges = self._exponent_edges()
         found = []
         for number in self._exponent_numbers(total, places):
             text = number_text(
@@ -651,9 +717,29 @@ class Scale(Pointed):
             )
             if "e" in text:
                 wide = text.strip() if self._has_narrow_digits() else text
-                line = Lines((wide,), display.font or DEFAULT_FONT)
-                found.append(Exponent(edges + int(line.width(wide)[0]), number, text.strip()))
+                # C-more 9.03 rounded 88.6 and 96.9 pixels of Arial up, and 105.3 down.
+                width = int(Lines((wide,), display.font or DEFAULT_FONT).width(wide)[0] + 0.5)
+                found.append(Exponent(edges + width, number, text.strip()))
         return found
+
+    def _places(self, project: ProjectContents) -> int:
+        """Return how many digits after the point the number has, also if pycmore chose them."""
+        tag = self.known_tag(project, "tag")
+        obj = self if tag is None else replace(self, extra=()).completed(tag.data_type)
+        return obj.display.fractional_digits or 0
+
+    def _exponent_width(self, project: ProjectContents) -> int:
+        """Return the width at which a CM5 shows the longest number with an exponent whole, or 0 if there is none."""
+        return max((each.needs for each in self._exponents(project)), default=0)
+
+    def _exponent_edges(self) -> int:
+        """Return the width that a CM5 needs beside a number with an exponent and its spaces.
+
+        `spike/exponent/frames.py` measured it in the simulator of C-more 9.03. A gauge cuts a wider text. A bar and
+        a slider cut it too if the number changes while the screen is open. If the screen opens with it, they show no
+        digits until it opens again.
+        """
+        return text_edges(self.shown_frame(), self.shown_label(), groove=False)[0]
 
     def _exponent_numbers(self, total: int, places: int) -> tuple[Fraction, ...]:
         """Return the numbers that must fit if they have an exponent: a small one and a large one."""
@@ -664,16 +750,24 @@ class Scale(Pointed):
         return False
 
     def empty_flaw(self, project: ProjectContents) -> Flaw | None:
-        least = self._ea9_width(project)
-        if self.rect.width >= least:
+        size, least, side, change = self.rect.width, self._ea9_width(project), "wide", "wider"
+        if size >= least:
+            size, least, side, change = (
+                self.rect.height,
+                self._ea9_height(project),
+                "high",
+                "higher",
+            )
+        if size >= least:
             return None
         text = (
-            f"is {self.rect.width} pixels wide. In the simulator of the EA9 editor, such an object may show no digits. "
-            f"Make it at least {least} pixels wide, or use a smaller display.font."
+            f"is {size} pixels {side}. In the simulator of the EA9 editor, such an object may show no digits. "
+            f"Make it at least {least} pixels {side}, or use a smaller display.font."
         )
-        short = f"{OBJECT} is too narrow for its digits, and an EA9 panel may show none"
+        narrow = "narrow" if side == "wide" else "low"
+        short = f"{OBJECT} is too {narrow} for its digits, and an EA9 panel may show none"
         return Flaw(
-            text, kind="text", short=short, advice=("Make it wider, or use a smaller font.",)
+            text, kind="text", short=short, advice=(f"Make it {change}, or use a smaller font.",)
         )
 
     def _ea9_width(self, project: ProjectContents) -> int:
@@ -686,15 +780,33 @@ class Scale(Pointed):
         widest = obj.widest(data_type)
         assert widest is not None
         line = Lines((widest.text,), self.display.font or DEFAULT_FONT)
-        room = self.ea9_room(line.number_width(widest.text, micro=False, ea9=True) + 6)
-        if room is None:
+        digit, point = (line.number_width(each, micro=False, ea9=True) for each in "8.")
+        beside = self.ea9_beside(widest.text, digit, point)
+        if beside is None:
             return 0
-        return text_edges(self.shown_frame(), self.shown_label(), groove=False)[0] + room
+        box = line.number_width(widest.text, micro=False, ea9=True) + 6
+        return text_edges(self.shown_frame(), self.shown_label(), groove=True)[0] + box + beside
 
-    def ea9_room(self, box: int) -> int | None:
-        """Return the width inside the frame at which an EA9 panel shows digits whose box is *box* pixels wide.
+    def _ea9_height(self, project: ProjectContents) -> int:
+        """Return the height at which the simulator of the EA9 editor shows the digits, or 0 if this one is enough."""
+        more, tag = self._ea9_more_height(project), self.known_tag(project, "tag")
+        data_type = tag.data_type if tag is not None and tag.data_type in TYPE_DIGITS else None
+        if not more or self._fits(1, self.rect.height - more, data_type):
+            return 0
+        return self._least(1, data_type) + more
 
-        None means that it shows them at every width that a CM5 needs. A gauge did in the simulator of 6.80.
+    def _ea9_more_height(self, project: ProjectContents) -> int:
+        return self.ea9_higher() if project.panel.ea9 and self._shows_digits() else 0
+
+    def ea9_higher(self) -> int:
+        """Return how many pixels more than on a CM5 an EA9 panel needs in the height to show the digits."""
+        return 0
+
+    def ea9_beside(self, number: str, digit: int, point: int) -> int | None:
+        """Return the width that an EA9 panel needs beside the box of *number*, inside the frame, to show it.
+
+        *digit* and *point* are the widths of a digit and of a point. None means that it shows the number at every
+        width that a CM5 needs. A gauge and a ring did in the simulator of 6.80.
         """
         return None
 
@@ -702,13 +814,48 @@ class Scale(Pointed):
         obj, problems, warnings = super().in_file(project)
         if self.from_call is None:
             # `read_micro` returns an old object as it is, and no call has given this warning.
-            warnings = [*self._rounding(project)]
+            warnings = [*warnings, *self._rounding(project)]
         return obj, problems, warnings
 
-    def _rounding(self, project: ProjectContents) -> Iterator[str]:
-        """Yield that a C-more Micro rounds the numbers next to the divisions, if it does.
+    def _keeps_look(self) -> bool:
+        """Return whether an EA9 panel showed the object before with the same settings. Call it after `on_panel`."""
+        return is_from_ea9(self) and not self.micro
 
-        `problems` refuses that on a CM5. On a C-more Micro it is a warning, because old projects have such objects.
+    def old_warnings(self, project: ProjectContents) -> Iterator[Flaw]:
+        yield from super().old_warnings(project)
+        self = self.on_panel(project)
+        tag = self.known_tag(project, "tag")
+        if tag is None or self.limits() is None or self.scaling.enabled:
+            return
+        for flaw in self._shown_problems(tag, ()) if self._keeps_look() else ():
+            # `problems` refuses a flaw without a short line, because nobody knows what the object shows then.
+            if flaw.short:
+                said = flaw.short.replace(NAME, "").strip()
+                yield flaw.but(f"{said}. {' '.join(flaw.advice)}")
+        yield from self._few_digits(tag, project)
+
+    def _few_digits(self, tag: Tag, project: ProjectContents) -> Iterator[Flaw]:
+        """Yield that the digits show fewer digits than *tag* can have, if they do."""
+        total, places = self.display.total_digits, self.display.fractional_digits or 0
+        if total is None or not self._shows_digits():
+            return
+        if total < TYPE_DIGITS[TagDataType(tag.data_type)]:
+            yield old_digits_flaw(tag, "display.total_digits", total, places, project)
+        elif (needed := self._range_digits(tag)) > total:
+            yield old_range_flaw(total, needed, project)
+
+    def _range_digits(self, tag: Tag) -> int:
+        """Return how many digits the numbers of the range need."""
+        low, high = self.limits() or (0, 100)
+        # In a whole number, the point only divides the digits.
+        part = 0 if tag.data_type in WHOLE_NUMBERS else self.display.fractional_digits or 0
+        return _whole_digits(low, high) + part
+
+    def _rounding(self, project: ProjectContents) -> Iterator[str]:
+        """Yield that C-more rounds the numbers next to the divisions, if it does.
+
+        On a C-more Micro, that is a warning. On another panel, `problems` refuses it for a call, and `old_warnings`
+        has the warning for an object of an old project.
         """
         self = self.on_panel(project)
         tag = self.known_tag(project, "tag")
@@ -789,12 +936,14 @@ class Scale(Pointed):
 
     def _shown_problems(
         self, tag: Tag, ways: Sequence[str], *, rounded: bool = True
-    ) -> Iterator[str]:
+    ) -> Iterator[Flaw]:
         """Yield why C-more would show wrong numbers. *ways* are the changes that prevent it.
+
+        The short line of a flaw says what the object shows. A flaw has none if nobody knows that.
 
         Without *rounded*, leave out that C-more would round the numbers next to the divisions.
         """
-        found: list[str] = []
+        found: list[Flaw] = []
         # `extra` can have a setting that `completed` calculates.
         obj = replace(self, extra=()).completed(tag.data_type)
         ticks, digits = obj._shows_tick_numbers(), obj._shows_digits()
@@ -803,10 +952,12 @@ class Scale(Pointed):
         given = self.display.fractional_digits or 0
         if (ticks or digits) and not whole and given > _MOST_DECIMALS:
             path = self._said("display.fractional_digits")
-            yield f"{path} is {given}. Pass at most {_MOST_DECIMALS}."
+            yield Flaw(f"{path} is {given}. Pass at most {_MOST_DECIMALS}.")
             return
-        if (ticks or digits) and not whole and len(places) > 1:
-            yield (
+        # An object of an old project keeps both, so that it looks the same. The simulator of the EA9 editor 6.80
+        # showed the digits with one of them and the scale with the other.
+        if (ticks or digits) and not whole and len(places) > 1 and not self._keeps_look():
+            yield Flaw(
                 f"divisions.decimals is {obj.divisions.decimals}, and display.fractional_digits is "
                 f"{obj.display.fractional_digits}. C-more uses one of them for both. Pass only one."
             )
@@ -814,18 +965,19 @@ class Scale(Pointed):
         if whole and ticks and not digits and self.display.fractional_digits:
             path = "display.fractional_digits"
             if self.micro:
-                yield (
+                yield Flaw(
                     f"{self._said(path)} is {self.display.fractional_digits}. The tag "
                     f"{tag.tag_name!r} is of the type {tag.data_type}, and C-more Micro shows the scale "
                     "of such a tag without a point. Set divisions.tick_numbers to False. A "
                     "numeric_display can show the number with its decimals."
                 )
                 return
-            found.append(
+            text = (
                 f"{self._said(path)} is {self.display.fractional_digits}, and display.shown is not "
                 f"on. The tag {tag.tag_name!r} is of the type {tag.data_type}. Without the digits, "
                 f"C-more shows its scale without a point. {_choices(*ways, 'show the digits')}"
             )
+            found.append(_wrong(text, "shows its scale without a point"))
         if ticks:
             found.extend(obj._tick_problems(tag, ways, rounded=rounded))
         # For a Floating_PT_32 tag, both can complain about the same number of decimals.
@@ -875,7 +1027,7 @@ class Scale(Pointed):
                 f"{_choices(hide, 'scale the number in the PLC')}"
             )
 
-    def _tick_problems(self, tag: Tag, ways: Sequence[str], *, rounded: bool) -> Iterator[str]:
+    def _tick_problems(self, tag: Tag, ways: Sequence[str], *, rounded: bool) -> Iterator[Flaw]:
         """Yield why C-more would show a wrong number next to a division.
 
         Without *rounded*, leave out the rounded ones.
@@ -885,52 +1037,61 @@ class Scale(Pointed):
         major, decimals = divisions.major or 1, divisions.decimals or 0
         needed = _tick_places(low, high, major)
         parts = f"With {major} large divisions from {self.said_range()},"
+        says = "shows rounded numbers next to its divisions"
         if tag.data_type in WHOLE_NUMBERS:
             if decimals:
-                yield (
+                yield Flaw(
                     f"divisions.decimals is {decimals}. The tag {tag.tag_name!r} is of the type "
                     f"{tag.data_type}, which holds whole numbers. Leave out divisions.decimals."
                 )
             elif needed != 0 and rounded:
                 why = "need more decimals" if self.moved else "are not whole numbers"
-                yield (
+                yield _wrong(
                     f"divisions.major is {major}. {parts} the numbers next to them {why}, and "
                     f"C-more rounds them for a tag of the type {tag.data_type}. Leave "
-                    "out divisions.major, or set divisions.tick_numbers to False."
+                    "out divisions.major, or set divisions.tick_numbers to False.",
+                    says,
                 )
         elif not rounded:
             return
         elif needed is None:
-            yield (
+            yield _wrong(
                 f"divisions.decimals can be at most {_MOST_DECIMALS}. {parts} the numbers next to "
                 f"them need more. {_choices(*ways, 'pass a range with fewer digits')}"
-                f"{in_build('limits')}"
+                f"{in_build('limits')}",
+                says,
             )
         elif decimals < needed:
-            yield (
+            yield _wrong(
                 f"{self._said('divisions.decimals')} is {decimals}. {parts} the numbers next to "
-                f"them need {needed}. {_choices(*ways, 'pass a range with fewer digits')}{in_build('limits')}"
+                f"them need {needed}. {_choices(*ways, 'pass a range with fewer digits')}{in_build('limits')}",
+                says,
             )
 
-    def _length_problems(self, tag: Tag, ways: Sequence[str]) -> Iterator[str]:
+    def _length_problems(self, tag: Tag, ways: Sequence[str]) -> Iterator[Flaw]:
         """Yield why C-more would not write a number next to a division in full."""
         low, high = self.limits() or (0, 100)
         total, decimals = self.display.total_digits or 0, self.divisions.decimals or 0
         if (length := _whole_digits(low, high) + decimals) > total:
-            instead = "#" * total
-            if tag.data_type not in WHOLE_NUMBERS:
-                if self.ea9 and not (self.exponents and self.EA9_EXPONENTS):
+            whole = tag.data_type in WHOLE_NUMBERS
+            instead, there = "#" * total, f"as {'#' * total}"
+            if not whole:
+                full = self.ea9 and not (self.exponents and self.EA9_EXPONENTS)
+                if full and not self._keeps_look():
                     return  # The simulator of the EA9 editor shows each number of the scale in full.
                 if self.exponents:
                     instead = "a number with an exponent, such as 1.00e+02,"
-            yield (
+                    there = "with an exponent"
+            yield _wrong(
                 f"display.total_digits is {total}. The numbers next to the divisions, from "
                 f"{self.said_range()}, need {length} digits, and C-more shows {instead} "
                 f"for a longer number. {_choices(*ways, 'pass a range with fewer digits')}"
-                f"{in_build('limits')}"
+                f"{in_build('limits')}",
+                f"has numbers of {length} digits on its scale, and a CM5 panel shows them {there}",
+                _LONG_SCALE,
             )
 
-    def _digit_problems(self, tag: Tag, ways: Sequence[str], *, chosen: bool) -> Iterator[str]:
+    def _digit_problems(self, tag: Tag, ways: Sequence[str], *, chosen: bool) -> Iterator[Flaw]:
         """Yield why the digits could show another number than the tag has.
 
         *chosen* is True if the object has a number of digits. They can be fewer than the tag can need, because
@@ -942,40 +1103,42 @@ class Scale(Pointed):
         what = f"The tag {tag.tag_name!r} is of the type {tag.data_type}"
         digits = self._said("display.total_digits")
         decimals = self._said("display.fractional_digits")
-        whole = tag.data_type in WHOLE_NUMBERS
-        # In a whole number, the point only divides the digits.
-        needed = _whole_digits(low, high) + (0 if whole else part)
-        if total > most:
-            yield (
+        whole, needed = tag.data_type in WHOLE_NUMBERS, self._range_digits(tag)
+        # On an old object, digits that the tag never needs change nothing.
+        if total > most and not self._keeps_look():
+            yield Flaw(
                 f"{digits} is {total}. {what}, and its number has at most {most} digits. Leave out "
                 f"{digits}."
             )
         elif whole and part > total:
-            yield f"{decimals} is {part}. It must be at most {digits}, which is {total}."
+            yield Flaw(f"{decimals} is {part}. It must be at most {digits}, which is {total}.")
         elif chosen and total < needed:
-            yield (
+            if self._keeps_look():
+                return  # `_few_digits` says what the operator sees.
+            yield Flaw(
                 f"{digits} is {total}. The numbers from {self.said_range()} need {needed} "
                 f"digits. {_choices(*ways, 'pass a range with fewer digits')}{in_build('limits')}"
             )
         elif whole:
             return
         elif not chosen and not part and total <= _whole_digits(low, high):
-            yield (
+            yield Flaw(
                 f"{digits} is {total}. A number above the range, {shown(low)} to "
                 f"{shown(high)}, can need more digits. {self._longer()} "
                 f"{_choices(*ways, 'pass a smaller range')}{in_build('limits')}"
             )
         elif not chosen and total - part <= _whole_digits(low, high):
-            yield (
+            yield Flaw(
                 f"{digits} is {total}, with {part} after the point. A number above the "
                 f"range, {shown(low)} to {shown(high)}, can need more digits before the point. "
                 f"{self._longer()} {_choices(*ways, 'pass a range with fewer digits')}{in_build('limits')}"
             )
         elif Fraction(1, 10**part) > (_exact(high) - _exact(low)) / 10:
-            yield (
+            yield _wrong(
                 f"{decimals} is {part}. The digits then show less than 10 steps of "
                 f"the range, {shown(low)} to {shown(high)}. "
-                f"{_choices(*ways, 'pass a larger range')}{in_build('limits')}"
+                f"{_choices(*ways, 'pass a larger range')}{in_build('limits')}",
+                f"shows its number with {part} decimals, and its range is {shown(low)} to {shown(high)}",
             )
 
     def _longer(self) -> str:
@@ -1216,25 +1379,29 @@ class Scale(Pointed):
             return width
         needed = max(self._standard(0, width, project), self._ea9_width(project))
         # For an object wider than the panel, the advice of `room_problem` helps more.
-        return needed if needed <= project.panel.width else width
+        if needed > project.panel.width:
+            return width
+        # If only an exponent needs more than the panel has, `number_warnings` names it.
+        wider = max(needed, self._exponent_width(project))
+        return wider if wider <= project.panel.width else needed
 
     def ways_narrower(self, width: int, project: ProjectContents, fits: int) -> list[str]:
         self = self.on_panel(project)
         tag = self.known_tag(project, "tag")
-        data_type = TagDataType.SIGNED_INT_32 if tag is None else tag.data_type
-
-        def works(obj: Scale) -> bool:
-            problems = obj._shown_problems(Tag("", data_type), ())
-            fits = obj._fits(0, width, data_type) and obj._ea9_width(project) <= width
-            return fits and not [*problems]
-
         if tag is None and self._fits(0, width, TagDataType.SIGNED_INT_16):
             return ["pass Panel(tags=...) or the Tag, if its type has short numbers"]
-        return self._ways_smaller(works)
+        ways = self._ways_smaller(lambda obj: obj._works_at(width, project))
+        # With fewer decimals, the object is never narrower than its usual width, which is *width*.
+        if self._exponents(project) and width <= fits:
+            for fewer in range(self._places(project) - 1, -1, -1):
+                if self._with_places(fewer)._works_at(fits, project):
+                    return [f"pass decimals={fewer}", *ways]
+        return ways
 
     def standard_height(self, height: int, project: ProjectContents) -> int:
         self = self.on_panel(project)
-        return self._standard(1, super().standard_height(height, project), project)
+        more = self._ea9_more_height(project)
+        return self._standard(1, super().standard_height(height, project) - more, project) + more
 
     def _standard(self, side: int, size: int, project: ProjectContents) -> int:
         """Return the width (*side* 0) or the height (*side* 1) *size*, or a larger one if that is too small."""

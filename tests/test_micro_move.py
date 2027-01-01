@@ -126,20 +126,6 @@ def _button(
     return PushButton(name, rect, tag=tag, **more)
 
 
-def _with_a_whole_limit(old: ScreenProject) -> ScreenProject:
-    """Return *old* with a whole number as the limit of "NE Full" in `fields.mgp`, as a user would correct it."""
-    screens = []
-    for screen in old.screens:
-        objects = [
-            with_fields(obj, {"range.maximum": 950.0})
-            if isinstance(obj, NumericEntry) and obj.name == "NE Full"
-            else obj
-            for obj in screen.objects
-        ]
-        screens.append(replace(screen, objects=tuple(objects)))
-    return replace(old, screens=tuple(screens))
-
-
 def _rounded(obj: Any) -> bool:
     return obj.object_style is RectangleStyle.ROUNDED
 
@@ -155,7 +141,7 @@ def _rounded(obj: Any) -> bool:
 def test_every_setting_of_the_fixture_moves_to_the_same_field(
     tmp_path: Path, name: str, least: int
 ) -> None:
-    old = _with_a_whole_limit(read_micro(FIXTURE.with_name(f"{name}.mgp")))
+    old = read_micro(FIXTURE.with_name(f"{name}.mgp"))
     new = move_screens(old, PANEL_7IN, allow_loss=True)
     assert [(s.number, s.title) for s in new.screens] == [(s.number, s.title) for s in old.screens]
     factor = 800 / 480
@@ -194,7 +180,7 @@ def test_every_setting_of_the_fixture_moves_to_the_same_field(
     if name == "fields":
         settings[name] += [
             *(f"scaling.{each}" for each in ("enabled", "plc1", "plc2", "display1", "display2")),
-            *("use_display_tag", "display_tag"),
+            *("use_display_tag", "display_tag", "range.maximum"),
         ]
     lost = {(None, True)} | {(setting, True) for setting in settings[name]}
     assert {(loss.setting, loss.note) for loss in new.losses} == lost
@@ -202,19 +188,17 @@ def test_every_setting_of_the_fixture_moves_to_the_same_field(
 
 
 @windows
-def test_an_entry_whose_limit_was_for_the_scaled_number_is_a_loss() -> None:
-    # A Signed_int_16 tag cannot hold the limit 950.5. C-more Micro did not use the scaling of this entry.
-    with pytest.raises(MoveError) as caught:
-        move_screens(read_micro(FIXTURE), PANEL_7IN)
-    lost = [loss for loss in caught.value.losses if not loss.note]
-    assert [(loss.name, "range.maximum is 950.5." in loss.reason) for loss in lost] == [
-        ("NE Full", True)
-    ]
+def test_an_entry_whose_limit_was_for_the_scaled_number_keeps_its_numbers() -> None:
+    # The file has the limit 950.5 for a Signed_int_16 tag. C-more Micro did not use the scaling of this entry.
+    new = move_screens(read_micro(FIXTURE), PANEL_7IN)
+    (entry,) = [o for s in new.screens for o in s.objects if getattr(o, "name", "") == "NE Full"]
+    assert isinstance(entry, NumericEntry)
+    assert (entry.range.minimum, entry.range.maximum) == (8, 950)
 
 
 @windows
 def test_no_number_of_an_old_project_starts_to_scale() -> None:
-    new = move_screens(_with_a_whole_limit(read_micro(FIXTURE)), PANEL_7IN)
+    new = move_screens(read_micro(FIXTURE), PANEL_7IN)
     numbers = [
         o for s in new.screens for o in s.objects if isinstance(o, NumericDisplay | NumericEntry)
     ]
@@ -224,7 +208,7 @@ def test_no_number_of_an_old_project_starts_to_scale() -> None:
 
 @windows
 def test_the_tags_of_the_fixture_stay() -> None:
-    old = _with_a_whole_limit(read_micro(FIXTURE))
+    old = read_micro(FIXTURE)
     new = move_screens(old, PANEL_7IN)
     assert new.tags == old.tags and any(not tag.is_internal for tag in new.tags.values())
     assert new.panel == PANEL_7IN
