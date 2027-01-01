@@ -388,7 +388,7 @@ also there at 60 x 140. `tests/fixtures/preview_pixels.json` has the colors of s
   sides has the same gradient along the long side.
 - 9.03 draws a Diagonal effect as one gradient from corner to corner. 6.80 and 4.51 draw lines of one color, from the left
   side to the top. This table has both ends of three lines on an object of 76 x 44 pixels, in pixels from the top left
-  corner. Diagonal Up mirrors nothing, and the half below the last line is the same, turned by 180 degrees.
+  corner. The half below the last line is the same, turned by 180 degrees. Diagonal Down is the mirror image of Diagonal Up.
 
   | Line | Left end | Upper end |
   | --- | --- | --- |
@@ -402,21 +402,22 @@ also there at 60 x 140. `tests/fixtures/preview_pixels.json` has the colors of s
 ### When an EA9 panel shows gray in place of the color
 
 In the simulator of the EA9 editor 6.80, a small lamp with a label had a gray middle. Only its frame had the color of the
-state. C-more draws the frame twice: around the object, and around the part without the label. If the two take the whole
-width or height, the color is missing.
+state. C-more draws the frame twice: around the object, and around the part without the label. We think that it leaves out
+the color if the two frames take the whole width or height.
 
-We took pictures of 543 objects on 2027-01-01, as lamps, buttons, switches and text displays. 62 were gray and 282 had their
-color. The others had no visible middle, or they were round or had no label. Take the size of the object. Subtract the outer
-frame on both sides, and from the height also the label and 5 pixels. `_COLORED_FROM` in `src/pycmore/ea9/_draw.py` has the
-smallest side at which we saw the color, for each frame. In each of the 62 gray objects, a side was smaller than that.
+We took pictures of 437 objects on 2027-01-01. 62 had a gray middle and 282 had their color. The others were round, or
+nobody can see their middle between the two frames. `tests/fixtures/ea9_gray_middle.json` has the sizes of the 344. Take the
+size of an object. Subtract the outer frame on both sides, and from the height also the label and 5 pixels. `_COLORED_FROM`
+in `src/pycmore/ea9/_draw.py` has the smallest side at which we saw the color, for each frame. In each of the 62 gray
+objects, a side was smaller than that.
 
 - The frames None, Simple, Default, Double, 3D5 and 3D6 never had a gray middle. A round lamp and an object without a label
   did not either.
-- Buttons, switches and text displays were there only with the frame 3D1. pycmore uses the same numbers for them with the
-  other frames, and for other objects with a label, such as a numeric display. Nobody has looked at those.
+- Buttons, switches and text displays were there only with the frame 3D1. pycmore uses the numbers of a lamp for them with
+  the other frames, and for other objects with a label, such as a numeric display. We saw no small ones of these.
 - A label with two lines takes 2 pixels more than two labels with one line. pycmore adds 2 pixels for the third line too,
   and nobody has looked at that.
-- The limits can be up to 6 pixels too high, because we did not take a picture of each size. pycmore warns below them.
+- The limits can be up to 5 pixels too high, because we did not take a picture of each size. pycmore warns below them.
 
 ### Every project starts from a base
 
