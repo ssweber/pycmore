@@ -73,6 +73,10 @@ WHITE = 15  # white, for a numeric entry and a numeric display
 DEFAULT_FONT = Font("Arial", 12)
 
 PAD = 3  # The pixels between a text and the side of its box that it is aligned with.
+# The same pixels for the text and the label of a control, which `add_text` gets the real room of: at the left and at
+# the right, at the top, and at the bottom. They come from pictures of the three simulators. The second ones are for the
+# EA9 editor 6.80 and for C-more Micro 4.51.
+_PADS, _PADS_OLDER = (0, 1, 2), (1, 2, 1)
 _NAMED = 3  # The number of characters, and of other fonts, that `font_flaw` names.
 _STRIP = 16  # The smallest height of a label strip.
 _STANDARD_STRIP = 17  # The height of the strip of a label with one line in Arial 12.
@@ -690,6 +694,8 @@ def add_text(
     *,
     checked: bool = False,
     other: str = "use a smaller font",
+    room: Box | None = None,
+    pads: tuple[int, int, int] = (PAD, PAD, PAD),
 ) -> None:
     """Draw *content* in *box*, placed as *alignment* says.
 
@@ -697,16 +703,20 @@ def add_text(
     *canvas*, which are on top of all objects. A text that is not *checked* yet, such as a number, is checked
     here. *other* is what the user can do then besides a larger object. Every text gets the check of
     `font_flaw` here.
+
+    A text that *alignment* moves to a side goes to that side of *room*, or of *box* without a *room*. *pads* are the
+    pixels that stay free there: at the left and at the right, at the top, and at the bottom.
     """
     if not checked:
-        room = box.width, box.height
-        flaw = fit_text(canvas, content, room, room, share=(0, 0), breaks=False, other=other)[1]
+        size = box.width, box.height
+        flaw = fit_text(canvas, content, size, size, share=(0, 0), breaks=False, other=other)[1]
     column, row = alignment % 3, alignment // 3
     height = content.line_height * len(content.lines)
-    top = (box.y + PAD, box.y + (box.height - height) / 2, box.bottom - PAD - height)[row]
+    room, (beside, above, below) = room or box, pads
+    top = (room.y + above, box.y + (box.height - height) / 2, room.bottom - below - height)[row]
     if flaw and height > box.height:
         top = box.y
-    x = (box.x + PAD, box.x + box.width / 2, box.right - PAD)[column]
+    x = (room.x + beside, box.x + box.width / 2, room.right - beside)[column]
     anchor = ("start", "middle", "end")[column]
     font = content.font
     family = "".join(c for c in font.name if c not in "'\\")
@@ -738,13 +748,16 @@ def add_text(
 class Canvas:
     """The elements of a picture. `marks` are on top of the elements of all objects.
 
-    `micro` is True for a picture of a C-more Micro. `flaws` says what is wrong with each text that has a red
-    mark. The warnings are the same sentences. `way` is what they tell the user to do. If it is None,
-    that is a larger object or a shorter text. In `way`, ``{more}`` stands for the pixels of width that are
-    missing. `circle_way` is the same for a text in a circle, but not for the label of its object. If `strict`,
-    a text also counts as wrong if only its estimated width is too large, or if the descent of its last line is
-    cut. `move_screens` chooses a font with that. With a `margin`, a text also counts as wrong if it leaves fewer
-    pixels than that free inside each edge of its room. ``font="grow"`` uses it, and no user sees that sentence.
+    `micro` is True for a picture of a C-more Micro, and `ea9` for one of an EA9 panel.
+
+    `flaws` says what is wrong with each text that has a red mark. The warnings are the same sentences. `way` is what
+    they tell the user to do. If it is None, that is a larger object or a shorter text. In `way`, ``{more}`` stands for
+    the pixels of width that are missing. `circle_way` is the same for a text in a circle, but not for the label of its
+    object.
+
+    If `strict`, a text also counts as wrong if only its estimated width is too large, or if the descent of its last
+    line is cut. `move_screens` chooses a font with that. With a `margin`, a text also counts as wrong if it leaves
+    fewer pixels than that free inside each edge of its room. ``font="grow"`` uses it, and no user sees that sentence.
     """
 
     out: list[str] = field(default_factory=list)
@@ -755,6 +768,7 @@ class Canvas:
     circle_way: str | None = None
     strict: bool = False
     margin: int = 0
+    ea9: bool = False
 
     def flag(self, flaw: TextFlaw, x: float, y: float, width: float, height: float) -> None:
         """Add the sentence *flaw* and a red mark at the text that it is about."""
@@ -1296,6 +1310,26 @@ def strip_height(label: Label) -> int:
     return max(_STRIP, caption.line_height * len(caption.lines))
 
 
+def _aligned_rooms(
+    rect: Rect, frame: int | None, label: Label | None, inside: Box, *, groove: bool, micro: bool
+) -> tuple[Box, Box]:
+    """Return where a text and the label lie if their alignment moves them to a side of their room.
+
+    *inside* is what the frame and the label leave of *rect* in the preview, and *groove* is that of `text_edges`. Only
+    the left and the right side of the second box count.
+    """
+    whole = Box(rect.x, rect.y, rect.width, rect.height)
+    if micro:
+        inner = micro_inside(rect, Frame.DEFAULT if frame is None else frame, label)
+        depth = _MICRO_GROOVE // 2 if groove and frame != FRAME_NONE else 0
+        return inner.inset(depth, depth, depth, depth), Box(
+            inner.x, rect.y, inner.width, rect.height
+        )
+    side, inner, _ = _depths(frame)
+    depth = side + (inner if groove else 0)
+    return inside.inset(depth, depth, depth, depth), whole.inset(side, 0, side, 0)
+
+
 def _draw_round(
     canvas: Canvas,
     rect: Rect,
@@ -1375,10 +1409,12 @@ def draw_control(
     lines, flaw = fitted
     sides, ends = edges_of(frame, None, False, rect.height, micro=micro)
     label_room = rect.width - sides, rect.height - ends
-    out, frame = canvas.out, drawn_frame(frame, micro=micro)
+    given, out, frame = frame, canvas.out, drawn_frame(frame, micro=micro)
     box = Box(rect.x, rect.y, rect.width, rect.height)
     back = face.back
     inside = box_inside(rect, frame, label, micro=micro, rest=rest)
+    aligned, beside = _aligned_rooms(rect, given, label, inside, groove=face.sunken, micro=micro)
+    pads = _PADS_OLDER if micro or canvas.ea9 else _PADS
     label_box, text_box = None, inside
     if label is not None:
         strip = _strip_in(frame, label, rect.height, micro=micro, rest=rest)
@@ -1446,7 +1482,8 @@ def draw_control(
 
     color = _TEXT if face.style.text_color is None else face.style.text_color
     alignment = Alignment.CENTER if face.alignment is None else face.alignment
-    add_text(canvas, lines, text_box, color, alignment, flaw, checked=True)
+    place = text_box if face.circle else aligned
+    add_text(canvas, lines, text_box, color, alignment, flaw, checked=True, room=place, pads=pads)
     if label is not None and label_box is not None:
         color = _TEXT if label.text_color is None else label.text_color
         side = LabelAlignment.CENTER if label.alignment is None else label.alignment
@@ -1458,5 +1495,8 @@ def draw_control(
             caption = replace(caption, lines=caption.lines[:count])
         # C-more does not break a line of a label. It leaves out the words that do not fit.
         flaw = fit_text(canvas, whole, label_room, size, breaks=False, label=True)[1]
-        add_text(canvas, caption, label_box, color, side, flaw, checked=True)
+        beside = replace(beside, y=label_box.y, height=label_box.height)
+        add_text(
+            canvas, caption, label_box, color, side, flaw, checked=True, room=beside, pads=pads
+        )
     return room

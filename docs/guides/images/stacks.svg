@@ -8,7 +8,7 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="784" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="90.25" lengthAdjust="spacingAndGlyphs">Pump 1</text>
+<text x="16" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="90.25" lengthAdjust="spacingAndGlyphs">Pump 1</text>
 </g>
 <g><title>IndicatorLight IL_Pump1_Run</title>
 <rect x="16" y="76" width="160" height="80" fill="#d6d3d6"/>

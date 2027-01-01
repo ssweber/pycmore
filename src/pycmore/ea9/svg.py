@@ -494,7 +494,7 @@ def to_svg(
         screen = replace(screen, objects=tuple(_with_values(screen.objects, values)))
     if state == "on":
         screen = replace(screen, objects=tuple(_in_state_on(screen.objects)))
-    panel = Box(0, 0, size.width, size.height)
+    panel, ea9 = Box(0, 0, size.width, size.height), size.ea9
     boxes = [
         _raw(obj.record)[0] if isinstance(obj, RawObject) else _box(obj) for obj in screen.objects
     ]
@@ -575,7 +575,7 @@ def to_svg(
         title = f"{what}. {' '.join(notes)}" if notes else what
         out.append(f"<g><title>{clean(title)}</title>")
         # An object outside the panel has its edge mark, and no mark for its texts.
-        obj.draw(Canvas(out, [] if outside else marks, micro), state)
+        obj.draw(Canvas(out, [] if outside else marks, micro, ea9=ea9), state)
         out.append("</g>")
         if outside:
             marks += _edge_mark(what, box, size, taken)
