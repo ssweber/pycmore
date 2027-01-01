@@ -1441,8 +1441,11 @@ class _Writer:
         if made is None and item.arguments.keys() & {"name", "role"}:
             item.arguments = {k: v for k, v in item.arguments.items() if k not in ("name", "role")}
             made, problems = self.trial(item, {})
+        perhaps = set(_FOLLOWS)
         if made is None and "display.shown" in item.has:
             made = self.scale(item)
+            # `scale` adds all of these, also the ones that change nothing.
+            perhaps.update(_ROOM_OF_A_SCALE)
         if made is None:
             item.refused = (
                 f"pycmore refuses this call: {self.too_many_places(item) or _reason(problems[0])}"
@@ -1463,7 +1466,7 @@ class _Writer:
                 break
             tried |= new.keys()
             made = self.add(item, new) or made
-        for path in sorted({*_FOLLOWS, *_ROOM_OF_A_SCALE} & item.settings.keys()):
+        for path in sorted(perhaps & item.settings.keys()):
             rest = {p: v for p, v in item.settings.items() if p != path}
             other, _ = self.trial(replace(item, settings=rest), {})
             if other and self.lost(item.obj, other) == self.lost(item.obj, made):
