@@ -470,9 +470,9 @@ def _numbered_texts(has: Mapping[str, Any]) -> dict[int, str]:
 
 
 def _lines(has: Mapping[str, Any]) -> dict[str, str]:
-    """Return the name of each line of a trend by its tag."""
+    """Return the name of each line of a trend by its tag. C-more shows no name for a line without one."""
     rows = zip_longest(has["tags"] or (), has["line_names"] or ())
-    return {tag: first_text(name) or tag for tag, name in rows if tag}
+    return {tag: first_text(name) for tag, name in rows if tag}
 
 
 _ON_OFF_FILES: dict[str, Callable] = {

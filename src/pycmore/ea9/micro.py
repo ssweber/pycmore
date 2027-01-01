@@ -37,7 +37,6 @@ from ..tags import (
     TagDataType,
     _unique_tags,
 )
-from ._checks import is_old
 from ._container import MICRO, Container, format_container, parse_container
 from ._convert import _object, screen_pictures
 from ._devices import (
@@ -48,7 +47,7 @@ from ._devices import (
     target_project,
     unused_plcs,
 )
-from ._ea9_defaults import without_calculated
+from ._ea9_defaults import with_defaults, without_calculated
 from ._fonts import MICRO_FONTS, _entry_font, _read_list
 from ._images import Picture, parse_images, read_images
 from ._micro import (
@@ -92,7 +91,15 @@ from ._micro_messages import (
     message_problems,
     read_messages,
 )
-from ._object import ProjectContents, StyledObject, Unread, get_field, held, with_fields
+from ._object import (
+    ProjectContents,
+    StyledObject,
+    Unread,
+    get_field,
+    held,
+    is_old,
+    with_fields,
+)
 from ._overlaps import screen_warnings
 from ._panels import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from ._program import PROGRAMS, Program
@@ -660,6 +667,16 @@ def blank_head(head: bytes | None, *, micro: bool) -> bool:
     return head is None or rest(head) == rest(base.screens[0])
 
 
+def _head_to_write(head: bytes, *, micro: bool) -> bytes | None:
+    """Return *head*, or None if it is that of a newer version than pycmore writes and says nothing else.
+
+    The writer then takes the head of a blank screen. If the *head* says more, it stays, and the writer refuses it.
+    """
+    base = _base(CLICK_PROTOCOL) if micro else ea9_base()
+    ours, own = (int.from_bytes(each[10:12], "little") for each in (base.screens[0], head))
+    return None if own > ours and blank_head(head, micro=micro) else head
+
+
 def _read_screen(
     record: ScreenRecord,
     read: Callable[[ObjectRecord], tuple[ScreenObject, list[Loss]]],
@@ -697,7 +714,7 @@ def _read_screen(
         record.number,
         record.title,
         tuple(objects),
-        head=record.head,
+        head=_head_to_write(record.head, micro=panel.micro),
         settings=record.settings,
         note=record.note,
         panel=panel,
@@ -771,11 +788,15 @@ def _read_object(
     obj, without_effect = _without_unused(replace(obj, micro=micro))
     obj, notes = obj.as_read(contents)
     without_effect += notes
+    if not micro:
+        obj, notes = with_defaults(obj, contents)
+        without_effect += notes
     for path, value, reason in without_effect:
         losses.append(Loss(None, type(obj).__name__, obj.name, reason, path, value, note=True))
         kept.append(Unread(path, value, reason, held(obj, path), no_effect=True))
     # `move_screens` makes these notes for an object of a C-more Micro, with the tags of the new project.
-    for flaw in () if micro else obj.wrong_shows(contents):
+    # Some checks only warn about an old object. `of_project` adds the real project later.
+    for flaw in () if micro else replace(obj, project=contents).wrong_shows(contents):
         losses.append(Loss(None, type(obj).__name__, obj.name, f"It {flaw}", note=True))
     if micro and (written := data_type_property(obj, contents.tags)) is not None:
         found = {item for item in record.properties if item.id == written.id}
@@ -830,7 +851,7 @@ def _read_object(
     if accepted is not None:
         losses += [
             Loss(None, type(obj).__name__, obj.name, f"{writer} refuses it: {problem}")
-            for problem in _object_problems(accepted, contents)
+            for problem in _object_problems(replace(accepted, project=contents), contents)
         ]
     return replace(obj, unread=tuple(kept)) if kept else obj, losses
 

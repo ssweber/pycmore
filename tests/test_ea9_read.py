@@ -22,7 +22,15 @@ from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._code import code
 from pycmore.ea9._container import EA9, MICRO, format_container, parse_container
 from pycmore.ea9._convert import screen_pictures
-from pycmore.ea9._ea9_defaults import _OPERATE, _default, ea9_defaults, without_calculated
+from pycmore.ea9._ea9_defaults import (
+    _DEFAULTS,
+    _ENTRIES,
+    _OPERATE,
+    _OWN_DEFAULTS,
+    _default,
+    ea9_defaults,
+    without_calculated,
+)
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._images import Picture, read_images
 from pycmore.ea9._number_formats import number_format
@@ -146,7 +154,10 @@ def test_each_setting_of_the_fixture_is_in_its_field(saved: ScreenProject) -> No
         assert isinstance(old, tuple) and isinstance(new, tuple)
         whole = (*new, *[None] * (len(old) - len(new)))
         assert old == tuple(n > 2 if one is None else one for n, one in enumerate(whole))
-    assert [each for each in found if each not in lists] == []
+    # C-more shows the same texts with each type of number, so the reader always returns the one of pycmore.
+    kinds = [each for each in found if each[1] == "number_type"]
+    assert {new for _, _, _, new in kinds} == {1}
+    assert [each for each in found if each not in lists + kinds] == []
 
 
 @windows
@@ -417,6 +428,88 @@ def test_the_editor_names_the_panel_also_for_screens_of_another_size(tmp_path: P
 
 
 # The defaults of the editor
+
+_NONE = "Without it, the object has none."
+_SAME = "Nobody has measured the default. write_ea9 leaves the setting out too, so C-more uses the same one."
+_KEYPAD = "Nobody has measured it. For a Floating_PT_32 tag, write_ea9 writes 11404 and read_ea9 notes it."
+_NEEDED = "write_ea9 refuses an object without it."
+_CALCULATED = "The editor and write_ea9 calculate it."
+_ELSEWHERE = "Another table has it: _BUTTON_TEXTS, _ZEROS or RESET_COUNT."
+_BANDS = tuple(f"{band}.value" for band in ("low_low", "low", "high", "high_high"))
+_TARGET = ("enabled", "value", "color", "colors_above", "bar_color", "track_color")
+_NO_DEFAULT: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
+    # Each type has a description.
+    (_NONE, tuple(CLASSES), ("description",)),
+    (_NONE, ("NumericDisplay", "NumericEntry"), ("prefix", "suffix")),
+    (_NONE, ("GraphicIndicatorLight", "MultiStateIndicator"), ("label.text",)),
+    (_NONE, ("IncDecValue",), ("content.text",)),
+    (_NONE, ("Recipe",), ("texts", "data_types")),
+    (_NONE, ("CallRecipe",), ("sheet",)),
+    (_NONE, ("ScreenSelector",), ("screens",)),
+    (_NONE, ("LineTrendGraph",), ("line_names",)),
+    (_SAME, ("AnimationBitmap", "StaticBitmap", "Circle", "Line", "Rectangle"), ("angle",)),
+    (_SAME, ("AnalogMeter", "BarMeter", "Slider"), ("back_color",)),
+    (_SAME, ("AnalogMeter",), ("start_angle", "sweep", *_BANDS)),
+    (_SAME, ("BarMeter",), ("display.back_color", *(f"target.{name}" for name in _TARGET))),
+    (_SAME, ("AlarmMessage2",), ("column_order",)),
+    (_SAME, ("TextEntry",), ("keypad",)),
+    (_SAME, ("NumericEntry", "Recipe"), ("notification.timeout",)),
+    (_KEYPAD, ("NumericEntry",), ("keypad",)),
+    (_NEEDED, ("LineTrendGraph",), ("range.maximum",)),
+    (_NEEDED, ("QR",), ("text",)),
+    (_NEEDED, ("MultiStateIndicator",), ("texts",)),
+    (_CALCULATED, ("AnimationBitmap", "MultiStateBitmap"), ("count",)),
+    (_CALCULATED, ("AnimationBitmap", "StaticBitmap"), ("drawn_width", "drawn_height")),
+    (_ELSEWHERE, ("RadioButton",), ("on_texts", "off_texts")),
+    (_ELSEWHERE, ("TriStateSwitch",), ("texts",)),
+    (_ELSEWHERE, ("Recipe",), ("numbers",)),
+    (_ELSEWHERE, ("AlarmMessage2",), ("buttons.each",)),
+)
+NO_DEFAULT = {
+    (name, path): why for why, names, paths in _NO_DEFAULT for name in names for path in paths
+}
+"""Why `_ea9_defaults.py` has no default for a setting, by its type and its path."""
+
+
+def test_a_setting_has_a_default_or_a_reason() -> None:
+    """The editor leaves out a setting with its default, so a reader must know what a missing one means.
+
+    If this test names a setting, save an object with the default in the editor and see what the file lacks. Add the value
+    to `_ea9_defaults.py`.
+    """
+    unknown = {
+        (name, prop.path)
+        for name, cls in CLASSES.items()
+        for prop in cls.SETTINGS
+        # The editor always writes a font. A missing tag or picture is none.
+        if prop.path != "name" and prop.rule.unset is not False and not prop.rule.refers
+        if not isinstance(prop.rule, Each) or isinstance(prop.rule, One)
+        if _default(cls, prop.path) is None
+    } | {
+        (name, prop.path)
+        for name, cls in CLASSES.items()
+        for prop in cls.SETTINGS
+        if isinstance(prop.rule, Each) and not isinstance(prop.rule, One) and not prop.rule.refers
+        if prop.path not in _ENTRIES.get(name, {})
+    }
+    assert unknown - NO_DEFAULT.keys() == set()
+    assert NO_DEFAULT.keys() - unknown == set()
+
+
+def test_a_default_by_the_last_part_of_a_path_is_known() -> None:
+    """A setting such as `label.back_color` has the default of `back_color`. Check a group in the editor before you add it."""
+    groups = {
+        prop.path.rpartition(".")[0]
+        for name, cls in CLASSES.items()
+        for prop in cls.SETTINGS
+        if "." in prop.path and prop.path not in {**_DEFAULTS, **_OWN_DEFAULTS.get(name, {})}
+        if prop.path.rpartition(".")[2] in _DEFAULTS
+    }
+    states = {"on", "off", "active_confirmed", "inactive"}
+    bands = {"low_low", "low", "high", "high_high", "target"}
+    parts = {"label", "value", "content", "count", "up", "down", "number"}
+    others = {"visibility", "focus", "display", "divisions"}
+    assert groups == states | bands | parts | others
 
 
 @pytest.mark.parametrize("name", ea9_fields.TYPES)

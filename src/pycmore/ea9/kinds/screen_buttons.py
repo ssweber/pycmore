@@ -11,7 +11,15 @@ from .. import _blocks
 from .._arguments import in_build
 from .._calls import Call, Common, adds, finds
 from .._draw import Box, Canvas, Face, draw_control, text_lines
-from .._object import Caption, Label, ProjectContents, StyledObject, ValueStyle, colored
+from .._object import (
+    Caption,
+    Label,
+    ProjectContents,
+    StyledObject,
+    ValueStyle,
+    colored,
+    is_from_ea9,
+)
 from .._rect import Rect
 from .._schema import (
     COLOR,
@@ -38,6 +46,8 @@ from .._schema import (
 )
 from .._sizes import BUTTON, SMALL_BUTTON, TOUCH
 from .._values import shown
+from .._warned import NAME as OBJECT
+from .._warned import Flaw
 from ..themes import BUTTONS
 
 if TYPE_CHECKING:
@@ -335,6 +345,12 @@ class ScreenSelector(StyledObject):
                     "list."
                 )
             return
+        if not is_from_ea9(self):
+            yield from self._out_of_reach(project)
+
+    def _out_of_reach(self, project: ProjectContents) -> Iterator[str]:
+        """Yield that the list has no button for some screens, if it has no button for the next page either."""
+        there = self.screens or () if project.screens is None else project.screens
         listed = sorted(there) if self.all_screens is not False else self.screens or ()
         columns, lines = self._shape()
         # With rollover, the button for the previous page goes from the first page to the last one.
@@ -347,6 +363,13 @@ class ScreenSelector(StyledObject):
                 f"is False. The operator cannot reach these screens: {left}. Set "
                 f"{self._count_paths()} to a larger number, or next_page to True."
             )
+
+    def old_warnings(self, project: ProjectContents) -> Iterator[Flaw]:
+        yield from super().old_warnings(project)
+        if self.object_type != ScreenListType.POPUP and is_from_ea9(self):
+            for why in self._out_of_reach(project):
+                says = "leaves out screens"
+                yield Flaw(f"{says}. {why}", kind="press", short=f"{OBJECT} {says}", advice=(why,))
 
     def ignored(self) -> dict[str, str]:
         if self.object_type == ScreenListType.POPUP:

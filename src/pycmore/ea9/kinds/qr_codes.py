@@ -33,6 +33,7 @@ from .._schema import (
     END,
     FRAME_TYPE,
     LABEL,
+    LANGUAGES,
     NAME,
     VISIBILITY,
     Alignment,
@@ -127,6 +128,22 @@ def _text_problem(text: str, correction: QrCorrection | None, version: int | Non
 
 
 @dataclass(frozen=True)
+class _QrText(Text):
+    """The text of a code.
+
+    The EA9 editor stores it once for each of the nine languages, with a tab between them. This class reads nine equal
+    texts as one. In the simulator of the editor, a code with different texts changed with the language of the panel.
+    """
+
+    def decode(self, stored: Any) -> Any:
+        if isinstance(stored, str):
+            texts = stored.removesuffix("\t").split("\t")
+            if len(texts) == LANGUAGES and len(set(texts)) == 1:
+                stored = texts[0]
+        return super().decode(stored)
+
+
+@dataclass(frozen=True)
 class QR(StyledObject):
     """A QR code with a text.
 
@@ -141,7 +158,7 @@ class QR(StyledObject):
         *NAME,
         *FRAME_TYPE,
         *rows(
-            ("text", 0x628B, Text(2953)),
+            ("text", 0x628B, _QrText(2953)),
             ("back_color", 0x30DA, COLOR),
             ("back_effect", 0x328D, EFFECT),
             ("alignment", 0x2456, choice(Alignment)),

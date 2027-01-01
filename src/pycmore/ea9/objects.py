@@ -93,8 +93,8 @@ class Screen:
     """A screen.
 
     `head` and `settings` are the bytes of a screen record that pycmore does not decode. A
-    screen that was read has its own. If one of them is None, `screen_to_record` takes it from
-    a template.
+    screen that was read has its own, but `head` is None if it only names a version that pycmore does not write.
+    If one of them is None, `screen_to_record` takes it from a template.
 
     `panel` is the panel that the screen was built for. `write_micro` needs it, and both writers refuse
     screens for different panels in one file. The file of a screen does not have it, so it does not count
