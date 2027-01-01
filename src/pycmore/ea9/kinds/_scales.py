@@ -59,6 +59,7 @@ from .._schema import (
 from .._values import shown, word_list
 from .._warned import NAME, Flaw
 from .numbers import (
+    CUT_EXPONENT,
     LIMITS_ARGUMENT,
     LIMITS_IN_TAG,
     MAX_DIGITS,
@@ -66,10 +67,13 @@ from .numbers import (
     SCALING,
     SIGNED,
     TYPE_DIGITS,
+    Exponent,
     Pointed,
     Range,
     Scaling,
     digit_count,
+    exponent_flaw,
+    number_text,
     range_problems,
     set_limits,
 )
@@ -424,10 +428,8 @@ _MICRO_MARK = 5
 _PLACES = "divisions.decimals"
 _MICRO_DECIMALS = 2  # What a C-more Micro shows if the file does not say it.
 _HIGHEST = 4000  # More pixels than a side of any panel has.
-_LONGER = (
-    "C-more writes a longer number next to a division with an exponent, such as 1.00e+02. In C-more's "
-    "simulator, the digits of a bar showed 1e+04 for 12345."
-)
+_LONGER_DIGITS = "In C-more's simulator, the digits of a bar showed 1e+04 for 12345."
+_LONGER = f"C-more writes a longer number next to a division with an exponent, such as 1.00e+02. {_LONGER_DIGITS}"
 
 
 @dataclass(frozen=True)
@@ -456,6 +458,8 @@ class Scale(Pointed):
     )
     SUNKEN: ClassVar[bool] = True
     """True if the 3D frame has a groove, as on an object that only shows a number."""
+    EA9_EXPONENTS: ClassVar[bool] = False
+    """True if an EA9 panel shows a number next to a division with an exponent, as the simulator of 6.80 did."""
     # Scaling changes the number, not how it is drawn.
     NO_LOOK: ClassVar[frozenset[str | int]] = frozenset(prop.path for prop in SCALING)
 
@@ -474,11 +478,10 @@ class Scale(Pointed):
 
     def on_panel(self, project: ProjectContents) -> Self:
         """Return the object with its numbers and its size as on the panel of *project*."""
-        same = self.micro == project.micro and self.exponents == project.panel.exponents
-        if same and (self.exponents or self.ea9 == project.panel.ea9):
+        micro, panel = project.micro, project.panel
+        if (self.micro, self.ea9, self.exponents) == (micro, panel.ea9, panel.exponents):
             return self
-        panel = project.panel
-        return replace(self, micro=project.micro, ea9=panel.ea9, exponents=panel.exponents)
+        return replace(self, micro=micro, ea9=panel.ea9, exponents=panel.exponents)
 
     def tick_font(self) -> Font:
         """Return the font of the numbers next to the divisions."""
@@ -619,8 +622,42 @@ class Scale(Pointed):
         yield from super().number_warnings(project)
         yield from self._rounding(project)
         # A call adds its object with a height of 1, and the layout sets the real size later.
-        if self.placed and self.rect.height > 1 and (flaw := self.empty_flaw(project)):
-            yield flaw
+        if self.placed and self.rect.height > 1:
+            if flaw := self.empty_flaw(project):
+                yield flaw
+            if flaw := exponent_flaw(self.rect.width, self._exponents(project), CUT_EXPONENT):
+                yield flaw
+
+    def _exponents(self, project: ProjectContents) -> list[Exponent]:
+        """Return the small and the large number that a CM5 shows with an exponent.
+
+        C-more 9.03 puts a space for each digit beside the exponent, and centers this text in the object. A narrower
+        object cuts both of its ends. `spike/exponent/bars.py` measured this with three fonts and the frame of the
+        themes. The EA9 editor 6.80 showed the exponent of a bar whole.
+        """
+        tag = self.known_tag(project, "tag")
+        if tag is None or tag.data_type != TagDataType.FLOATING_PT_32 or not project.exponents:
+            return []
+        if project.panel.ea9 or not self._shows_digits():
+            return []
+        self = self.on_panel(project)
+        display = self.completed(tag.data_type).display
+        total, places = display.total_digits or 0, display.fractional_digits or 0
+        edges = text_edges(self.shown_frame(), self.shown_label(), groove=False)[0]
+        found = []
+        for number in (-Fraction(1, 25 * 10**places), -(Fraction(10) ** (total - places))):
+            text = number_text(
+                number, tag.data_type, total, places, None, micro=False, **self._zeros()
+            )
+            if "e" in text:
+                wide = text.strip() if self._has_narrow_digits() else text
+                line = Lines((wide,), display.font or DEFAULT_FONT)
+                found.append(Exponent(edges + int(line.width(wide)[0]), number, text.strip()))
+        return found
+
+    def _has_narrow_digits(self) -> bool:
+        """Return whether the box of the digits is as narrow as the number."""
+        return False
 
     def empty_flaw(self, project: ProjectContents) -> Flaw | None:
         least = self._ea9_width(project)
@@ -878,10 +915,10 @@ class Scale(Pointed):
         if (length := _whole_digits(low, high) + decimals) > total:
             instead = "#" * total
             if tag.data_type not in WHOLE_NUMBERS:
+                if self.ea9 and not (self.exponents and self.EA9_EXPONENTS):
+                    return  # The simulator of the EA9 editor shows each number of the scale in full.
                 if self.exponents:
                     instead = "a number with an exponent, such as 1.00e+02,"
-                elif self.ea9:
-                    return  # The simulator of the EA9 editor shows each number of a scale in full.
             yield (
                 f"display.total_digits is {total}. The numbers next to the divisions, from "
                 f"{self.said_range()}, need {length} digits, and C-more shows {instead} "
@@ -940,7 +977,7 @@ class Scale(Pointed):
     def _longer(self) -> str:
         """Return what the panel shows for a Floating_PT_32 number with too many digits."""
         if self.exponents:
-            return _LONGER
+            return _LONGER_DIGITS if self.ea9 and not self.EA9_EXPONENTS else _LONGER
         if self.ea9:
             return "An EA9 panel then leaves out the first digits, so 12345 can show as 2345."
         return f"C-more then shows {'#' * (self.display.total_digits or 4)}."
@@ -977,8 +1014,7 @@ class Scale(Pointed):
         low, high = self.limits() or (0, 100)
         places = display.fractional_digits or 0
         tag = self.known_tags.get(self.tag or "")
-        zero = self._minus_zero()
-        text = self.value_text(tag, display.total_digits, places, display.justify, minus_zero=zero)
+        text = self.value_text(tag, display.total_digits, places, display.justify, **self._zeros())
         if text is not None:
             return text
         middle = low + (high - low) / 2
@@ -992,9 +1028,9 @@ class Scale(Pointed):
             return text.ljust(length)
         return text.rjust(length)
 
-    def _minus_zero(self) -> bool | None:
-        """Return the `minus_zero` of `number_text`, as measured in the simulators of C-more 9.03 and of 6.80."""
-        return None
+    def _zeros(self) -> dict[str, Any]:
+        """Return the arguments `rounds` and `minus_zero` of `number_text`, as measured in the simulators."""
+        return {}
 
     def _looks_whole(self) -> bool:
         """Return True if the preview takes the tag for one that holds whole numbers.

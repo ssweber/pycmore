@@ -155,8 +155,9 @@ class Slider(Scale):
         forward = self.object_style in (SliderStyle.RIGHT, SliderStyle.DOWN)
         return self.track(box, lying=lying, forward=forward, slider=True), buttons
 
-    def _minus_zero(self) -> bool | None:
-        return self.ea9
+    def _zeros(self) -> dict[str, Any]:
+        # C-more 9.03 rounds a small number of a slider also if the panel shows exponents.
+        return {"minus_zero": self.ea9, "rounds": not self.ea9}
 
     def ea9_room(self, box: int) -> int:
         return box + 4

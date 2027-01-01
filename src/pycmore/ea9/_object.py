@@ -452,7 +452,7 @@ class StyledObject:
     exponents: bool = field(default=True, compare=False, repr=False)
     """False if the object is on a panel that shows no exponents, as `PanelSize.exponents` says.
 
-    An object does not hold it in the file. The file has one setting for all screens.
+    The file has one setting for all screens, and none for each object.
     """
     in_stack: bool = field(default=False, compare=False, repr=False)
     """True if the object lies above another one in a `stack`. The preview then leaves it out."""

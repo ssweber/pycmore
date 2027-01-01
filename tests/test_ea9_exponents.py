@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import io
 import sys
 import warnings
 from collections.abc import Callable
@@ -60,7 +61,7 @@ VALUES = ["0", "0.02", "-0.004", "0.5", "12.7", "999999", "12345678", "1e20", "0
 VALUES += ["99.96", "1234.567", "-12.7", "9999999", "0.05"]
 
 # What a display with some digits and decimals showed for VALUES with the box checked, in the simulator of C-more 9.03 for
-# a CM5-T7W and in that of the EA9 editor 6.80 for an EA9-T7CL.
+# a CM5-T4W and in that of the EA9 editor 6.80 for an EA9-T7CL.
 SHOWN: list[tuple[int, int, dict[str, Any], str, str]] = [
     (
         7,
@@ -488,6 +489,166 @@ def test_other_bars_give_no_warning_about_an_exponent() -> None:
     assert bar_warnings(**narrow, look="right", font=ARIAL) == ""
     assert bar_warnings(look="right") == ""
     assert bar_warnings(EA9, height=110, width=110, look="right") == ""
+
+
+@pytest.mark.parametrize("size", [EA9, PANEL_EA3_4IN])
+def test_which_numbers_give_a_warning_about_their_first_digits(size: Any) -> None:
+    """`docs/limits.md` names these calls. In the simulators, the panels leave out the first digits without a sign."""
+
+    def said(add: Any = numeric_display, **options: Any) -> bool:
+        def build() -> None:
+            with Panel(size, PLANT_LIGHT, tags=[FLOAT], exponents=False), Screen(1, "A"):
+                add("N", tag="Float", **options)
+
+        found = report(build)
+        assert not found.errors
+        return any("first" in text or "digits" in text for text in found.warnings)
+
+    for add in (numeric_display, numeric_entry):
+        assert said(add, decimals=3) and said(add, decimals=1, digits=4)
+        assert not said(add, decimals=2)
+        assert not said(add, decimals=3, limits=(0, 100))
+        assert not said(add, decimals=1, digits=4, limits=(0, 100))
+        point = {
+            "use_decimal_point_tag": True,
+            "decimal_point_tag": Tag("P", TagDataType.UNSIGNED_INT_16),
+        }
+        assert not said(add, settings=point)
+    if size.ea9:
+        scaling = {f"scaling.{name}": value for name, value in SCALED.items()}
+        for add in (numeric_display, numeric_entry):
+            assert not said(add, decimals=3, settings=scaling)
+        for add in (bar, gauge, slider):
+            assert not said(add, limits=(0, 99), digits=7, decimals=3)
+
+
+SCALED = {"enabled": True, "plc1": 0, "plc2": 1, "display1": 0, "display2": 1}
+
+
+@pytest.mark.parametrize(
+    ("value", "places", "cm5", "ea9"),
+    [
+        (0.02, 0, "0", "2e-02"),
+        (0.02, 1, "0.0", "2.0e-02"),
+        (-0.004, 2, "0.00", "-4.00e-03"),
+        (-0.4, 0, "0", "-4e-01"),
+        (-0.4, 1, "-0.4", "-0.4"),
+        (12_345_678, 1, "1.2e+07", "1.2e+07"),
+    ],
+)
+def test_a_slider_of_a_cm5_rounds_a_small_number(
+    value: Any, places: int, cm5: str, ea9: str
+) -> None:
+    """The simulator of C-more 9.03 did so with the box clear. Only a large number has an exponent there."""
+
+    def add() -> None:
+        slider("N", tag="Float", limits=(-50, 50), decimals=places)
+
+    assert [preview(size, add, value) for size in (CM5, EA9)] == [[cm5], [ea9]]
+
+
+@pytest.mark.parametrize("kind", [BarMeter, Slider, AnalogMeter])
+def test_which_scales_of_an_ea9_panel_have_an_exponent(kind: Any) -> None:
+    """With the box clear, the simulator of 6.80 showed 1000 in full next to a bar and a slider, also with 3 digits."""
+    hidden, scale = (
+        DigitalDisplay(shown=False, total_digits=3),
+        Divisions(shown=True, major=2, decimals=0),
+    )
+    obj = kind(
+        "S",
+        Rect(8, 8, 400, 200),
+        tag="Float",
+        range=Range(minimum=0, maximum=1000),
+        divisions=scale,
+    )
+    obj = replace(obj, display=hidden)
+
+    def problems(size: PanelSize) -> str:
+        return " ".join(obj.problems(ProjectContents({"Float": FLOAT}, None, panel=size)))
+
+    assert "C-more shows a number with an exponent" in problems(CM5)
+    assert ("C-more shows a number with an exponent" in problems(EA9)) is (kind is AnalogMeter)
+
+
+@pytest.mark.parametrize("add", [bar, slider])
+def test_a_grown_number_leaves_room_for_an_exponent(add: Any) -> None:
+    def font(size: Any, add: Any = add, **options: Any) -> Any:
+        def scale() -> None:
+            add("N", tag="Float", limits=(0, 100), font="grow", at=(8, 8, 290, 200))
+
+        (obj,) = objects(screens(size, scale, **options))
+        return obj.display.font.size
+
+    assert [font(CM5), font(CM5, exponents=False)] == [40, 48]
+    assert font(EA9) == font(EA9, exponents=False)
+    # An exponent always fits in a gauge, so its font does not change.
+    assert font(CM5, gauge) == font(CM5, gauge, exponents=False)
+
+
+@pytest.mark.parametrize("exponents", [True, False])
+def test_a_narrow_slider_of_a_cm5_cuts_a_large_exponent(exponents: bool) -> None:
+    def build() -> None:
+        with Panel(CM5, PLANT_LIGHT, tags=[FLOAT], exponents=exponents), Screen(1, "A"):
+            settings: Any = {"display.font": LARGE, "divisions.shown": False}
+            for n, width in enumerate((126, 139, 140)):
+                place = (8, 60 + 120 * n, width, 110)
+                slider("", tag="Float", limits=(0, 100), decimals=0, settings=settings, at=place)
+
+    said = [text for text in report(build).warnings if "an exponent" in text]
+    assert len(said) == 2 * exponents
+    if said:
+        assert all("Make it at least 140 pixels wide" in text for text in said)
+        assert all("C-more shows a very large number with an exponent" in text for text in said)
+
+
+def test_the_size_keeps_the_setting_of_an_old_project() -> None:
+    old = replace(CM5, exponents=False)
+
+    def shows(size: PanelSize, **options: Any) -> bool:
+        with Panel(size, PLANT_LIGHT, **options) as hmi:
+            pass
+        return hmi.size.exponents
+
+    assert [shows(CM5), shows(old), shows(old, exponents=True)] == [True, False, True]
+    assert [shows(CM5, exponents=False), shows(CM5)] == [False, True]
+
+
+@writes_tags
+def test_the_note_needs_no_stderr(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hmi, closed = screens(CM5, number, exponents=False), io.StringIO()
+    closed.close()
+    for n, stream in enumerate((None, closed)):
+        with monkeypatch.context() as patch:
+            patch.setattr(sys, "stderr", stream)
+            assert box(write(tmp_path / f"{n}.eap9", hmi))
+    assert capsys.readouterr().out == ""
+
+
+@writes_tags
+def test_the_note_names_panel_only_if_there_is_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = read_ea9(write(tmp_path / "old.eap9", screens(CM5, number)))
+    checked = write(tmp_path / "checked.eap9", screens(CM5, number, exponents=False))
+    capsys.readouterr()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        write_ea9(tmp_path / "a.eap9", old.screens, old.tags, workspace=checked)
+    assert capsys.readouterr().err == (
+        "a.eap9: Disable Exponent Notation is checked in checked.eap9, so your screens show no exponents there.\n"
+    )
+
+
+@writes_tags
+def test_the_warning_about_an_old_screen_names_the_missing_digits(tmp_path: Path) -> None:
+    old = read_ea9(write(tmp_path / "old.eap9", screens(EA9, number)))
+    for size, missing in ((EA9, True), (CM5, False)):
+        own = screens(size, number, number=2, exponents=False).screens
+        with pytest.warns(UserWarning) as caught:
+            write_ea9(tmp_path / "a.eap9", [*own, *old.screens], old.tags)
+        assert ("leaves out the first digits" in str(caught[0].message)) is missing
 
 
 def test_exponents_is_true_or_false() -> None:

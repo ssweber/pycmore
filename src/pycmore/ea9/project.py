@@ -31,6 +31,7 @@ import sys
 import tempfile
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
@@ -295,6 +296,8 @@ def _same_exponents(screens: Iterable[Screen]) -> tuple[tuple[Screen, ...], bool
         now, was = ("shows", "does not") if exponents else ("does not show", "does")
         short = f"The file {now} numbers with an exponent, and the old project of screen {other.number} {was}"
         advice = f"Pass exponents={not exponents} to Panel to keep the numbers of the old screens."
+        if not exponents and any(screen.panel.ea9 for screen in screens if screen.panel):
+            advice = f"An EA9 panel then leaves out the first digits of a number that is too long. {advice}"
         flaw = Flaw(f"{short}. {advice}", kind="digits", short=short, advice=advice)
     same = tuple(
         screen
@@ -305,8 +308,10 @@ def _same_exponents(screens: Iterable[Screen]) -> tuple[tuple[Screen, ...], bool
     return same, exponents, flaw
 
 
-def _about_import(path: Path, exponents: bool, target: ProjectDevices | None) -> str | None:
-    """Return what to do in the project that gets the screens of the file *path*, or None if there is nothing.
+def _about_import(
+    path: Path, screens: Iterable[Screen], exponents: bool, target: ProjectDevices | None
+) -> str | None:
+    """Return what to do in the project that gets the *screens* of the file *path*, or None if there is nothing.
 
     An import keeps the box Disable Exponent Notation of the project that gets the screens. *target* is the project of
     ``workspace=``. pycmore can read the box only in an `.eap9` file.
@@ -324,10 +329,10 @@ def _about_import(path: Path, exponents: bool, target: ProjectDevices | None) ->
         return None
     name = target.file.name if target.file else target.where
     if exponents:
-        return (
-            f"{path.name}: {box} is checked in {name}, so your screens show no exponents there. Pass exponents=False "
-            "to Panel."
-        )
+        said = f"{path.name}: {box} is checked in {name}, so your screens show no exponents there."
+        # Without a `Panel`, all screens are from an old project.
+        from_panel = any(screen.panel and screen.project is None for screen in screens)
+        return f"{said} Pass exponents=False to Panel." if from_panel else said
     return f"{path.name}: Check {box} in the Panel Manager of {name}. An import does not bring it."
 
 
@@ -463,8 +468,10 @@ def write_ea9(
         flaw = problem.but(f"{problem} The EA9 editor 6.80 opened a file with 176 fonts.")
         issue([Warned(NOWHERE, flaw)], "write_ea9", depth=1)
     _replace_file(path, format_container(built))
-    if note := _about_import(path, exponents, target):
-        print(note, file=sys.stderr)
+    if (note := _about_import(path, whole, exponents, target)) and sys.stderr is not None:
+        # The file is complete. So a closed stderr must not look like an error of this function.
+        with suppress(OSError, ValueError):
+            print(note, file=sys.stderr)
 
 
 def _too_many_fonts(project: Container) -> Flaw | None:

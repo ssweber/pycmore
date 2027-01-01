@@ -247,7 +247,9 @@ class Panel(_blocks.PanelBlock):
     ``2e-02``. With ``exponents=False``, it shows 0, and the numbers need less width. A number with more digits than
     its object then shows as ``####`` on a CM5, and **without its first digits on an EA9 panel**. This is the box
     Disable Exponent Notation in the Panel Manager of C-more. `write_ea9` checks it in the file, but an import does
-    not bring it into your project. A C-more Micro never shows an exponent, so nothing changes there.
+    not bring it into your project. A C-more Micro never shows an exponent, so nothing changes there. If you leave
+    *exponents* out, *size* decides: `PANEL_7IN` and the others show exponents, and the `panel` of an old project keeps
+    its setting.
 
     `Panel` is also the type of `hmi` for the annotations of your functions:
 
@@ -304,15 +306,15 @@ class Panel(_blocks.PanelBlock):
         gap: int | None = None,
         padding: int | tuple[int, int] | None = None,
         font: Font | Literal["grow"] | None = None,
-        exponents: bool = True,
+        exponents: bool | None = None,
     ) -> None:
         source = _blocks.call_source(1, "Panel")
         problems: list[str] = []
-        if not isinstance(exponents, bool):
+        if exponents is not None and not isinstance(exponents, bool):
             problems.append(
                 f"Panel() at {source} has exponents={shown(exponents)}. Pass True or False."
             )
-        elif isinstance(size, PanelSize):
+        elif exponents is not None and isinstance(size, PanelSize):
             size = replace(size, exponents=exponents)
         warnings: list[Flaw] = []
         known = None

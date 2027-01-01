@@ -22,9 +22,9 @@ class PanelSize:
     `ea9` says that the panel is an EA9 panel, for the texts about what the operator sees. Two sizes that differ
     only in it are equal.
 
-    `exponents` is False if the panel shows no number with an exponent. `Panel` sets it from its argument, and
-    `read_ea9` from the file. Two sizes that differ only in it are equal. A C-more Micro never shows an exponent,
-    whatever it says.
+    `exponents` is False if the panel shows no number with an exponent. `Panel` sets it if it gets the argument,
+    and `read_ea9` sets it from the file. Two sizes that differ only in it are equal. A C-more Micro never shows an
+    exponent, whatever it says.
     """
 
     width: int

@@ -281,6 +281,7 @@ def number_text(
     micro: bool,
     ea9: bool = False,
     exponents: bool = True,
+    rounds: bool = False,
     minus_zero: bool | None = None,
     commas: bool = False,
     ends: tuple[str, str] = ("", ""),
@@ -289,9 +290,10 @@ def number_text(
 
     If a number has more than *total* digits, a CM5 shows ``####``, and an EA9 panel only the last digits. For a
     Floating_PT_32 tag, both show an exponent, also if a number that is not 0 has only zeros in its *places*. Without
-    *exponents*, they treat it as any other number, and round the small one. *minus_zero* says whether it then keeps its
-    minus sign, as in ``-0.0``. None stands for a number that keeps it only with *places*. A C-more Micro shows the last
-    digits, and 0 for a Floating_PT_32 tag with 10,000,000 or more. It has no spaces for unused digits.
+    *exponents*, they treat it as any other number, and round the small one. With *rounds*, only the small one is
+    rounded. *minus_zero* says whether a negative number that is rounded to 0 keeps its minus sign, as in ``-0.0``. If
+    it is None, the number keeps its sign only if it has decimals. A C-more Micro shows the last digits, and 0 for a
+    Floating_PT_32 tag with 10,000,000 or more. It has no spaces for unused digits.
     """
     whole, sign, number = data_type in WHOLE_NUMBERS, "-" if value < 0 else "", abs(value)
     if not whole:
@@ -311,9 +313,9 @@ def number_text(
         digits = digits[-total:]
     elif digits == "0" and whole:
         sign = ""
-    elif digits == "0" and not exponents:
+    elif digits == "0" and (rounds or not exponents):
         sign = sign if (places if minus_zero is None else minus_zero) else ""
-    tiny = 0 < number < Fraction(1, 10**places)
+    tiny = 0 < number < Fraction(1, 10**places) and not rounds
     if micro or whole or not exponents or (len(digits) <= total and not tiny):
         digits = digits.zfill(total if justify == Justify.LEADING_ZEROS else places + 1)
         free = 0 if micro else total - len(digits)
@@ -554,14 +556,16 @@ def exponent_flaw(width: int, found: Sequence[Exponent], sees: str) -> Flaw | No
     if width >= needed:
         return None
     _, number, text = next(each for each in found if width < each.needs)
+    # A slider on a CM5 rounds a small number.
+    small = any(abs(each.number) < 1 for each in found)
+    which = "a very small or a very large number" if small else "a very large number"
     said = (
-        f"is {width} pixels wide. C-more shows a very small or a very large number with an exponent, such as "
+        f"is {width} pixels wide. C-more shows {which} with an exponent, such as "
         f"{shown(float(number))} as {text}. At this width, {sees}. Make it at least "
         f"{needed} pixels wide."
     )
     advice = (
-        "C-more shows a very small or a very large number with an exponent. "
-        f"If it does not fit, {sees}.",
+        f"C-more shows {which} with an exponent. If it does not fit, {sees}.",
         "Make the object wider. Fine if the PLC never sends such a number.",
     )
     short = f"{OBJECT} is {width} pixels wide, and needs {needed} for a number such as {text}"
