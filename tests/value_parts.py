@@ -466,8 +466,9 @@ def framed(picture: Picture, rect: Rect) -> Rect:
     boxes = [
         Rect(left + 1, top + 1, right - left - 2, high - 2)
         for left, right, top in dark_lines(picture, rect)
-        # The center of the needle of a gauge is a dark disc.
-        if right - left > 24 and 10 < (high := sides(left, right, top)) < 32
+        # The center of the needle of a gauge is a dark disc, so its inside is dark too.
+        if sum(picture.at(left + 2, top + 2)) >= 100
+        if 10 < (high := sides(left, right, top)) < 32
     ]
     if not boxes:
         inside = range(rect.x + 2, rect.right - 2)
