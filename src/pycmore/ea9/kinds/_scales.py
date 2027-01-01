@@ -75,6 +75,7 @@ from .numbers import (
     Scaling,
     digit_count,
     exponent_flaw,
+    fewer_places_help,
     number_text,
     old_digits_flaw,
     old_range_flaw,
@@ -661,13 +662,38 @@ class Scale(Pointed):
         if self.placed and self.rect.height > 1:
             if flaw := self.empty_flaw(project):
                 yield flaw
-            fewer = ""
-            if self._places(project):
+            width, most, found = self.rect.width, project.panel.width, self._exponents(project)
+            needed, fewer = max((each.needs for each in found), default=0), ""
+            # If the panel is too narrow, fewer digits help only together with a larger width.
+            room = width if needed <= most else most
+            if needed > width and self._fewer_places_help(room, project):
                 fewer = "fewer decimals" if is_old(self) else "fewer decimals="
-            found, sees = self._exponents(project), self.CUT_EXPONENT
-            most = project.panel.width
-            if flaw := exponent_flaw(self.rect.width, found, sees, most=most, fewer=fewer):
+            sees = self.CUT_EXPONENT
+            if flaw := exponent_flaw(width, found, sees, most=most, fewer=fewer):
                 yield flaw
+
+    def _fewer_places_help(self, width: int, project: ProjectContents) -> bool:
+        """Return whether an exponent fits in *width* with fewer digits after the point."""
+        obj = replace(self, extra=())
+
+        def works(places: int) -> bool:
+            return obj._with_places(places)._works_at(width, project)
+
+        return fewer_places_help(self._places(project), self.limits() or (), works)
+
+    def _with_places(self, places: int) -> Self:
+        """Return the object with *places* digits after the point, in the digits and next to the divisions."""
+        return with_fields(
+            self, {"divisions.decimals": places, "display.fractional_digits": places}
+        )
+
+    def _works_at(self, width: int, project: ProjectContents) -> bool:
+        """Return whether the object fits in *width* and shows the right numbers."""
+        tag = self.known_tag(project, "tag")
+        data_type = TagDataType.SIGNED_INT_32 if tag is None else tag.data_type
+        needed = max(self._ea9_width(project), self._exponent_width(project))
+        fits = self._fits(0, width, data_type) and needed <= width
+        return fits and not [*self._shown_problems(Tag("", data_type), ())]
 
     def _exponents(self, project: ProjectContents) -> list[Exponent]:
         """Return the numbers of `_exponent_numbers` that a CM5 shows with an exponent.
@@ -1362,24 +1388,13 @@ class Scale(Pointed):
     def ways_narrower(self, width: int, project: ProjectContents, fits: int) -> list[str]:
         self = self.on_panel(project)
         tag = self.known_tag(project, "tag")
-        data_type = TagDataType.SIGNED_INT_32 if tag is None else tag.data_type
-
-        def works(obj: Scale, width: int = width) -> bool:
-            problems = obj._shown_problems(Tag("", data_type), ())
-            others = max(obj._ea9_width(project), obj._exponent_width(project))
-            fits = obj._fits(0, width, data_type) and others <= width
-            return fits and not [*problems]
-
         if tag is None and self._fits(0, width, TagDataType.SIGNED_INT_16):
             return ["pass Panel(tags=...) or the Tag, if its type has short numbers"]
-        ways = self._ways_smaller(works)
-        if self._exponents(project):
-            # The scale and the digits have the same number of decimals. Each step saves only some pixels, so the room
-            # that the object has counts here, and not the usual width.
-            room = max(width, fits)
-            paths = ("divisions.decimals", "display.fractional_digits")
+        ways = self._ways_smaller(lambda obj: obj._works_at(width, project))
+        # With fewer decimals, the object is never narrower than its usual width, which is *width*.
+        if self._exponents(project) and width <= fits:
             for fewer in range(self._places(project) - 1, -1, -1):
-                if works(with_fields(self, dict.fromkeys(paths, fewer)), room):
+                if self._with_places(fewer)._works_at(fits, project):
                     return [f"pass decimals={fewer}", *ways]
         return ways
 

@@ -551,13 +551,22 @@ class Exponent(NamedTuple):
 CUT_EXPONENT = "the operator does not see its last digits, so the number looks like another one"
 
 
+def fewer_places_help(places: int, limits: Sequence[float], works: Callable[[int], bool]) -> bool:
+    """Return whether *works* is True for fewer digits after the point than *places*, with which *limits* stay whole."""
+    return any(
+        works(fewer)
+        for fewer in range(places)
+        if all(round(each, fewer) == each for each in limits)
+    )
+
+
 def exponent_flaw(
     width: int, found: Sequence[Exponent], sees: str, *, most: int, fewer: str
 ) -> Flaw | None:
     """Return the `Flaw` that an object of *width* cuts one of the numbers *found*, or None.
 
     *sees* says what the operator sees of such a number. *most* is the width of the panel. *fewer* names the setting that
-    takes digits after the point away, or is empty if the object has none.
+    takes digits after the point away, or is empty if that does not help.
     """
     needed = max((each.needs for each in found), default=0)
     if width >= needed:
@@ -912,9 +921,19 @@ class _Number(Pointed):
         sees = "the operator sees almost nothing of it"
         if project.panel.ea9:
             sees = CUT_EXPONENT
-        fewer = "fewer decimals=" if self.fractional_digits else ""
-        found, most = self._exponents(project), project.panel.width
-        return exponent_flaw(self.rect.width, found, sees, most=most, fewer=fewer)
+        width, most, found = self.rect.width, project.panel.width, self._exponents(project)
+        needed = self._exponent_width(project)
+        # If the panel is too narrow, fewer digits help only together with a larger width.
+        room = width if needed <= most else most
+
+        def works(places: int) -> bool:
+            return replace(self, fractional_digits=places)._exponent_width(project) <= room
+
+        helps = needed > width and fewer_places_help(
+            self.fractional_digits or 0, self._limits() or (), works
+        )
+        fewer = "fewer decimals=" if helps else ""
+        return exponent_flaw(width, found, sees, most=most, fewer=fewer)
 
     def _width_problem(self, width: int, project: ProjectContents) -> str | None:
         """Return why the longest number does not fit in an object that is *width* pixels wide, or None."""

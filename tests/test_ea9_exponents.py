@@ -621,9 +621,9 @@ def test_the_frame_decides_how_wide_an_exponent_needs_a_bar(
     assert said(least) == []
     (text,) = said(least - 1)
     assert "If the screen opens with such a number, the digits stay empty." in text
-    assert (
-        f"Make it at least {least} pixels wide, or use a smaller font or fewer decimals=." in text
-    )
+    # With fewer decimals, pycmore refuses the limit of the slider.
+    fewer = " or fewer decimals=" if add is bar else ""
+    assert f"Make it at least {least} pixels wide, or use a smaller font{fewer}." in text
 
 
 CM5_PANELS = (PANEL_4IN, PANEL_7IN, PANEL_10IN, PANEL_12IN, PANEL_15IN, PANEL_22IN, PANEL_RHMI)
@@ -753,6 +753,52 @@ def test_the_advice_for_a_full_row_of_bars_names_fewer_decimals(
 def test_the_advice_about_an_exponent_names_decimals_only_if_there_are_some() -> None:
     at: Any = {"height": 110, "width": 80, "look": "right"}
     assert "Make it at least 101 pixels wide, or use a smaller font." in bar_warnings(**at)
+
+
+@pytest.mark.parametrize("add", [bar, numeric_display, numeric_entry])
+def test_the_advice_about_an_exponent_names_decimals_only_if_fewer_help(add: Any) -> None:
+    style = Style(font=Font("Arial", 14))
+    options: Any = {"look": "up"} if add is bar else {}
+
+    def warned(size: Any, limits: Any, places: int, width: int) -> tuple[Any, list[str]]:
+        def build() -> None:
+            with Panel(size, PLANT_LIGHT, tags=[FLOAT]), Screen(1, "A"):
+                more = {"at": (8, 80, width, 138)} if add is bar else {"width": width}
+                add(
+                    "N", tag="Float", limits=limits, decimals=places, style=style, **options, **more
+                )
+
+        found = report(build)
+        return found.errors, [text for text in found.warnings if "an exponent" in text]
+
+    named = missing = 0
+    for limits in ((0, 0.5), (0, 100)):
+        for places in (1, 2, 3):
+            for width in range(90, 170, 8):
+                errors, found = warned(PANEL_4IN, limits, places, width)
+                if errors or not found:
+                    continue
+                fewer = [warned(PANEL_4IN, limits, n, width) for n in range(places)]
+                says = "fewer decimals=" in found[0]
+                helps = any(not errors and not found for errors, found in fewer)
+                assert says == helps, (limits, places, width)
+                named, missing = named + says, missing + (not says)
+    assert named
+    assert missing
+
+
+def test_the_advice_for_a_full_row_names_no_decimals_if_the_row_stays_full() -> None:
+    """With 2 decimals, each bar would still have its usual width of 168 pixels."""
+
+    def build() -> None:
+        with Panel(PANEL_7IN, CLASSIC, tags=[FLOAT]), Screen(1, "A", title_bar=False), row():
+            for n in range(5):
+                bar(f"{n}", tag="Float", limits=(0, 0.5), decimals=4, look="up")
+
+    found = report(build)
+    assert not found.errors
+    assert found.warnings
+    assert all("decimals=" not in text for text in found.warnings)
 
 
 @pytest.mark.parametrize("cls", [BarMeter, AnalogMeter, Slider])
