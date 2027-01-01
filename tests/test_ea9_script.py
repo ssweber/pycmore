@@ -452,6 +452,29 @@ def test_a_slider_whose_digits_are_too_few_is_in_the_script(tmp_path: Path) -> N
 
 
 @windows
+def test_an_old_slider_gets_the_digits_that_its_limits_need(tmp_path: Path) -> None:
+    """All 10 digits of its type need more room than the panel has."""
+    tags = [Tag("N", TagDataType.SIGNED_INT_32)]
+    style = Style(font=Font("Arial", 20))
+    with Panel(PANEL_7IN, CLASSIC, tags=tags) as hmi, Screen(1, "A", title_bar=False):
+        slider(
+            "N", tag="N", limits=(0, 100000), digits=6, look="up", at=(8, 8, 170, 400), style=style
+        )
+    path = tmp_path / "old.eap9"
+    write_ea9(path, hmi)
+    old = read_ea9(path)
+    (screen,) = old.screens
+    few = {"display.total_digits": 5}
+    found = [with_fields(o, few) if isinstance(o, Slider) else o for o in screen.objects]
+    old = replace(old, screens=(replace(screen, objects=tuple(found)),))
+    code = made_script(old, target=tmp_path / "made.py", exact=True).text
+    assert "Missing:" not in code
+    assert "Different in the old project: display.total_digits was 5." in comments(code)
+    (made,) = (o for o in run(code, tmp_path).screens[0].objects if isinstance(o, Slider))
+    assert made.display.total_digits == 6
+
+
+@windows
 def test_a_number_with_too_many_decimals_gets_no_advice_that_changes_it(tmp_path: Path) -> None:
     number = NumericDisplay("N", Rect(0, 0, 200, 60), tag="W", total_digits=7, fractional_digits=6)
     project = with_objects(small(tmp_path), number)

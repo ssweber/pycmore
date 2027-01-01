@@ -119,6 +119,7 @@ from ._sizes import SMALL_GAP, TITLE_HEIGHT
 from ._tag_code import TagCode, tag_code
 from ._values import first_text, shown, some_of, word_list
 from .build import _PAGE_NAME
+from .kinds._scales import Scale
 from .kinds.messages import AlarmView
 from .kinds.numbers import TYPE_DIGITS, WHOLE_NUMBERS, lost_digits
 from .kinds.pictures import AnimationBitmap, MultiStateBitmap, StaticBitmap
@@ -1505,9 +1506,17 @@ class _Writer:
             for path in _ROOM_OF_A_SCALE
             if (value := item.has.get(path)) is not None
         }
-        arguments, digits = item.arguments, "display.total_digits"
-        longer = {name: value for name, value in arguments.items() if name != "digits"}
-        for given in (arguments, longer) if "digits" in arguments else (arguments,):
+        digits, arguments = "display.total_digits", item.arguments
+        calls = [arguments]
+        if "digits" in arguments:
+            longer = {name: value for name, value in arguments.items() if name != "digits"}
+            calls.append(longer)
+            # The old object can have too little room for all digits of the type, but enough for those of the limits.
+            if isinstance(item.obj, Scale) and (needed := item.obj.range_digits(self.contents)):
+                calls = [arguments, {**arguments, "digits": needed}, longer]
+                if self.has_room(item, longer, hidden) or self.has_room(item, longer, room):
+                    calls = [arguments, longer]
+        for given in calls:
             item.arguments = given
             for more in (hidden, room):
                 made, problems = self.trial(item, more)
@@ -1521,6 +1530,13 @@ class _Writer:
         item.arguments = arguments
         item.left_out.pop(digits, None)
         return None
+
+    def has_room(self, item: Item, arguments: dict[str, Any], more: Mapping[str, Any]) -> bool:
+        """Return whether the call of *item* with these *arguments* and *more* settings fits in the old rectangle."""
+        made, _ = self.trial(replace(item, arguments=arguments), more)
+        assert isinstance(item.obj, StyledObject)
+        old = item.obj.rect
+        return made is not None and not made.size_problem(old, touch=0, project=self.contents)
 
     def add(self, item: Item, new: dict[str, Any]) -> StyledObject | None:
         """Give *item* the settings of *new* that pycmore accepts together, and say why it refuses the others.
