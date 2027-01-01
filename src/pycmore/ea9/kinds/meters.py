@@ -64,6 +64,7 @@ from ._scales import (
     division_rows,
     least_size,
     set_scale,
+    on_its_panel,
 )
 from .numbers import LIMITS_WANTED, SCALING, Exponent, are_limits, number_problem
 
@@ -397,6 +398,7 @@ class BarMeter(Scale):
         }
 
     def problems(self, project: ProjectContents) -> Iterator[str]:
+    @on_its_panel
         yield from super().problems(project)
         yield from self._target_problems(project)
         if not self.bipolar.enabled:
@@ -417,6 +419,7 @@ class BarMeter(Scale):
             yield f"bipolar.value is {shown(value)}. Pass a whole number."
 
     def _target_problems(self, project: ProjectContents) -> Iterator[str]:
+    @on_its_panel
         target, limits = self.target, self.limits()
         if target != TargetLine() and not project.micro:
             yield f"target is set. {_NO_TARGET}"
@@ -476,6 +479,7 @@ class BarMeter(Scale):
         return self.object_style == BarStyle.LEFT and not self.micro
 
     def _exponents(self, project: ProjectContents) -> list[Exponent]:
+    @on_its_panel
         # C-more 9.03 showed each exponent whole in the smallest ring that `room` accepts, with 5 fonts.
         return [] if self._is_ring() else super()._exponents(project)
 
@@ -1004,6 +1008,7 @@ class AnalogMeter(Scale):
             before = (path, value)
 
     def _parts(self) -> Iterator[tuple[float, float, int]]:
+    @on_its_panel
         """Yield the start, the end and the color of each part of the scale, from 0 to 1."""
         low, high = self.limits() or (0, 100)
         normal = _NORMAL_COLOR if self.normal_color is None else self.normal_color

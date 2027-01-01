@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import re
 import sys
@@ -26,7 +27,7 @@ from pycmore.ea9._records import Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Justify
 from pycmore.ea9._script import made_script
-from pycmore.ea9.kinds._scales import DigitalDisplay, Divisions
+from pycmore.ea9.kinds._scales import DigitalDisplay, Divisions, Scale
 from pycmore.ea9.kinds.meters import AnalogMeter, BarMeter
 from pycmore.ea9.kinds.numbers import Pointed, Range, lost_digits, number_text
 from pycmore.ea9.kinds.sliders import Slider
@@ -55,7 +56,9 @@ from pycmore.screens import (
     Screen,
     Style,
     bar,
+    column,
     gauge,
+    grid,
     numeric_display,
     numeric_entry,
     read_ea9,
@@ -798,13 +801,128 @@ def test_an_old_scale_shows_its_number_with_the_decimals_of_its_panel(
         assert len(said) == (cm5 != ea9 and size is CM5)
 
 
-def test_the_advice_for_a_row_of_narrow_bars_is_enough() -> None:
+def old_scale(cls: Any, digits: int, scale: int, width: int, height: int) -> Any:
+    """Return an old scale whose digits and whose numbers next to the divisions have these decimals."""
+    upright = {} if cls is AnalogMeter else {"object_style": 1}
+    return cls(
+        "Old",
+        Rect(10, 10, width, height),
+        tag="Float",
+        range=Range(minimum=0, maximum=100),
+        divisions=Divisions(shown=True, major=1, tick_numbers=True, decimals=scale),
+        display=DigitalDisplay(
+            shown=True, total_digits=5, fractional_digits=digits, font=Font("Arial", 16)
+        ),
+        **upright,
+    )
+
+
+@pytest.mark.parametrize("cls", [BarMeter, AnalogMeter, Slider])
+def test_each_method_of_a_scale_knows_the_panel(cls: type[Scale]) -> None:
+    """Without the panel, an old scale does not know which of its two numbers of decimals the digits have."""
+    # These return the object for the user, and only call the others.
+    free = {"on_panel", "as_read", "in_file", "__init__"}
+    found = {
+        name: method
+        for each in cls.__mro__
+        if issubclass(each, Scale)
+        for name, method in vars(each).items()
+        if inspect.isfunction(method) and "project" in inspect.signature(method).parameters
+    }
+    assert {"empty_flaw", "number_warnings", "problems", "standard_width"} <= found.keys()
+    assert {name for name, method in found.items() if not hasattr(method, "__wrapped__")} <= free
+
+
+@pytest.mark.parametrize("size", [CM5, EA9])
+@pytest.mark.parametrize("cls", [BarMeter, AnalogMeter, Slider])
+def test_the_notes_about_an_old_scale_use_the_decimals_of_its_panel(
+    cls: Any, size: PanelSize
+) -> None:
+    contents = ProjectContents({"Float": FLOAT}, None, panel=size)
+    differ = 0
+    sizes = [(width, 200) for width in range(60, 130)] + [(200, high) for high in range(40, 130, 3)]
+    for width, height in sizes:
+        said = {
+            (digits, scale): [
+                *replace(
+                    old_scale(cls, digits, scale, width, height), project=contents
+                ).wrong_shows(contents)
+            ]
+            for digits in (0, 2)
+            for scale in (0, 2)
+        }
+        for (digits, scale), notes in said.items():
+            # An object whose two numbers are equal needs no panel to know its decimals.
+            shown = digits if size is EA9 else scale
+            assert notes == said[shown, shown], (width, height, digits, scale)
+        differ += said[0, 2] != said[2, 0]
+    # A CM5 always shows the digits, and so does the gauge of an EA9 panel.
+    assert bool(differ) == (size is EA9 and cls is not AnalogMeter)
+
+
+@writes_tags
+@pytest.mark.parametrize("model", ["EA9-T7CL", None])
+@pytest.mark.parametrize(
+    ("cls", "width", "needed"), [(BarMeter, 92, 101), (Slider, 80, 83), (AnalogMeter, 150, None)]
+)
+def test_the_losses_of_an_old_scale_use_the_decimals_of_its_panel(
+    cls: Any,
+    width: int,
+    needed: int | None,
+    model: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """*model* is that of the panel in the file. Without one, pycmore takes the file for one of a CM5."""
+    # A file of `write_ea9` names no model.
+    monkeypatch.setattr("pycmore.ea9.read._size_and_model", lambda *_: ((800, 480), model))
+    path, project = tmp_path / "old.eap9", ProjectDevices("an old project", False, {})
+    said = {}
+    for digits, scale in ((0, 2), (2, 0)):
+        old = replace(old_scale(cls, digits, scale, width, 300), project=project)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            write_ea9(path, [PlainScreen(1, "A", (old,))], [FLOAT])
+        read = read_ea9(path)
+        assert read.panel.ea9 == (model is not None)
+        said[digits, scale] = [loss.reason for loss in read.losses if loss.name == "Old"]
+    assert said[0, 2] == []
+    if needed and model:
+        (reason,) = said[2, 0]
+        assert f"Make it at least {needed} pixels wide" in reason
+    else:
+        assert said[2, 0] == []
+
+
+def _in_row(add: Callable[[int], None]) -> None:
+    with row():
+        for n in range(5):
+            add(n)
+
+
+def _in_columns(add: Callable[[int], None]) -> None:
+    with row():
+        for n in range(5):
+            with column():
+                add(n)
+
+
+def _in_grid(add: Callable[[int], None]) -> None:
+    with grid(5):
+        for n in range(5):
+            add(n)
+
+
+@pytest.mark.parametrize("place", [_in_row, _in_columns, _in_grid])
+def test_the_advice_for_a_row_of_narrow_bars_is_enough(place: Callable[..., None]) -> None:
     def warned(**options: Any) -> str:
+        def add(n: int) -> None:
+            fill: Any = {"limits": (0, 0.5), "decimals": 4, "look": "up", **options}
+            bar(f"{n}", tag="Float", **fill)
+
         def build() -> None:
-            with Panel(PANEL_7IN, CLASSIC, tags=[FLOAT]), Screen(1, "A", title_bar=False), row():
-                for n in range(5):
-                    fill: Any = {"limits": (0, 0.5), "decimals": 4, "look": "up", **options}
-                    bar(f"{n}", tag="Float", **fill)
+            with Panel(PANEL_7IN, CLASSIC, tags=[FLOAT]), Screen(1, "A", title_bar=False):
+                place(add)
 
         found = report(build)
         assert not found.errors
