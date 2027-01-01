@@ -22,6 +22,7 @@ from pycmore.ea9._container import MICRO, parse_container
 from pycmore.ea9._devices import ProjectDevices
 from pycmore.ea9._object import ProjectContents
 from pycmore.ea9._panels import PanelSize
+from pycmore.ea9._records import Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Justify
 from pycmore.ea9._script import made_script
@@ -752,6 +753,19 @@ def test_the_advice_for_a_full_row_of_bars_names_fewer_decimals(
 def test_the_advice_about_an_exponent_names_decimals_only_if_there_are_some() -> None:
     at: Any = {"height": 110, "width": 80, "look": "right"}
     assert "Make it at least 101 pixels wide, or use a smaller font." in bar_warnings(**at)
+
+
+@pytest.mark.parametrize("cls", [BarMeter, AnalogMeter, Slider])
+@pytest.mark.parametrize("setting", [0x2684, 0x2685, 0x26F7, 0x3691])
+def test_an_old_scale_can_have_a_setting_that_no_field_holds(cls: Any, setting: int) -> None:
+    """These are the digits, the decimals and the divisions. No field holds 200 of them."""
+    odd = (Property(setting, 200),)
+    limits = Range(minimum=0, maximum=100)
+    old = cls("Old", Rect(0, 0, 60, 150), tag="Float", range=limits, extra=odd)
+    found = [*old.number_warnings(ProjectContents({"Float": FLOAT}, None, panel=CM5))]
+    exponent = [text for text in found if "an exponent" in text]
+    assert len(exponent) == (cls is not Slider)
+    assert all("fewer decimals=" not in text for text in exponent)
 
 
 def test_an_upright_bar_grows_only_for_an_exponent() -> None:

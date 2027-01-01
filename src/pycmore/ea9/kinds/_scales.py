@@ -681,7 +681,7 @@ class Scale(Pointed):
         if project.panel.ea9 or not self._shows_digits():
             return []
         self = self.on_panel(project)
-        display = self.completed(tag.data_type).display
+        display = replace(self, extra=()).completed(tag.data_type).display
         total, places = display.total_digits or 0, display.fractional_digits or 0
         edges = self._exponent_edges()
         found = []
@@ -699,7 +699,7 @@ class Scale(Pointed):
     def _places(self, project: ProjectContents) -> int:
         """Return how many digits after the point the number has, also if pycmore chose them."""
         tag = self.known_tag(project, "tag")
-        obj = self if tag is None else self.completed(tag.data_type)
+        obj = self if tag is None else replace(self, extra=()).completed(tag.data_type)
         return obj.display.fractional_digits or 0
 
     def _exponent_width(self, project: ProjectContents) -> int:
