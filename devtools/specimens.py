@@ -35,7 +35,7 @@ from pycmore.ea9._ea9_defaults import ea9_defaults
 from pycmore.ea9._object import StyledObject, get_field, with_fields
 from pycmore.ea9._panels import PanelSize
 from pycmore.ea9._schema import FillEffect, Flag, FontRef, Int, Setting, offered
-from pycmore.ea9._sizes import SMALL_FONTS, Size
+from pycmore.ea9._sizes import Size
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
 
@@ -63,6 +63,8 @@ TAGS = (Tag(BIT, TagDataType.DISCRETE), Tag(OTHER, TagDataType.DISCRETE))
 
 MARGIN = 4
 """How many pixels of the screen around the object each picture shows."""
+LIST = "pictures.json"
+"""The file beside the pictures of a program that says which call each one is of."""
 
 # ---------------------------------------------------------------- what a sheet has
 
@@ -95,6 +97,8 @@ class Row:
     title: str
     variants: tuple[Variant, ...]
     code: bool = True
+    #: A sentence about several of the variants. `Sheet.differs` has the same text for each one that it is about.
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -151,6 +155,11 @@ _GROUP_OF = {
     **dict.fromkeys(("text_blink", "back_blink"), "States"),
 }
 """The group of a setting by the last part of its name. Every other one is in the group Look."""
+
+_AT_THE_EDGE = "At the left and at the right, the text is closer to the frame than in the preview."
+_DARK = 'On a C-more Micro, a word with an "a" is as dark as the one without it.'
+_ROW_NOTES = {"alignment": _AT_THE_EDGE, "back_effect": _DARK}
+"""The note of a row, by the last part of the name of its setting."""
 
 _COLORS = {"text_color": 17, "back_color": 24}
 _OWN_ROW = 4
@@ -229,7 +238,9 @@ class Maker:
         given = {**self.options, **options, **({"settings": settings} if settings else {})}
         size = size or self.size("label" in given)
         text = self.text if text is None else text
-        return Variant(key, caption, text, given, size, state, blinks, None if plain == key else plain)
+        return Variant(
+            key, caption, text, given, size, state, blinks, None if plain == key else plain
+        )
 
     def of_settings(self) -> dict[str, list[Row]]:
         """Return the rows of every setting that changes the picture, by their group.
@@ -256,11 +267,14 @@ class Maker:
             size = _SWATCH if own and part == "back_effect" else None
             first = _key(name, values[0])
             made = [
-                self._of_setting(name, value, own, size, first if size and value != values[0] else None)
+                self._of_setting(
+                    name, value, own, size, first if size and value != values[0] else None
+                )
                 for value in values
             ]
             if own:
-                rows[group].append(Row(f'settings={{"{name}": …}}', tuple(made)))
+                title = f'settings={{"{name}": …}}'
+                rows[group].append(Row(title, tuple(made), note=_ROW_NOTES.get(part, "")))
             else:
                 few[group] += made
         for group, variants in few.items():
@@ -300,7 +314,7 @@ class Maker:
                 self.variant("label", f"label={code(self.label)}", label=self.label),
                 self.variant(
                     "large-label",
-                    f"label={code(self.label)}",
+                    f"label={code(self.label)}, on a larger panel",
                     label=self.label,
                     size=_whole(self.kind.labeled[0]),
                     plain="large",
@@ -398,7 +412,6 @@ def _button() -> Sheet:
 _EVERYWHERE = {
     "4.51": 'The frame "simple" is a thin black line without the shading at the lower edge, which the preview draws.'
 }
-_AT_THE_EDGE = "The text is closer to the frame than in the preview."
 
 
 def _differs_of_a_button(make: Maker) -> dict[str, dict[str, str]]:
@@ -406,30 +419,36 @@ def _differs_of_a_button(make: Maker) -> dict[str, dict[str, str]]:
         "frame-raised": {"4.51": "The frame has a black shadow at the right and below."},
         "frame-double": {"4.51": "The frame is two thin lines."},
         "long": dict.fromkeys(
-            ("6.80", "4.51"), "The letters are wider than in the preview. The text reaches the frame."
+            ("6.80", "4.51"),
+            "The letters are wider than in the preview. The text reaches the frame.",
         ),
         "font-courier-new-16": {"9.03": "The text is paler, and 3 pixels higher."},
         "label-position-bottom": dict.fromkeys(
-            ("9.03", "6.80"), "The shading at the lower edge is over the label, and not over the button."
+            ("9.03", "6.80"),
+            "The label has the shading at its lower edge too, and not only the button.",
         ),
-        **dict.fromkeys(
-            ("off-text-blink", "on-text-blink"), {"4.51": "The text does not blink."}
-        ),
+        **dict.fromkeys(("off-text-blink", "on-text-blink"), {"4.51": "The text does not blink."}),
     }
     for side in ("left", "right"):
-        for key in ("off-alignment", "off-alignment-top", "off-alignment-bottom", "label-alignment"):
+        for key in (
+            "off-alignment",
+            "off-alignment-top",
+            "off-alignment-bottom",
+            "label-alignment",
+        ):
             found[f"{key}-{side}"] = dict.fromkeys(PROGRAMS, _AT_THE_EDGE)
     for word in offered(FillEffect):
         if word.endswith("a") and not word.startswith("mixed"):
-            text = f'It is as dark as "{word[:-1]}". Only CM5 and EA9 make it lighter.'
-            found[_key("off.back_effect", word)] = {"4.51": text}
+            found[_key("off.back_effect", word)] = {"4.51": _DARK}
     return found
 
 
 def _words(make: Maker, argument: str, words: Iterable[str]) -> tuple[Variant, ...]:
     """Return a variant for each of the *words* of *argument*."""
+    options: list[dict[str, Any]] = [{argument: word} for word in words]
     return tuple(
-        make.variant(_key(argument, word), code(word), **{argument: word}) for word in words
+        make.variant(_key(argument, each[argument]), code(each[argument]), **each)
+        for each in options
     )
 
 
@@ -544,3 +563,40 @@ def available(sheet: Sheet, program: str) -> Sequence[Variant]:
             continue
         found.append(variant)
     return found
+
+
+def is_standard(sheet: Sheet, variant: Variant) -> bool:
+    """Return whether *variant* only names what the object has without it."""
+    if variant.plain is None:
+        return False
+    plain = sheet.variant(variant.plain)
+    if (plain.state, plain.text) != (variant.state, variant.text):
+        return False
+    for program in PROGRAMS:
+        try:
+            one, two = (build(sheet.function, each, program).obj for each in (variant, plain))
+        except Lacks:
+            continue
+        return same_settings(one, two)
+    return False
+
+
+def problems(sheet: Sheet, program: str, pictures: Mapping[str, Sequence[bytes]]) -> Iterator[str]:
+    """Yield what is wrong in *pictures*, which a simulator of *program* showed.
+
+    Each variant needs another picture than the one without its setting. One that blinks needs two pictures. If
+    `Sheet.differs` has the variant, somebody has looked at it already.
+    """
+    for variant in available(sheet, program):
+        if not (shown := pictures.get(variant.key)):
+            yield f"{variant.key} has no picture."
+            continue
+        if program in sheet.differs.get(variant.key, {}) or variant.plain is None:
+            continue
+        if variant.blinks and len(shown) < 2:
+            yield f"{variant.key} does not blink."
+        replaced = build(sheet.function, variant, program).instead is not None
+        if replaced or is_standard(sheet, variant):
+            continue
+        if list(shown) == list(pictures.get(variant.plain, ())):
+            yield f"{variant.key} looks the same as {variant.plain}."

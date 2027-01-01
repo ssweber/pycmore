@@ -31,8 +31,6 @@ from pathlib import Path
 import specimens
 from specimens import MARGIN, PROGRAMS, Lacks, Row, Sheet, Variant
 
-LIST = "pictures.json"
-
 _STYLE = """
 :root { --pixel: 1px; color-scheme: light; }
 * { box-sizing: border-box; }
@@ -51,7 +49,7 @@ h3 code { font-size: 14px; }
 .cards { display: flex; flex-wrap: wrap; gap: 24px 36px; align-items: flex-start; }
 figure { margin: 0; }
 .pictures { display: flex; gap: 10px; align-items: flex-start; }
-.picture { display: grid; gap: 4px; justify-items: start; }
+.picture { display: grid; gap: 4px; justify-items: start; align-self: end; }
 .picture img { display: block; image-rendering: pixelated;
   width: calc(var(--width) * var(--pixel)); height: calc(var(--height) * var(--pixel)); }
 .name { font-size: 11px; line-height: 1.3; color: #818b98; }
@@ -59,11 +57,17 @@ figure { margin: 0; }
   border: 1px dashed #d1d9e0; width: calc(var(--width) * var(--pixel)); height: calc(var(--height) * var(--pixel)); }
 .differs .name { color: #9a6700; font-weight: 600; }
 .differs img { outline: 2px solid #d4a72c; outline-offset: 1px; }
-figcaption { margin-top: 6px; }
-.standard { margin-left: 8px; font-size: 11px; color: #59636e; background: #eff2f5; border-radius: 8px;
+figcaption { margin-top: 6px; width: 0; min-width: 100%; }
+.test .picture { align-self: start; }
+.docs figure { min-width: 250px; }
+.row { margin: -8px 0 14px; max-width: 76ch; color: #59636e; }
+.words { margin: 20px 0 0; max-width: 110ch; color: #59636e; line-height: 1.9; }
+.words span { margin-right: 18px; white-space: nowrap; }
+.words code { color: #1f2328; }
+.standard { white-space: nowrap; margin-left: 8px; font-size: 11px; color: #59636e; background: #eff2f5; border-radius: 8px;
   padding: 1px 7px; }
 .note { margin: 2px 0 0; max-width: 62ch; font-size: 12px; line-height: 1.4; color: #59636e; }
-.note b { font-weight: 600; color: #9a6700; }
+.note b { font-weight: 600; }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 20px; margin: 16px 0 0; }
 dd { margin: 0; color: #59636e; }
 """
@@ -101,7 +105,7 @@ class Pictures:
         self.sheet, self.folder = sheet, folder
         self._lists: dict[str, dict[str, dict[str, object]]] = {}
         for program in PROGRAMS:
-            path = folder / program / LIST
+            path = folder / program / specimens.LIST
             found = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
             self._lists[program] = found
 
@@ -143,7 +147,7 @@ def _cells(sheet: Sheet, variant: Variant, pictures: Pictures | None) -> list[Ce
     svg, _ = first_preview(sheet, variant)
     label = "Preview" if pictures else ""
     if specimens.not_drawn(svg):
-        label = "Preview: only a mark"
+        label = "Only a mark"
     cells = [Cell(label, (_svg(svg),))]
     for program, (name, _, _) in PROGRAMS.items():
         try:
@@ -170,8 +174,15 @@ def _twin(row: Row, variant: Variant, program: str, pictures: Pictures) -> Varia
     """Return the variant before *variant* in *row* that looks the same in the simulator of *program*, or None."""
     shown = pictures.of(variant, program)
     before = row.variants[: row.variants.index(variant)]
-    same = (each for each in before if shown and each.state == variant.state and each.size == variant.size)
+    same = (
+        each
+        for each in before
+        if shown and each.state == variant.state and each.size == variant.size
+    )
     return next((each for each in same if pictures.of(each, program) == shown), None)
+
+
+_LACKS = "It does not have this."
 
 
 def notes(
@@ -184,12 +195,16 @@ def notes(
             built = specimens.build(sheet.function, variant, program)
         except Lacks:
             if docs:
-                found.append((name, "It does not have this."))
+                found.append((name, _LACKS))
             continue
         if built.instead and docs:
-            found.append((name, f'The object gets "{built.instead}" instead.'))
+            found.append((name, f'"{built.instead}" instead'))
         if text := sheet.differs.get(variant.key, {}).get(program):
+            if text == row.note:
+                continue
             found.append((name, text))
+        elif specimens.is_standard(sheet, variant):
+            continue
         elif pictures and not built.instead and (twin := _twin(row, variant, program, pictures)):
             found.append((name, f"It looks the same as {twin.caption}."))
     return _joined(found)
@@ -201,22 +216,6 @@ def _joined(found: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
     for name, text in found:
         names.setdefault(text, []).append(name)
     return [(", ".join(each), text) for text, each in names.items()]
-
-
-def _is_standard(sheet: Sheet, variant: Variant) -> bool:
-    """Return whether *variant* names only what the object has without it."""
-    if variant.plain is None:
-        return False
-    plain = sheet.variant(variant.plain)
-    if (plain.state, plain.text) != (variant.state, variant.text):
-        return False
-    for program in PROGRAMS:
-        try:
-            one, two = (specimens.build(sheet.function, v, program).obj for v in (variant, plain))
-        except Lacks:
-            continue
-        return specimens.same_settings(one, two)
-    return False
 
 
 def _card(sheet: Sheet, variant: Variant, row: Row, pictures: Pictures | None) -> str:
@@ -233,20 +232,19 @@ def _card(sheet: Sheet, variant: Variant, row: Row, pictures: Pictures | None) -
         out += [f'<img src="{link}" alt="{alt}">' for link in cell.pictures]
         out.append("</div>")
     out.append("</div>")
-    state = {"on": "the bit is on"}.get(variant.state, "") if "bit" not in row.title else ""
-    state = state or ("on" if variant.state == "on" else "")
-    chips = [state, "standard" if _is_standard(sheet, variant) else ""]
-    plain_words = not re_code(variant.caption)
+    chips = ["the bit is on"] if variant.state == "on" else []
+    chips += ["standard"] if specimens.is_standard(sheet, variant) else []
+    plain_words = not _is_code(variant.caption)
     text = escape(variant.caption)
     out.append(f"<figcaption>{text if plain_words else f'<code>{text}</code>'}")
-    out += [f'<span class="standard">{chip}</span>' for chip in chips if chip]
+    out += [f'<span class="standard">{chip}</span>' for chip in chips]
     for name, sentence in notes(sheet, row, variant, pictures):
         out.append(f'<p class="note"><b>{escape(name)}:</b> {escape(sentence)}</p>')
     out.append("</figcaption></figure>")
     return "\n".join(out)
 
 
-def re_code(caption: str) -> bool:
+def _is_code(caption: str) -> bool:
     """Return whether *caption* is code, and not a few words."""
     return any(sign in caption for sign in '="(')
 
@@ -259,13 +257,14 @@ def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
         lead = (
             f"Every way that a {name} can look, with the code for it. Each picture beside the preview comes from the "
             f"simulator: {programs}. A yellow frame means that the picture is not what the preview or the other "
-            "programs show, and a note below says what differs. If the preview does not draw a setting, it only marks "
-            "the object with a dashed magenta line."
+            "programs show, and a note says what differs. If the preview does not draw a setting, it only marks the "
+            "object with a dashed magenta line."
         )
     else:
         lead = f"Every way that a {name} can look, with the code for it. The pictures are previews of pycmore."
     out = ["<!doctype html>", '<html lang="en">', '<meta charset="utf-8">']
     out += ['<meta name="viewport" content="width=device-width">', f"<title>{name}</title>"]
+    out.append(f'<body class="{"test" if pictures else "docs"}">')
     out += [f"<style>{_STYLE}</style>", f"<h1>{name}</h1>", f'<p class="lead">{escape(lead)}</p>']
     links = [f'<a href="#{group.lower()}">{group}</a>' for group in sheet.groups]
     if pictures:
@@ -276,9 +275,15 @@ def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
         out.append(f'<section id="{group.lower()}"><h2>{group}</h2>')
         for row in rows:
             title = f"<code>{escape(row.title)}</code>" if row.code else escape(row.title)
-            out.append(f'<h3>{title}</h3><div class="cards">')
-            out += [_card(sheet, variant, row, pictures) for variant in row.variants]
+            out.append(f"<h3>{title}</h3>")
+            if row.note:
+                out.append(f'<p class="row">{escape(row.note)}</p>')
+            words = [] if pictures else [v for v in row.variants if _is_only_marked(sheet, v)]
+            out.append('<div class="cards">')
+            out += [_card(sheet, v, row, pictures) for v in row.variants if v not in words]
             out.append("</div>")
+            if words:
+                out.append(_without_preview(sheet, row, words))
         out.append("</section>")
     if pictures:
         out.append(_differences(sheet))
@@ -287,6 +292,23 @@ def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
         out.append(f"<dt><code>{escape(left)}</code></dt><dd>{escape(reason)}</dd>")
     out.append(f"</dl></section><script>{_SCRIPT}</script></html>")
     return "\n".join(out) + "\n"
+
+
+def _is_only_marked(sheet: Sheet, variant: Variant) -> bool:
+    return specimens.not_drawn(first_preview(sheet, variant)[0]) is not None
+
+
+def _without_preview(sheet: Sheet, row: Row, variants: Iterable[Variant]) -> str:
+    """Return a line with the code of *variants*, for which the preview shows only a mark."""
+    out = ['<p class="words">The preview does not draw these, and only marks the object:<br>']
+    for variant in variants:
+        about = [
+            f"not on {name}" if text == _LACKS else f"{name}: {text.rstrip('.')}"
+            for name, text in notes(sheet, row, variant, None)
+        ]
+        more = f" ({escape(', '.join(about))})" if about else ""
+        out.append(f"<span><code>{escape(variant.caption)}</code>{more}</span>")
+    return "\n".join([*out, "</p>"])
 
 
 def _differences(sheet: Sheet) -> str:
@@ -300,7 +322,9 @@ def _differences(sheet: Sheet) -> str:
             found.setdefault(about, []).append(variant)
     out = ['<section id="differs"><h2>What differs</h2><dl>']
     for program, text in sheet.everywhere.items():
-        out.append(f"<dt>{PROGRAMS[program].name}</dt><dd>{escape(text)} This is so in every picture.</dd>")
+        out.append(
+            f"<dt>{PROGRAMS[program].name}</dt><dd>{escape(text)} This is so in every picture.</dd>"
+        )
     for (name, text), variants in found.items():
         links = ", ".join(f'<a href="#{v.key}">{escape(v.caption)}</a>' for v in variants)
         out.append(f"<dt>{escape(name)}</dt><dd>{escape(text)} {links}</dd>")
@@ -331,7 +355,12 @@ def main(arguments: Sequence[str] | None = None) -> int:
         shutil.rmtree(run)
         specimen_pictures.save(sheet, program, taken, folder / program)
         print(f"{PROGRAMS[program].long}: {len(taken)} variants")
-    for name, pictures in ((sheet.function, Pictures(sheet, folder)), (f"{sheet.function}-docs", None)):
+        for problem in specimens.problems(sheet, program, taken):
+            print(f"  {problem}")
+    for name, pictures in (
+        (sheet.function, Pictures(sheet, folder)),
+        (f"{sheet.function}-docs", None),
+    ):
         path = args.out / f"{name}.html"
         path.write_text(page(sheet, pictures), encoding="utf-8", newline="\n")
         print(path)

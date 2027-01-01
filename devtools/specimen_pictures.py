@@ -140,8 +140,6 @@ def photograph(sheet: Sheet, program: str, out: Path) -> Mapping[str, Sequence[b
 
 # ---------------------------------------------------------------- the files
 
-LIST = "pictures.json"
-
 
 def save(sheet: Sheet, program: str, pictures: Mapping[str, Sequence[bytes]], folder: Path) -> None:
     """Save *pictures* in *folder*, and say there which call each one is of."""
@@ -152,4 +150,4 @@ def save(sheet: Sheet, program: str, pictures: Mapping[str, Sequence[bytes]], fo
             (folder / f"{key}{'.second' * n}.png").write_bytes(data)
         calls[key] = {"call": sheet.variant(key).call(sheet.function), "pictures": len(pair)}
     text = json.dumps(calls, indent=1)
-    (folder / LIST).write_text(text + "\n", encoding="utf-8", newline="\n")
+    (folder / specimens.LIST).write_text(text + "\n", encoding="utf-8", newline="\n")
