@@ -302,6 +302,10 @@ _ON_OFF = {
     *(0x30DD, 0x30DE, 0x312F, 0x6295, 0x1296, 0x3297, 0x2299),
 }
 _DELAYS = {0x13B9, 0x23BA, 0x13BB, 0x23BC}
+# That a text blinks, or the color behind it: of an object with one text, for ON and for OFF. EA1-PGM hides the
+# check boxes for them in its dialogs, but it keeps the values of a file.
+_BLINKING = {0x128C, 0x128E, 0x1291, 0x1293, 0x1296, 0x1298}
+_STILL = "Nothing blinks in the simulator of C-more Micro. Leave it out."
 _TRANSPARENT = 0x16A9
 # Settings that EA1-PGM saves, but pycmore refuses because nobody knows what a panel does with them.
 _UNPROVEN: Mapping[int, str] = {
@@ -946,8 +950,9 @@ def refusals(
     """Yield each thing of *obj* that C-more Micro does not have.
 
     Pass True for *fitted* if *obj* comes from `StyledObject.fitted`. That method can write the settings
-    of `MicroType.calculated`, which a caller cannot set. Pass True for *in_call* if `StyledObject.parts` will
-    add the objects for the settings of `MicroType.apart`, or for a type of `IN_PARTS`.
+    of `MicroType.calculated`, which a caller cannot set. Pass True for *in_call* if a caller of a function set the
+    fields. Then `StyledObject.parts` adds the objects for the settings of `MicroType.apart` and for a type of
+    `IN_PARTS`, and a setting without an effect is refused that an old project can have.
     """
     type_name = type(obj).__name__
     kind = TYPES.get(type_name) or (IN_PARTS.get(type_name) if in_call else None)
@@ -970,6 +975,9 @@ def refusals(
             prop.id,
             *on,
         }:
+            continue
+        if in_call and prop.id in _BLINKING and kind.accepts(prop.id):
+            yield Refusal(prop.path, value, _STILL)
             continue
         if prop.id in kind.apart:
             # A switch that is off needs no other object, and `parts` adds one for a switch that is on.
