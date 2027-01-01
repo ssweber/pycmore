@@ -415,6 +415,8 @@ def with_digits(
         (UP_POINT, COUNT, Font("Arial", 12, bold=True), "raised", 129, 130),
         (UP_POINT, COUNT, Font("Arial", 16, bold=True), "simple", 147, 148),
         (UP_POINT, COUNT, Font("Arial", 24, bold=True), "simple", 223, 224),
+        (UP_POINT, COUNT, Font("Times New Roman", 16, bold=True), "simple", 136, 137),
+        (partial(bar, decimals=1), COUNT, Font("Arial", 12, bold=True), "simple", 110, 111),
         (slider, LONG, Font("Arial Black", 20, bold=True), "simple", 197, 199),
         (thumbwheel, CODE, Font("Arial", 12, bold=True), "simple", 72, 76),
         (thumbwheel, CODE, Font("Arial", 18, bold=True), "simple", 88, 92),
