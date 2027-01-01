@@ -233,8 +233,16 @@ FRAMES: Mapping[int, Look] = {
     Frame.GRAY_5: Look(_GRAY_5, _GRAY_5 + _GROOVE),
     Frame.GREEN: Look(_GREEN, _GREEN + _GROOVE),
 }
-"""The frames of C-more 9.03, and of the EA9 editor 6.80, which draws them the same. The simple frame is not here,
-because it has a shade at the bottom: `_draw._simple_face` draws it."""
+"""The frames of C-more 9.03, and of the EA9 editor 6.80, which draws all but `EA9_FRAMES` the same. The simple frame is
+not here, because it has a shade at the bottom: `_draw._simple_face` draws it."""
+EA9_FRAMES: Mapping[int, Look] = {
+    Frame.CLASSIC_2: Look(
+        _CLASSIC_2,
+        _CLASSIC_2
+        + _fixed(*["000000 2*808080 000000"] * 2, *["000000 2*808080 000000 ffffff"] * 2),
+    )
+}
+"""The frames that look different in the EA9 editor 6.80."""
 
 MICRO_FRAMES: Mapping[int, Sides] = {
     Frame.NONE: NO_SIDES,

@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9._draw import text_edges
+from pycmore.ea9._schema import Frame
 from pycmore.ea9.kinds.buttons import PushButton
 from pycmore.ea9.svg import to_svg
 from pycmore.screens import (
@@ -137,6 +139,62 @@ def test_a_label_at_the_bottom_has_the_shade_of_the_simple_frame(size: PanelSize
     line = colors.index("000000")
     assert colors[line + 1] == "ffffff" and line == pytest.approx(48, abs=2)
     assert colors[line - 1] == "a4a200"  # The button keeps its own shade.
+
+
+def sides(add: Callable[[], object], size: PanelSize) -> dict[str, list[str]]:
+    """Return the colors of the four sides of an object of 100 x 70 pixels at 0, 0, from the edge inward.
+
+    A color is there once for each pixel. They are those in the middle of each side.
+    """
+    found: dict[str, list[str]] = {"left": [], "top": [], "right": [], "bottom": []}
+    for item in picture(add, size).iter(f"{NS}polygon"):
+        corners = [each.split(",") for each in item.get("points", "").split()]
+        xs, ys = ([int(corner[n]) for corner in corners] for n in (0, 1))
+        if min(xs) < 50 < max(xs):
+            where, width = "top" if max(ys) < 35 else "bottom", max(ys) - min(ys)
+        else:
+            where, width = "left" if max(xs) < 50 else "right", max(xs) - min(xs)
+        found[where] += [item.get("fill", "")[1:]] * width
+    return found
+
+
+def framed(frame: Frame, *, sunken: bool) -> Callable[[], object]:
+    """Return a call that adds a button, or a lamp if *sunken*, of color 24 with *frame*."""
+    settings: Any = {"frame": frame, "off.back_color": 24}
+    if sunken:
+        return lambda: lamp("", tag="Run", at=(0, 0, 100, 70), settings=settings)
+    return lambda: button("", tag="Run", at=(0, 0, 100, 70), settings=settings)
+
+
+# In the simulators, a text may lie on the innermost lines of these frames. So the sides of a button or of a lamp take
+# this number of pixels more than `text_edges` says, for both sides together.
+LINES_UNDER_A_TEXT = {
+    Frame.DEFAULT: (4, 4),
+    Frame.THREE_D_5: (4, 4),
+    Frame.THREE_D_6: (4, 4),
+    Frame.THREE_D_3: (0, 3),
+}
+THICK = [frame for frame in Frame if frame not in (Frame.NONE, Frame.SIMPLE)]
+
+
+@pytest.mark.parametrize("frame", THICK, ids=lambda frame: frame.name)
+@pytest.mark.parametrize("size", [CM5, EA9], ids=["CM5", "EA9"])
+def test_the_sides_of_a_frame_are_as_wide_as_what_a_text_loses(
+    size: PanelSize, frame: Frame
+) -> None:
+    """`text_edges` comes from the texts in the simulators, and the sides from the colors there."""
+    for sunken in (False, True):
+        widths = {
+            side: len(colors) for side, colors in sides(framed(frame, sunken=sunken), size).items()
+        }
+        lost, _ = text_edges(frame, None, groove=sunken)
+        lost += LINES_UNDER_A_TEXT.get(frame, (0, 0))[sunken]
+        if size is EA9 and frame == Frame.CLASSIC_2 and sunken:
+            lost += 1  # The simulator of EA9 draws one line more.
+        assert abs(widths["left"] + widths["right"] - lost) <= 1, (sunken, widths)
+        # The double frame has a line of light and one of shadow inside its sides.
+        more = 2 if frame == Frame.THREE_D_3 else 0
+        assert abs(widths["top"] + widths["bottom"] - more - lost) <= 1, (sunken, widths)
 
 
 def test_a_text_at_a_side_of_a_round_lamp_is_where_the_simulator_shows_it() -> None:

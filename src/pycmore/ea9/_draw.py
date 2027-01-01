@@ -20,6 +20,7 @@ from ._images import Picture, data_address, drawn_size
 from ._rect import Rect
 from ._schema import Alignment, Frame, LabelAlignment, LabelPosition
 from ._shapes import (
+    EA9_FRAMES,
     FRAMES,
     MICRO_FRAMES,
     MICRO_GROOVE,
@@ -1372,6 +1373,8 @@ def draw_control(
     inside = box_inside(rect, frame, label, micro=micro, rest=rest)
     between = between_sides(inside, frame)
     look = None if micro or given is None else FRAMES.get(given)
+    if canvas.ea9 and given is not None:
+        look = EA9_FRAMES.get(given, look)
     framed, lines_around = frame not in (None, FRAME_NONE), None
     shown = box
     if micro and given is not None and (lines_around := MICRO_FRAMES.get(given)):

@@ -51,6 +51,7 @@
 - `write_ea9` and `pycmore write-script` now accept more objects as the EA9 editor makes them: a selector without texts, a trend, an alarm list, a QR code and a multi state indicator. 0.4.0 refused them or left them out of the script.
 - `write_ea9` now writes a slider, a bar, a gauge or a screen list of an old EA9 project also if it shows something that a new one may not, such as rounded numbers or too few digits on its scale. It warns about most of these. 0.4.0 could refuse such an object.
 - `write_ea9` and `pycmore write-script` now accept a transparent picture of the EA9 editor that names no color. C-more leaves out white in such a picture, and pycmore now writes white. 0.4.0 refused these pictures.
+- The preview now draws every frame and every fill effect, in place of a dashed outline around the object. It also draws a text or a label with the alignment `left` or `right`, and a label at the bottom, where C-more's simulators show them.
 - `pycmore write-script` now keeps the texts that a selector shows on its pressed buttons, if they differ from the others. In a script of your own, pass them as `settings={"on_texts": ("Auto on", "Manual on")}`.
 
 ## 0.4.0 - 2026-12-31

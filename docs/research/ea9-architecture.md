@@ -370,6 +370,21 @@ Without them, it can warn too early about a Greek word: "Αντλία" in Arial 
 Each of the 34 texts needed exactly the width that the Windows function `GetTextExtentPoint32` gives for Arial with
 a height of `round(points * 4 / 3)` pixels. A table from this function can replace the estimate.
 
+### The frames and fill effects of the preview
+
+`src/pycmore/ea9/_shapes.py` has the widths and the colors of each frame, and the gradients of each fill effect. They come
+from pictures of the simulators of C-more 9.03, EA9 6.80 and C-more Micro 4.51, taken on 2026-12-31 and 2027-01-01. Each frame
+was there as a button and as a lamp, in five colors, at two sizes, and with a label at the top and at the bottom. Each
+effect was there in two colors and at three sizes. What we saw:
+
+- 9.03 and 6.80 draw the frames the same, except that a lamp with Classic2 has one line more in 6.80.
+- Default and 3D5 look the same. As buttons, 3D6 looks like them, and 3D2 looks like 3D1.
+- An effect makes a color darker by two thirds in 9.03, and by half in 6.80 and 4.51. Corner and Center make it darker
+  by half in all three.
+- An effect with an `a` ends in white in 9.03 and 6.80. In 4.51 it is the same as the one without.
+- In 6.80, a lamp with a label and the frame 3D1 or 3D2 showed no color in the middle if it was 70 pixels high. Only its
+  frame had the color of the state. At 80 pixels, the color was there. The preview shows the color at 70 pixels too.
+
 ### Every project starts from a base
 
 A project also holds panel settings, a network section and a Jet database. We will not build
