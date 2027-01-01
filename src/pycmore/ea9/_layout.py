@@ -984,6 +984,9 @@ def _ways_to(node: Node, fits: int) -> _Ways | None:
         return None
     if isinstance(node, Leaf):
         ways = node.narrower(fits) if node.narrower else []
+        if node.usual > fits and not node.options.grow:
+            # Without grow=, the object would get its usual width, which has no room.
+            ways = [f"{way} and pass grow=1" for way in ways]
         return [(node, ways)] if ways else None
     flow = [child for child in node.children if child.options.at is None]
     if _main_axis(node) == 0:
@@ -998,21 +1001,12 @@ def _ways_to(node: Node, fits: int) -> _Ways | None:
     return _together(_ways_to(child, fits) for child in flow)
 
 
-def _ways_of_item(node: Node, fits: int) -> _Ways | None:
-    """Return what makes *node*, an item of a row, at most *fits* pixels wide, or None."""
-    ways = _ways_to(node, fits)
-    if ways and isinstance(node, Leaf) and node.usual > fits and not node.options.grow:
-        # Without grow=, the object would get its usual width, which has no room.
-        return [(leaf, [f"{way} and pass grow=1" for way in each]) for leaf, each in ways]
-    return ways
-
-
 def _ways_in_row(nodes: Iterable[Node], remove: int) -> _Ways | None:
     """Return what takes *remove* pixels from the width of *nodes* together, or None."""
     rest = [*nodes]
     while rest:
         each = -(remove // -len(rest))
-        found = [_ways_of_item(node, _natural(node, 0, 0) - each) for node in rest]
+        found = [_ways_to(node, _natural(node, 0, 0) - each) for node in rest]
         if (ways := _together(found)) is not None:
             return ways
         # The others have to give more.
