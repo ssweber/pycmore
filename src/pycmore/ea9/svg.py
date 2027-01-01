@@ -396,7 +396,6 @@ def to_svg(
     - DATATYPE, a decimal point that comes from a tag, or on a CM5 `justify` without a value of the tag
     - the frame of a static text without a back color, or of a picture that shows one of several files
     - DISPLAYFRAME on an object with no frame type
-    - a thick frame around an object with a label on an EA9 panel, if the object is so small that its middle can be gray
     - a value in `extra` that the field cannot hold, such as a font number that was not in
       the font map
 
@@ -415,6 +414,8 @@ def to_svg(
       on several tags, such as that of `visible=`, and *values* has only some of them. The `<title>` says why.
     - A slider, a bar or a gauge has the magenta outline too if its numbers depend on the data type
       of its tag, or if the numbers of its scale reach outside it. The `<title>` says which.
+    - An object with a label on an EA9 panel has the magenta outline too if it is so small for its frame that its
+      middle can be gray. The picture shows the color of its state.
     - A `RawObject` is an outline with its type and name. A group does not show its children.
     - A static text with no text, no background and no frame is an outline.
     - An object that extends past the right or the lower edge of the panel is drawn in full. The area
@@ -428,7 +429,7 @@ def to_svg(
       show a text whole in another state or language, or in another object of the stack, the red dashed
       rectangle is around the object. The `<title>` names the text, and the state or the language.
     - The functions of `pycmore.ea9.build` give a warning about a text for each object that has a red
-      rectangle here, and for no other object.
+      rectangle here, and for no other object. If the middle of the object can be gray, they warn about that instead.
     - `Message`, `Text` and the names on the buttons of a static screen list are examples, because the
       preview does not know the texts that C-more shows there. They get a red rectangle only if there is
       no room for one line.

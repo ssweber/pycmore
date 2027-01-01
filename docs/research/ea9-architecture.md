@@ -374,23 +374,49 @@ a height of `round(points * 4 / 3)` pixels. A table from this function can repla
 
 `src/pycmore/ea9/_shapes.py` has the widths and the colors of each frame, and the gradients of each fill effect. They come
 from pictures of the simulators of C-more 9.03, EA9 6.80 and C-more Micro 4.51, taken on 2026-12-31 and 2027-01-01. Each frame
-was there as a button and as a lamp, in five colors, at two sizes, and with a label at the top and at the bottom. Each
-effect was there in two colors and at three sizes. What we saw:
+was there as a button and as a lamp, in five colors, at two sizes, and with a label at the top and at the bottom. In each
+program, each effect was there on a button of 76 x 44 and of 224 x 60 pixels, in two colors. Corner, Center and Diagonal were
+also there at 60 x 140. `tests/fixtures/preview_pixels.json` has the colors of some pixels. What we saw:
 
-- 9.03 and 6.80 draw the frames the same, except that a lamp with Classic2 has one line more in 6.80.
+- 9.03 and 6.80 draw the frames the same, except around a lamp. There, Classic2 has one line more in 6.80, and the left
+  side of Aqua is a little darker.
 - Default and 3D5 look the same. As buttons, 3D6 looks like them, and 3D2 looks like 3D1.
 - An effect makes a color darker by two thirds in 9.03, and by half in 6.80 and 4.51. Corner and Center make it darker
   by half in all three.
 - An effect with an `a` ends in white in 9.03 and 6.80. In 4.51 it is the same as the one without.
 - A Corner effect has a gradient over the whole object along its short side. At the far end, a triangle with two equal
   sides has the same gradient along the long side.
-- 9.03 draws a Diagonal effect as one gradient from corner to corner. 6.80 and 4.51 draw lines of one color. On an
-  object that is wider than high, the left end of a line moves from the top to the bottom while its other end moves the
-  same number of pixels to the right corner. So the lines are parallel only on a square.
-- We checked the rules for Corner and Diagonal at 76 x 44 pixels in all three programs, and at 224 x 60 and 60 x 140 in
-  9.03 and 4.51. Nobody has looked at the two other sizes in 6.80 yet.
-- In 6.80, a lamp with a label and the frame 3D1 or 3D2 showed no color in the middle if it was 70 pixels high. Only its
-  frame had the color of the state. At 80 pixels, the color was there. The preview shows the color at 70 pixels too.
+- 9.03 draws a Diagonal effect as one gradient from corner to corner. 6.80 and 4.51 draw lines of one color, from the left
+  side to the top. This table has both ends of three lines on an object of 76 x 44 pixels, in pixels from the top left
+  corner. Diagonal Up mirrors nothing, and the half below the last line is the same, turned by 180 degrees.
+
+  | Line | Left end | Upper end |
+  | --- | --- | --- |
+  | first | 0, 0 | 32, 0 |
+  | halfway | 0, 22 | 54, 0 |
+  | last | 0, 44 | 76, 0 |
+
+- Mixed3 and Mixed5 have a dark edge at each end. It takes a fifteenth of the length, rounded down.
+- Mixed2 has a fade inside its edge, and the fade starts less dark in 6.80 than in 9.03.
+
+### When an EA9 panel shows gray in place of the color
+
+In the simulator of the EA9 editor 6.80, a small lamp with a label had a gray middle. Only its frame had the color of the
+state. C-more draws the frame twice: around the object, and around the part without the label. If the two take the whole
+width or height, the color is missing.
+
+We took pictures of 543 objects on 2027-01-01, as lamps, buttons, switches and text displays. 62 were gray and 282 had their
+color. The others had no visible middle, or they were round or had no label. Take the size of the object. Subtract the outer
+frame on both sides, and from the height also the label and 5 pixels. `_COLORED_FROM` in `src/pycmore/ea9/_draw.py` has the
+smallest side at which we saw the color, for each frame. In each of the 62 gray objects, a side was smaller than that.
+
+- The frames None, Simple, Default, Double, 3D5 and 3D6 never had a gray middle. A round lamp and an object without a label
+  did not either.
+- Buttons, switches and text displays were there only with the frame 3D1. pycmore uses the same numbers for them with the
+  other frames, and for other objects with a label, such as a numeric display. Nobody has looked at those.
+- A label with two lines takes 2 pixels more than two labels with one line. pycmore adds 2 pixels for the third line too,
+  and nobody has looked at that.
+- The limits can be up to 6 pixels too high, because we did not take a picture of each size. pycmore warns below them.
 
 ### Every project starts from a base
 

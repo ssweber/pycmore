@@ -7,6 +7,7 @@ as dark as the one without an `a`.
 from __future__ import annotations
 
 import itertools
+import re
 import sys
 from collections.abc import Callable, Iterable
 from dataclasses import replace
@@ -139,7 +140,13 @@ def test_an_old_project_with_such_looks_can_be_read_and_copied(tmp_path: Path) -
     assert isinstance(obj, ChangeScreen)
     assert (obj.content.back_effect, obj.content.text_blink) == (FillEffect.VERTICAL_1, True)
     (loss,) = old.losses
-    assert "draws this effect dark, so the object has 'vertical_1'" in loss.reason
+    told = "'vertical_1a'. C-more Micro draws it dark. The object has 'vertical_1'."
+    assert str(loss).endswith(f"content.back_effect is {told}")
+    moved = [str(each) for each in move_screens(old, PANEL_7IN).losses]
+    assert [each for each in moved if each.endswith(f"content.back_effect is {told}")]
+    comment = " ".join(made_script(old).text.replace("#", "").split())
+    assert 'content.back_effect was "vertical_1a".' in comment
+    assert "C-more Micro draws it dark. The object has 'vertical_1'." in comment
 
     write_micro(tmp_path / "copy.mgp", old.screens, old.tags)
     again = read_micro(tmp_path / "copy.mgp")
@@ -273,13 +280,19 @@ def test_every_light_effect_of_an_old_project_becomes_the_dark_one(
     assert _plain(light.screens) == _plain(usual.screens)
     new = [loss for loss in light.losses if loss not in usual.losses]
     assert {(loss.kind, loss.setting) for loss in new} == found
-    assert all("draws this effect dark, so the object has '" in loss.reason for loss in new)
+    assert all("draws it dark. The object has " in loss.reason for loss in new)
+    # Each says its effects with their words, and only once what the object has.
+    assert not [loss for loss in new if re.search(r"\d{4}", str(loss))]
+    for loss in move_screens(light, PANEL_7IN, allow_loss=True).losses:
+        assert str(loss).count("The object has ") <= 1, loss
 
     write_micro(tmp_path / "copy.mgp", light.screens, light.tags)
     assert _plain(read_micro(tmp_path / "copy.mgp").screens) == _plain(usual.screens)
     assert _moved(light) == _moved(usual)
     for code in _run_scripts(light, tmp_path):
-        assert not [effect for effect in LIGHT if f'"{effect.name.lower()}"' in code]
+        # A comment can name the old effect.
+        lines = [line for line in code.splitlines() if not line.lstrip().startswith("#")]
+        assert not [effect for effect in LIGHT if f'"{effect.name.lower()}"' in "".join(lines)]
 
 
 @windows

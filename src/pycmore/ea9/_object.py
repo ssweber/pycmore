@@ -644,11 +644,15 @@ class StyledObject:
         label = self.shown_label()
         if label is None or self.is_round():
             return None
+        return colored_size(self.shown_frame(), label) if self.colors_inside() else None
+
+    def colors_inside(self) -> set[int]:
+        """Return the back colors of the part inside the frame, for `gray_flaw`.
+
+        A type with its own `draw` has none, unless it overrides this. Nobody has looked at a small picture either.
+        """
         faces = [face for state in self.states() if (face := self.face(state))]
-        # Nobody has looked at a picture in such a frame.
-        if not any(face.back is not None and face.picture is None for face in faces):
-            return None
-        return colored_size(self.shown_frame(), label)
+        return {face.back for face in faces if face.back is not None and face.picture is None}
 
     def can_be_gray(self) -> bool:
         """Return whether the middle of the object can be gray on an EA9 panel, because its frame is too thick."""
@@ -663,11 +667,8 @@ class StyledObject:
         least = self.least_colored()
         if least is None or not self.can_be_gray():
             return None
-        rect, backs = (
-            self.rect,
-            {face.back for state in self.states() if (face := self.face(state))},
-        )
-        color = "the color of its state" if len(backs) > 1 else "its own color"
+        rect = self.rect
+        color = "the color of its state" if len(self.colors_inside()) > 1 else "its own color"
         width, height = self._with_room(max(rect.width, least[0]), max(rect.height, least[1]))
         text = (
             f"In the simulator of the EA9 editor, the middle of such an object is gray instead of {color}. Make it at "

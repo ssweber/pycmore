@@ -487,6 +487,9 @@ class Switch(_TextButton):
     def looks_same(self) -> bool:
         return False  # The picture points at the state.
 
+    def colors_inside(self) -> set[int]:
+        return {color for color in (self.back_color,) if color is not None}
+
     def keeps_font(self, project: ProjectContents) -> str | None:
         # `_text_places` does not say where the knob is.
         if (self.object_style or SwitchStyle.ROTARY) != SwitchStyle.ROTARY:

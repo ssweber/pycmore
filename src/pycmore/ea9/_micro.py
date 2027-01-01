@@ -37,9 +37,11 @@ from ._schema import (
     LANGUAGES,
     Alignment,
     Choice,
+    Each,
     FillEffect,
     Frame,
     Justify,
+    One,
     Rule,
     listed,
     single,
@@ -1344,11 +1346,15 @@ def _with_dark_effects(
         rule = rules.get(renamed.get(item.id, item.id))
         if rule is not None and is_effect(rule) and item.id not in kind.calculated:
             pairs: Any = item.value if isinstance(item.value, tuple) else ((0, item.value),)
-            if light := [each for _, each in pairs if each in _LIGHT]:
-                names = word_list(dict.fromkeys(shown(_dark(each)) for each in light))
-                why = f"C-more Micro draws this effect dark, so the object has {names}."
-                lost.append((item, why))
+            if any(each in _LIGHT for _, each in pairs):
+                known = {*FillEffect}
+                effects = [FillEffect(each) if each in known else each for _, each in pairs]
                 dark = tuple((position, int(_dark(each))) for position, each in pairs)
+                each_one = isinstance(rule, Each) and not isinstance(rule, One)
+                has = tuple(map(_dark, effects)) if each_one else _dark(effects[0])
+                why = f"C-more Micro draws it dark. The object has {shown(has)}."
+                old = tuple(enumerate(effects)) if each_one else effects[0]
+                lost.append((Property(item.id, old), why))
                 item = Property(item.id, dark if isinstance(item.value, tuple) else dark[0][1])
         items.append(item)
     return replace(record, properties=tuple(dict.fromkeys(items)))

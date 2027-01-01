@@ -522,7 +522,7 @@ def _build(function: str, variant: Variant, program: str, theme: sc.Theme) -> Bu
 
 
 def stamp(function: str, variant: Variant, program: str) -> str:
-    """Return a short text that changes if the screen that pycmore builds for *variant* or the numbers of its tags do.
+    """Return a short text that changes with the screen that pycmore builds for *variant* and with the numbers of its tags.
 
     The screen has the colors of the theme and every setting of the object. The text does not change if `write_ea9` or
     `write_micro` writes the same screen in another way. Take the pictures again after such a change.

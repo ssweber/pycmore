@@ -474,8 +474,9 @@ class _Mover:
         for path, (value, why) in faults.items():
             has = get_field(new, path) if path in fields else None
             has = f"{has.name} {has.size}" if isinstance(has, Font) else shown(has)
-            says = path in fields and path not in unused
-            lose(why + f" The object has {has}." * says, path, value, note=True)
+            has = f"The object has {has}."
+            says = path in fields and path not in unused and has not in why
+            lose(why + f" {has}" * says, path, value, note=True)
         if flaw := new.moved_flaw():
             lose(flaw, note=True)
         for flaw in new.wrong_shows(self.contents):
