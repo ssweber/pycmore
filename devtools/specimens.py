@@ -59,7 +59,7 @@ PROGRAMS: Mapping[str, Program] = {
 THEME = sc.PLANT_LIGHT.with_fonts(small=True)
 BIT, OTHER = "Bit", "Other"
 TAGS = (Tag(BIT, TagDataType.DISCRETE), Tag(OTHER, TagDataType.DISCRETE))
-"""`BIT` is on in the pictures with the state ``on``. `OTHER` is always off."""
+"""`BIT` is on in the pictures with the state ``on``. `OTHER` is on only while a finger is on its button."""
 
 MARGIN = 4
 """How many pixels of the screen around the object each picture shows."""

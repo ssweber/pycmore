@@ -346,7 +346,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     sheet, folder = specimens.sheet(args.function), args.out / "pictures" / args.function
     args.out.mkdir(parents=True, exist_ok=True)
     for program in args.run:
-        # Only this import needs Windows.
+        # It loads the tools that drive C-more, which only a run needs.
         import specimen_pictures
 
         run = Path(tempfile.mkdtemp(prefix="pycmore-specimens-")).resolve()
