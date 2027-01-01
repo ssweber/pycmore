@@ -655,6 +655,11 @@ def test_an_exponent_fits_at_each_standard_size(size: Any, theme: Any) -> None:
 
 
 def test_an_upright_bar_grows_only_for_an_exponent() -> None:
+    """In C-more's simulator, a bar with 1 to 3 decimals showed -44444444 whole at each of these widths.
+
+    Where the width grows, a bar one pixel narrower showed none. `spike/exponent/standard.py` measured this.
+    """
+
     def wide(size: Any, theme: Any, places: int, **options: Any) -> int:
         with Panel(size, theme, tags=[FLOAT], **options) as hmi, Screen(1, "A", title_bar=False):
             bar("N", tag="Float", limits=(0, 100), decimals=places, look="up")
@@ -664,7 +669,7 @@ def test_an_upright_bar_grows_only_for_an_exponent() -> None:
         """Return the widths without and with exponents, for 0 to 3 decimals."""
         return [(wide(size, theme, n, exponents=False), wide(size, theme, n)) for n in range(4)]
 
-    assert both(PANEL_4IN, CLASSIC) == [(113, 113), (117, 125), (117, 133), (120, 142)]
+    assert both(PANEL_4IN, CLASSIC) == [(113, 113), (117, 126), (117, 134), (120, 142)]
     assert both(PANEL_7IN, CLASSIC)[2:] == [(168, 168), (168, 177)]
     assert both(PANEL_4IN, MATERIAL_LIGHT)[2:] == [(110, 110), (110, 113)]
     assert all(before == after for before, after in both(PANEL_4IN, PLANT_LIGHT))

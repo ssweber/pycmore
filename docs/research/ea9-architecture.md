@@ -881,7 +881,25 @@ New 10 bold, 78 in Arial 12 and 146 in Courier New 14 bold. The preview calculat
 middle of the bar, which cuts both sides of a wider box. The box has 3 free pixels on each side, so a bar of 101 or 140
 pixels still showed the exponent whole in the two Courier fonts. A bar of 78 pixels showed -1e-0 in the first font. Only
 a bar that grows to the left has no such spaces. A `slider` cuts its box in the same way. A `gauge` that pycmore accepts was
-wide enough in these fonts. `spike/exponent/bars.py` makes this run, with the frame of the themes only.
+wide enough in these fonts. `spike/exponent/bars.py` makes this run, with the frame of the themes only. In it, the number
+changed while the screen was open.
+
+**If the screen opens with an exponent, a narrow bar shows no digits in 9.03.** They stay away until the screen opens
+again, also if the number becomes an ordinary one. The limit is sharp: one pixel decides. The object needs the width of
+the text with its spaces, rounded to the nearest pixel, and what this table adds. `text_edges` calculates the width of a
+frame, its groove and the label.
+
+| Object | Beside the text |
+|---|---|
+| `bar` with a frame | The frame, its groove and the label |
+| `bar` without a frame | 6 pixels and the label |
+| `bar` with `look="left"` | One pixel more than the other bars, but its text has no spaces |
+| `slider` | The frame, the label and 6 pixels, in the frames None, Simple and 3D 1 |
+| `gauge` | The frame, but a narrower one only cuts the text |
+
+`spike/exponent/frames.py` measured this with Courier New 10 bold on a CM5-T7W, in a frame of each depth.
+`spike/exponent/standard.py` repeated it with the standard width of an upright bar, in three themes on a CM5-T4W and a
+CM5-T7W. Nobody has measured a ring.
 
 **An import keeps the box of the project.** A run in each program imported a file into a project, for each of the four
 pairs of boxes. The box of the project decided how the imported screen and the old one showed their numbers. The dialog

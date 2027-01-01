@@ -1,10 +1,10 @@
-"""Measure at which width C-more 9.03 shows the digits of a bar if its screen opens with an exponent in the tag.
+"""Measure at which width C-more 9.03 shows the digits of a scale if its screen opens with an exponent in the tag.
 
 Usage: ``python spike/exponent/frames.py OUT ["bar raised up"...]``. It writes a project with internal tags and runs it in
-C-more's simulator. Each screen has one frame, without or with a label. Its bars are wider and wider. The number has 5
-decimals, so that its exponent is much longer than 7 digits. Each screen opens while the tag has the exponent. Then the
-number becomes an ordinary one, and then the one with the exponent again. For each of these, it prints how many pixels
-wider than the text, the frame and its groove each bar is, and how many pixels wide its digits are.
+C-more's simulator. Each screen has one frame, without or with a label. Its bars, sliders or gauges are wider and wider.
+The number has 5 decimals, so that its exponent is much longer than 7 digits. Each screen opens while the tag has the
+exponent. Then the number becomes an ordinary one, and then the one with the exponent again. For each of these, it prints
+how many pixels wider than the text, the frame and its groove each object is, and how many pixels wide its digits are.
 """
 
 import sys
