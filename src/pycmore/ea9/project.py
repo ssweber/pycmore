@@ -286,8 +286,8 @@ def _same_exponents(screens: Iterable[Screen]) -> tuple[tuple[Screen, ...], bool
     if len(panels) > 1:
         raise ValueError(
             f"The Panel of screen {panels[False].number} has exponents=False, and the Panel of screen "
-            f"{panels[True].number} does not. A file has one setting for all screens. Pass exponents=False to both, or "
-            "to none, or write a file for each panel."
+            f"{panels[True].number} does not. A file has one setting for all screens. Pass the same exponents= to "
+            "both, or write a file for each panel."
         )
     exponents = next(iter(panels or old), True)
     flaw = None

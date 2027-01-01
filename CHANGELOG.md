@@ -32,6 +32,7 @@
 - `write_ea9` now accepts all eight number keypads of the EA9 editor for a `Floating_PT_32` tag. 0.4.0 refused the one that the EA9 editor gives to each new entry.
 - `read_micro` no longer reports a Tab Index in another order than the screen just because the screen has a trend. A trend has no Tab Index.
 - The preview of a `slider` on a CM5 now shows a small `Floating_PT_32` number as C-more's simulator does, such as 0.0 for 0.02 with `decimals=1`. 0.4.0 drew 2.0e-02.
+- `bar` and `slider` with hidden digits now accept a scale with numbers of 8 or more digits for a `Floating_PT_32` tag on an EA9 panel. The simulator of the EA9 editor shows such numbers in full. 0.4.0 refused them.
 
 ## 0.4.0 - 2026-12-31
 

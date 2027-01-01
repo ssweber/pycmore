@@ -387,6 +387,19 @@ def test_two_panels_must_agree(tmp_path: Path) -> None:
         write_ea9(tmp_path / "a.eap9", pages)
 
 
+def test_the_advice_about_two_panels_helps_if_one_has_the_size_of_an_old_project(
+    tmp_path: Path,
+) -> None:
+    def pages(**options: Any) -> list[Any]:
+        old = screens(replace(CM5, exponents=False), lambda: None, **options)
+        return [*old.screens, *screens(CM5, lambda: None, number=2, **options).screens]
+
+    with pytest.raises(ValueError, match="Pass the same exponents= to both, or write a file for"):
+        write_ea9(tmp_path / "a.eap9", pages())
+    for exponents in (True, False):
+        write_ea9(tmp_path / f"{exponents}.eap9", pages(exponents=exponents))
+
+
 @writes_tags
 @pytest.mark.parametrize("was", [False, True])
 def test_an_old_screen_in_a_file_with_the_other_setting(tmp_path: Path, was: bool) -> None:
@@ -489,6 +502,38 @@ def test_other_bars_give_no_warning_about_an_exponent() -> None:
     assert bar_warnings(**narrow, look="right", font=ARIAL) == ""
     assert bar_warnings(look="right") == ""
     assert bar_warnings(EA9, height=110, width=110, look="right") == ""
+
+
+@pytest.mark.parametrize("add", [bar, slider, gauge])
+def test_an_ea9_panel_shows_a_long_scale_next_to_hidden_digits(add: Any) -> None:
+    """0.4.0 refused this `bar` and this `slider` too."""
+
+    def build(size: Any) -> Any:
+        hidden: Any = {"display.shown": False}
+        options: Any = {"limits": (0, 9_999_999), "decimals": 1, "settings": hidden}
+        return screens(size, lambda: add("N", tag="Float", at=(8, 60, 500, 300), **options))
+
+    for size in (CM5, EA9) if add is gauge else (CM5,):
+        with pytest.raises(LayoutError, match="need 8 digits, and C-more shows a number with an"):
+            build(size)
+    if add is not gauge:
+        (obj,) = objects(build(EA9))
+        assert [text for _, text in obj.ticks() if text][-1] == "9999999.0"
+
+
+@pytest.mark.parametrize("add", [numeric_display, numeric_entry])
+def test_a_cm5_gives_no_warning_about_three_decimals(add: Any) -> None:
+    """`docs/limits.md` says so."""
+
+    def said(**options: Any) -> list[str]:
+        def build() -> None:
+            with Panel(CM5, PLANT_LIGHT, tags=[FLOAT], exponents=False), Screen(1, "A"):
+                add("N", tag="Float", **options)
+
+        return list(report(build).warnings)
+
+    assert said(decimals=3) == []
+    assert any("digits" in text for text in said(decimals=1, digits=4))
 
 
 @pytest.mark.parametrize("size", [EA9, PANEL_EA3_4IN])
