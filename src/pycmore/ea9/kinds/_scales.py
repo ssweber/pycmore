@@ -40,6 +40,7 @@ from .._object import (
     ValueStyle,
     get_field,
     is_from_ea9,
+    is_old,
     with_fields,
 )
 from .._panels import PANEL_7IN, PanelSize
@@ -660,7 +661,12 @@ class Scale(Pointed):
         if self.placed and self.rect.height > 1:
             if flaw := self.empty_flaw(project):
                 yield flaw
-            if flaw := exponent_flaw(self.rect.width, self._exponents(project), self.CUT_EXPONENT):
+            fewer = ""
+            if self._places(project):
+                fewer = "fewer decimals" if is_old(self) else "fewer decimals="
+            found, sees = self._exponents(project), self.CUT_EXPONENT
+            most = project.panel.width
+            if flaw := exponent_flaw(self.rect.width, found, sees, most=most, fewer=fewer):
                 yield flaw
 
     def _exponents(self, project: ProjectContents) -> list[Exponent]:
@@ -689,6 +695,12 @@ class Scale(Pointed):
                 width = int(Lines((wide,), display.font or DEFAULT_FONT).width(wide)[0] + 0.5)
                 found.append(Exponent(edges + width, number, text.strip()))
         return found
+
+    def _places(self, project: ProjectContents) -> int:
+        """Return how many digits after the point the number has, also if pycmore chose them."""
+        tag = self.known_tag(project, "tag")
+        obj = self if tag is None else self.completed(tag.data_type)
+        return obj.display.fractional_digits or 0
 
     def _exponent_width(self, project: ProjectContents) -> int:
         """Return the width at which a CM5 shows the longest number with an exponent whole, or 0 if there is none."""
@@ -1339,20 +1351,20 @@ class Scale(Pointed):
         # `room_problem` names it if the object gets too little.
         if width == 1:
             return width
-        needed = max(
-            self._standard(0, width, project),
-            self._ea9_width(project),
-            self._exponent_width(project),
-        )
+        needed = max(self._standard(0, width, project), self._ea9_width(project))
         # For an object wider than the panel, the advice of `room_problem` helps more.
-        return needed if needed <= project.panel.width else width
+        if needed > project.panel.width:
+            return width
+        # If only an exponent needs more than the panel has, `number_warnings` names it.
+        wider = max(needed, self._exponent_width(project))
+        return wider if wider <= project.panel.width else needed
 
     def ways_narrower(self, width: int, project: ProjectContents, fits: int) -> list[str]:
         self = self.on_panel(project)
         tag = self.known_tag(project, "tag")
         data_type = TagDataType.SIGNED_INT_32 if tag is None else tag.data_type
 
-        def works(obj: Scale) -> bool:
+        def works(obj: Scale, width: int = width) -> bool:
             problems = obj._shown_problems(Tag("", data_type), ())
             others = max(obj._ea9_width(project), obj._exponent_width(project))
             fits = obj._fits(0, width, data_type) and others <= width
@@ -1360,7 +1372,16 @@ class Scale(Pointed):
 
         if tag is None and self._fits(0, width, TagDataType.SIGNED_INT_16):
             return ["pass Panel(tags=...) or the Tag, if its type has short numbers"]
-        return self._ways_smaller(works)
+        ways = self._ways_smaller(works)
+        if self._exponents(project):
+            # The scale and the digits have the same number of decimals. Each step saves only some pixels, so the room
+            # that the object has counts here, and not the usual width.
+            room = max(width, fits)
+            paths = ("divisions.decimals", "display.fractional_digits")
+            for fewer in range(self._places(project) - 1, -1, -1):
+                if works(with_fields(self, dict.fromkeys(paths, fewer)), room):
+                    return [f"pass decimals={fewer}", *ways]
+        return ways
 
     def standard_height(self, height: int, project: ProjectContents) -> int:
         self = self.on_panel(project)

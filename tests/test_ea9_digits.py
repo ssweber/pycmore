@@ -479,11 +479,13 @@ def test_a_narrow_number_gives_one_warning_about_its_exponent(add: Any) -> None:
         add("N", tag=FLOAT, decimals=1, width=112, **options)
 
     (large,) = exponent_warnings(fill)
-    assert "Make it at least 139 pixels wide." in " ".join(large.split())
+    advice = "Make it at least 139 pixels wide, or use a smaller font or fewer decimals=."
+    assert advice in " ".join(large.split())
     (warning,) = exponent_warnings(partial(fill, limits=(-9, 9)))
     assert (
         " is 112 pixels wide. C-more shows a very small or a very large number with an exponent, such as "
-        "-0.004 as -4.0e-03. At this width, the operator sees almost nothing of it. Make it at least 133 pixels wide."
+        "-0.004 as -4.0e-03. At this width, the operator sees almost nothing of it. Make it at least 133 pixels wide, "
+        "or use a smaller font or fewer decimals=."
     ) in " ".join(warning.split())
     assert exponent_warnings(partial(fill, limits=(1, 9))) == []
     assert exponent_warnings(partial(fill, limits=(1, 9)), PANEL_EA9_6IN) == []

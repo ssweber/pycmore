@@ -551,10 +551,13 @@ class Exponent(NamedTuple):
 CUT_EXPONENT = "the operator does not see its last digits, so the number looks like another one"
 
 
-def exponent_flaw(width: int, found: Sequence[Exponent], sees: str) -> Flaw | None:
+def exponent_flaw(
+    width: int, found: Sequence[Exponent], sees: str, *, most: int, fewer: str
+) -> Flaw | None:
     """Return the `Flaw` that an object of *width* cuts one of the numbers *found*, or None.
 
-    *sees* says what the operator sees of such a number.
+    *sees* says what the operator sees of such a number. *most* is the width of the panel. *fewer* names the setting that
+    takes digits after the point away, or is empty if the object has none.
     """
     needed = max((each.needs for each in found), default=0)
     if width >= needed:
@@ -563,14 +566,18 @@ def exponent_flaw(width: int, found: Sequence[Exponent], sees: str) -> Flaw | No
     # A slider on a CM5 rounds a small number.
     small = any(abs(each.number) < 1 for each in found)
     which = "a very small or a very large number" if small else "a very large number"
+    smaller = f"use a smaller font{' or ' * bool(fewer)}{fewer}"
+    ways, short_ways = f"U{smaller[1:]}", f"U{smaller[1:]}"
+    if needed <= most:
+        ways = f"Make it at least {needed} pixels wide, or {smaller}"
+        short_ways = f"Make the object wider, or {smaller}"
     said = (
         f"is {width} pixels wide. C-more shows {which} with an exponent, such as "
-        f"{shown(float(number))} as {text}. At this width, {sees}. Make it at least "
-        f"{needed} pixels wide."
+        f"{shown(float(number))} as {text}. At this width, {sees}. {ways}."
     )
     advice = (
         f"C-more shows {which} with an exponent. If it does not fit, {sees}.",
-        "Make the object wider. Fine if the PLC never sends such a number.",
+        f"{short_ways}. Fine if the PLC never sends such a number.",
     )
     short = f"{OBJECT} is {width} pixels wide, and needs {needed} for a number such as {text}"
     return Flaw(said, kind="digits", short=short, advice=advice)
@@ -905,7 +912,9 @@ class _Number(Pointed):
         sees = "the operator sees almost nothing of it"
         if project.panel.ea9:
             sees = CUT_EXPONENT
-        return exponent_flaw(self.rect.width, self._exponents(project), sees)
+        fewer = "fewer decimals=" if self.fractional_digits else ""
+        found, most = self._exponents(project), project.panel.width
+        return exponent_flaw(self.rect.width, found, sees, most=most, fewer=fewer)
 
     def _width_problem(self, width: int, project: ProjectContents) -> str | None:
         """Return why the longest number does not fit in an object that is *width* pixels wide, or None."""

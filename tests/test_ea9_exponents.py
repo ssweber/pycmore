@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import io
+import re
 import sys
 import warnings
 from collections.abc import Callable
@@ -57,6 +58,7 @@ from pycmore.screens import (
     numeric_entry,
     read_ea9,
     read_micro,
+    row,
     slider,
     write_ea9,
     write_micro,
@@ -618,7 +620,9 @@ def test_the_frame_decides_how_wide_an_exponent_needs_a_bar(
     assert said(least) == []
     (text,) = said(least - 1)
     assert "If the screen opens with such a number, the digits stay empty." in text
-    assert f"Make it at least {least} pixels wide." in text
+    assert (
+        f"Make it at least {least} pixels wide, or use a smaller font or fewer decimals=." in text
+    )
 
 
 CM5_PANELS = (PANEL_4IN, PANEL_7IN, PANEL_10IN, PANEL_12IN, PANEL_15IN, PANEL_22IN, PANEL_RHMI)
@@ -652,6 +656,102 @@ def test_an_exponent_fits_at_each_standard_size(size: Any, theme: Any) -> None:
     found = report(build)
     assert not found.errors
     assert [text for text in found.warnings if "an exponent" in text] == []
+
+
+def screens_with(texts: tuple[str, ...]) -> set[str]:
+    """Return the title of each screen that *texts* name."""
+    return {found[1] for text in texts if (found := re.search(r'Screen \d+ "(.*?)"', text))}
+
+
+@pytest.mark.parametrize("theme", [CLASSIC, PLANT_LIGHT])
+@pytest.mark.parametrize(
+    ("size", "by", "known"),
+    [
+        (PANEL_4IN.portrait, "theme", True),
+        (PANEL_4IN.portrait, "style", True),
+        (PANEL_4IN.portrait, "style", False),
+        (PANEL_4IN, "style", True),
+    ],
+)
+def test_what_builds_without_exponents_builds_with_them(
+    size: Any, theme: Any, by: str, known: bool
+) -> None:
+    """With a large font, an exponent can need more than the panel has."""
+    fonts = [Font("Arial", 28), Font("Arial", 36), Font("Courier New", 16, bold=True)]
+    kinds: list[tuple[Any, dict[str, Any]]] = [(numeric_display, {})]
+    kinds += [(gauge, {"limits": (0, 100)}), (slider, {"limits": (0, 100)})]
+    kinds += [(bar, {"limits": (0, 100), "look": look}) for look in ("up", "right")]
+
+    def refused(font: Font, exponents: bool) -> set[str]:
+        """Return the screens with an error."""
+        drawn = replace(theme, button_font=font, value_font=font) if by == "theme" else theme
+        more: dict[str, Any] = {"style": Style(font=font)} if by == "style" else {}
+
+        def build() -> None:
+            with Panel(size, drawn, tags=[FLOAT] if known else None, exponents=exponents):
+                number = 0
+                for add, options in kinds:
+                    for places in (1, 3, 5):
+                        number += 1
+                        with Screen(number, f"{add.__name__} {options} {places}", title_bar=False):
+                            add("N", tag="Float", decimals=places, **options, **more)
+
+        errors = report(build).errors
+        found = screens_with(tuple(line for text in errors for line in text.splitlines()))
+        assert bool(found) == bool(errors)
+        return found
+
+    for font in fonts:
+        assert refused(font, True) <= refused(font, False), font
+
+
+def test_a_bar_keeps_the_width_of_its_digits_if_an_exponent_needs_more_than_the_panel() -> None:
+    size = PANEL_4IN.portrait
+    style = Style(font=Font("Arial", 28))
+
+    def build(**options: Any) -> Any:
+        with Panel(size, CLASSIC, tags=[FLOAT], **options) as hmi, Screen(1, "A", title_bar=False):
+            bar("N", tag="Float", limits=(0, 100), decimals=3, look="up", style=style)
+        return hmi
+
+    with pytest.warns(UserWarning, match="an exponent") as caught:
+        (obj,) = objects(build())
+    (text,) = (" ".join(str(each.message).split()) for each in caught)
+    assert obj.rect.width == objects(build(exponents=False))[0].rect.width == 212
+    # No width that the panel has is enough, so the warning names none.
+    assert "stay empty. Use a smaller font or fewer decimals=." in text
+
+
+@pytest.mark.parametrize(
+    ("size", "theme", "count", "places", "fewer"),
+    [
+        (PANEL_4IN, MATERIAL_LIGHT, 4, 3, 2),
+        (PANEL_15IN, CLASSIC, 7, 3, 2),
+        (PANEL_4IN.portrait, CLASSIC, 2, 2, 0),
+    ],
+)
+def test_the_advice_for_a_full_row_of_bars_names_fewer_decimals(
+    size: Any, theme: Any, count: int, places: int, fewer: int
+) -> None:
+    def warned(places: int, **options: Any) -> str:
+        def build() -> None:
+            with Panel(size, theme, tags=[FLOAT]), Screen(1, "A", title_bar=False), row():
+                for n in range(count):
+                    bar(f"{n}", tag="Float", limits=(0, 100), decimals=places, look="up", **options)
+
+        found = report(build)
+        assert not found.errors
+        return " ".join(found.warnings)
+
+    assert f"narrower, pass decimals={fewer}, or set display.shown" in warned(places)
+    assert warned(fewer) == ""
+    assert "or use a smaller font or fewer decimals=." in warned(places, grow=1)
+    assert warned(fewer, grow=1) == ""
+
+
+def test_the_advice_about_an_exponent_names_decimals_only_if_there_are_some() -> None:
+    at: Any = {"height": 110, "width": 80, "look": "right"}
+    assert "Make it at least 101 pixels wide, or use a smaller font." in bar_warnings(**at)
 
 
 def test_an_upright_bar_grows_only_for_an_exponent() -> None:
