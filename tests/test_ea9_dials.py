@@ -585,6 +585,51 @@ def test_the_zones_become_the_bands_of_the_gauge(
     assert [*obj.problems(_project(T.SIGNED_INT_16, "G"))] == []
 
 
+_EDGE_TAGS = [Tag(name, TagDataType.SIGNED_INT_16) for name in ("N", "Hi", "Top")]
+
+
+def _with_bands(panel: PanelSize, **bands: tuple[int, int | str]) -> tuple[Any, str]:
+    """Return a gauge with these bands, each a color and a fixed edge or a tag, and its warnings."""
+    settings: dict[str, Any] = {}
+    for name, (color, edge) in bands.items():
+        source = ("tag", "tag") if isinstance(edge, str) else ("static", "value")
+        values = {"enabled": True, "color": color, "source": source[0], source[1]: edge}
+        settings |= {f"{name}.{path}": value for path, value in values.items()}
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
+        with Panel(panel, CLASSIC, tags=_EDGE_TAGS) as hmi, Screen(1, "A"):
+            gauge("G", tag="N", limits=(0, 100), settings=settings)
+    (obj,) = (o for o in hmi.screens[0].objects if isinstance(o, AnalogMeter))
+    tags = {tag.tag_name: tag for tag in _EDGE_TAGS}
+    return obj.fitted(ProjectContents(tags, None, panel=panel)), " ".join(
+        str(each.message) for each in said
+    )
+
+
+@pytest.mark.parametrize("panel", [PANEL_7IN, PANEL_EA9_7IN])
+def test_a_high_band_with_a_tag_keeps_its_color_on_an_ea9_panel(panel: PanelSize) -> None:
+    """In the simulator of the EA9 editor, it has the color of `high_high`, also while that is off."""
+    obj, said = _with_bands(panel, high=(60, "Hi"))
+    assert (obj.high_high.enabled, obj.high_high.color, obj.low_low.color) == (False, 60, None)
+    assert said == ""
+    # A fixed edge has its own color, and so have two edges of the same kind.
+    obj, said = _with_bands(panel, high=(60, 80))
+    assert obj.high_high.color is None and said == ""
+    for edges in ((80, 90), ("Hi", "Top"), (80, "Top")):
+        obj, said = _with_bands(panel, high=(60, edges[0]), high_high=(50, edges[1]))
+        assert obj.high_high.color == 50 and said == ""
+
+
+def test_a_high_band_that_gets_the_color_of_another_one_gives_a_warning() -> None:
+    bands: Any = {"high": (60, "Hi"), "high_high": (50, 90)}
+    assert _with_bands(PANEL_7IN, **bands)[1] == ""
+    said = " ".join(_with_bands(PANEL_EA9_7IN, **bands)[1].split())
+    assert "shows high in the color of high_high on an EA9 panel" in said
+    assert "Pass a tag for both, or for none." in said
+    same: Any = {"high": (60, "Hi"), "high_high": (60, 90)}
+    assert _with_bands(PANEL_EA9_7IN, **same)[1] == ""
+
+
 @pytest.mark.parametrize(
     ("zones", "message"),
     [

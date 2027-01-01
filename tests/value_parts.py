@@ -685,9 +685,7 @@ class Zones(Dial):
 
 def zones(program: str) -> Iterator[Zones]:
     size = (158, 118)
-    inner, outer = ("low", "high"), ("low_low", "high_high")
-    # While the outer bands are off, the EA9 editor shows `high` in red if its edge comes from a tag.
-    for bands in (outer,) if program == vm.EA9 else (inner, outer):
+    for bands in (("low", "high"), ("low_low", "high_high")):
         yield from (Zones("gauge", t, size, bands=bands) for t in vm.TYPES)
 
 
