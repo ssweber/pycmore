@@ -798,7 +798,7 @@ def test_settings_that_no_call_accepts_are_named() -> None:
 
 
 @pytest.mark.parametrize("exact", [False, True])
-def test_blink_zeros_and_shapes_are_no_look(exact: bool) -> None:
+def test_zeros_and_shapes_are_no_look_and_a_blink_is_left_out(exact: bool) -> None:
     lamp = IndicatorLight(
         "Alarm",
         Rect(10, 10, 100, 60),

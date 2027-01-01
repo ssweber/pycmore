@@ -380,8 +380,9 @@ def to_svg(
     An object gets a magenta dashed outline on top of all objects if it has a setting that the
     preview does not draw and that may change the look. The `<title>` of the object names the
     settings. The preview draws the texts, the colors, the fonts, the alignment, the label, the
-    digits, the frames and the fill effects. Of a frame or a fill effect, some pixels can have another
-    shade than on the panel. For a C-more Micro, it draws the five frames that `write_micro` writes.
+    digits and the frames, and the fill effects of buttons, lamps, texts, numbers and labels. Of a frame or
+    a fill effect, some pixels can have another shade than on the panel. For a C-more Micro, it draws the
+    five frames that `write_micro` writes.
     These settings have no mark, because they do not change the look: the name, the description,
     the tags, the action, the screen that a button shows, the delays, the sound, the password, the
     lock, the keypad, the range, scaling, focus, notification and the style of a numeric entry. The
@@ -390,7 +391,7 @@ def to_svg(
     an object has is marked, also if its value is 0. Examples are:
 
     - blinking or interlock
-    - a fill effect that the picture does not show, such as that of a text without a back color
+    - a fill effect that the picture does not show, such as that of a slider or of a text without a back color
     - `visibility.enabled` without a tag, or with a part of the condition that no field can hold
     - DATATYPE, a decimal point that comes from a tag, or on a CM5 `justify` without a value of the tag
     - the frame of a static text without a back color

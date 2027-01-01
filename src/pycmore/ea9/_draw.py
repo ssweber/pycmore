@@ -296,6 +296,13 @@ def _framed(
     return result + side_elements(box, color, sides)
 
 
+def _micro_sides(box: Box, sides: Sides) -> list[str]:
+    """Return *sides* of C-more Micro along the edges of *box*, or a black line if *box* has no room for them."""
+    if min(box.width, box.height) < 2 * sides.depth:
+        return [stroke_element(box, "#000000")] if min(box.width, box.height) > 0 else []
+    return side_elements(box, 0, sides)
+
+
 @dataclass(frozen=True)
 class Lines:
     """The lines of a text with the font that they are in."""
@@ -1227,10 +1234,10 @@ def frame_growth(frame: int | None) -> int:
 
 
 def drawn_frame(frame: int | None, *, micro: bool) -> int | None:
-    """Return the frame that the preview draws for *frame*.
+    """Return the frame whose room the layout counts for *frame*.
 
-    The frames of EA1-PGM take 1 to 4 pixels on each side. Of the frames that the preview can draw, the
-    simple one is the closest.
+    On a C-more Micro, every frame but None counts as the simple one, with 1 pixel on each side. The frames there take
+    1 to 4 pixels. `_shapes.MICRO_FRAMES` has what the preview draws.
     """
     return FRAME_SIMPLE if micro and frame else frame
 
@@ -1430,7 +1437,7 @@ def draw_control(
         out += fill_elements(area, back, effect, pale=pale)
         if framed and face.sunken:
             groove = area if label is not None else area.inset(1, 1, 1, 1)
-            out += side_elements(groove, 0, MICRO_GROOVE)
+            out += _micro_sides(groove, MICRO_GROOVE)
     elif frame == FRAME_SIMPLE:
         out += _simple_face(inside, back, effect, pale=pale)
     elif look is not None:
@@ -1441,7 +1448,7 @@ def draw_control(
         out += fill_elements(inside, back, effect, pale=pale)
         out.append(stroke_element(box, "#808080"))
     if lines_around is not None and (label is not None or not face.circle) and back is not None:
-        out += side_elements(box, 0, lines_around)
+        out += _micro_sides(box, lines_around)
     if face.picture is not None:
         for_picture = picture_room(rect, given, label, sunken=face.sunken, micro=micro)
         if micro and back is not None:

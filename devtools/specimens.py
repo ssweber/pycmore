@@ -168,8 +168,6 @@ _GROUP_OF = {
 }
 """The group of a setting by the last part of its name. Every other one is in the group Look."""
 
-"""The note of a row, by the last part of the name of its setting."""
-
 _COLORS = {"text_color": 17, "back_color": 24}
 _OWN_ROW = 4
 """A setting with more words than this has a row of its own."""
@@ -524,10 +522,10 @@ def _build(function: str, variant: Variant, program: str, theme: sc.Theme) -> Bu
 
 
 def stamp(function: str, variant: Variant, program: str) -> str:
-    """Return a short text that changes if anything does that decides the pictures of *variant*.
+    """Return a short text that changes if the screen that pycmore builds for *variant* or the numbers of its tags do.
 
-    That is the screen that pycmore builds, with the colors of the theme and every setting of the object, and the
-    numbers of the tags.
+    The screen has the colors of the theme and every setting of the object. The text does not change if `write_ea9` or
+    `write_micro` writes the same screen in another way. Take the pictures again after such a change.
     """
     screen = build(function, variant, program).screen
     numbers = variant.all_numbers(finger=False), variant.finger
