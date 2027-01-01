@@ -198,8 +198,8 @@ def test_an_entry_whose_minimum_is_above_its_maximum_is_refused_also_if_it_is_ol
     ("digits", "places", "sees"),
     [
         # The simulator of an EA3-T4CL showed these two numbers with 7 and with 11 digits.
-        (11, 3, "the operator sees 4567.000 instead of 1234567.000"),
-        (8, 2, "the operator sees 23456.00 instead of 123456.00"),
+        (11, 3, "For example, 1234567.000 shows as 4567.000."),
+        (8, 2, "For example, 123456.00 shows as 23456.00."),
         (11, 0, None),
         (7, 3, None),
     ],
@@ -221,7 +221,7 @@ def test_a_script_says_what_the_operator_sees_with_fewer_digits(
     write_script(tmp_path / "old.py", read_micro(tmp_path / "old.mgp"))
     lines = (tmp_path / "old.py").read_text(encoding="utf-8").splitlines()
     said = " ".join(line.strip().removeprefix("# ") for line in lines)
-    assert ("the operator sees" in said) == (sees is not None)
+    assert ("The old object showed" in said) == (sees is not None)
     assert sees is None or sees in said
 
 

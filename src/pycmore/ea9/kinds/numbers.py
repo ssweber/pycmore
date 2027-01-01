@@ -1351,8 +1351,8 @@ def lost_digits(old: StyledObject, made: StyledObject, project: ProjectContents)
         else "C-more shows a longer number with an exponent"
     )
     return (
-        f"The old object showed {before} digits, and this one shows {after}. {longer}, so the operator sees {sees} "
-        f"instead of {saw}."
+        f"The old object showed {before} digits, and this one shows {after}. {longer}. For example, {saw} shows as "
+        f"{sees}."
     )
 
 
