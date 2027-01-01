@@ -41,7 +41,7 @@ from pycmore.ea9._calls import KINDS, Common, Kind
 from pycmore.ea9._ea9_defaults import ea9_defaults
 from pycmore.ea9._object import StyledObject, get_field, with_fields
 from pycmore.ea9._panels import PanelSize
-from pycmore.ea9._schema import FillEffect, Flag, FontRef, Int, Setting, offered
+from pycmore.ea9._schema import Flag, FontRef, Int, Setting, offered
 from pycmore.ea9._sizes import Size
 from pycmore.ea9.svg import to_svg
 from pycmore.tags import Tag, TagDataType
@@ -113,8 +113,6 @@ class Row:
     title: str
     variants: tuple[Variant, ...]
     code: bool = True
-    #: A sentence about several of the variants. `Sheet.differs` has the same text for each one that it is about.
-    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -123,11 +121,9 @@ class Sheet:
 
     function: str
     groups: Mapping[str, tuple[Row, ...]]
-    #: Where the picture of a simulator differs from the preview or from the other simulators. The keys are the variant
-    #: and the program. Somebody looked at the pictures and wrote it down. 1 or 2 pixels do not count.
+    #: Where the picture of a simulator differs from the preview for that program. The keys are the variant and the
+    #: program. Somebody looked at the pictures and wrote it down. 1 or 2 pixels do not count.
     differs: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
-    #: What differs in every picture of a program that has the frame of the plain object.
-    everywhere: Mapping[str, str] = field(default_factory=dict)
     #: The settings and the arguments of this object that are not on the sheet, each with the reason.
     left_out: Mapping[str, str] = field(default_factory=dict)
 
@@ -172,9 +168,6 @@ _GROUP_OF = {
 }
 """The group of a setting by the last part of its name. Every other one is in the group Look."""
 
-_AT_THE_EDGE = "At the left and at the right, the text is closer to the frame than in the preview."
-_DARK = 'On a C-more Micro, a word with an "a" is as dark as the one without it.'
-_ROW_NOTES = {"alignment": _AT_THE_EDGE, "back_effect": _DARK}
 """The note of a row, by the last part of the name of its setting."""
 
 _COLORS = {"text_color": 17, "back_color": 24}
@@ -292,7 +285,7 @@ class Maker:
             ]
             if own:
                 title = f'settings={{"{name}": …}}'
-                rows[group].append(Row(title, tuple(made), note=_ROW_NOTES.get(part, "")))
+                rows[group].append(Row(title, tuple(made)))
             else:
                 few[group] += made
         for group, variants in few.items():
@@ -431,7 +424,7 @@ def _button() -> Sheet:
         *rows["States"],
     ]
     groups = {name: tuple(rows[name]) for name in GROUPS}
-    return Sheet("button", groups, _differs_of_a_button(make), _EVERYWHERE, make.left_out)
+    return Sheet("button", groups, _differs_of_a_button(), make.left_out)
 
 
 _LEFT_OUT_OF_A_BUTTON = {
@@ -441,39 +434,17 @@ _LEFT_OUT_OF_A_BUTTON = {
     "release_delay": "It changes when the release counts.",
     "sound": "One can only hear it.",
 }
-_EVERYWHERE = {
-    "4.51": 'The frame "simple" is a thin black line without the shading at the lower edge, which the preview draws.'
-}
 _STILL = "The text does not blink."
 
 
-def _differs_of_a_button(make: Maker) -> dict[str, dict[str, str]]:
-    found: dict[str, dict[str, str]] = {
-        "frame-raised": {"4.51": "The frame has a black shadow at the right and below."},
-        "frame-double": {"4.51": "The frame is two thin lines."},
+def _differs_of_a_button() -> dict[str, dict[str, str]]:
+    return {
         "long": dict.fromkeys(
             ("6.80", "4.51"),
             "The letters are wider than in the preview. The text reaches the frame.",
         ),
         "font-courier-new-16": {"9.03": "The text is paler, and 3 pixels higher."},
-        "label-position-bottom": dict.fromkeys(
-            ("9.03", "6.80"),
-            "The label has the shading at its lower edge too, and not only the button.",
-        ),
-        **dict.fromkeys(("off-text-blink", "on-text-blink"), {"4.51": _STILL}),
     }
-    for side in ("left", "right"):
-        for key in (
-            "off-alignment",
-            "off-alignment-top",
-            "off-alignment-bottom",
-            "label-alignment",
-        ):
-            found[f"{key}-{side}"] = dict.fromkeys(PROGRAMS, _AT_THE_EDGE)
-    for word in offered(FillEffect):
-        if word.endswith("a") and not word.startswith("mixed"):
-            found[_key("off.back_effect", word)] = {"4.51": _DARK}
-    return found
 
 
 def _words(make: Maker, argument: str, words: Iterable[str]) -> tuple[Variant, ...]:

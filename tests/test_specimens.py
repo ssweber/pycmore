@@ -106,14 +106,6 @@ def test_the_keys_are_good_names(sheet: Sheet) -> None:
     assert [key for key, count in keys.items() if count > 1] == []
     assert {v.plain for v in sheet.variants()} - {None} <= keys.keys()
     assert sheet.differs.keys() <= keys.keys()
-    assert sheet.everywhere.keys() <= PROGRAMS.keys()
-
-
-@SHEETS
-def test_the_note_of_a_row_is_about_one_of_its_variants(sheet: Sheet) -> None:
-    for row in (row for rows in sheet.groups.values() for row in rows if row.note):
-        about = {text for v in row.variants for text in sheet.differs.get(v.key, {}).values()}
-        assert row.note in about, row.title
 
 
 @SHEETS
@@ -353,7 +345,8 @@ def test_the_page_for_the_docs_has_only_previews_and_says_what_a_program_lacks()
     # The preview only marks these, so they have no picture there.
     assert 'id="off-back-blink"' not in page
     assert "<code>&quot;off.back_blink&quot;: True</code> (not on Micro)" in page
-    assert "<code>&quot;3d2&quot;</code> (Micro: &quot;raised&quot; instead)" in page
+    figure = page.partition('<figure id="frame-3d2"')[2].partition("</figure>")[0]
+    assert "<b>Micro:</b> &quot;raised&quot; instead" in figure
 
 
 def test_the_page_shows_a_picture_only_of_what_pycmore_builds_now(

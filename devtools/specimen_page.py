@@ -14,7 +14,8 @@ If pycmore builds a variant in another way since then, for example with another 
 has no picture.
 
 After a run, the command lists what is wrong in the pictures, and then returns 1. It also lists the variants that look
-different in two of the programs. Look at each of them, and say in `Sheet.differs` what differs.
+different in two of the programs, and says which of them have a note, or a preview of their own for each program. Compare
+them with the previews, and say in `Sheet.differs` what the preview does not show.
 
 `specimens.py` says what is on a sheet.
 """
@@ -65,7 +66,6 @@ figure { margin: 0; }
 figcaption { margin-top: 6px; width: 0; min-width: 100%; }
 .test .picture { align-self: start; }
 .docs figure { min-width: 250px; }
-.row { margin: -8px 0 14px; max-width: 76ch; color: #59636e; }
 .words { margin: 20px 0 0; max-width: 110ch; color: #59636e; line-height: 1.9; }
 .words span { margin-right: 18px; white-space: nowrap; }
 .words code { color: #1f2328; }
@@ -206,8 +206,6 @@ def notes(
         if built.instead and docs:
             found.append((name, f'"{built.instead}" instead'))
         if text := sheet.differs.get(variant.key, {}).get(program):
-            if text == row.note:
-                continue
             found.append((name, text))
         elif specimens.is_standard(sheet, variant):
             continue
@@ -272,9 +270,9 @@ def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
         programs = ", ".join(f"{p.name} is {p.long}" for p in PROGRAMS.values())
         lead = (
             f"Every way that a {name} can look, with the code for it. Each picture beside the preview comes from the "
-            f"simulator: {programs}. A yellow frame means that the picture is not what the preview or the other "
-            "programs show, and a note says what differs. If the preview does not draw a setting, it only marks the "
-            "object with a dashed magenta line."
+            f"simulator: {programs}. A yellow frame means that the picture is not what the preview for that program "
+            "shows, and a note says what differs. If the preview does not draw a setting, it only marks the object "
+            "with a dashed magenta line."
         )
     else:
         lead = f"Every way that a {name} can look, with the code for it. The pictures are previews of pycmore."
@@ -282,9 +280,6 @@ def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
     out += ['<meta name="viewport" content="width=device-width">', f"<title>{name}</title>"]
     out.append(f'<body class="{"test" if pictures else "docs"}">')
     out += [f"<style>{_STYLE}</style>", f"<h1>{name}</h1>", f'<p class="lead">{escape(lead)}</p>']
-    if not pictures:
-        for program, text in sheet.everywhere.items():
-            out.append(f'<p class="lead"><b>{PROGRAMS[program].name}:</b> {escape(text)}</p>')
     links = [f'<a href="#{group.lower()}">{group}</a>' for group in sheet.groups]
     if pictures:
         links.append('<a href="#differs">What differs</a>')
@@ -295,8 +290,6 @@ def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
         for row in rows:
             title = f"<code>{escape(row.title)}</code>" if row.code else escape(row.title)
             out.append(f"<h3>{title}</h3>")
-            if row.note:
-                out.append(f'<p class="row">{escape(row.note)}</p>')
             words = [] if pictures else [v for v in row.variants if _is_only_marked(sheet, v)]
             out.append('<div class="cards">')
             out += [_card(sheet, v, row, pictures) for v in row.variants if v not in words]
@@ -340,11 +333,6 @@ def _differences(sheet: Sheet) -> str:
         ):
             found.setdefault(about, []).append(variant)
     out = ['<section id="differs"><h2>What differs</h2><dl>']
-    for program, text in sheet.everywhere.items():
-        out.append(
-            f"<dt>{PROGRAMS[program].name}</dt><dd>{escape(text)} "
-            "This is so in every picture with this frame.</dd>"
-        )
     for (name, text), variants in found.items():
         links = ", ".join(f'<a href="#{v.key}">{escape(v.caption)}</a>' for v in variants)
         out.append(f"<dt>{escape(name)}</dt><dd>{escape(text)} {links}</dd>")
@@ -359,7 +347,10 @@ def left_out(sheet: Sheet) -> dict[str, str]:
 
 
 def _list_unlike(sheet: Sheet, pictures: Pictures) -> None:
-    """Print the variants that look different in two programs, and whether `Sheet.differs` has a note about them."""
+    """Print the variants that look different in two programs.
+
+    Say of each one if `Sheet.differs` has no note about it and its previews for the two programs are the same too.
+    """
     import specimen_pictures
 
     for one, two in combinations(PROGRAMS, 2):
@@ -369,7 +360,12 @@ def _list_unlike(sheet: Sheet, pictures: Pictures) -> None:
         print(f"{PROGRAMS[one].name} and {PROGRAMS[two].name} show these in another way:")
         for variant, count in found:
             noted = {one, two} & sheet.differs.get(variant.key, {}).keys()
-            print(f"  {variant.key}: {count} pixels{'' if noted else ', and it has no note'}")
+            previews = {
+                specimens.drawn(specimens.preview(sheet.function, variant, program))
+                for program in (one, two)
+            }
+            why = "a note" if noted else "two previews" if len(previews) > 1 else "no note"
+            print(f"  {variant.key}: {count} pixels, and it has {why}")
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
