@@ -28,6 +28,15 @@
 - `pycmore write-script` no longer writes a note that the data type of an up and down button was signed, if the old project does not name a type. The old button counted in the type of its tag.
 - `write_ea9` now accepts all eight number keypads of the EA9 editor for a `Floating_PT_32` tag. 0.4.0 refused the one that the EA9 editor gives to each new entry.
 - `read_micro` no longer reports a Tab Index in another order than the screen just because the screen has a trend. A trend has no Tab Index.
+- `read_ea9` now returns the digits, wheels and decimals that the EA9 editor uses if the file does not name them. With 0.4.0 and older, some objects looked different after `read_ea9` and `write_ea9`. This happened with files of the EA9 editor 6.52, and if you put objects from `read_ea9` into a screen of your own:
+  - A `NumericEntry`, a `NumericDisplay` and the number of a slider, a bar or a gauge showed up to 10 digits instead of 5. A `Thumbwheel` with an `Unsigned_int_16` tag had 5 wheels instead of 4, so an operator could set a higher number. The scale of a bar or a gauge with a `Floating_PT_32` tag had other decimals.
+  - If you made a project this way, compare these objects with the old project, or read the old project again. The scripts of `pycmore write-script` had the right numbers.
+  - `write_ea9` and `write_micro` now warn if an entry, a display, a thumbwheel or the number of a slider, a bar or a gauge from an old project shows fewer digits than its tag can have.
+- `write_ea9` now accepts the screens that `read_ea9` returns for a project of the EA9 editor 6.80. 0.4.0 refused every such screen, because it names the version 6.80.
+- `write_ea9` and `pycmore write-script` now accept more objects as the EA9 editor makes them: a selector without texts, a trend, an alarm list, a QR code and a multi state indicator. 0.4.0 refused them or left them out of the script.
+- `write_ea9` now writes a slider, a bar, a gauge or a screen list of an old EA9 project also if it shows something that a new one may not, such as rounded numbers or too few digits on its scale. It warns about most of these. 0.4.0 could refuse such an object.
+- `write_ea9` and `pycmore write-script` now accept a transparent picture of the EA9 editor that names no color. C-more leaves out white in such a picture, and pycmore now writes white. 0.4.0 refused these pictures.
+- `pycmore write-script` now keeps the texts that a selector shows on its pressed buttons, if they differ from the others. In a script of your own, pass them as `settings={"on_texts": ("Auto on", "Manual on")}`.
 
 ## 0.4.0 - 2026-12-31
 

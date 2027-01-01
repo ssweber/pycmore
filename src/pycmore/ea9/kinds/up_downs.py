@@ -561,7 +561,7 @@ class Thumbwheel(StyledObject):
         octal, hexadecimal = (self.data_type == f for f in (NumberFormat.OCTAL, NumberFormat.HEX))
         top = ("7" if octal else "F" if hexadecimal else "9") * wheels
         top += " in octal" if octal else " in hexadecimal" if hexadecimal else ""
-        more = MoreDigits(most, "wheels" if "wheels" in (self.given or ()) else "")
+        more = MoreDigits.of(self, "wheels", most)
         then = "the operator sees a wrong number, and a change writes the number without its first digits"
         assert tag is not None
         base = "o" if octal else "X" if hexadecimal else "d"
@@ -698,6 +698,18 @@ class Thumbwheel(StyledObject):
         if self.wheels is None:
             values["wheels"] = self._most_wheels(tag)
         return with_fields(self, values)
+
+    def as_read(self, project: ProjectContents) -> tuple[Self, list[tuple[str, object, str]]]:
+        obj, notes = super().as_read(project)
+        tag = obj.known_tag(project, "tag")
+        if tag is not None and obj.data_type is None and tag.data_type == TagDataType.BCD_INT_16:
+            # The editor leaves out only the format of an unsigned number.
+            why = "C-more takes the number for an unsigned one then. write_ea9 writes 4, for the BCD tag."
+            notes = [*notes, ("data_type", None, why)]
+        return obj, notes
+
+    def choices(self, project: ProjectContents) -> Mapping[str, Any]:
+        return {"wheels": self._most_wheels(self.known_tag(project, "tag"))}
 
     def remark(self) -> str | None:
         if self.wheels is not None or self.data_type is not None or self.tag in self.seen:

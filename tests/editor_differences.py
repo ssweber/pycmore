@@ -195,7 +195,7 @@ def write_plain(path: Path, entries: list[made.Entry], micro: bool) -> None:
         (write_micro if micro else write_ea9)(path, hmi)
 
 
-def _values(record: ObjectRecord, micro: bool) -> dict[str, Any]:
+def values_of(record: ObjectRecord, micro: bool) -> dict[str, Any]:
     """Return the value of each setting of *record*, with the default of each one that the file does not have."""
     values: dict[int, Any] = {item.id: item.value for item in record.properties}
     name = NAMES.get(record.type_name, record.type_name)
@@ -243,4 +243,4 @@ def both(project: str, micro: bool, folder: Path) -> Iterator[Both]:
         if has_call(entry, micro):
             # A `StaticText` of the background can come first.
             ours = [obj for obj in screens[number] if obj.type_name == entry.type_name][-1]
-            yield Both(type_of(entry), entry.tags, _values(theirs, micro), _values(ours, micro))
+            yield Both(type_of(entry), entry.tags, values_of(theirs, micro), values_of(ours, micro))

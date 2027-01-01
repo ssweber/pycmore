@@ -656,13 +656,32 @@ class StyledObject:
     def warnings_left(self, project: ProjectContents) -> list[str]:
         """Return the `number_warnings` that the call that added the object could not give.
 
-        The call itself passes the *project* that it knows, and gets all of them.
+        The call itself passes the *project* that it knows, and gets all of them. No call added an object that a
+        reader made. For it, these are the `old_warnings`.
         """
         if self.from_call is None:
-            return []
+            return [*self.old_warnings(project)] if is_old(self) else []
         call, known = self.from_call
         said = () if project is known else [*call.number_warnings(known)]
         return [self.about_room(each) for each in self.number_warnings(project) if each not in said]
+
+    def old_warnings(self, project: ProjectContents) -> Iterator[Flaw]:
+        """Yield what an object that a reader made shows, where the user can expect something else.
+
+        These are its `number_warnings` about too few digits. A type adds what `problems` refuses only for the object of
+        a call. An old object keeps the settings of its project, so the panel shows it as before.
+        """
+        for flaw in self.number_warnings(project):
+            if isinstance(flaw, Flaw) and flaw.kind == "digits":
+                yield flaw
+
+    def choices(self, project: ProjectContents) -> Mapping[str, Any]:
+        """Return the numbers that `fitted` chooses, by the path of the field, also if the object has a problem.
+
+        A choice is None if it depends on a tag that nobody knows. `read_ea9` compares the choices with the defaults
+        of the EA9 editor.
+        """
+        return {}
 
     def with_placed_warnings(self) -> tuple[Self, list[str]]:
         """Return the object, and the `number_warnings` that depend on its rectangle.
@@ -1458,6 +1477,16 @@ class StyledObject:
             if item.id == frame.id and isinstance(item.value, int):
                 return item.value
         return None
+
+
+def is_old(part: Any) -> bool:
+    """Return whether a reader made *part*, an object or an alarm, and not a call in a `Panel` block."""
+    return getattr(part, "project", None) is not None and not getattr(part, "added_by", "")
+
+
+def is_from_ea9(obj: StyledObject) -> bool:
+    """Return whether `read_ea9` made *obj*. An EA9 panel shows it as before, also where a call would be refused."""
+    return is_old(obj) and not getattr(obj.project, "micro", True)
 
 
 def reason_for(path: str, reasons: Mapping[str, str]) -> str | None:

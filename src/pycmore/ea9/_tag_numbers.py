@@ -23,9 +23,9 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from ..tags import Tag, TagDataType
 from ._calls import COMPARISONS, When
-from ._checks import _comparisons, call_of, is_old
+from ._checks import _comparisons, call_of
 from ._decimals import Meant, code_of, places_of
-from ._object import ProjectContents, Shows, StyledObject, get_field
+from ._object import ProjectContents, Shows, StyledObject, get_field, is_old
 from ._schema import WHOLE_NUMBERS, Condition
 from ._values import shown, word_list
 from ._warned import NAME, NOWHERE, OTHERS, Flaw, Site, beside, site_of
