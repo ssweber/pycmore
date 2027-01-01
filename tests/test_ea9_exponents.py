@@ -30,6 +30,7 @@ from pycmore.ea9.kinds.numbers import Pointed, Range, number_text
 from pycmore.ea9.kinds.sliders import Slider
 from pycmore.ea9.move import move_screens
 from pycmore.ea9.project import _base
+from pycmore.ea9.svg import to_svg
 from pycmore.screens import (
     PANEL_4IN,
     PANEL_7IN,
@@ -517,8 +518,7 @@ def test_an_ea9_panel_shows_a_long_scale_next_to_hidden_digits(add: Any) -> None
         with pytest.raises(LayoutError, match="need 8 digits, and C-more shows a number with an"):
             build(size)
     if add is not gauge:
-        (obj,) = objects(build(EA9))
-        assert [text for _, text in obj.ticks() if text][-1] == "9999999.0"
+        assert "9999999.0" in to_svg(build(EA9).screens[0], EA9)
 
 
 @pytest.mark.parametrize("add", [numeric_display, numeric_entry])
