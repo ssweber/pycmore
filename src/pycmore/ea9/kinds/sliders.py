@@ -155,7 +155,7 @@ class Slider(Scale):
         forward = self.object_style in (SliderStyle.RIGHT, SliderStyle.DOWN)
         return self.track(box, lying=lying, forward=forward, slider=True), buttons
 
-    def ea9_beside(self, number: str, digit: int) -> int:
+    def ea9_beside(self, number: str, digit: int, point: int) -> int:
         return 4
 
     def ea9_higher(self) -> int:

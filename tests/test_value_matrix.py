@@ -216,6 +216,18 @@ def test_every_screen_has_a_button_for_each_number(program: str) -> None:
         assert {*(f"RC_{load}" for load in vm.LOADS), *(cell.name for cell in page.cells)} <= names
 
 
+@pytest.mark.parametrize("program", vm.PANELS)
+def test_the_sessions_have_each_screen_once_and_reach_all_of_them(program: str) -> None:
+    most = parts.most_screens(program)
+    projects = parts.sessions(program, parts.PARTS)
+    titles = [page.title for project in projects for page in project.pages]
+    assert titles == [page.title for page in parts.build(program).pages]
+    # The project in C-more 9.03 has one more screen.
+    assert most is None or all(len(project.screens) < most for project in projects)
+    # A second session takes minutes.
+    assert len(projects) == (2 if program == vm.CM5 else 1)
+
+
 S32, F32 = T.SIGNED_INT_32, T.FLOATING_PT_32
 
 

@@ -337,8 +337,7 @@ _DIGITS = {0x2684: 3}
 _SCALING = dict.fromkeys((0x1385, *range(0x5386, 0x538A)), 0x1385)
 _NO_SCALING = "It shows the number in the tag. Scale the number in the PLC. If only the point is wrong, pass decimals=."
 _SCALED_LIMITS = (
-    "The limits of the entry stay as they are, and they count for the number in the tag. If they were meant for "
-    "the scaled number, change them."
+    "The limits of the entry count for the number in the tag. If they were meant for the scaled number, change them."
 )
 # The switch and the display tag of a numeric entry. The dialog of EA1-PGM has one tag, "Data Entry Tag & Data
 # Display Tag". In the simulator of an EA3-T4CL, the entry showed the tag that it writes, with the switch on and off.

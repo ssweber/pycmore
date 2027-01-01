@@ -10,7 +10,7 @@ import math
 import operator
 import re
 import warnings
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from itertools import count
@@ -696,3 +696,22 @@ def build(program: str, parts: Iterable[str] = tuple(PARTS)) -> Project:
                     for cell, at in placed:
                         cell.add(program, at)
     return Project(program, hmi.screens, vm.TAGS, tuple(pages))
+
+
+def most_screens(program: str) -> int | None:
+    """Return how many screens `Simulator.open` can reach in the Screen List of *program*, or None for all."""
+    simulator = vm.PROGRAMS[program]
+    return None if simulator.list_box or simulator.wheel else 2 * simulator.rows
+
+
+def sessions(program: str, parts: Collection[str]) -> list[Project]:
+    """Return a project for each session of the simulator. Together, they have the screens of *parts*."""
+    found: list[list[str]] = [[]]
+    most = most_screens(program)
+    for part in (part for part in PARTS if part in parts):
+        # A project of 9.03 also has the empty screen that it started with.
+        together = len(build(program, [*found[-1], part]).screens) + 1
+        if found[-1] and most is not None and together > most:
+            found.append([])
+        found[-1].append(part)
+    return [build(program, each) for each in found]

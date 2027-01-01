@@ -1,8 +1,9 @@
 """Live tests of the numbers that objects show, compare and write, for every type of tag.
 
 `value_matrix` has the table and says how it is made, and `value_parts` has the screens. The tests run in the simulators
-of C-more 9.03, of the EA9 editor 6.80 and of C-more Micro 4.51, one session for each. A session has only the screens of
-the tests that run. This runs the bars in 9.03 only:
+of C-more 9.03, of the EA9 editor 6.80 and of C-more Micro 4.51, in one session for each. In 9.03, a second session has the screens that
+the Screen List of the first one cannot reach. A session has only the screens of the tests that run. This runs the
+bars in 9.03 only:
 
     pytest tests/test_simulator_values_live.py -k "9.03 and bar"
 
@@ -13,7 +14,8 @@ from __future__ import annotations
 
 import sys
 import warnings
-from collections.abc import Generator
+from collections.abc import Callable, Generator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -72,16 +74,10 @@ class Run:
         return cell.differs(self.look(page, cell.name, self.sim.settle()), value)
 
 
-@pytest.fixture(scope="module", params=list(vm.PANELS))
-def run(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Generator[Run]:
-    program, out = request.param, tmp_path_factory.mktemp("values")
-    asked = {
-        mark.args[0]
-        for item in request.session.items
-        if item.path == Path(__file__) and f"[{program}" in item.name
-        for mark in item.iter_markers("part")
-    }
-    project = parts.build(program, [part for part in parts.PARTS if part in asked])
+@contextmanager
+def started(project: parts.Project, out: Path) -> Generator[Run]:
+    """Start the simulator with *project*. *out* is a folder for the pictures."""
+    program = project.program
     path = out / ("values.mgp" if program == vm.MICRO else "values.eap9")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -99,6 +95,42 @@ def run(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 
     with cs.simulate(opened, screens, project.tags, out, program=vm.PROGRAMS[program]) as running:
         yield Run(running, project)
+
+
+@pytest.fixture(scope="module", params=list(vm.PANELS))
+def run_with(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Generator[Callable[[str], Run]]:
+    """Return a function that returns the run with the screens of a part. It ends the run before."""
+    program = request.param
+    asked = {
+        mark.args[0]
+        for item in request.session.items
+        if item.path == Path(__file__) and f"[{program}" in item.name
+        for mark in item.iter_markers("part")
+    }
+    projects = parts.sessions(program, asked)
+    of_part = {page.part: project for project in projects for page in project.pages}
+    with ExitStack() as running:
+        now: Run | None = None
+
+        def run_with(part: str) -> Run:
+            nonlocal now
+            # A C-more Micro has no screens for some parts, and `Run.pages` skips their tests.
+            project = of_part.get(part, now.project if now else projects[0])
+            if now is None or now.project is not project:
+                now = None
+                running.close()
+                now = running.enter_context(started(project, tmp_path_factory.mktemp("values")))
+            return now
+
+        yield run_with
+
+
+@pytest.fixture
+def run(request: pytest.FixtureRequest, run_with: Callable[[str], Run]) -> Run:
+    (mark,) = request.node.iter_markers("part")
+    return run_with(mark.args[0])
 
 
 def part(name: str) -> Any:

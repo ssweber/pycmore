@@ -363,15 +363,16 @@ def test_the_size_or_the_font_that_a_message_advises_gets_no_message(name: str) 
 # A bar, a slider or a thumbwheel that is too narrow
 
 WITHOUT = "In the simulator of the EA9 editor, such an object may show no digits."
-LONG, SHORT, CODE = (
+LONG, POINT, SHORT, CODE = (
     Tag("Long", T.SIGNED_INT_32),
+    Tag("Point", T.SIGNED_INT_32),
     Tag("Short", T.SIGNED_INT_16),
     Tag("Code", T.BCD_INT_16),
 )
-ENDS = {LONG: 2_000_000_000, SHORT: 30_000}
+ENDS = {LONG: 2_000_000_000, POINT: 200_000_000, SHORT: 30_000}
 
 
-UP = partial(bar, look="up")
+UP, UP_POINT = (partial(bar, look="up", decimals=decimals) for decimals in (None, 1))
 
 
 def with_digits(
@@ -402,6 +403,12 @@ def with_digits(
         (UP, LONG, Font("Arial", 12, bold=True), "simple", 110, 112),
         (UP, LONG, Font("Arial", 18, bold=True), "simple", 156, 161),
         (UP, LONG, Font("Tahoma", 18, bold=True), "simple", 182, 188),
+        (UP_POINT, POINT, Font("Arial", 12, bold=True), "simple", 121, 122),
+        (UP_POINT, POINT, Font("Arial", 12, bold=True), "raised", 140, 141),
+        (UP_POINT, POINT, Font("Arial", 16, bold=True), "simple", 161, 162),
+        (UP_POINT, POINT, Font("Arial", 24, bold=True), "simple", 243, 244),
+        (UP_POINT, POINT, Font("Times New Roman", 16, bold=True), "simple", 147, 148),
+        (UP_POINT, POINT, Font("Arial Black", 16, bold=True), "simple", 201, 202),
         (slider, LONG, Font("Arial Black", 20, bold=True), "simple", 197, 199),
         (thumbwheel, CODE, Font("Arial", 12, bold=True), "simple", 72, 76),
         (thumbwheel, CODE, Font("Arial", 18, bold=True), "simple", 88, 92),
@@ -485,6 +492,9 @@ def in_a_grid(add: Callable[[str], object]) -> None:
             add(name)
 
 
+# Each of these bars needs 158 to 160 pixels for a number of 32 bits with a point, as measured in 6.80. A screen of
+# 320 pixels has no room for two of them.
+TWO_TOO_WIDE = {("classic", "bar up"), ("classic", "bar down")}
 LOOKS = ("up", "down", "right", "left", "circle_1", "circle_3")
 DIALS = {
     **{f"bar {look}": partial(bar, look=look) for look in LOOKS},
@@ -499,24 +509,31 @@ DIALS = {
 def test_no_object_with_the_standard_width_may_show_no_digits(
     kind: str, theme: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The width for an EA9 panel gives no message in a screen that has none without it."""
+    """The width for an EA9 panel gives no message in a screen that has none without it, except in `TWO_TOO_WIDE`."""
     several: list[Any] = [alone, in_a_row, in_a_column, in_a_grid]
-    tags: list[tuple[Tag, Any]] = [(SHORT, (0, 100)), (LONG, (0, 100)), (LONG, (0, 1_000_000))]
+    options: list[tuple[Tag, Any]] = [
+        (tag, {"limits": limits, "decimals": decimals})
+        for tag, limits, decimals in (
+            (SHORT, (0, 100), 0),
+            (LONG, (0, 100), 0),
+            (LONG, (0, 1_000_000), 0),
+            (POINT, (0, 100), 1),
+        )
+    ]
     if kind == "thumbwheel":
-        tags = [(CODE, None)]
+        options = [(CODE, {})]
 
-    cases = dict(enumerate(((place, *each) for place in several for each in tags), 1))
+    cases = dict(enumerate(((place, *each) for place in several for each in options), 1))
 
     def with_a_message(panel: str, numbers: Collection[int] = cases.keys()) -> set[int]:
         """Return those of *numbers* whose case has an error or a warning. Each case is on a screen of its own."""
 
         def build() -> None:
-            with Panel(EA9_PANELS[panel], THEMES[theme], tags=[SHORT, LONG, CODE]):
+            with Panel(EA9_PANELS[panel], THEMES[theme], tags=[SHORT, LONG, POINT, CODE]):
                 for number in numbers:
-                    place, tag, limits = cases[number]
-                    options: Any = {} if limits is None else {"limits": limits}
+                    place, tag, more = cases[number]
                     with Screen(number, f"Case {number}", title_bar=False):
-                        place(partial(DIALS[kind], tag=tag, **options))
+                        place(partial(DIALS[kind], tag=tag, **more))
 
         made = report(build)
         if made.errors and len(numbers) > 1:
@@ -533,7 +550,13 @@ def test_no_object_with_the_standard_width_may_show_no_digits(
     monkeypatch.setattr(
         Thumbwheel, "_least_width", partialmethod(_without_ea9, Thumbwheel._least_width)
     )  # noqa: SLF001
-    assert {panel: with_a_message(panel) for panel in found} == found
+    added = {number for panel, numbers in found.items() for number in numbers - with_a_message(panel)}
+    wide = {
+        number
+        for number, (place, tag, _) in cases.items()
+        if place in (in_a_row, in_a_grid) and tag == POINT
+    }
+    assert added == (wide if (theme, kind) in TWO_TOO_WIDE else set())
 
 
 def _without_ea9(self: Any, least: Any, *args: Any, ea9: bool = False) -> int:

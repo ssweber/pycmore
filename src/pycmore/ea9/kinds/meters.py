@@ -469,7 +469,7 @@ class BarMeter(Scale):
         # In C-more's simulator, only the box of a bar that grows to the left was as narrow as its number.
         return text.strip() if self.object_style == BarStyle.LEFT and not self.micro else text
 
-    def ea9_beside(self, number: str, digit: int) -> int | None:
+    def ea9_beside(self, number: str, digit: int, point: int) -> int | None:
         if self.object_style is not None and self.object_style > BarStyle.LEFT:
             return None
         # This fits the least widths that were measured in the simulator of 6.80 with 9 fonts and 6 frames, in each
@@ -479,6 +479,8 @@ class BarMeter(Scale):
         # An upright bar without divisions needs up to 8 pixels more for 5 digits, and none for 10.
         upright = self.object_style not in (BarStyle.RIGHT, BarStyle.LEFT)
         more = 8 if upright and self.divisions.shown is False and digits < 10 else 0
+        # A point needs 2 or 3 pixels more than a digit there.
+        more += digit + 3 - point if "." in number else 0
         return (10 if "-" in number else 6) + more + math.ceil(max(0, digit - 9) * digits / 5)
 
     def ea9_higher(self) -> int:

@@ -665,9 +665,11 @@ class _Number(Pointed):
         cut = places >= _CUT_DECIMALS and plain
         if project.micro and tag.data_type == TagDataType.FLOATING_PT_32 and cut:
             if total is None or total >= most:
-                yield _cut_float(
-                    most, places, promise=isinstance(self, NumericDisplay) and most > places
-                )
+                old = is_old(self)
+                # An object of an old project can have more digits than the type.
+                digits = max(most, total or 0)
+                promise = isinstance(self, NumericDisplay) and digits > places and not old
+                yield _cut_float(digits, places, FewerDecimals(old), promise=promise)
                 return
         if total is None:
             return
@@ -953,8 +955,10 @@ class _Number(Pointed):
         what = (
             f"The tag {tag.tag_name!r} is of the type {tag.data_type}, and its number has at most"
         )
-        if self.total_digits is not None and digits > most and self._keeps_look(project):
-            return  # `number_warnings` says it if the limits need still more.
+        if self.total_digits is not None and digits > most and is_old(self):
+            # In the three simulators, such an object showed the same number. With fewer digits, a number with more
+            # decimals than `most` gets another point, and a C-more Micro leaves out the first digits of a float.
+            return
         if digits > most:
             argument = "digits" if path == "total_digits" else "decimals"
             yield (
@@ -1163,8 +1167,9 @@ class NumericEntry(_Number):
         if self.range.enabled:
             # The limits are those of the scaled number, which can be outside the type of the tag.
             tag = None if self.scaling.enabled else self.known_tag(project, "tag")
-            found = [*range_problems(self.range, tag, self.said)]
-            yield from found or self._limit_problems(project)
+            if not (is_old(self) and self._takes_hardly_any(tag)):
+                found = [*range_problems(self.range, tag, self.said)]
+                yield from found or self._limit_problems(project)
         # With NO_KEYPAD, `ignored` refuses the keypad.
         if self.keypad is None or self.object_style == EntryStyle.NO_KEYPAD:
             return
@@ -1174,6 +1179,24 @@ class NumericEntry(_Number):
                 f"keypad is {self.keypad}. The project has only the editor's keypads. "
                 f"Pass one of {choices}."
             )
+
+    def _takes_hardly_any(self, tag: Tag | None) -> bool:
+        """Return whether the limits are on and have at most one number of *tag* between them."""
+        low, high = self.range.minimum, self.range.maximum
+        if not self.range.enabled or low is None or high is None or tag is None:
+            return False
+        low, high = limits_in_tag(low, high, tag)
+        return low >= high
+
+    def number_warnings(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().number_warnings(project)
+        tag = None if self.scaling.enabled else self.known_tag(project, "tag")
+        # `problems` refuses these limits on a new entry.
+        if is_old(self) and self._takes_hardly_any(tag):
+            low, high = self.said(self.range.minimum or 0), self.said(self.range.maximum or 0)
+            says = f"has the limits {low} and {high}, so an operator can enter at most one number"
+            check = "Check its limits."
+            yield Flaw(f"{says}. {check}", kind="digits", short=f"{OBJECT} {says}", advice=(check,))
 
     def _limit_problems(self, project: ProjectContents) -> Iterator[str]:
         """Yield that the digits that `fitted` sets are too few for the limits, if they are."""
@@ -1195,6 +1218,14 @@ class NumericEntry(_Number):
         if not project.micro and obj.keypad is None and obj._is_on_float(project):
             why = f"The file does not name it. write_ea9 writes {_FLOAT_KEYPAD}, the keypad for a Floating_PT_32 tag."
             notes = [*notes, ("keypad", None, why)]
+        tag, limits = obj.known_tag(project, "tag"), obj.range
+        low, high = limits.minimum, limits.maximum
+        # An older pycmore accepted each limit if the scaling was on, which a C-more Micro does not use.
+        if project.micro and limits.enabled and tag and low is not None and high is not None:
+            fits = limits_in_tag(low, high, tag)
+            if fits[0] < fits[1]:
+                notes = [*notes, *_changed_limits((low, high), fits, tag)]
+                obj = replace(obj, range=replace(limits, minimum=fits[0], maximum=fits[1]))
         return obj, notes
 
     def fitted(self, project: ProjectContents) -> Self:
@@ -1308,6 +1339,37 @@ def number_problem(path: str, value: float | None, tag: Tag | None, argument: st
     )
 
 
+def limits_in_tag(low: float, high: float, tag: Tag) -> tuple[float, float]:
+    """Return the lowest and the highest number of *tag* from *low* to *high*.
+
+    If there is none, the first number is higher than the second. An entry of a C-more Micro with the limits 0.5 and
+    950.5 on a `Signed_int_16` tag took 1 to 950 in the simulator.
+    """
+    if (ends := _ends(tag)) is None:
+        return low, high
+    if _is_whole(tag):
+        low, high = math.ceil(low), math.floor(high)
+    return max(low, ends[0]), min(high, ends[1])
+
+
+def _ends(tag: Tag) -> tuple[float, float] | None:
+    """Return the lowest and the highest limit that an entry of *tag* can have, or None for a tag without numbers."""
+    if tag.data_type == TagDataType.FLOATING_PT_32:
+        return -_FLOAT_LIMIT, _FLOAT_LIMIT
+    return WHOLE_NUMBERS.get(tag.data_type)
+
+
+def _changed_limits(
+    old: tuple[float, float], new: tuple[float, float], tag: Tag
+) -> Iterator[tuple[str, object, str]]:
+    """Yield the path, the old value and the reason of each limit that differs."""
+    for path, was, now in zip(LIMITS_IN_TAG, old, new, strict=True):
+        if was != now:
+            why = f"An entry for a {tag.data_type} tag cannot have this limit. pycmore changed it to {shown(now)}."
+            same = " The operator can enter the same numbers as before."
+            yield path, was, why + same * _is_whole(tag)
+
+
 def range_problems(
     limits: Range, tag: Tag | None, said: Callable[[float], str] = shown
 ) -> Iterator[str]:
@@ -1366,30 +1428,31 @@ class MoreDigits(NamedTuple):
 class FewerDecimals(NamedTuple):
     """What to do if the object already shows the most digits that its type can have."""
 
+    #: Whether a reader made the object. Then there is no call with a ``decimals=``.
+    old: bool = False
+
     def __str__(self) -> str:
-        return "fewer decimals="
+        return "a lower fractional_digits for the object" if self.old else "fewer decimals="
 
     @property
     def advice(self) -> str:
-        return "Otherwise pass fewer decimals=."
+        return f"Otherwise pass {self}{', with dataclasses.replace' * self.old}."
 
 
-def _cut_float(total: int, places: int, *, promise: bool) -> Flaw:
+def _cut_float(total: int, places: int, fewer: FewerDecimals, *, promise: bool) -> Flaw:
     """Return the `Flaw` that a C-more Micro leaves out the first digits of a large Floating_PT_32 number.
 
-    The type has at most *total* digits there, and the *places* after the point count too.
+    The object shows *total* digits there, and the *places* after the point count too.
     """
     highest = f"{'9' * (total - places) or 0}.{'9' * places}"
     text = (
         f"shows {total} digits, and {places} of them {'is' if places == 1 else 'are'} after the point. "
         f"A{_beyond(highest, signed=True)}, the operator does not see the first digits. "
-        f"Pass fewer decimals=, {_unless(highest, signed=True, promise=promise)}"
+        f"Pass {fewer}, {_unless(highest, signed=True, promise=promise)}"
     )
     long = "The operator does not see the first digits of a longer number."
     longer = "its tag can hold any number", "any number"
-    return too_long(
-        text, f"-{highest} to {highest}", longer, FewerDecimals(), long, promise=promise
-    )
+    return too_long(text, f"-{highest} to {highest}", longer, fewer, long, promise=promise)
 
 
 def too_long(
