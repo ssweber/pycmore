@@ -36,6 +36,9 @@ from .value_parts import framed  # noqa: E402
 pytestmark = pytest.mark.cmore
 
 TAG = Tag("F", TagDataType.FLOATING_PT_32)
+POINT, POINTS = "Point", 2
+TAGS = [TAG, Tag("Other", TagDataType.FLOATING_PT_32), Tag(POINT, TagDataType.UNSIGNED_INT_16)]
+"""Besides the tag of the objects, the one that an entry with a display tag writes, and one with the number of decimals."""
 PLAIN: Any = {"title_bar": False, "padding": 0, "gap": 0}
 VALUES = (
     *(
@@ -66,6 +69,14 @@ FORMATS: tuple[tuple[int, int, dict[str, Any]], ...] = (
     (7, 1, {"justify": "leading_zeros"}),
     (7, 1, {"justify": "trailing_spaces"}),
     (7, 1, {"prefix": "x", "suffix": "k"}),
+    (
+        *(7, 1),
+        {
+            "scaling.enabled": True,
+            **{"scaling.plc1": 0, "scaling.plc2": 10, "scaling.display1": 0, "scaling.display2": 20},
+        },
+    ),
+    (7, 0, {"use_decimal_point_tag": True, "decimal_point_tag": POINT}),
 )
 """The digits, the decimals and the other settings of the displays and the entries."""
 NUMBERS = ("numeric_display", "numeric_entry")
@@ -82,7 +93,8 @@ class Cell(NamedTuple):
 
 def numbers(function: str, program: str, *, narrow: bool) -> Iterator[Cell]:
     """Yield a cell for each of `FORMATS`. With *narrow*, it has the smallest width that pycmore accepts."""
-    for digits, places, settings in FORMATS:
+    shown = (7, 1, {"use_display_tag": True, "display_tag": "F"})
+    for digits, places, settings in (*FORMATS, *[shown] * (function == "numeric_entry")):
 
         def add(
             at: tuple[int, int, int, int],
@@ -92,9 +104,10 @@ def numbers(function: str, program: str, *, narrow: bool) -> Iterator[Cell]:
         ) -> None:
             getattr(sc, function)(
                 "",
-                tag="F",
+                tag="Other" if "display_tag" in settings else "F",
                 digits=digits,
-                decimals=places,
+                # The point can come from a tag.
+                decimals=None if "decimal_point_tag" in settings else places,
                 settings=settings,
                 style=sc.Style(frame="simple", font=vm.FONTS[program]),
                 at=at,
@@ -103,11 +116,12 @@ def numbers(function: str, program: str, *, narrow: bool) -> Iterator[Cell]:
         width = 200
         if narrow:
             size = vm.PANELS[program]
-            with sc.Panel(size, sc.PLANT_LIGHT, tags=[TAG], exponents=False) as hmi:
+            with sc.Panel(size, sc.PLANT_LIGHT, tags=TAGS, exponents=False) as hmi:
                 with sc.Screen(1, "Alone", **PLAIN):
                     add((0, 0, width, 28))
             (obj,) = [each for each in hmi.screens[0].objects if isinstance(each, _Number)]
-            contents = ProjectContents({"F": TAG}, None, panel=replace(size, exponents=False))
+            known = {tag.tag_name: tag for tag in TAGS}
+            contents = ProjectContents(known, None, panel=replace(size, exponents=False))
             width = obj.standard_width(1, contents)
             assert width < 200
         yield Cell((width, 28), add)
@@ -139,7 +153,8 @@ def scales(program: str) -> Iterator[Cell]:
 
 def load_buttons() -> None:
     for n, value in enumerate(VALUES):
-        sc.recipe_button(LETTERS[n], values={"F": value}, at=(2 + 23 * n, 2, 22, 26))
+        values = {"F": value, POINT: POINTS}
+        sc.recipe_button(LETTERS[n], values=values, at=(2 + 23 * n, 2, 22, 26))
 
 
 def build(program: str) -> tuple[Any, Any]:
@@ -151,7 +166,7 @@ def build(program: str) -> tuple[Any, Any]:
             parts[function] = [*numbers(function, program, narrow=False)]
             parts[f"narrow {function}"] = [*numbers(function, program, narrow=True)]
         parts["scales"] = [*scales(program)]
-        with sc.Panel(size, sc.PLANT_LIGHT, tags=[TAG], exponents=False) as hmi:
+        with sc.Panel(size, sc.PLANT_LIGHT, tags=TAGS, exponents=False) as hmi:
             with sc.Screen(1, vm.CALIBRATION, **PLAIN):
                 vm.calibration(program)
             number = 2
@@ -173,7 +188,7 @@ def build(program: str) -> tuple[Any, Any]:
                             cell.add((*at, *cell.size))
                     number += 1
         # This panel shows exponents. The box of the project decides.
-        with sc.Panel(size, sc.PLANT_LIGHT, tags=[TAG]) as other, sc.Screen(90, IMPORTED, **PLAIN):
+        with sc.Panel(size, sc.PLANT_LIGHT, tags=TAGS) as other, sc.Screen(90, IMPORTED, **PLAIN):
             load_buttons()
             style = sc.Style(frame="simple", font=vm.FONTS[program])
             sc.numeric_display("", tag="F", decimals=1, style=style, at=(2, 40, 200, 28))
@@ -201,7 +216,7 @@ def run(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
         import_screens(session, imported, True)
 
     screens = (*hmi.screens, *other.screens)
-    with cs.simulate(opened, screens, [TAG], out, program=vm.PROGRAMS[program]) as sim:
+    with cs.simulate(opened, screens, TAGS, out, program=vm.PROGRAMS[program]) as sim:
         sim.open(1)
         yield program, sim, vm.Reader(sim.settle())
 
@@ -225,6 +240,9 @@ def box(picture: cs.Picture, obj: Any) -> Rect:
 
 def preview(obj: Any, value: float) -> str:
     """Return the digits of the preview of *obj* with *value*, without spaces."""
+    if getattr(obj, "use_decimal_point_tag", False):
+        # The preview does not draw a point that comes from a tag.
+        obj = replace(obj, use_decimal_point_tag=False, fractional_digits=POINTS)
     seen = replace(obj, seen={"F": value}, exponents=False)
     text = seen._digits() if isinstance(obj, _Number) else seen._digits_text()
     return text.replace(" ", "")

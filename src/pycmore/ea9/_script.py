@@ -119,7 +119,7 @@ from ._tag_code import TagCode, tag_code
 from ._values import first_text, shown, some_of, word_list
 from .build import _PAGE_NAME
 from .kinds.messages import AlarmView
-from .kinds.numbers import WHOLE_NUMBERS, lost_digits
+from .kinds.numbers import TYPE_DIGITS, WHOLE_NUMBERS, lost_digits
 from .kinds.pictures import AnimationBitmap, MultiStateBitmap, StaticBitmap
 from .kinds.popup_windows import ShowPopupWindow
 from .kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
@@ -1444,7 +1444,7 @@ class _Writer:
         if made is None and "display.shown" in item.has:
             made = self.scale(item)
         if made is None:
-            item.refused = f"pycmore refuses this call: {_reason(problems[0])}"
+            item.refused = f"pycmore refuses this call: {self.too_many_places(item) or _reason(problems[0])}"
             return
         tried: set[str] = set()
         while True:
@@ -1470,6 +1470,20 @@ class _Writer:
             item.font = value.font
         item.lost = self.lost(item.obj, made)
         item.colors = _lost_colors(item, self.meaning(made))
+
+    def too_many_places(self, item: Item) -> str | None:
+        """Return why *item* is refused if its number has more decimals than its tag has digits, or None.
+
+        The error of pycmore advises fewer decimals. Here, the operator would then see another number than before.
+        """
+        places, tag = item.arguments.get("decimals") or 0, self.project.tags.get(item.has.get("tag") or "")
+        if tag is None or tag.data_type not in WHOLE_NUMBERS or places <= TYPE_DIGITS[tag.data_type]:
+            return None
+        return (
+            f"its number has {places} decimals, and one of the type {tag.data_type} has at most "
+            f"{TYPE_DIGITS[tag.data_type]} digits. With one decimal less, the operator sees 10 times the number. "
+            "Scale the number in the PLC, or make this object in C-more."
+        )
 
     def scale(self, item: Item) -> StyledObject | None:
         """Return what the call of a slider, a bar or a gauge makes with more of the old settings, or None.

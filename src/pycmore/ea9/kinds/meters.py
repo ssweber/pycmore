@@ -476,7 +476,7 @@ class BarMeter(Scale):
         return self.object_style == BarStyle.LEFT and not self.micro
 
     def _exponents(self, project: ProjectContents) -> list[Exponent]:
-        # The digits of a ring have no box, and nobody has measured how C-more cuts them.
+        # C-more 9.03 showed each exponent whole in the smallest ring that `room` accepts, with 5 fonts.
         return [] if self._is_ring() else super()._exponents(project)
 
     def _exponent_edges(self) -> int:

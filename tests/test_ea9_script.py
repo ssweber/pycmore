@@ -452,6 +452,16 @@ def test_a_slider_whose_digits_are_too_few_is_in_the_script(tmp_path: Path) -> N
     assert made.display.total_digits != 5
 
 
+def test_a_number_with_too_many_decimals_gets_no_advice_that_changes_it(tmp_path: Path) -> None:
+    number = NumericDisplay("N", Rect(0, 0, 200, 60), tag="W", total_digits=7, fractional_digits=6)
+    project = with_objects(small(tmp_path), number)
+    tags = {**project.tags, "W": Tag("W", TagDataType.SIGNED_INT_16)}
+    said = comments(made_script(replace(project, tags=tags), target=tmp_path / "made.py").text)
+    assert "its number has 6 decimals, and one of the type Signed_int_16 has at most 5 digits." in said
+    assert "the operator sees 10 times the number" in said
+    assert "Pass fractional_digits" not in said
+
+
 def test_project_without_a_path_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="has no path"):
         write_script(tmp_path / "made.py", replace(small(tmp_path), path=None))

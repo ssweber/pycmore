@@ -26,7 +26,6 @@ from . import value_matrix as vm  # noqa: E402
 from . import value_parts as parts  # noqa: E402
 
 LIVE, MICRO = "test_simulator_live.py", "test_simulator_micro_"
-NUMBERS = "test_simulator_numbers_live.py"
 T = TagDataType
 
 Paths = dict[tuple[str, str], tuple[str, str]]
@@ -72,9 +71,12 @@ ELSEWHERE: Paths = {
     ),
     ("ShowPopupWindow", "tag"): (LIVE, "test_the_window_that_opened_last_is_on_top"),
     # Texts.
-    ("DynamicText", "tag"): (LIVE, "test_an_operator_types_a_text"),
     ("TextEntry", "tag"): (LIVE, "test_an_operator_types_a_text"),
-    ("Recipe", "tags"): (LIVE, "test_a_recipe_button_writes_each_type_of_value"),
+    # A bit. `value_parts` copies the numbers and a text.
+    ("Recipe", "source_tags"): (
+        f"{MICRO}words_live.py",
+        "test_a_press_copies_the_value_that_the_other_tag_has_then",
+    ),
     # Numbers. The bar of `value_parts` has no line for a target.
     ("BarMeter", "target.tag"): (
         f"{MICRO}dials_live.py",
@@ -88,39 +90,7 @@ ELSEWHERE: Paths = {
 }
 """The tests of the tags that no screen of `value_parts` has."""
 
-ONLY_SOME_TYPES: dict[tuple[str, str], tuple[str, str, set[TagDataType]]] = {
-    ("LineTrendGraph", "tags"): (
-        NUMBERS,
-        "test_a_trend_draws_a_floating_point_number",
-        {T.FLOATING_PT_32, T.SIGNED_INT_32},
-    ),
-    ("Thumbwheel", "tag"): (
-        LIVE,
-        "test_a_thumbwheel_with_too_few_wheels_loses_the_first_digit",
-        {T.UNSIGNED_INT_16},
-    ),
-    ("MultiStateBitmap", "tag"): (
-        NUMBERS,
-        "test_states_compare_the_code_of_a_bcd_tag",
-        {T.BCD_INT_16, T.UNSIGNED_INT_16},
-    ),
-    ("Recipe", "source_tags"): (
-        f"{MICRO}words_live.py",
-        "test_a_press_copies_the_value_that_the_other_tag_has_then",
-        {*T} - {T.ASCII_STRING},
-    ),
-}
-"""The tags that a test uses in a simulator with the types that the last item names, and with no other type."""
-
-DRAGGED = {T.SIGNED_INT_16}
-"""The types of tag into which a test drags a slider.
-
-`value_parts` only shows a slider. It writes its tag when a finger moves the handle, and only `drag_slider` in
-`test_simulator_live.py` does so.
-"""
-
 UNTESTED = {
-    *(("AnalogMeter", f"{band}.tag") for band in ("low_low", "low", "high", "high_high")),
     ("NumericEntry", "focus.tag"),
     ("TextEntry", "focus.tag"),
     ("NumericEntry", "notification.tag"),
@@ -128,12 +98,6 @@ UNTESTED = {
     ("Recipe", "notification.tag"),
     ("Recipe", "notification.handshake_tag"),
     ("Recipe", "load_tag"),
-    # `up_down` sets only the tag that it writes, and C-more then reads that one.
-    ("IncDecValue", "read_tag"),
-    # `on=` of a shape, whose color follows a bit.
-    ("Rectangle", "tag"),
-    ("Circle", "tag"),
-    ("Line", "tag"),
 }
 """The tags that no test uses in a simulator. If you test one, take it out of here."""
 
@@ -168,7 +132,7 @@ def used() -> frozenset[vm.Row]:
 
 def test_a_test_or_a_reason_belongs_to_each_tag_that_an_object_can_have() -> None:
     """If this fails after you added a type of object, add a screen for it to `value_parts`."""
-    named = {*ELSEWHERE, *ONLY_SOME_TYPES, *UNTESTED}
+    named = {*ELSEWHERE, *UNTESTED}
     missing = defaultdict(set)
     for row in vm.ROWS - used():
         if not shared(row) and (row.kind, row.path) not in named:
@@ -180,21 +144,13 @@ def test_a_test_or_a_reason_belongs_to_each_tag_that_an_object_can_have() -> Non
 
 def test_each_reason_is_still_needed() -> None:
     left = {(row.kind, row.path) for row in vm.ROWS - used()}
-    assert {*ELSEWHERE, *ONLY_SOME_TYPES, *UNTESTED} <= left
-    assert not (UNTESTED & {*ELSEWHERE, *ONLY_SOME_TYPES})
-
-
-def test_the_table_names_the_types_that_a_test_leaves_out() -> None:
-    for (kind, path), (_, test, types) in ONLY_SOME_TYPES.items():
-        possible = {row.data_type for row in vm.ROWS if (row.kind, row.path) == (kind, path)}
-        assert types < possible, test
-    sliders = {row.data_type for row in vm.ROWS if (row.kind, row.path) == ("Slider", "tag")}
-    assert DRAGGED < sliders
+    assert {*ELSEWHERE, *UNTESTED} <= left
+    assert not UNTESTED & {*ELSEWHERE}
 
 
 @pytest.mark.parametrize(
     "name",
-    [*ELSEWHERE.values(), *(found[:2] for found in ONLY_SOME_TYPES.values())],
+    ELSEWHERE.values(),
     ids=lambda found: found[1],
 )
 def test_each_test_that_the_table_names_exists(name: tuple[str, str]) -> None:

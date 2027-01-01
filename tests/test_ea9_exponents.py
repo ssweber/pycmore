@@ -31,6 +31,7 @@ from pycmore.ea9.kinds.meters import AnalogMeter, BarMeter
 from pycmore.ea9.kinds.numbers import Pointed, Range, lost_digits, number_text
 from pycmore.ea9.kinds.sliders import Slider
 from pycmore.ea9.move import move_screens
+from pycmore.ea9.objects import Screen as PlainScreen
 from pycmore.ea9.project import _base
 from pycmore.ea9.svg import to_svg
 from pycmore.screens import (
@@ -748,6 +749,38 @@ def test_the_advice_for_a_full_row_of_bars_names_fewer_decimals(
     assert warned(fewer) == ""
     assert "or use a smaller font or fewer decimals=." in warned(places, grow=1)
     assert warned(fewer, grow=1) == ""
+
+
+@pytest.mark.parametrize("cls", [BarMeter, AnalogMeter, Slider])
+@pytest.mark.parametrize(
+    ("digits", "scale", "numbered", "cm5", "ea9"),
+    # Read from pictures of the simulators with 1234 in the tag.
+    [
+        (0, 5, True, "1.23400e+03", "1234"),
+        (5, 0, True, "1234", "1.23400e+03"),
+        (0, 5, False, "1234", "1234"),
+        (0, 2, True, "1234.00", "1234"),
+    ],
+)
+def test_an_old_scale_shows_its_number_with_the_decimals_of_its_panel(
+    cls: Any, digits: int, scale: int, numbered: bool, cm5: str, ea9: str
+) -> None:
+    old = cls(
+        "Old",
+        Rect(10, 10, 390, 300),
+        tag="Float",
+        range=Range(minimum=0, maximum=9999),
+        divisions=Divisions(shown=True, major=1, tick_numbers=numbered, decimals=scale),
+        display=DigitalDisplay(shown=True, total_digits=7, fractional_digits=digits),
+        project=ProjectDevices("an old project", False, {}),
+        seen={"Float": 1234},
+        known_tags={"Float": FLOAT},
+    )
+    for size, text in ((CM5, cm5), (EA9, ea9)):
+        assert f">{text}<" in to_svg(PlainScreen(1, "A", (old,)), size).replace(" ", "")
+        contents = ProjectContents({"Float": FLOAT}, None, panel=size)
+        said = [each for each in old.old_warnings(contents) if "and an EA9 panel with" in each]
+        assert len(said) == (cm5 != ea9 and size is CM5)
 
 
 def test_the_advice_for_a_row_of_narrow_bars_is_enough() -> None:

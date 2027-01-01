@@ -20,7 +20,7 @@ from pycmore.ea9._draw import Canvas, hex_color
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import ProjectContents, StyledObject, get_field, with_fields
 from pycmore.ea9._palette import contrast
-from pycmore.ea9._panels import PANEL_7IN, PanelSize
+from pycmore.ea9._panels import PANEL_7IN, PANEL_EA9_7IN, PanelSize
 from pycmore.ea9._records import Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Condition, Justify, LabelPosition
@@ -731,8 +731,11 @@ def test_a_scale_without_digits_has_room_for_its_numbers(cls: Any) -> None:
     obj = _scale(cls, 0, 100000, display=hidden)
     assert obj.fitted(project).display.total_digits == 10
     assert [*obj.problems(project)] == []
-    (problem,) = replace(obj, display=replace(hidden, total_digits=5)).problems(project)
+    few = replace(obj, display=replace(hidden, total_digits=5))
+    (problem,) = few.problems(project)
     assert "need 6 digits, and C-more shows ##### for a longer number" in problem
+    # The simulator of 6.80 showed 1000000 in full.
+    assert [*few.problems(replace(project, panel=PANEL_EA9_7IN))] == []
 
     # C-more shows 1000.0625 as 1.0001e+03.
     project = _project(T.FLOATING_PT_32, "S")

@@ -1110,13 +1110,12 @@ class Scale(Pointed):
         if (length := _whole_digits(low, high) + decimals) > total:
             whole = tag.data_type in WHOLE_NUMBERS
             instead, there = "#" * total, f"as {'#' * total}"
-            if not whole:
-                full = self.ea9 and not (self.exponents and self.EA9_EXPONENTS)
-                if full and not self._keeps_look():
-                    return  # The simulator of the EA9 editor shows each number of the scale in full.
-                if self.exponents:
-                    instead = "a number with an exponent, such as 1.00e+02,"
-                    there = "with an exponent"
+            full = self.ea9 and (whole or not (self.exponents and self.EA9_EXPONENTS))
+            if full and not self._keeps_look():
+                return  # The simulator of the EA9 editor shows each number of the scale in full.
+            if not whole and self.exponents:
+                instead = "a number with an exponent, such as 1.00e+02,"
+                there = "with an exponent"
             yield _wrong(
                 f"display.total_digits is {total}. The numbers next to the divisions, from "
                 f"{self.said_range()}, need {length} digits, and C-more shows {instead} "

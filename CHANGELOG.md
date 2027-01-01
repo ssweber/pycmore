@@ -47,6 +47,8 @@
 - `write_ea9` now accepts the screens that `read_ea9` returns for a project of the EA9 editor 6.80. 0.4.0 refused every such screen, because it names the version 6.80.
 - `write_ea9` and `pycmore write-script` now accept more objects as the EA9 editor makes them: a selector without texts, a trend, an alarm list, a QR code and a multi state indicator. 0.4.0 refused them or left them out of the script.
 - `write_ea9` now writes a slider, a bar, a gauge or a screen list of an old EA9 project also if it shows something that a new one may not, such as rounded numbers or too few digits on its scale. It warns about most of these. 0.4.0 could refuse such an object.
+- `pycmore write-script` now keeps an old slider, bar or gauge that has room only with its own look or font, such as an upright bar with large digits. It also keeps one whose digits are too few for its limits, and gives it more. 0.4.0 left an empty space in its place.
+- `write_ea9` now warns if a slider, a bar or a gauge of an old project shows its number with other decimals on a CM5 than on an EA9 panel, such as 1234.00 instead of 1234.
 - `write_ea9` and `pycmore write-script` now accept a transparent picture of the EA9 editor that names no color. C-more leaves out white in such a picture, and pycmore now writes white. 0.4.0 refused these pictures.
 - `pycmore write-script` now keeps the texts that a selector shows on its pressed buttons, if they differ from the others. In a script of your own, pass them as `settings={"on_texts": ("Auto on", "Manual on")}`.
 

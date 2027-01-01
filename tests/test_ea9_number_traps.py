@@ -468,6 +468,33 @@ def test_an_object_that_is_too_low_for_its_digits_gets_a_warning_on_an_ea9_panel
     assert WITHOUT not in said(CM5, hidden)
 
 
+@pytest.mark.parametrize(
+    ("frame", "label", "shown"),
+    [("simple", "", 68), ("none", "L", 70), ("double", "", 76), ("raised", "", 84), ("3d2", "", 84)],
+)
+def test_an_upright_slider_of_an_ea9_panel_has_a_least_width(
+    frame: Any, label: str, shown: int
+) -> None:
+    """In the simulator of 6.80, it showed no digits with one pixel less, also if the number had room."""
+
+    def said(size: Any, width: int) -> str:
+        def build() -> None:
+            settings: Any = {"display.font": Font("Arial", 12), "divisions.tick_numbers": False}
+            with Panel(size, tags=[CODE]), Screen(1, "Main", title_bar=False):
+                at, style = (2, 2, width, 200), Style(frame=frame)
+                slider(
+                    label, tag=CODE, limits=(0, 9), look="up", at=at, settings=settings, style=style
+                )
+
+        found = report(build)
+        assert not found.errors
+        return " ".join(" ".join(found.warnings).split())
+
+    assert f"Make it at least {shown} pixels wide" in said(EA9, shown - 1)
+    assert WITHOUT not in said(EA9, shown)
+    assert WITHOUT not in said(CM5, shown - 1)
+
+
 def about(size: Any, kind: Any, tag: Tag, font: Font, frame: Any, width: int) -> str:
     """Return the errors and the warnings about an object that is *width* pixels wide."""
 
