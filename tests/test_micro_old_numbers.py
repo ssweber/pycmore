@@ -185,6 +185,46 @@ def test_the_advice_about_an_old_float_names_no_argument(old: Any) -> None:
     assert "-99999999.999 to 99999999.999" in shows[11, 3]
 
 
+def test_an_entry_whose_minimum_is_above_its_maximum_is_refused_also_if_it_is_old() -> None:
+    contents = ProjectContents(TAGS, {1}, micro=True)
+    entry = NumericEntry("N", Rect(0, 0, 200, 60), tag=T.SIGNED_INT_16.name, project=OLD)
+    wrong = replace(entry, range=Range(True, 9, 3))
+    assert any("It must be less than range.maximum" in text for text in wrong.problems(contents))
+    assert not [text for text in wrong.number_warnings(contents) if "Check its limits" in text]
+
+
+@windows
+@pytest.mark.parametrize(
+    ("digits", "places", "sees"),
+    [
+        # The simulator of an EA3-T4CL showed these two numbers with 7 and with 11 digits.
+        (11, 3, "the operator sees 4567.000 instead of 1234567.000"),
+        (8, 2, "the operator sees 23456.00 instead of 123456.00"),
+        (11, 0, None),
+        (7, 3, None),
+    ],
+)
+def test_a_script_says_what_the_operator_sees_with_fewer_digits(
+    digits: int, places: int, sees: str | None, tmp_path: Path
+) -> None:
+    obj = NumericDisplay(
+        "N",
+        Rect(0, 0, 200, 60),
+        tag=T.FLOATING_PT_32.name,
+        total_digits=digits,
+        fractional_digits=places,
+        scaling=Scaling(True, 0.0, 4000.0, 0.0, 99999999999.0),
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(micro, "refusals", lambda *_, **__: iter(()))
+        write_micro(tmp_path / "old.mgp", [micro_screen(1, "Main", (obj,))], TAGS.values())
+    write_script(tmp_path / "old.py", read_micro(tmp_path / "old.mgp"))
+    lines = (tmp_path / "old.py").read_text(encoding="utf-8").splitlines()
+    said = " ".join(line.strip().removeprefix("# ") for line in lines)
+    assert ("the operator sees" in said) == (sees is not None)
+    assert sees is None or sees in said
+
+
 @windows
 def test_a_script_of_old_numbers_is_python(old: Any, tmp_path: Path) -> None:
     _, project = old

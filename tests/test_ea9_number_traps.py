@@ -20,6 +20,7 @@ from pycmore.ea9._number_formats import bcd_state
 from pycmore.ea9._object import StyledObject
 from pycmore.ea9._panels import EA9_PANELS
 from pycmore.ea9.kinds._scales import Scale
+from pycmore.ea9.kinds.meters import BarMeter
 from pycmore.ea9.kinds.up_downs import Thumbwheel
 from pycmore.screens import (
     CLASSIC,
@@ -363,13 +364,14 @@ def test_the_size_or_the_font_that_a_message_advises_gets_no_message(name: str) 
 # A bar, a slider or a thumbwheel that is too narrow
 
 WITHOUT = "In the simulator of the EA9 editor, such an object may show no digits."
-LONG, POINT, SHORT, CODE = (
+LONG, POINT, COUNT, SHORT, CODE = (
     Tag("Long", T.SIGNED_INT_32),
     Tag("Point", T.SIGNED_INT_32),
+    Tag("Count", T.UNSIGNED_INT_32),
     Tag("Short", T.SIGNED_INT_16),
     Tag("Code", T.BCD_INT_16),
 )
-ENDS = {LONG: 2_000_000_000, POINT: 200_000_000, SHORT: 30_000}
+ENDS = {LONG: 2_000_000_000, POINT: 200_000_000, COUNT: 400_000_000, SHORT: 30_000}
 
 
 UP, UP_POINT = (partial(bar, look="up", decimals=decimals) for decimals in (None, 1))
@@ -382,7 +384,7 @@ def with_digits(
         style = Style(font=font, frame=frame)
         return lambda: thumbwheel("", tag=tag, at=(2, 2, width, 120), style=style)
     settings: Any = {"divisions.tick_numbers": False, "display.font": font}
-    limits, style = (-ENDS[tag], ENDS[tag]), Style(frame=frame)
+    limits, style = (0 if tag == COUNT else -ENDS[tag], ENDS[tag]), Style(frame=frame)
     return lambda: kind(
         "", tag=tag, limits=limits, at=(2, 2, width, 120), settings=settings, style=style
     )
@@ -409,6 +411,10 @@ def with_digits(
         (UP_POINT, POINT, Font("Arial", 24, bold=True), "simple", 243, 244),
         (UP_POINT, POINT, Font("Times New Roman", 16, bold=True), "simple", 147, 148),
         (UP_POINT, POINT, Font("Arial Black", 16, bold=True), "simple", 201, 202),
+        (UP_POINT, COUNT, Font("Arial", 12, bold=True), "simple", 110, 111),
+        (UP_POINT, COUNT, Font("Arial", 12, bold=True), "raised", 129, 130),
+        (UP_POINT, COUNT, Font("Arial", 16, bold=True), "simple", 147, 148),
+        (UP_POINT, COUNT, Font("Arial", 24, bold=True), "simple", 223, 224),
         (slider, LONG, Font("Arial Black", 20, bold=True), "simple", 197, 199),
         (thumbwheel, CODE, Font("Arial", 12, bold=True), "simple", 72, 76),
         (thumbwheel, CODE, Font("Arial", 18, bold=True), "simple", 88, 92),
@@ -492,8 +498,20 @@ def in_a_grid(add: Callable[[str], object]) -> None:
             add(name)
 
 
-# Each of these bars needs 158 to 160 pixels for a number of 32 bits with a point, as measured in 6.80. A screen of
-# 320 pixels has no room for two of them.
+def test_two_bars_without_a_sign_fit_side_by_side_on_the_smallest_panel() -> None:
+    """In the simulator of 6.80, such a bar showed no digits with 147 pixels, and all of them with 148."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with Panel(EA9_PANELS["PANEL_EA9_6IN"], CLASSIC, tags=[COUNT]) as hmi:
+            with Screen(1, "Main", title_bar=False), row():
+                for name in "AB":
+                    bar(name, tag=COUNT, limits=(0, 100), look="up", decimals=1)
+    bars = [obj for obj in hmi.screens[0].objects if isinstance(obj, BarMeter)]
+    assert [obj.rect.width for obj in bars] == [148, 148]
+
+
+# Each of these bars needs 158 to 160 pixels for a number with a sign, 10 digits and a point, as measured in 6.80. A
+# screen of 320 pixels has no room for two of them.
 TWO_TOO_WIDE = {("classic", "bar up"), ("classic", "bar down")}
 LOOKS = ("up", "down", "right", "left", "circle_1", "circle_3")
 DIALS = {

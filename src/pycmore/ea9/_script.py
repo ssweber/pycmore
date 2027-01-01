@@ -119,7 +119,7 @@ from ._tag_code import TagCode, tag_code
 from ._values import first_text, shown, some_of, word_list
 from .build import _PAGE_NAME
 from .kinds.messages import AlarmView
-from .kinds.numbers import WHOLE_NUMBERS
+from .kinds.numbers import WHOLE_NUMBERS, lost_digits
 from .kinds.pictures import AnimationBitmap, MultiStateBitmap, StaticBitmap
 from .kinds.popup_windows import ShowPopupWindow
 from .kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
@@ -1929,6 +1929,8 @@ class _Writer:
                             f"The old object had room for about {before} characters. This one has "
                             f"room for about {after}."
                         )
+                if item and (sees := lost_digits(old, obj, self.contents)):
+                    item.comments.append(sees)
                 has = protections(old)
                 gone = [
                     f"{p} was {flat(code(v))}" for p, v in there.items() if protection_of(p) in has

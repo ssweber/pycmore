@@ -479,8 +479,8 @@ class BarMeter(Scale):
         # An upright bar without divisions needs up to 8 pixels more for 5 digits, and none for 10.
         upright = self.object_style not in (BarStyle.RIGHT, BarStyle.LEFT)
         more = 8 if upright and self.divisions.shown is False and digits < 10 else 0
-        # A point needs 2 or 3 pixels more than a digit there.
-        more += digit + 3 - point if "." in number else 0
+        # A point needs 2 or 3 pixels more than a digit there. Without a sign, it is at least 2 pixels less.
+        more += digit + (3 if "-" in number else 1) - point if "." in number else 0
         return (10 if "-" in number else 6) + more + math.ceil(max(0, digit - 9) * digits / 5)
 
     def ea9_higher(self) -> int:

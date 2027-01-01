@@ -289,7 +289,7 @@ def number_text(
     If a number has more than *total* digits, a CM5 shows ``####``, and an EA9 panel only the last digits. For a
     Floating_PT_32 tag, both show an exponent, also if a number that is not 0 has only zeros in its *places*. A
     C-more Micro shows the last digits, and 0 for a Floating_PT_32 tag with 10,000,000 or more. It has no spaces
-    for unused digits.
+    for unused digits. If all of its digits are after the point, it shows no 0 before the point, such as .32767.
     """
     whole, sign, number = data_type in WHOLE_NUMBERS, "-" if value < 0 else "", abs(value)
     if not whole:
@@ -307,7 +307,8 @@ def number_text(
     elif digits == "0":
         sign = "" if whole else sign
     if micro or whole or (len(digits) <= total and not 0 < number < Fraction(1, 10**places)):
-        digits = digits.zfill(total if justify == Justify.LEADING_ZEROS else places + 1)
+        least = min(places + 1, total) if micro else places + 1
+        digits = digits.zfill(total if justify == Justify.LEADING_ZEROS else least)
         free = 0 if micro else total - len(digits)
         text, part = digits[: len(digits) - places], digits[len(digits) - places :]
         text = re.sub(r"(?<=\d)(?=(\d{3})+$)", ",", text) if commas else text
@@ -620,6 +621,12 @@ class _Number(Pointed):
     def _number_tag(self, project: ProjectContents) -> Tag | None:
         """Return the tag whose number the object shows, or None if *project* does not have it."""
         return self.known_tag(project, "tag" if self.shown_tag() == self.tag else "display_tag")
+
+    def _is_plain_float(self, project: ProjectContents) -> bool:
+        """Return whether the object shows a Floating_PT_32 tag without scaling and without a tag for the point."""
+        tag = self._number_tag(project)
+        is_float = tag is not None and tag.data_type == TagDataType.FLOATING_PT_32
+        return is_float and not (self.use_decimal_point_tag or self.scaling.enabled)
 
     def _most_digits(self, tag: Tag | None) -> int | None:
         """Return the most digits that a number of *tag* has, or None for no tag or one without numbers."""
@@ -1181,9 +1188,12 @@ class NumericEntry(_Number):
             )
 
     def _takes_hardly_any(self, tag: Tag | None) -> bool:
-        """Return whether the limits are on and have at most one number of *tag* between them."""
+        """Return whether the limits are on and have at most one number of *tag* between them.
+
+        If the minimum is above the maximum, the limits are wrong, and the result is False.
+        """
         low, high = self.range.minimum, self.range.maximum
-        if not self.range.enabled or low is None or high is None or tag is None:
+        if not self.range.enabled or low is None or high is None or tag is None or low > high:
             return False
         low, high = limits_in_tag(low, high, tag)
         return low >= high
@@ -1309,6 +1319,41 @@ def set_limits(call: Call, limits: object, more: Mapping[str, Any] | None = None
 
 # The highest number, without its sign, that the editor allows for a Floating_PT_32 tag.
 _FLOAT_LIMIT = 1e10
+
+
+def lost_digits(old: StyledObject, made: StyledObject, project: ProjectContents) -> str:
+    """Return what the operator sees if *made* shows fewer digits of a Floating_PT_32 tag than *old*, or ""."""
+    if not (
+        isinstance(old, _Number) and isinstance(made, _Number) and made._is_plain_float(project)
+    ):
+        return ""
+    before, after = old.total_digits or 0, made.fitted(project).total_digits or 0
+    places = made.fractional_digits or 0
+    # A longer whole number does not fit a Floating_PT_32 tag exactly.
+    value = "1234567"[: max(before - places, 0)]
+    if before <= after or places != (old.fractional_digits or 0) or len(value) <= after - places:
+        return ""
+    sees, saw = (
+        number_text(
+            Fraction(value),
+            TagDataType.FLOATING_PT_32,
+            total,
+            places,
+            None,
+            micro=project.micro,
+            ea9=project.panel.ea9,
+        ).strip()
+        for total in (after, before)
+    )
+    longer = (
+        "A C-more Micro leaves out the first digits of a longer number"
+        if project.micro
+        else "C-more shows a longer number with an exponent"
+    )
+    return (
+        f"The old object showed {before} digits, and this one shows {after}. {longer}, so the operator sees {sees} "
+        f"instead of {saw}."
+    )
 
 
 def number_problem(path: str, value: float | None, tag: Tag | None, argument: str) -> str | None:
