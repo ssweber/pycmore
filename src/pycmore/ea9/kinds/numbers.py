@@ -1475,8 +1475,8 @@ def old_range_flaw(total: int, needed: int, project: ProjectContents) -> Flaw:
     says = f"shows {total} digits, and its limits need {needed}"
     advice = (
         _longer_numbers(project, old=True),
-        "Fine if the PLC never sends a longer number. Otherwise lower the decimals of the object, with "
-        "dataclasses.replace.",
+        "Fine if the PLC never sends a longer number. Otherwise pass more digits or fewer decimals for the "
+        "object, with dataclasses.replace.",
     )
     return Flaw(
         f"{says}. {' '.join(advice)}", kind="digits", short=f"{OBJECT} {says}", advice=advice
