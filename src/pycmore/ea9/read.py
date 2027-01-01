@@ -74,6 +74,7 @@ _SECTIONS = {
 _UNREAD = "It has bytes that pycmore does not decode, and they are not those of a blank project."
 # Where the first section has the version of the editor and the number of the panel.
 _VERSION, _PANEL_TYPE = slice(10, 12), 60
+_RHMI = 100  # The number of an EA9-RHMI in `EA9_MODELS`.
 _PULL = "Open the project in the EA9 editor 6.80 or in C-more 9.03. `pycmore pull` then reads"
 
 
@@ -297,6 +298,9 @@ def _section_losses(sections: Sequence[bytes | None]) -> Iterator[Loss]:
     base = _base().sections
     for number, own in enumerate(sections):
         blank = base[number] if number < len(base) else None
+        if number == PANEL_MANAGER and blank and (sections[0] or b"")[_PANEL_TYPE] == _RHMI:
+            # A new project for this panel has another number here.
+            blank = blank[:68] + bytes([blank[68] | 0x01]) + blank[69:]
         if number in (_DATABASE, _PICTURES, SHEETS):
             continue
         body = _undecoded(number, own)

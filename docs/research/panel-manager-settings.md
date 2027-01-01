@@ -34,6 +34,9 @@ An entry of a language is its name, a byte, its font and two sizes of 2 bytes. T
 of the section, in the base of pycmore and in the nine samples of the EA9 editor. Before them are the password groups,
 which pycmore does not read.
 
+Blank projects of the EA9 editor 6.80 for an EA9-T6CL, an EA9-T10WCL and an EA9-T15CL have the same bytes from byte 60 on
+as the base of pycmore. One for an EA9-RHMI differs in the bit 0x01 of byte 68. `read_ea9` knows that.
+
 These settings have no proof, so pycmore does not name them. The general line about the section ``EA-ATR`` covers them. The
 places are from the code of the editor, and nobody has confirmed them:
 
@@ -54,6 +57,9 @@ places are from the code of the editor, and nobody has confirmed them:
 | Enable Text Antialiasing | byte 74 | 0, on | Checked for 1 too, and not checked for 2. |
 | Touch Screen / Function Key Beep | bit 0x01 of byte 67 | on | Disable without the bit. |
 | Frame Style | text at 75, then a picture and a width for entries, and both for displays | Classic2 | Green with the name and the pictures of Green. The names and the pictures are from EA_.ini of C-more Micro. |
+
+Blank projects of EA1-PGM for an EA1-S3ML, an EA1-T6CL, an EA3-S3ML and an EA3-T8CL have the same bytes from byte 60 on
+as the base of pycmore for an EA3-T4CL.
 
 pycmore names a frame style only if its pictures belong to the name. The Panel Manager does not show the bytes of a
 language, a large keypad or the lower half of byte 68. So pycmore does not name them either.

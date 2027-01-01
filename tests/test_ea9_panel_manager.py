@@ -277,6 +277,21 @@ def test_the_general_line_covers_the_other_bytes(
 
 
 @windows
+@pytest.mark.parametrize(("byte", "lines"), [(0x05, 0), (0x04, 1)])
+def test_a_blank_project_for_an_ea9_rhmi_has_another_byte(
+    tmp_path: Path, byte: int, lines: int
+) -> None:
+    # A new project of the EA9 editor 6.80 for an EA9-RHMI has 0x05 there, and the other panels have 0x04.
+    path = old_project(tmp_path, False, put(68, byte))
+    project = parse_container(path.read_bytes(), EA9)
+    first = put(60, 100)(project.sections[0] or b"")
+    path.write_bytes(
+        format_container(replace(project, sections=(first, *project.sections[1:])), EA9)
+    )
+    assert len(said(read(path))) == lines
+
+
+@windows
 def test_a_moved_project_keeps_the_notes(tmp_path: Path) -> None:
     old = read(old_project(tmp_path, True, put(68, 0x21)))
     new = move_screens(old, sc.PANEL_7IN, tags=TAGS)
