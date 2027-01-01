@@ -3,17 +3,24 @@
 `sheet("button")` returns the sheet of `button`. `specimen_page.py` has the command that writes it as an HTML file, and
 `specimen_pictures.py` takes the pictures in C-more's simulators.
 
-Most of a sheet comes from the code. `_of_settings` makes a variant for each setting that the function accepts. If a
-setting has words, such as a frame, each word gets a variant. `LEFT_OUT` has the settings and the arguments that change
-no picture, each with the reason.
+Most of a sheet comes from the code. `Maker.of_settings` makes a variant for each setting that the function accepts. If a
+setting has words, such as a frame, each word gets a variant. `LEFT_OUT` has the settings and the arguments of every
+object that change no picture, each with the reason. `Sheet.left_out` has those of one object.
 
-To add the sheet of another object, add an entry to `SHEETS`. It needs only what the settings do not say: the
-arguments of the plain object, its texts and its states. `tests/test_specimens.py` fails if a setting or an argument
-is neither on the sheet nor in `LEFT_OUT`.
+To add the sheet of another object, write a function like `_button` and add it to `SHEETS`. The function says what the
+settings do not say:
+
+- the arguments of the plain object
+- the texts, sizes, fonts, roles and looks that are worth a picture
+- the states, as the numbers of the tags in `TAGS`
+- what a simulator shows in another way than the preview
+
+`tests/test_specimens.py` fails if a setting or an argument is neither on the sheet nor left out with a reason.
 """
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import re
 import sys
@@ -57,9 +64,14 @@ PROGRAMS: Mapping[str, Program] = {
 
 # The same fonts on each panel, so that the pictures of the three programs compare.
 THEME = sc.PLANT_LIGHT.with_fonts(small=True)
-BIT, OTHER = "Bit", "Other"
-TAGS = (Tag(BIT, TagDataType.DISCRETE), Tag(OTHER, TagDataType.DISCRETE))
-"""`BIT` is on in the pictures with the state ``on``. `OTHER` is on only while a finger is on its button."""
+BIT, OTHER, NUMBER = "Bit", "Other", "Number"
+TAGS = (
+    Tag(BIT, TagDataType.DISCRETE),
+    Tag(OTHER, TagDataType.DISCRETE),
+    Tag(NUMBER, TagDataType.SIGNED_INT_16),
+)
+"""The tags of the objects. A variant says which numbers they have in its picture."""
+ON: Mapping[str, float] = {BIT: 1}
 
 MARGIN = 4
 """How many pixels of the screen around the object each picture shows."""
@@ -69,7 +81,8 @@ LIST = "pictures.json"
 # ---------------------------------------------------------------- what a sheet has
 
 
-@dataclass(frozen=True)
+# Two variants are equal only if they are the same object, so `build` can keep what it built for each.
+@dataclass(frozen=True, eq=False)
 class Variant:
     """One look of the object. *caption* is the code for it, and *options* are all arguments of the call."""
 
@@ -78,16 +91,19 @@ class Variant:
     text: str
     options: Mapping[str, Any]
     size: tuple[int, int]
-    #: ``off`` or ``on`` for the tag, or ``pressed`` for a finger on the object while the tag is off.
-    state: str = "off"
+    #: The number of each tag in the picture. A tag that is missing has 0.
+    numbers: Mapping[str, float] = field(default_factory=dict)
+    #: The numbers that change while a finger is on the object, or None if the picture shows no finger.
+    finger: Mapping[str, float] | None = None
     #: Whether the picture changes by itself. The sheet then has both pictures.
     blinks: bool = False
     #: The key of the variant without this setting. The two should look different.
     plain: str | None = None
 
-    def call(self, function: str) -> str:
-        """Return what decides the pictures, to find out whether an old picture is still right."""
-        return f"{function}({self.text!r}, {dict(self.options)!r}) {self.size} {self.state} {self.blinks}"
+    def all_numbers(self, *, finger: bool = True) -> dict[str, float]:
+        """Return the number of every tag in the picture, or without *finger* those before the press."""
+        pressed = (self.finger or {}) if finger else {}
+        return {tag.tag_name: 0 for tag in TAGS} | dict(self.numbers) | dict(pressed)
 
 
 @dataclass(frozen=True)
@@ -107,11 +123,13 @@ class Sheet:
 
     function: str
     groups: Mapping[str, tuple[Row, ...]]
-    #: What a simulator shows in another way than the preview, or in another way than the other simulators, by the key of
-    #: the variant and the program. Somebody looked at the pictures and wrote it down. 1 or 2 pixels do not count.
+    #: Where the picture of a simulator differs from the preview or from the other simulators. The keys are the variant
+    #: and the program. Somebody looked at the pictures and wrote it down. 1 or 2 pixels do not count.
     differs: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
-    #: What differs in every picture of a program.
+    #: What differs in every picture of a program that has the frame of the plain object.
     everywhere: Mapping[str, str] = field(default_factory=dict)
+    #: The settings and the arguments of this object that are not on the sheet, each with the reason.
+    left_out: Mapping[str, str] = field(default_factory=dict)
 
     def variants(self) -> Iterator[Variant]:
         for rows in self.groups.values():
@@ -125,17 +143,12 @@ class Sheet:
 GROUPS = ("Look", "Size", "Text", "Colors", "States")
 
 LEFT_OUT: Mapping[str, str] = {
-    "press_delay": "It changes when the press counts.",
-    "release_delay": "It changes when the release counts.",
-    "sound": "One can only hear it.",
     "visibility.enabled": "It decides whether the object is there, and not how it looks.",
     "visibility.tag": "It decides when the object is there.",
     "visibility.condition": "It decides when the object is there.",
     "visibility.value": "It decides when the object is there.",
     "locked": "Only the editor uses it, when somebody moves the object.",
     "description": "Only the editor shows it.",
-    "tag": "It decides which bit the object shows. The group States has both states of the bit.",
-    "action": "It decides what a press does to the tag.",
     "name": "Only the editor shows it.",
     "visible": "It decides when the object is there.",
     "settings": "Each setting has its own place on the sheet.",
@@ -145,7 +158,10 @@ LEFT_OUT: Mapping[str, str] = {
         "It decides the place of the object or its size.",
     ),
 }
-"""The settings and the arguments that are on no sheet, each with the reason."""
+"""The settings and the arguments of every object that are on no sheet, each with the reason.
+
+`Sheet.left_out` has those of one object, because the reason can be another one for another object.
+"""
 
 # ---------------------------------------------------------------- the settings
 
@@ -210,6 +226,8 @@ class Maker:
     function: str
     text: str
     options: Mapping[str, Any]
+    #: That of `Sheet`.
+    left_out: Mapping[str, str] = field(default_factory=dict)
     #: The label of the variants that need one.
     label: str = "Pump 1"
 
@@ -229,7 +247,8 @@ class Maker:
         *,
         text: str | None = None,
         size: tuple[int, int] | None = None,
-        state: str = "off",
+        numbers: Mapping[str, float] | None = None,
+        finger: Mapping[str, float] | None = None,
         blinks: bool = False,
         plain: str | None = "plain",
         **options: Any,
@@ -238,9 +257,8 @@ class Maker:
         given = {**self.options, **options, **({"settings": settings} if settings else {})}
         size = size or self.size("label" in given)
         text = self.text if text is None else text
-        return Variant(
-            key, caption, text, given, size, state, blinks, None if plain == key else plain
-        )
+        plain = None if plain == key else plain
+        return Variant(key, caption, text, given, size, numbers or {}, finger, blinks, plain)
 
     def of_settings(self) -> dict[str, list[Row]]:
         """Return the rows of every setting that changes the picture, by their group.
@@ -254,7 +272,7 @@ class Maker:
         settings = gen_reference.accepted(self.function)
         # What the object shows while its tag is off comes first, because the other variants show that too.
         for name in sorted(settings, key=lambda name: name.startswith(("on.", "label."))):
-            if name in LEFT_OUT or name in self.kind.arguments:
+            if name in LEFT_OUT or name in self.left_out or name in self.kind.arguments:
                 continue
             setting, part = settings[name], name.rpartition(".")[2]
             values = _samples(setting)
@@ -286,15 +304,16 @@ class Maker:
         self, name: str, value: object, own: bool, size: tuple[int, int] | None, plain: str | None
     ) -> Variant:
         caption = code(value) if own else f'"{name}": {code(value)}'
-        state, more = "on" if name.startswith("on.") else "off", {}
-        plain = plain or ("plain" if state == "off" else "plain-on")
+        numbers = ON if name.startswith("on.") else {}
+        more: dict[str, Any] = {}
+        plain = plain or ("plain-on" if numbers else "plain")
         if name.startswith("label."):
-            plain, more = "label", {"label": self.label}
+            plain, more = "label", dict[str, Any](label=self.label)
         return self.variant(
             _key(name, value),
             caption,
             size=size,
-            state=state,
+            numbers=numbers,
             blinks=name.endswith("_blink"),
             plain=plain,
             settings={name: value},
@@ -307,7 +326,12 @@ class Maker:
         large: dict[str, Any] = {"font": fonts.button_font}
         found = [
             self.variant("plain", "On a 4 inch panel"),
-            self.variant("large", "On a larger panel", size=_whole(self.kind.size), **large),
+            self.variant(
+                "large",
+                f"On a larger panel, where the theme has {code(fonts.button_font)}",
+                size=_whole(self.kind.size),
+                **large,
+            ),
         ]
         if self.kind.labeled:
             found += [
@@ -334,7 +358,7 @@ def _whole(size: Size | None) -> tuple[int, int]:
 
 
 def _button() -> Sheet:
-    make = Maker("button", "Start", {"tag": BIT})
+    make = Maker("button", "Start", {"tag": BIT}, _LEFT_OUT_OF_A_BUTTON)
     of = make.variant
     rows = make.of_settings()
     rows["Look"].insert(0, Row("look=…", _words(make, "look", ("rectangle", "round"))))
@@ -376,19 +400,20 @@ def _button() -> Sheet:
     ]
     rows["Colors"].insert(0, Row("role=…", _words(make, "role", make.kind.cls.ROLES)))
     lamp: dict[str, Any] = {"tag": OTHER, "lamp": BIT, "on": "Runs"}
+    stop = 'on="Runs", role="stop"'
     rows["States"] = [
         Row(
             "The bit is off, and on",
             (
                 of("two-texts", 'on="Runs"', on="Runs", plain=None),
-                of("two-texts-on", 'on="Runs"', on="Runs", state="on"),
-                of("plain-on", "without on=", state="on", plain=None),
+                of("two-texts-on", 'on="Runs"', on="Runs", numbers=ON),
+                of("plain-on", "without on=", numbers=ON, plain=None),
                 of(
                     "pressed",
-                    "a finger on it",
+                    'on="Runs"',
                     on="Runs",
                     tag=OTHER,
-                    state="pressed",
+                    finger={OTHER: 1},
                     plain="two-texts",
                 ),
             ),
@@ -398,20 +423,28 @@ def _button() -> Sheet:
             "lamp=…",
             (
                 of("lamp", 'on="Runs"', plain=None, **lamp),
-                of("lamp-on", 'on="Runs"', state="on", plain="lamp", **lamp),
-                of("lamp-stop", 'role="stop"', role="stop", plain="lamp", **lamp),
-                of("lamp-stop-on", 'role="stop"', role="stop", state="on", plain="lamp-on", **lamp),
+                of("lamp-on", 'on="Runs"', numbers=ON, plain="lamp", **lamp),
+                of("lamp-stop", stop, role="stop", plain="lamp", **lamp),
+                of("lamp-stop-on", stop, role="stop", numbers=ON, plain="lamp-on", **lamp),
             ),
         ),
         *rows["States"],
     ]
     groups = {name: tuple(rows[name]) for name in GROUPS}
-    return Sheet("button", groups, _differs_of_a_button(make), _EVERYWHERE)
+    return Sheet("button", groups, _differs_of_a_button(make), _EVERYWHERE, make.left_out)
 
 
+_LEFT_OUT_OF_A_BUTTON = {
+    "tag": "It decides which bit the button shows. The group States has both states of the bit.",
+    "action": "It decides what a press does to the tag.",
+    "press_delay": "It changes when the press counts.",
+    "release_delay": "It changes when the release counts.",
+    "sound": "One can only hear it.",
+}
 _EVERYWHERE = {
     "4.51": 'The frame "simple" is a thin black line without the shading at the lower edge, which the preview draws.'
 }
+_STILL = "The text does not blink."
 
 
 def _differs_of_a_button(make: Maker) -> dict[str, dict[str, str]]:
@@ -427,7 +460,7 @@ def _differs_of_a_button(make: Maker) -> dict[str, dict[str, str]]:
             ("9.03", "6.80"),
             "The label has the shading at its lower edge too, and not only the button.",
         ),
-        **dict.fromkeys(("off-text-blink", "on-text-blink"), {"4.51": "The text does not blink."}),
+        **dict.fromkeys(("off-text-blink", "on-text-blink"), {"4.51": _STILL}),
     }
     for side in ("left", "right"):
         for key in (
@@ -495,19 +528,40 @@ def add(function: str, variant: Variant, at: tuple[int, int]) -> None:
 
 def build(function: str, variant: Variant, program: str) -> Built:
     """Return *variant* on a screen for *program*. Raise `Lacks` if the program does not have it."""
+    found = _build(function, variant, program, THEME)
+    if isinstance(found, str):
+        raise Lacks(found)
+    return found
+
+
+@cache
+def _build(function: str, variant: Variant, program: str, theme: sc.Theme) -> Built | str:
+    """Return what `build` returns, or the text of its `Lacks`."""
     size = PROGRAMS[program].panel
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            with sc.Panel(size, THEME, tags=TAGS) as hmi, sc.Screen(1, "One", title_bar=False):
+            with sc.Panel(size, theme, tags=TAGS) as hmi, sc.Screen(1, "One", title_bar=False):
                 add(function, variant, (MARGIN, MARGIN))
     except sc.LayoutError as error:
-        raise Lacks(_PLACE.sub("", error.problems[0])) from None
+        return _PLACE.sub("", error.problems[0])
     (screen,) = hmi.screens
     (obj,) = (each for each in screen.objects if getattr(each, "name", "") == variant.key)
     assert isinstance(obj, StyledObject)
     found = _INSTEAD.search("\n".join(hmi.warnings))
     return Built(screen, obj, found[1] if found else None)
+
+
+def stamp(function: str, variant: Variant, program: str) -> str:
+    """Return a short text that changes if anything does that decides the pictures of *variant*.
+
+    That is the screen that pycmore builds, with the colors of the theme and every setting of the object, and the
+    numbers of the tags.
+    """
+    screen = build(function, variant, program).screen
+    numbers = variant.all_numbers(finger=False), variant.finger
+    text = repr((screen, numbers, variant.blinks))
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def same_settings(one: StyledObject, two: StyledObject) -> bool:
@@ -531,9 +585,7 @@ _NOT_SHOWN = re.compile(r"Not shown: (.*?)\.(?: |$)")
 def preview(function: str, variant: Variant, program: str) -> str:
     """Return the part of the preview of pycmore with *variant*, as SVG. Raise `Lacks` if there is none."""
     screen, _, _ = build(function, variant, program)
-    # A finger on a button with the standard action turns its bit on.
-    state = "off" if variant.state == "off" else "on"
-    picture = to_svg(screen, PROGRAMS[program].panel, state=state)
+    picture = to_svg(screen, PROGRAMS[program].panel, values=variant.all_numbers())
     width, height = (side + 2 * MARGIN for side in variant.size)
     head = f'width="{width}" height="{height}" viewBox="0 0 {width} {height}"'
     return _HEAD.sub(head, picture, count=1)
@@ -570,7 +622,8 @@ def is_standard(sheet: Sheet, variant: Variant) -> bool:
     if variant.plain is None:
         return False
     plain = sheet.variant(variant.plain)
-    if (plain.state, plain.text) != (variant.state, variant.text):
+    same = plain.all_numbers() == variant.all_numbers() and plain.finger == variant.finger
+    if not same or plain.text != variant.text:
         return False
     for program in PROGRAMS:
         try:
@@ -585,13 +638,16 @@ def problems(sheet: Sheet, program: str, pictures: Mapping[str, Sequence[bytes]]
     """Yield what is wrong in *pictures*, which a simulator of *program* showed.
 
     Each variant needs another picture than the one without its setting. One that blinks needs two pictures. If
-    `Sheet.differs` has the variant, somebody has looked at it already.
+    `Sheet.differs` has the variant, somebody has looked at it already. Then only a note about blinking can be wrong.
     """
     for variant in available(sheet, program):
         if not (shown := pictures.get(variant.key)):
             yield f"{variant.key} has no picture."
             continue
-        if program in sheet.differs.get(variant.key, {}) or variant.plain is None:
+        note = sheet.differs.get(variant.key, {}).get(program)
+        if note == _STILL and len(shown) > 1:
+            yield f"{variant.key} blinks, but its note says that it does not."
+        if note is not None or variant.plain is None:
             continue
         if variant.blinks and len(shown) < 2:
             yield f"{variant.key} does not blink."

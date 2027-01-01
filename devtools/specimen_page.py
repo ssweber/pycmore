@@ -10,7 +10,11 @@ The command writes two files that open without a server and have all pictures in
 
 With `--run`, it first takes the pictures in the simulators of these programs. That needs Windows and the programs, and
 it takes the C-more lock. The pictures stay in DIR, in `pictures`. Without `--run`, the page shows those of the last run.
-If the call of a variant has changed since then, the page says that it has no picture.
+If pycmore builds a variant in another way since then, for example with another color of the theme, the page says that it
+has no picture.
+
+After a run, the command lists what is wrong in the pictures, and then returns 1. It also lists the variants that look
+different in two of the programs. Look at each of them, and say in `Sheet.differs` what differs.
 
 `specimens.py` says what is on a sheet.
 """
@@ -26,6 +30,7 @@ import tempfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from html import escape
+from itertools import combinations
 from pathlib import Path
 
 import specimens
@@ -110,9 +115,10 @@ class Pictures:
             self._lists[program] = found
 
     def of(self, variant: Variant, program: str) -> list[bytes]:
-        """Return the pictures of *variant*, or an empty list if there is none of this call."""
+        """Return the pictures of *variant*, or an empty list if there is none of what pycmore builds now."""
         entry = self._lists[program].get(variant.key)
-        if entry is None or entry["call"] != variant.call(self.sheet.function):
+        stamp = specimens.stamp(self.sheet.function, variant, program) if entry else None
+        if entry is None or entry.get("stamp") != stamp:
             return []
         files = [f"{variant.key}{'.second' * n}.png" for n in range(int(str(entry["pictures"])))]
         return [(self.folder / program / file).read_bytes() for file in files]
@@ -131,7 +137,7 @@ def first_preview(sheet: Sheet, variant: Variant) -> tuple[str, str]:
 def _own_preview(sheet: Sheet, variant: Variant, program: str) -> str | None:
     """Return the preview for *program*, if it has another look than that of `first_preview`, or None.
 
-    None also means that it only marks the object.
+    Also return None if the preview only marks the object.
     """
     svg = specimens.preview(sheet.function, variant, program)
     first, _ = first_preview(sheet, variant)
@@ -177,7 +183,7 @@ def _twin(row: Row, variant: Variant, program: str, pictures: Pictures) -> Varia
     same = (
         each
         for each in before
-        if shown and each.state == variant.state and each.size == variant.size
+        if shown and each.all_numbers() == variant.all_numbers() and each.size == variant.size
     )
     return next((each for each in same if pictures.of(each, program) == shown), None)
 
@@ -232,7 +238,7 @@ def _card(sheet: Sheet, variant: Variant, row: Row, pictures: Pictures | None) -
         out += [f'<img src="{link}" alt="{alt}">' for link in cell.pictures]
         out.append("</div>")
     out.append("</div>")
-    chips = ["the bit is on"] if variant.state == "on" else []
+    chips = _states(variant)
     chips += ["standard"] if specimens.is_standard(sheet, variant) else []
     plain_words = not _is_code(variant.caption)
     text = escape(variant.caption)
@@ -244,9 +250,19 @@ def _card(sheet: Sheet, variant: Variant, row: Row, pictures: Pictures | None) -
     return "\n".join(out)
 
 
+def _states(variant: Variant) -> list[str]:
+    """Return what the picture of *variant* shows besides the code: the numbers of the tags, and a finger."""
+    found = [
+        "the bit is on" if tag == specimens.BIT else f"{tag} is {number}"
+        for tag, number in variant.numbers.items()
+        if number
+    ]
+    return found + ["a finger on it"] * (variant.finger is not None)
+
+
 def _is_code(caption: str) -> bool:
     """Return whether *caption* is code, and not a few words."""
-    return any(sign in caption for sign in '="(')
+    return any(sign in caption for sign in '="(') and not caption.startswith("On a ")
 
 
 def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
@@ -266,6 +282,9 @@ def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
     out += ['<meta name="viewport" content="width=device-width">', f"<title>{name}</title>"]
     out.append(f'<body class="{"test" if pictures else "docs"}">')
     out += [f"<style>{_STYLE}</style>", f"<h1>{name}</h1>", f'<p class="lead">{escape(lead)}</p>']
+    if not pictures:
+        for program, text in sheet.everywhere.items():
+            out.append(f'<p class="lead"><b>{PROGRAMS[program].name}:</b> {escape(text)}</p>')
     links = [f'<a href="#{group.lower()}">{group}</a>' for group in sheet.groups]
     if pictures:
         links.append('<a href="#differs">What differs</a>')
@@ -288,7 +307,7 @@ def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
     if pictures:
         out.append(_differences(sheet))
     out.append('<section id="left-out"><h2>Not on this sheet</h2><dl>')
-    for left, reason in left_out(sheet.function).items():
+    for left, reason in left_out(sheet).items():
         out.append(f"<dt><code>{escape(left)}</code></dt><dd>{escape(reason)}</dd>")
     out.append(f"</dl></section><script>{_SCRIPT}</script></html>")
     return "\n".join(out) + "\n"
@@ -323,7 +342,8 @@ def _differences(sheet: Sheet) -> str:
     out = ['<section id="differs"><h2>What differs</h2><dl>']
     for program, text in sheet.everywhere.items():
         out.append(
-            f"<dt>{PROGRAMS[program].name}</dt><dd>{escape(text)} This is so in every picture.</dd>"
+            f"<dt>{PROGRAMS[program].name}</dt><dd>{escape(text)} "
+            "This is so in every picture with this frame.</dd>"
         )
     for (name, text), variants in found.items():
         links = ", ".join(f'<a href="#{v.key}">{escape(v.caption)}</a>' for v in variants)
@@ -331,10 +351,25 @@ def _differences(sheet: Sheet) -> str:
     return "\n".join([*out, "</dl></section>"])
 
 
-def left_out(function: str) -> dict[str, str]:
-    """Return the settings and the arguments of *function* that are not on its sheet, each with the reason."""
+def left_out(sheet: Sheet) -> dict[str, str]:
+    """Return the settings and the arguments that are not on *sheet*, each with the reason."""
+    function, reasons = sheet.function, {**specimens.LEFT_OUT, **sheet.left_out}
     names = [*specimens.arguments(function), *specimens.gen_reference.accepted(function)]
-    return {name: specimens.LEFT_OUT[name] for name in names if name in specimens.LEFT_OUT}
+    return {name: reasons[name] for name in names if name in reasons}
+
+
+def _list_unlike(sheet: Sheet, pictures: Pictures) -> None:
+    """Print the variants that look different in two programs, and whether `Sheet.differs` has a note about them."""
+    import specimen_pictures
+
+    for one, two in combinations(PROGRAMS, 2):
+        found = list(specimen_pictures.unlike(sheet, one, two, pictures.of))
+        if not found:
+            continue
+        print(f"{PROGRAMS[one].name} and {PROGRAMS[two].name} show these in another way:")
+        for variant, count in found:
+            noted = {one, two} & sheet.differs.get(variant.key, {}).keys()
+            print(f"  {variant.key}: {count} pixels{'' if noted else ', and it has no note'}")
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -345,18 +380,27 @@ def main(arguments: Sequence[str] | None = None) -> int:
     args = parser.parse_args(arguments)
     sheet, folder = specimens.sheet(args.function), args.out / "pictures" / args.function
     args.out.mkdir(parents=True, exist_ok=True)
+    wrong = False
     for program in args.run:
         # It loads the tools that drive C-more, which only a run needs.
         import specimen_pictures
 
         run = Path(tempfile.mkdtemp(prefix="pycmore-specimens-")).resolve()
-        print(f"{PROGRAMS[program].long} runs. If it stops, {run} has its pictures.", flush=True)
+        print(
+            f"Taking the pictures in the simulator of {PROGRAMS[program].long}. "
+            f"If the run fails, its files stay in {run}.",
+            flush=True,
+        )
         taken = specimen_pictures.photograph(sheet, program, run)
-        shutil.rmtree(run)
         specimen_pictures.save(sheet, program, taken, folder / program)
+        # Windows can still hold a file there. The pictures are safe already, so that is no error.
+        shutil.rmtree(run, ignore_errors=True)
         print(f"{PROGRAMS[program].long}: {len(taken)} variants")
         for problem in specimens.problems(sheet, program, taken):
+            wrong = True
             print(f"  {problem}")
+    if args.run:
+        _list_unlike(sheet, Pictures(sheet, folder))
     for name, pictures in (
         (sheet.function, Pictures(sheet, folder)),
         (f"{sheet.function}-docs", None),
@@ -364,7 +408,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         path = args.out / f"{name}.html"
         path.write_text(page(sheet, pictures), encoding="utf-8", newline="\n")
         print(path)
-    return 0
+    return int(wrong)
 
 
 if __name__ == "__main__":
