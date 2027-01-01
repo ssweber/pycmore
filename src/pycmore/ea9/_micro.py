@@ -1268,9 +1268,10 @@ def ea9_record(
             kept.append(item)
         elif found := [n for n, own in values.items() if own is not None and own == item.value]:
             kept.append(Property(item.id, found[0]))
-        elif values is _EFFECTS and item.value in _LIGHT:
-            kept.append(Property(item.id, _LIGHT[item.value]))
-            why = f"C-more Micro draws this effect dark, so the object has {shown(FillEffect(_LIGHT[item.value]))}."
+        elif values is _EFFECTS and isinstance(item.value, int) and item.value in _LIGHT:
+            dark = FillEffect(_LIGHT[item.value])
+            kept.append(Property(item.id, int(dark)))
+            why = f"C-more Micro draws this effect dark, so the object has {shown(dark)}."
             lost.append((item, why))
         # In the list of each type, Button-1 follows Line.
         elif item.id == _FRAME and item.value == (values[Frame.SIMPLE] or 0) + 1:
