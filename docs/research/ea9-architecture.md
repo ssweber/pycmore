@@ -302,6 +302,18 @@ to 26 points was up to 11% wider there in Arial, about 15% in Verdana and 7% in 
 Tahoma and Times New Roman, it was at most 4% wider. `spike/ea9_simulator/text_widths.py` measures this. What an EA9 panel
 draws is not known.
 
+On 2027-01-01, we found the rule for Arial in the simulators of 6.80 and of C-more Micro 4.51. Both break a line if the
+room is narrower than the width that Windows gives the text. That is the result of `GetTextExtentPoint32W` for Arial at
+4/3 pixels for each point, rounded to a whole pixel. Seven texts in Arial 12, Arial 12 bold and Arial 16 bold, each at 14
+widths, broke exactly there in both. "Transfer pump" in Arial 12 bold needs 112 pixels, and pycmore says 104 for C-more
+9.03. Nobody has tried another font or size. The check of `fit_text` does not know this rule, so it stays silent if the
+text needs 104 to 112 pixels. A check with the rule needs a table of these widths. Without other standard sizes it would
+warn about objects whose size pycmore chose itself.
+
+"Start the transfer pump" on a button of 110 pixels in Arial 12 bold reaches the frame on both, and still gets no warning.
+That is right: its second line, "transfer pump", needs 107 pixels and has 110 on an EA9 panel and 108 on a C-more Micro. So
+the panel shows all of it.
+
 `Lines.wrapped` breaks a text as C-more 9.03 and EA1-PGM do. In pictures of both, a button, a lamp and
 a static text break at a space. A word breaks only if it is wider than the object, and then after any
 letter, also in "Semi-automatic" and "Auto/Manual". If there are too many lines, C-more 9.03 starts at

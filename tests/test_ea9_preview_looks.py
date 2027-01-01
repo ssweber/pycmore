@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9.kinds.buttons import PushButton
 from pycmore.ea9.svg import to_svg
 from pycmore.screens import (
     PANEL_4IN,
@@ -93,6 +94,19 @@ def test_a_label_at_a_side_is_where_the_simulator_shows_it(
     )
     left, right, _ = text_place(root, "HIH")
     assert (100 - right if side == "right" else left) + 1 == pytest.approx(gap, abs=1.5)
+
+
+@pytest.mark.parametrize("size", [CM5, EA9, MICRO], ids=["CM5", "EA9", "Micro"])
+def test_a_text_that_reaches_the_frame_but_fits_has_no_warning(size: PanelSize) -> None:
+    """The simulators of the EA9 editor and of C-more Micro show both lines whole, with no pixel between them and the frame."""
+    with Panel(size, PLANT_LIGHT) as hmi, Screen(1, "Main", title_bar=False):
+        settings: Any = {"frame": "simple"}
+        font = Font("Arial", 12, bold=True)
+        button(
+            "Start the transfer pump", tag="Run", at=(0, 0, 110, 60), font=font, settings=settings
+        )
+    (obj,) = [each for each in hmi.screens[0].objects if isinstance(each, PushButton)]
+    assert list(obj.text_flaws(micro=size.micro)) == []
 
 
 def test_a_text_at_a_side_of_a_round_lamp_is_where_the_simulator_shows_it() -> None:
