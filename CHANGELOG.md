@@ -4,8 +4,28 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- `write_micro` now refuses scaling on a `numeric_display` or a `numeric_entry`, and a `display_tag` on a `numeric_entry`. C-more Micro ignores both, so it shows and writes the number in the tag without the scaling, and an entry shows the tag that it writes. 0.4.0 accepted them without a warning.
+  - Scale the number in the PLC, or pass `decimals=` if only the point is wrong. For a `display_tag`, put a `numeric_display` with that tag next to the entry.
+  - `read_micro` and `move_screens` now remove these settings from an old project and list them in `losses`. After a move, a number that the C-more Micro showed whole looks the same. A longer one can show as `#####`, and a `Floating_PT_32` number can have an exponent.
+  - Check the limits of each entry in `losses`, because somebody may have meant them for the scaled number. If the tag cannot hold a limit, such as 950.5 for a `Signed_int_16` tag, `read_micro` rounds it, and the operator can enter the same numbers as before. If at most one number is left, it keeps the limits, and `write_micro` warns.
+- `numeric_display` and `numeric_entry` are now wider if you pass no `width=`, so a full row may no longer fit. C-more shows a very small or a very large `Floating_PT_32` number with an exponent, such as -0.004 as -4.0e-03, and at the old width the operator saw almost nothing of it. If a row has no room, pass the real range of the tag as `limits=`, or fewer `decimals=`.
+  - On a 4 inch panel, a `Floating_PT_32` number with a label and 0 to 3 decimals needs 120, 139, 152 and 165 pixels instead of 110. With a suffix, larger panels are affected too. On a 7 inch CM5, 2 decimals and " bar" need 238 pixels instead of 200.
+  - On an EA9 panel, a whole number needs up to 9 pixels more, because the last digit was missing. A `Floating_PT_32` number with the suffix " MWh" can need 65 more.
+  - `font="grow"` now chooses a smaller font for a `Floating_PT_32` number, so that the exponent fits too. A `numeric_display` of 200 x 96 pixels with 1 decimal on a 7 inch CM5 gets 26 points instead of 32.
+- `numeric_display` and `numeric_entry` on an EA9 panel now refuse a `width=` at which the last digit is missing. In the simulator of the EA9 editor, -8888.888 showed as -8888.88, and 0.4.0 gave no error. Pass the width that the message names, or leave `width=` out.
+- `bar` with `look="up"` or `look="down"` is now up to 10 pixels wider on a 6 inch EA9 panel if you pass no `width=`, and up to 17 with decimals. With the theme `CLASSIC`, it is up to 18 pixels wider on the larger EA9 panels, and up to 28 with decimals. In the simulator of the EA9 editor, a bar that is a little too narrow shows no digits at all.
+  - A screen of a 6 inch panel has no room for two such bars side by side if they have the theme `CLASSIC`, decimals and a `Signed_int_32` tag. You then get a warning. Use a 16-bit tag, leave out the decimals or put the bars on two screens.
+- `slider` with `CLASSIC` is now 10 pixels higher on a 6 inch EA9 panel if you pass neither a label nor a `height=`. With the `PLANT` themes, it is 2 pixels higher. With `look="up"` or `look="down"` and `CLASSIC`, it is up to 4 pixels wider. In the simulator of the EA9 editor, the slider with `CLASSIC` showed no digits.
+- `bar`, `slider` and `thumbwheel` now give a warning on an EA9 panel if your `width=` or `height=` is so small that the panel may show no digits. Pass the size that the message names, or a smaller font.
+
 ### Fixed
 
+- `numeric_display` and `numeric_entry` now give a warning if a number with an exponent does not fit in your `width=`. At such a width, the simulator of the EA9 editor showed -8.89e+09 as -8.89e+0.
+- `numeric_display` and `numeric_entry` with 3 or more decimals on a `Floating_PT_32` tag now give a warning on a C-more Micro, which has only 7 digits for such a number. In the simulator of an EA3-T4CL, 12345.678 with `decimals=3` showed as 2345.678. Pass fewer `decimals=`, or, on a `numeric_display`, the real range as `limits=`.
+- `selector` with `states=` on a 32-bit tag now gives a warning on a C-more Micro, because a press changes only the lower 16 bits of the tag. In the simulator of an EA3-T4CL, the button for 2 wrote -65534 into a tag that held -1. Use a 16-bit tag. It is fine if nothing else writes the tag.
+- `pycmore write-script` now names, in a comment, each setting of an old C-more Micro project that had no effect there, such as the scaling of a number. The script leaves these settings out.
 - `write_micro` and `move_screens` now accept an up and down button and a lamp with a drawing that somebody made in C-more Micro. 0.4.0 refused such a button if its tag was unsigned, BCD or floating point, and it refused every such lamp.
 - `pycmore write-script` no longer writes a note that the data type of an up and down button was signed, if the old project does not name a type. The old button counted in the type of its tag.
 - `write_ea9` now accepts all eight number keypads of the EA9 editor for a `Floating_PT_32` tag. 0.4.0 refused the one that the EA9 editor gives to each new entry.

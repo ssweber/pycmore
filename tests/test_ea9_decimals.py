@@ -527,24 +527,6 @@ def test_a_fraction_in_a_dataclass_on_a_tag_with_whole_numbers_is_an_error() -> 
     assert "range.maximum is 99.5." in problem and "which holds whole numbers" in problem
 
 
-def test_a_display_tag_on_a_micro_gets_one_warning() -> None:
-    for tag in (WORD, "N"):
-        for other in (Tag("Shown", T.SIGNED_INT_32), SHOWN):
-            settings = {"use_display_tag": True, "display_tag": other}
-            (warning,) = warned(
-                numeric_entry, tag, PANEL_EA3_4IN, limits=(0, 100), settings=settings
-            )
-            if tag == WORD and other == SHOWN:
-                assert "The keypad also shows the limits wrong" in warning
-            elif tag == "N":
-                assert "If only one of its two tags holds whole numbers" in warning
-            else:
-                assert "which numbers a C-more Micro compares" in warning
-                assert "pycmore writes 1000 for 100.0" in warning
-    settings = {"use_display_tag": True, "display_tag": Tag("Shown", T.SIGNED_INT_32)}
-    assert warned(numeric_entry, WORD, limits=(0, 100), settings=settings) == ()
-
-
 def test_a_micro_gets_the_same_limits_without_a_warning() -> None:
     # The simulator of an EA3-T4CL compares the number in the tag too (tests/test_simulator_micro_live.py).
     for tag, high in ((WORD, 1000), (FLOAT, 100)):

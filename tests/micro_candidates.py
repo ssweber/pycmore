@@ -54,7 +54,6 @@ from pycmore.ea9.objects import (
     NumericEntry,
     PushButton,
     Range,
-    Scaling,
     Screen,
     ScreenObject,
     StaticText,
@@ -218,11 +217,8 @@ def _entries() -> Screen:
         suffix="Suf",
         use_decimal_point_tag=True,
         decimal_point_tag="INTERNAL WORD",
-        use_display_tag=True,
-        display_tag="DD SIGNED",  # Another data type than that of `tag`.
         label=_label(5),
-        range=Range(enabled=True, minimum=1.0, maximum=250.5),
-        scaling=Scaling(enabled=True, plc1=2.0, plc2=4000.0, display1=3.0, display2=100.0),
+        range=Range(enabled=True, minimum=1.0, maximum=250.0),
         visibility=WHEN,
         description="Every setting",
     )
@@ -254,7 +250,6 @@ def _displays() -> Screen:
         use_decimal_point_tag=True,
         decimal_point_tag="DH WORD",
         label=_label(3),
-        scaling=Scaling(enabled=True, plc1=5.0, plc2=6000.0, display1=7.0, display2=80.0),
         visibility=WHEN,
         description="Every setting",
     )
@@ -583,7 +578,7 @@ _FRAMES: dict[Any, str] = {
 }
 # What the picture cannot show, by the name of the field or of its group. `off` is the look while the
 # bit is off. EA1-PGM shows a button and a lamp as they are while the bit is on.
-_UNSEEN = {"name", "description", "action", "visibility", "range", "scaling", "tag", "screen"}
+_UNSEEN = {"name", "description", "action", "visibility", "range", "tag", "screen"}
 _UNSEEN |= {"decimal_point_tag", "display_tag", "text_blink", "shown", "frame", "advanced"}
 _UNSEEN |= {
     "lamp",

@@ -63,6 +63,8 @@ class Program:
     color_bits: int = 0xFF  # The bits of each part of a color that the panel shows.
     # Whether the Screen List is a list box of Windows. Then its rows are read, and the mouse wheel scrolls it.
     list_box: bool = False
+    # Whether the mouse wheel scrolls a list box whose rows Windows does not tell. Its rows are those of the screens.
+    wheel: bool = False
     # The text of the window in the one with the panel that takes the touches, or None if that one takes them.
     touch_text: str | None = None
     # Whether C-more opens each keypad, each of its menus and each popup window as a window of Windows.
@@ -243,6 +245,7 @@ T4CL = Program(
     points=_LETTERS | _MICRO_PASSWORD,
     alarm_height=0,
     color_bits=0xF8,
+    wheel=True,
 )
 T6CL = replace(
     T4CL,

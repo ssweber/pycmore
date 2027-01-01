@@ -44,6 +44,9 @@ What this page says about the panel was tried in C-more's simulator, not on a pa
 | messages of the project in a `text_lookup` | Pass [`messages=`](#messages) to `write_micro`. |
 | `trend` | It is [empty each time that its screen opens](#trends-on-a-c-more-micro). |
 | `bar`, `gauge` | They show no digits. Add a `numeric_display`. A gauge is a half or a quarter of a circle. |
+| `numeric_display`, `numeric_entry` with scaling | It is an error. Scale the number in the PLC. |
+| `selector` with `states=` on a 32-bit tag | A press changes only the lower 16 bits of the tag. Use a 16-bit tag. |
+| `numeric_entry` with a `display_tag` | It is an error. Put a `numeric_display` with that tag next to the entry. |
 | `screen_list` | It is one button that opens a list. Besides `to=`, it needs `settings={"object_type": "popup", "content.text": "Screens"}`. |
 | `text_entry`, `text_display` of a text in a tag | They use a KOYO font. pycmore picks its size. |
 | `button` with `press_delay=` | It is an error. |

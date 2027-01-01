@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field, fields, replace
 from decimal import Decimal
 from enum import IntEnum
+from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Unpack
 
 from ...tags import TagDataType
@@ -467,6 +468,36 @@ class BarMeter(Scale):
         text = super()._digits_text()
         # In C-more's simulator, only the box of a bar that grows to the left was as narrow as its number.
         return text.strip() if self.object_style == BarStyle.LEFT and not self.micro else text
+
+    def ea9_beside(self, number: str, digit: int, point: int) -> int | None:
+        if self.object_style is not None and self.object_style > BarStyle.LEFT:
+            return None
+        # This fits the least widths that were measured in the simulator of 6.80 with 9 fonts and 6 frames, in each
+        # direction. For a number with a sign and 10 digits in Arial, it is at most 2 pixels too large in a frame, and 13
+        # without one.
+        digits = sum(map(str.isdigit, number))
+        # An upright bar without divisions needs up to 8 pixels more for 5 digits, and none for 10.
+        upright = self.object_style not in (BarStyle.RIGHT, BarStyle.LEFT)
+        more = 8 if upright and self.divisions.shown is False and digits < 10 else 0
+        # A point needs 2 or 3 pixels more than a digit there, or 1 if the number has no sign.
+        more += digit + (3 if "-" in number else 1) - point if "." in number else 0
+        return (10 if "-" in number else 6) + more + math.ceil(max(0, digit - 9) * digits / 5)
+
+    def ea9_higher(self) -> int:
+        lying = self.object_style in (BarStyle.RIGHT, BarStyle.LEFT)
+        if not lying or self.divisions.shown is not False:
+            return 0
+        # Measured in the simulator of 6.80 with 6 fonts and 6 frames. Most of them need less, but at least 4 pixels.
+        more = 22 if self.shown_frame() == Frame.THREE_D_3 else 14
+        return more + 2 * (self.shown_label() is not None)
+
+    def value_number(self) -> Fraction | None:
+        value, limits = super().value_number(), self.limits()
+        ring = self.object_style is not None and self.object_style > BarStyle.LEFT
+        if value is None or limits is None or not (ring and self.ea9):
+            return value
+        # In the simulator of 6.80, a ring showed the nearest limit for a number outside its range.
+        return min(max(value, Fraction(limits[0])), Fraction(limits[1]))
 
     def straight(self, box: Box) -> Track | None:
         style = BarStyle.UP if self.object_style is None else self.object_style
@@ -1039,7 +1070,8 @@ def bar(
 
     With a *look* such as ``"circle_1"``, the bar is a ring with the digits in its hole. The
     ring takes a quarter of the radius. ``settings={"bar_width": 40}`` makes it 40 % of the radius,
-    and its hole smaller.
+    and its hole smaller. On an EA9 panel, a ring shows the nearest limit when the number is outside *limits*, for
+    example 100 for 120, so pass wider *limits* or put a `numeric_display` next to it.
 
     `write_ea9` refuses a bar that is too small for the longest number of its tag, such as
     -2147483648 for the type Signed_int_32. The error names the size and the settings that help.

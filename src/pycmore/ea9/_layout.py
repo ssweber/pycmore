@@ -145,7 +145,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from itertools import accumulate, product
 from operator import is_
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Self
 
 from ._object import StyledObject
 from ._overlaps import (
@@ -222,7 +222,8 @@ class Leaf:
     `arrange` then reports `problems` and calculates the layout without the object.
     `warnings` are about the arguments, like `problems`, but the object is built all the same.
     `condition` is a `Visibility` if the object shows only while that is true.
-    `narrower` returns what the user can do so that the object needs less width, as the ends of sentences.
+    `narrower` gets the largest width that has room. It returns what the user can do so that the object needs less
+    width, as the ends of sentences.
     `moved` is by how many places C-more draws the object later than the order of the calls says. A
     `stack` sets it, because its first object lies on top.
     `areas` is for a call that adds several objects, such as a lamp with a drawing on a CM5. It gets the
@@ -251,7 +252,7 @@ class Leaf:
     warnings: tuple[str, ...] = ()
     condition: Any = None
     moved: int = 0
-    narrower: Callable[[], list[str]] | None = None
+    narrower: Callable[[int], list[str]] | None = None
     areas: Callable[[Rect], tuple[tuple[Rect, bool], ...]] | None = None
     note: str = ""
 
@@ -969,14 +970,77 @@ def _least(node: Node, axis: int) -> int:
     return node.least if isinstance(node, Leaf) and axis == 0 and node.size[0] else 0
 
 
-def _narrower(nodes: Sequence[Node]) -> str:
-    """Return what the user can do so that *nodes* need less width. It starts with a space, or is empty."""
-    found: dict[str, list[str]] = {}
-    for node in nodes:
-        if isinstance(node, Leaf) and node.narrower and _explicit(node, 0) is None:
-            if ways := node.narrower():
-                found.setdefault(", or ".join(ways), []).append(_words(node))
-    return "".join(f" To make {word_list(names)} narrower, {way}." for way, names in found.items())
+_Ways = list[tuple["Leaf", list[str]]]
+"""The objects that have to change, each with its `Leaf.narrower`."""
+
+
+def _ways_to(node: Node, fits: int) -> _Ways | None:
+    """Return what makes *node* at most *fits* pixels wide, or None if pycmore knows nothing that does."""
+    wide = _natural(node, 0, 0)
+    if wide <= fits:
+        return []
+    if _explicit(node, 0) is not None or isinstance(node, Spacer):
+        return None
+    if isinstance(node, Leaf):
+        ways = node.narrower(fits) if node.narrower else []
+        return [(node, ways)] if ways else None
+    flow = [child for child in node.children if child.options.at is None]
+    if _main_axis(node) == 0:
+        return _ways_in_row(flow, wide - fits)
+    fits -= 2 * (pair_of(node.padding) or (0, 0))[0]
+    if node.kind == "grid":
+        columns = _tracks(node.columns, 1) or [(None, 1)]
+        if len(set(columns)) > 1 or columns[0][0] is not None:
+            return None
+        gaps = (pair_of(node.gap) or (0, 0))[0] * (len(columns) - 1)
+        fits = (fits - gaps) // len(columns)
+    return _together(_ways_to(child, fits) for child in flow)
+
+
+def _ways_in_row(nodes: Iterable[Node], remove: int) -> _Ways | None:
+    """Return what takes *remove* pixels from the width of *nodes* together, or None."""
+    rest = [*nodes]
+    while rest:
+        each = -(remove // -len(rest))
+        found = [_ways_to(node, _natural(node, 0, 0) - each) for node in rest]
+        if (ways := _together(found)) is not None:
+            return ways
+        # The others have to give more.
+        rest = [node for node, ways in zip(rest, found, strict=True) if ways is not None]
+    return None
+
+
+def _together(found: Iterable[_Ways | None]) -> _Ways | None:
+    """Return all of *found* as one, or None if one of them is None."""
+    ways: _Ways = []
+    for each in found:
+        if each is None:
+            return None
+        ways += each
+    return ways
+
+
+class _Advice(NamedTuple):
+    """What the user can do about a container that is too small.
+
+    *text* is the end of the whole text of a warning. It starts with a space, or is empty. *short* has the sentences for
+    the terminal, which name no object.
+    """
+
+    text: str = ""
+    short: tuple[str, ...] = ()
+
+    @classmethod
+    def narrower(cls, found: _Ways | None) -> Self:
+        """Return the advice to do what `_ways_to` found."""
+        names: dict[str, list[str]] = {}
+        for leaf, ways in found or ():
+            names.setdefault(", or ".join(ways), []).append(_words(leaf))
+        text = "".join(f" To make {word_list(who)} narrower, {way}." for way, who in names.items())
+        short = {
+            f"To make a {leaf.kind} narrower, {', or '.join(w)}.": 0 for leaf, w in found or ()
+        }
+        return cls(text, tuple(short))
 
 
 def _too_full(axis: int, need: int, has: int) -> str:
@@ -993,12 +1057,12 @@ def _needs(
     padding: int,
     *,
     largest: str = "",
-    advice: str = "",
+    advice: _Advice = _Advice(),  # noqa: B008
 ) -> Flaw:
     """Return the warning that a container needs more pixels than the *has* that it has.
 
     *items* says what needs *total* pixels, such as "the rows need". *largest* is a sentence about the largest item,
-    and *advice* has the last sentences. Each has a space before it.
+    with a space before it.
     """
     needs = [f"{items} {shown(total)}", f"the gaps need {shown(gaps)}"]
     if padding:
@@ -1007,9 +1071,9 @@ def _needs(
     need = total + gaps + padding
     says = _too_full(axis, need, has)
     return Flaw(
-        f"{says}. {listed[0].upper()}{listed[1:]}.{largest} Remove {shown(need - has)} pixels.{advice}",
+        f"{says}. {listed[0].upper()}{listed[1:]}.{largest} Remove {shown(need - has)} pixels.{advice.text}",
         short=f"{NAME} {says}",
-        advice=_ROOM,
+        advice=(*_ROOM, *advice.short),
     )
 
 
@@ -1352,14 +1416,14 @@ class _Solver:
         what: str,
         any_type: int = 0,
         items: Sequence[bool] = (),
-        narrower: Callable[[], str] = str,
+        narrower: Callable[[int], _Ways | None] = lambda _: None,
     ) -> tuple[list[int], bool]:
         """Divide *has* pixels of *box*. Return the lengths, and True if there is too little space.
 
         *edges* is the padding on both sides together, and the gap. *natural* has the length of each part
         if nothing grows. With *tight*, the parts get these lengths. *any_type* is the width of the numbers
         that `Leaf.any_type` made this wide. *items* is for a screen. It has False for each part that is
-        a spacer. *narrower* returns the advice about the parts that can have less width.
+        a spacer. *narrower* gets the number of pixels that are too many, and returns what takes them away.
         """
         padding, gap = edges
         gaps = gap * max(len(specs) - 1, 0)
@@ -1371,22 +1435,22 @@ class _Solver:
         if tight or left < 0:
             total = sum(natural)
             if total + gaps + padding > has:
-                advice = ""
+                advice = _Advice()
                 ends = accumulate(natural, lambda end, length: end + gap + length)
                 count = sum(e + padding <= has and i for e, i in zip(ends, items, strict=False))
                 if left < 0 <= left + any_type:
-                    advice = (
+                    advice = _Advice(
                         " pycmore does not know the type of a tag that you pass by its name. If you pass "
                         "Panel(tags=...), the Tag or digits=, the number can be narrower."
                     )
                 elif 0 < count < sum(items):
                     which = f"The first {count}" if count > 1 else "Only the first"
-                    advice = (
+                    advice = _Advice(
                         f" {which} of its {sum(items)} items fit{'s' * (count == 1)}. You can put the "
                         "others on another screen."
                     )
                 else:
-                    advice = narrower()
+                    advice = _Advice.narrower(narrower(total + gaps + padding - has))
                 items_need = f"the {what} need"
                 needs = _needs(axis, has, items_need, total, gaps, padding, advice=advice)
                 self.warn(box, needs, full=True)
@@ -1450,7 +1514,7 @@ class _Solver:
                 "objects",
                 any_type,
                 items,
-                partial(_narrower, kept) if main == 0 else str,
+                partial(_ways_in_row, kept) if main == 0 else lambda _: None,
             )
             # A growing number whose share is too narrow gets its least. The others divide the rest.
             small = [n for n in range(len(kept)) if specs[n][0] is None and lengths[n] < least[n]]
@@ -1506,13 +1570,14 @@ class _Solver:
             where = f"its cell in {name_of(box)}" if box.kind == "grid" else name_of(box)
             place = "its cell" if box.kind == "grid" else called_of(box)
             if not told:
+                advice = _Advice() if axis else _Advice.narrower(_ways_to(node, room))
                 self.warn(
                     node,
                     f"needs {shown(fixed)} pixels of {_SIDES[axis]} and {where} has {shown(room)}. "
-                    f"Remove {shown(fixed - room)} pixels.{'' if axis else _narrower([node])}",
+                    f"Remove {shown(fixed - room)} pixels.{advice.text}",
                     full=True,
                     short=f"{NAME} needs {shown(fixed)} pixels of {_SIDES[axis]} and {place} has {shown(room)}",
-                    advice=_ROOM,
+                    advice=(*_ROOM, *advice.short),
                 )
             return start, fixed
         align = getattr(node.options, _ALIGN[axis]) or _ALIGN_DEFAULT[axis]
@@ -1642,13 +1707,25 @@ class _Solver:
         example = (
             f" The {('widest', 'highest')[axis]} object is {_words(largest)} with {shown(most)}."
         )
-        advice = "" if axis else _narrower([largest])
+        advice = _Advice()
+        if not axis:
+            # Columns of the same weight can differ by a pixel. Equal objects in them must get the same advice.
+            narrowest: dict[int, int] = {}
+            for _, track, _ in needed:
+                weight = specs[track][1]
+                narrowest[weight] = min(lengths[track], narrowest.get(weight, lengths[track]))
+            wide = (
+                _ways_to(node, narrowest[specs[track][1]])
+                for need, track, node in needed
+                if need > narrowest[specs[track][1]]
+            )
+            advice = _Advice.narrower(_together(wide))
         if axis and box.rows is None:
             # Each row has the same height, so the number of rows that fit does not depend on which ones stay.
             fits = (has - padding + gap) // (share + gap)
             if 0 < fits < len(specs):
                 rows = f"{fits} of its {len(specs)} rows fit{'s' * (fits == 1)}"
-                advice = f" Only {rows}. You can put the others on another screen."
+                advice = _Advice(f" Only {rows}. You can put the others on another screen.")
         gaps = gap * (len(specs) - 1)
         needs = _needs(axis, has, items, total, gaps, padding, largest=example, advice=advice)
         self.warn(box, needs, full=True)

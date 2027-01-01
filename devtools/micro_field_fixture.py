@@ -5,7 +5,9 @@
 
 The projects are `fields`, `selectors`, `controls`, `words`, `texts`, `alarms`, `dials`, `targets`, `drawings`,
 `pictures`, `panel` and `trends`. EA1-PGM saved `fields.mgp` with the frame Button-1. pycmore writes
-Button-2 for it, so do not store `fields` again, or the tests lose the only file with Button-1.
+Button-2 for it, so do not store `fields` again, or the tests lose the only file with Button-1. pycmore
+0.4.0 or older wrote that file, with scaling on four numbers and a display tag on two entries. `write_micro`
+refuses both. `OLDER` in `tests/micro_fields.py` lists what the file has and the project of `run` does not.
 
 `run` needs Windows and C-more Micro 4.51, and it takes the C-more lock. It writes these files to DIR:
 

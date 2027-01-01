@@ -117,7 +117,9 @@ def _objects(folder: Path, size: Any) -> dict[str, StyledObject]:
             digits=7,
             settings={"comma_separator": True, **({} if micro else SCALED)},
         ),
-        "numeric_entry": lambda: numeric_entry("L", tag="Int", digits=5, settings=SCALED),
+        "numeric_entry": lambda: numeric_entry(
+            "L", tag="Int", digits=5, settings={} if micro else SCALED
+        ),
         "entry with display_tag": lambda: numeric_entry(
             "L", tag="Int", settings={"use_display_tag": True, "display_tag": "Word"}
         ),
@@ -168,6 +170,7 @@ def _objects(folder: Path, size: Any) -> dict[str, StyledObject]:
 
 
 ONLY_CM5 = (
+    "entry with display_tag",
     "states",
     "circle",
     "box",
@@ -187,7 +190,7 @@ NEVER = re.compile(
     "focus.*|notification.*|keypad"
 )
 _RANGE = {"range.enabled", "range.minimum", "range.maximum"}
-_SCALING = {f"scaling.{name}" for name in ("enabled", "plc1", "plc2", "display1", "display2")}
+_SCALING = {f"scaling.{name}" for name in ("plc1", "plc2", "display1", "display2")}
 SAME = {
     # `use_decimal_point_tag` gives the mark. Without it, the tag has no effect.
     "NumericDisplay": {"decimal_point_tag"},
@@ -229,9 +232,9 @@ SAME_ON_A_MICRO = {
     # In the simulator of C-more Micro, a line with this setting looked like any other. Nobody has tested a CM5 or an
     # EA9 panel, so the preview of those marks it.
     "Line": {"fixed"},
-    # The simulator showed the number of the tag, also with scaling.
+    # pycmore refuses the scaling and the switch of the display tag there. While both are off, the rest has no effect.
     "NumericDisplay": _SCALING,
-    "NumericEntry": _SCALING,
+    "NumericEntry": _SCALING | {"display_tag"},
     # C-more Micro shows no frame. The numbers of a scale always have the font KOYO6x8LO.
     "BarMeter": {"frame", "divisions.font"},
     "AnalogMeter": {"divisions.font"},

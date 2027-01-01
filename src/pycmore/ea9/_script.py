@@ -62,6 +62,7 @@ from ._guesses import heading_of, links, start_or_stop
 from ._images import PictureFile, decode_file, held_files, png_of
 from ._micro import (
     FUNCTION_KEYS,
+    NOT_USED,
     SCRIPT_ADDS,
     TYPES,
     _other_target,
@@ -118,7 +119,7 @@ from ._tag_code import TagCode, tag_code
 from ._values import first_text, shown, some_of, word_list
 from .build import _PAGE_NAME
 from .kinds.messages import AlarmView
-from .kinds.numbers import WHOLE_NUMBERS
+from .kinds.numbers import WHOLE_NUMBERS, lost_digits
 from .kinds.pictures import AnimationBitmap, MultiStateBitmap, StaticBitmap
 from .kinds.popup_windows import ShowPopupWindow
 from .kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
@@ -1912,6 +1913,12 @@ class _Writer:
                         if not any(state in why for state in states):
                             said.append(f"About {path}: {why}")
                     (item.comments if item else page.said).append(" ".join(said))
+                if self.project.panel.micro and (idle := " ".join(_unused(old))):
+                    if item:
+                        item.comments.append(idle)
+                    else:
+                        about = _BAR_PARTS.get(obj.name, "the page")
+                        page.said.append(f"This is about {about}. {idle}")
                 if before_bar:
                     about = f"This is about {_BAR_PARTS[obj.name]}."
                     page.said += [f"{about} {each}" for each in before_bar.comments]
@@ -1922,6 +1929,8 @@ class _Writer:
                             f"The old object had room for about {before} characters. This one has "
                             f"room for about {after}."
                         )
+                if item and (sees := lost_digits(old, obj, self.contents)):
+                    item.comments.append(sees)
                 has = protections(old)
                 gone = [
                     f"{p} was {flat(code(v))}" for p, v in there.items() if protection_of(p) in has
@@ -2422,6 +2431,40 @@ def _difference(found: Mapping[str, Any]) -> str:
     if lacked:
         said.append(f"The old file has {' and '.join(lacked)}.")
     return " ".join(said)
+
+
+_NO_EFFECT = (NOT_USED, "It has no effect", "A part of it has no effect", "There is no picture.")
+"""How the reason of an `Unread` starts if C-more Micro does not use the setting."""
+
+
+def _unused(old: StyledObject) -> list[str]:
+    """Return the sentences about the settings of *old* that had no effect on the C-more Micro.
+
+    `read_micro` took them out of the object, so nothing in the script has them. What EA1-PGM itself gives a new object
+    is left out here.
+    """
+    not_used: dict[str, list[str]] = {}
+    said = []
+    for path, value, reason, held, _ in old.unread:
+        if isinstance(value, tuple) and value and isinstance(value[0], str):
+            value = _text(old, value)
+        if (isinstance(value, str) and value in old.placeholders()) or value == held:
+            continue
+        if path in _TURNED_OFF and value is not False:
+            continue
+        if not reason.startswith(_NO_EFFECT):
+            continue
+        had = f"{path} was {flat(code(value))}"
+        if reason.startswith(NOT_USED):
+            not_used.setdefault(reason.removeprefix(NOT_USED), []).append(had)
+        else:
+            said.append(f"In the old project, {had}. {reason}")
+    if not_used:
+        had = [each for group in not_used.values() for each in group]
+        what = "this setting, so it is" if len(had) == 1 else "these settings, so they are"
+        more = "".join(not_used)
+        said.insert(0, f"C-more Micro did not use {what} missing here: {', '.join(had)}.{more}")
+    return said
 
 
 def _lost_colors(item: Item, now: Mapping[str, Any]) -> str:

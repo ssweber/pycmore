@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from pycmore.ea9 import micro
 from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._draw import text_edges, text_lines, text_room
 from pycmore.ea9._fonts import Font, stored_font
@@ -74,7 +75,6 @@ from pycmore.ea9.objects import (
     PushButton,
     Range,
     RawObject,
-    Scaling,
     Screen,
     StaticText,
     ValueStyle,
@@ -83,6 +83,8 @@ from pycmore.ea9.objects import (
 from pycmore.ea9.project import write_ea9
 from pycmore.ea9.read import read_ea9
 from pycmore.tags import Device, Tag, TagDataType
+
+from .micro_candidates import micro_screen
 
 FIXTURE = Path(__file__).parent / "fixtures" / "cmore-micro" / "v4.51" / "fields.mgp"
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Tags need the Jet database.")
@@ -175,9 +177,33 @@ def test_every_setting_of_the_fixture_moves_to_the_same_field(
         "words": ["content.font", "label.font"],
         "texts": ["value.font", "label.font"],
     }
+    if name == "fields":
+        settings[name] += [
+            *(f"scaling.{each}" for each in ("enabled", "plc1", "plc2", "display1", "display2")),
+            *("use_display_tag", "display_tag", "range.maximum"),
+        ]
     lost = {(None, True)} | {(setting, True) for setting in settings[name]}
     assert {(loss.setting, loss.note) for loss in new.losses} == lost
     write_ea9(tmp_path / "new.eap9", new.screens, new.tags)
+
+
+@windows
+def test_an_entry_whose_limit_was_for_the_scaled_number_keeps_its_numbers() -> None:
+    # The file has the limit 950.5 for a Signed_int_16 tag. C-more Micro did not use the scaling of this entry.
+    new = move_screens(read_micro(FIXTURE), PANEL_7IN)
+    (entry,) = [o for s in new.screens for o in s.objects if getattr(o, "name", "") == "NE Full"]
+    assert isinstance(entry, NumericEntry)
+    assert (entry.range.minimum, entry.range.maximum) == (8, 950)
+
+
+@windows
+def test_no_number_of_an_old_project_starts_to_scale() -> None:
+    new = move_screens(read_micro(FIXTURE), PANEL_7IN)
+    numbers = [
+        o for s in new.screens for o in s.objects if isinstance(o, NumericDisplay | NumericEntry)
+    ]
+    assert {"NE Full", "NE Scale", "ND Full", "ND Scale"} <= {obj.name for obj in numbers}
+    assert not any(obj.scaling.enabled for obj in numbers)
 
 
 @windows
@@ -215,9 +241,8 @@ def _fields_of(group: str, values: dict[str, Any]) -> dict[str, Any]:
             | {"range.minimum": 0, "range.maximum": 65535, "value.back_color": 12},
         ),
         (
-            NumericDisplay("ND", Rect(0, 0, 90, 40), tag="WORD", scaling=Scaling(enabled=True)),
-            {"scaling.plc1": 0, "scaling.plc2": 65535}
-            | {"scaling.display1": 0, "scaling.display2": 65535},
+            NumericDisplay("ND", Rect(0, 0, 90, 40), tag="WORD"),
+            {"justify": Justify.LEADING_SPACES, "fractional_digits": 0},
         ),
         (
             StaticText("ST", Rect(0, 0, 90, 30), visibility=Visibility(enabled=True, tag="WORD")),
@@ -729,7 +754,7 @@ SHOWN = Visibility(enabled=True, tag="WORD")
     "obj",
     [
         NumericEntry("NE", Rect(9, 9, 200, 60), tag="WORD", total_digits=5),
-        NumericDisplay("ND", Rect(9, 9, 200, 60), tag="WORD", scaling=Scaling(enabled=True)),
+        NumericDisplay("ND", Rect(9, 9, 200, 60), tag="WORD"),
         StaticText("ST", Rect(9, 9, 90, 30), visibility=SHOWN),
     ],
     ids=lambda obj: obj.name,
@@ -1302,24 +1327,32 @@ def test_a_picture_from_the_dialog_reads_writes_and_moves(tmp_path: Path) -> Non
     assert [each.values for each in moved] == [(0, 1, 2, 3), (0, 1, 2, 4)]
 
 
-def test_an_entry_that_can_write_a_wrong_number_after_the_move_is_a_note() -> None:
+@windows
+def test_an_old_entry_with_a_display_tag_moves_without_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     whole, floating = Tag("N", T.UNSIGNED_INT_16), Tag("Shown", T.FLOATING_PT_32)
     entry = NumericEntry(
-        "N",
-        Rect(10, 10, 120, 60),
-        tag="N",
-        use_display_tag=True,
-        display_tag="Shown",
-        fractional_digits=1,
-        micro=True,
+        "N", Rect(10, 10, 120, 60), tag="N", use_display_tag=True, display_tag="Shown"
     )
-    for display, noted in ((floating, True), (replace(floating, data_type=whole.data_type), False)):
-        _, losses = _moved(entry, tags=(whole, display))
-        found = [
-            loss for loss in losses if "can write" in loss.reason or "wrong number" in loss.reason
-        ]
-        assert len(found) == noted
-        assert all(loss.note and loss.reason.startswith("It has decimals") for loss in found)
+    with monkeypatch.context() as patch:
+        # pycmore 0.4.0 wrote such an entry, with the data type of the display tag.
+        patch.setattr(micro, "refusals", lambda *_, **__: iter(()))
+        write_micro(tmp_path / "old.mgp", [micro_screen(1, "Main", (entry,))], [whole, floating])
+    old = read_micro(tmp_path / "old.mgp")
+    assert {loss.setting for loss in old.losses} == {"use_display_tag", "display_tag", "DATATYPE"}
+    assert all(loss.note for loss in old.losses)
+    new = move_screens(old, PANEL_7IN)
+    (moved,) = [o for o in new.screens[0].objects if isinstance(o, NumericEntry)]
+    assert (moved.tag, moved.use_display_tag, moved.display_tag, moved.extra) == (
+        "N",
+        False,
+        None,
+        (),
+    )
+    # The entry that `read_micro` returns is right for a C-more Micro too.
+    write_micro(tmp_path / "again.mgp", old.screens, old.tags.values())
+    assert read_micro(tmp_path / "again.mgp").losses == ()
 
 
 def test_a_state_that_a_bcd_tag_does_not_show_after_the_move_is_a_note() -> None:

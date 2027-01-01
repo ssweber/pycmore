@@ -20,7 +20,7 @@ from pycmore.ea9._blocks import LayoutError, LayoutWarning
 from pycmore.ea9._draw import Lines
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import ProjectContents
-from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PanelSize
+from pycmore.ea9._panels import PANEL_4IN, PANEL_7IN, PANEL_EA9_6IN, PanelSize
 from pycmore.ea9._schema import Frame
 from pycmore.ea9.build import (
     CLASSIC,
@@ -30,6 +30,7 @@ from pycmore.ea9.build import (
     PLANT_LIGHT,
     Panel,
     Screen,
+    Style,
     bar,
     column,
     gauge,
@@ -274,6 +275,41 @@ def test_the_calculated_width_is_never_too_small(
     assert Lines((text,), font).number_width(text, micro=micro) >= real
 
 
+# The least width at which the simulator of the EA9 editor 6.80 showed these numbers whole. One pixel less, and the
+# last digit was gone.
+EA9_TEXTS = ("-8888.888", "-8.89e+09", "-8.89e+09 bar")
+EA9_WIDTHS = [
+    (Font("Arial", 12, bold=True), (72, 72, 101)),
+    (Font("Arial", 14), (81, 82, 113)),
+    (Font("Arial", 18, bold=True), (106, 107, 151)),
+    (Font("Arial", 22, bold=True), (130, 131, 184)),
+]
+
+
+@pytest.mark.parametrize(("font", "widths"), EA9_WIDTHS)
+def test_a_number_on_an_ea9_panel_keeps_its_last_digit(font: Font, widths: tuple[int, ...]) -> None:
+    line = Lines(("0",), font)
+    found = [line.number_width(text, micro=False, ea9=True) for text in EA9_TEXTS]
+    # With a letter in the text, the result can be a pixel larger.
+    assert found[0] == widths[0]
+    assert all(0 <= got - least <= 1 for got, least in zip(found, widths, strict=True))
+
+
+# Of the simulator of 6.80 too, for -8888.888. Windows makes the bold characters of the last two without a file.
+@pytest.mark.parametrize(
+    ("font", "least"),
+    [
+        (Font("Times New Roman", 14, bold=True), 74),
+        (Font("Verdana", 11), 75),
+        (Font("Verdana", 24, bold=True), 188),
+        (Font("Arial Black", 18, bold=True), 137),
+        (Font("Impact", 24, bold=True), 143),
+    ],
+)
+def test_other_fonts_on_an_ea9_panel_have_room_for_the_last_digit(font: Font, least: int) -> None:
+    assert Lines(("0",), font).number_width("-8888.888", micro=False, ea9=True) >= least
+
+
 def test_the_width_counts_the_commas_the_point_and_the_suffix() -> None:
     commas = {"comma_separator": True}
 
@@ -374,6 +410,219 @@ def test_a_width_that_is_too_small_is_an_error() -> None:
     # An object that you build yourself can be narrow.
     own = NumericDisplay("X", replace(named.rect, width=30), tag="Long", value=named.value)
     assert refused(own, LONG) == []
+
+
+# The exponent of a Floating_PT_32 number. In the simulator of C-more 9.03, a number with one needed its own width and
+# a space for each digit. In that of the EA9 editor, it needed only its own width.
+
+
+def exponent_warnings(fill: Callable[[], object], size: PanelSize = PANEL_4IN) -> list[str]:
+    """Return the warnings that a number of *fill* is too narrow for its exponent."""
+
+    def build() -> None:
+        with Panel(size, PLANT_LIGHT), Screen(1, "Test", title_bar=False):
+            fill()
+
+    found = report(build)
+    assert found.errors == ()
+    return [text for text in found.warnings if "with an exponent, such as" in text]
+
+
+@pytest.mark.parametrize("add", NUMBERS)
+@pytest.mark.parametrize(
+    ("size", "widths"),
+    [
+        (PANEL_4IN, [120, 139, 152, 165]),
+        (PANEL_EA9_6IN, [110, 110, 110, 123]),
+        (PANEL_7IN, [200, 200, 200, 200]),
+        (PANEL_EA3_4IN, None),
+    ],
+    ids=["CM5 4 inch", "EA9 6 inch", "CM5 7 inch", "Micro"],
+)
+def test_the_standard_width_has_room_for_an_exponent(
+    add: Any, size: PanelSize, widths: list[int] | None
+) -> None:
+    def fill(places: int, tag: Tag = FLOAT) -> None:
+        add("N", tag=tag, decimals=places)
+
+    found = [built(partial(fill, places), size).rect.width for places in range(4)]
+    if widths is None:
+        # A C-more Micro shows no exponent.
+        widths = [built(partial(fill, places, LONG), size).rect.width for places in range(4)]
+        assert max(found) <= max(widths)
+        return
+    assert found == widths
+    assert [exponent_warnings(partial(fill, places), size) for places in range(4)] == [[]] * 4
+
+
+def test_a_number_with_room_for_its_exponent_keeps_its_size() -> None:
+    def width(**options: Any) -> int:
+        return built(lambda: numeric_display("N", **options), PANEL_4IN).rect.width
+
+    assert width(tag=FLOAT, digits=5) == width(tag=FLOAT, digits=3) == 110
+    # No number shows with an exponent, because none is near 0 or too long.
+    assert width(tag=FLOAT, decimals=2, limits=(0.01, 42)) == 110
+    assert width(tag=FLOAT, decimals=2, limits=(-42, -0.01)) == 110
+    # Without a number below 0, the minus sign needs no room.
+    assert 110 < width(tag=FLOAT, decimals=2, limits=(0, 42)) < 146
+    # Nobody knows the type of this tag here, so `write_ea9` gives the warning.
+    named = built(lambda: numeric_display("N", tag="Float", digits=7, decimals=3), PANEL_4IN)
+    assert named.rect.width == 110
+    _, errors, (warning,) = named.in_file(ProjectContents({"Float": FLOAT}, {1}, panel=PANEL_4IN))
+    assert errors == []
+    assert "is 110 pixels wide. C-more shows a very small or a very large number with an" in warning
+
+
+@pytest.mark.parametrize("add", NUMBERS)
+def test_a_narrow_number_gives_one_warning_about_its_exponent(add: Any) -> None:
+    def fill(**options: Any) -> None:
+        add("N", tag=FLOAT, decimals=1, width=112, **options)
+
+    (large,) = exponent_warnings(fill)
+    assert "Make it at least 139 pixels wide." in " ".join(large.split())
+    (warning,) = exponent_warnings(partial(fill, limits=(-9, 9)))
+    assert (
+        " is 112 pixels wide. C-more shows a very small or a very large number with an exponent, such as "
+        "-0.004 as -4.0e-03. At this width, the operator sees almost nothing of it. Make it at least 133 pixels wide."
+    ) in " ".join(warning.split())
+    assert exponent_warnings(partial(fill, limits=(1, 9))) == []
+    assert exponent_warnings(partial(fill, limits=(1, 9)), PANEL_EA9_6IN) == []
+
+
+@pytest.mark.parametrize("add", NUMBERS)
+@pytest.mark.parametrize("part", ["prefix", "suffix"])
+def test_a_prefix_or_a_suffix_adds_to_the_width_on_every_panel(add: Any, part: str) -> None:
+    """In the simulator of C-more 9.03, a number for a 7 inch panel with " bar" was cut at its old width of 200."""
+
+    def fill(tag: Tag) -> None:
+        add("N", tag=tag, decimals=2, settings={part: " bar"})
+
+    for size, least in ((PANEL_4IN, 165), (PANEL_7IN, 200)):
+        assert built(partial(fill, FLOAT), size).rect.width > least
+        assert exponent_warnings(partial(fill, FLOAT), size) == []
+    assert built(partial(fill, WORD), PANEL_7IN).rect.width == 200
+
+
+def test_a_large_number_below_0_needs_more_room_than_one_near_0() -> None:
+    """In the simulator of C-more 9.03, the plus sign in -9.0e+09 made it wider than -4.0e-03."""
+
+    def fill() -> None:
+        numeric_display("N", tag=FLOAT, decimals=1, width=135)
+
+    (warning,) = exponent_warnings(fill)
+    assert "such as -1000000.0 as -1.0e+06. " in " ".join(warning.split())
+
+
+def beside(count: int, **options: Any) -> Callable[[], None]:
+    """Return a function that adds *count* displays of a Floating_PT_32 tag beside each other."""
+
+    def fill() -> None:
+        with row():
+            for n in range(count):
+                numeric_display(f"N{n}", tag=FLOAT, **options)
+
+    return fill
+
+
+def in_a_grid(**options: Any) -> None:
+    with grid(columns=3):
+        for n in range(3):
+            numeric_display(f"N{n}", tag=FLOAT, **options)
+
+
+def in_groups(**options: Any) -> None:
+    with row():
+        for n in range(3):
+            with group(f"G{n}"):
+                numeric_display(f"N{n}", tag=FLOAT, **options)
+
+
+LIMITS = "limits= with the range of its tag, such as limits=(0, 100)"
+
+
+@pytest.mark.parametrize(
+    ("fill", "decimals", "said", "cures"),
+    [
+        (partial(beside, 4), 0, LIMITS, [{"limits": (0, 100)}]),
+        (partial(beside, 3), 2, f"{LIMITS}, or pass decimals=1", [{"limits": (0, 100)}, {"decimals": 1}]),
+        (
+            partial(beside, 3),
+            3,
+            f"{LIMITS}, and decimals=2, or pass decimals=1",
+            [{"limits": (0, 100), "decimals": 2}, {"decimals": 1}],
+        ),
+        (
+            lambda **options: partial(in_a_grid, **options),
+            3,
+            f"{LIMITS}, and decimals=2, or pass decimals=1",
+            [{"limits": (0, 100), "decimals": 2}, {"decimals": 1}],
+        ),
+        (
+            lambda **options: partial(in_groups, **options),
+            1,
+            f"{LIMITS}, or pass decimals=0",
+            [{"limits": (0, 100)}, {"decimals": 0}],
+        ),
+    ],
+)  # fmt: skip
+def test_the_cure_for_numbers_without_room_gives_no_other_warning(
+    fill: Any, decimals: int, said: str, cures: list[dict[str, Any]]
+) -> None:
+    def warned(**options: Any) -> list[str]:
+        with warnings.catch_warnings(record=True) as found:
+            warnings.simplefilter("always")
+            with Panel(PANEL_4IN) as hmi, Screen(1, "Test", title_bar=False):
+                fill(**{"decimals": decimals, **options})()
+        assert bool(found) == bool(hmi.warnings)
+        return [*hmi.warnings]
+
+    (warning,) = warned()
+    assert f"narrower, pass {said}." in warning
+    for cure in cures:
+        assert warned(**cure) == []
+
+
+@pytest.mark.parametrize("decimals", [1, 2])
+def test_equal_numbers_in_a_grid_get_the_same_advice(decimals: int) -> None:
+    """The columns of this grid are 246, 245 and 245 pixels wide, and a number with 1 decimal needs 246."""
+
+    def warned(decimals: int) -> list[str]:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with Panel(PANEL_7IN) as hmi, Screen(1, "Test", title_bar=False), grid(columns=3):
+                for name in "ABC":
+                    numeric_display(name, tag=FLOAT, decimals=decimals, suffix=" MWh")
+        return [*hmi.warnings]
+
+    (warning,) = warned(decimals)
+    names = ", ".join(f'numeric_display "{name}" ({FLOAT.tag_name})' for name in "AB")
+    names += f' and numeric_display "C" ({FLOAT.tag_name})'
+    assert f"To make {names} narrower, pass {LIMITS}, or pass decimals=0." in warning
+    assert warned(0) == []
+
+
+def test_the_width_in_an_error_is_enough_for_an_exponent_too() -> None:
+    style = Style(font=Font("Arial", 18, bold=True))
+
+    def fill(width: int) -> Callable[[], None]:
+        return lambda: numeric_display("N", tag=FLOAT, decimals=3, width=width, style=style)
+
+    (problem,) = problems(fill(105), size=PANEL_EA9_6IN)
+    (least,) = map(int, re.findall(r"Make it at least (\d+) pixels wide", problem))
+    assert exponent_warnings(fill(least), PANEL_EA9_6IN) == []
+    assert exponent_warnings(fill(least - 1), PANEL_EA9_6IN) != []
+
+
+def test_a_known_type_gets_no_advice_to_name_it() -> None:
+    def fill() -> None:
+        with row():
+            for name in "ABCD":
+                numeric_display(name, tag=FLOAT, decimals=3)
+
+    found = report(lambda: built(fill, PANEL_4IN))
+    said = " ".join([*found.errors, *found.warnings])
+    assert "pixels of width" in said
+    assert "pycmore does not know the type of a tag" not in said
 
 
 # A number that grows. In the light theme, the longest number of 32 bits needs 168 pixels.

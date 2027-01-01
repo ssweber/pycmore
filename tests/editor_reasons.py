@@ -191,9 +191,17 @@ _SCALES = {
 }
 _SCALING_OFF = Reason(
     _K.OFF,
-    f"{_SCALING} In the simulator of the EA9 editor, two entries with these values took and refused the same numbers. "
-    "Nobody has compared them on C-more Micro.",
+    f"{_SCALING} In the simulator of the EA9 editor, two entries with these values took and refused the same numbers.",
     _SCALES,
+)
+_NO_SCALING = Reason(
+    _K.NO_EFFECT,
+    "C-more Micro has no scaling for a number. In its simulator, objects with the scaling on and with other numbers here "
+    "showed the number in the tag.",
+    {
+        "S16": (32767.0, 9999.0),
+        **dict.fromkeys(("U16", "S32", "U32", "B32", "F32"), (None, 9999.0)),
+    },
 )
 _RANGE_OFF = Reason(
     _K.NO_EFFECT,
@@ -237,11 +245,6 @@ def _trigger(values: tuple[Any, Any]) -> Reason:
 
 
 BOTH: Mapping[tuple[str, str], Reason] = {
-    **{
-        (name, f"scaling.{part}"): _SCALING_OFF
-        for name in ("NumericEntry", "NumericDisplay")
-        for part in ("plc2", "display2")
-    },
     ("NumericEntry", "range.maximum"): _RANGE_OFF,
     ("IncDecValue", "range.maximum"): Reason(
         _K.OFF,
@@ -307,6 +310,11 @@ _POINTS = Reason(
     _K.OPERATOR, "pycmore calculates it, so that the graph shows the minutes of the call."
 )
 EA9: Mapping[tuple[str, str], Reason] = {
+    **{
+        (name, f"scaling.{part}"): _SCALING_OFF
+        for name in ("NumericEntry", "NumericDisplay")
+        for part in ("plc2", "display2")
+    },
     ("NumericEntry", "keypad"): Reason(
         _K.LOOK,
         "It is another look of the keypad. In C-more's simulator, both have the same keys for each type of tag: a sign "
@@ -502,6 +510,11 @@ EA9: Mapping[tuple[str, str], Reason] = {
 """The reasons for a setting of one type, only in the EA9 editor."""
 
 MICRO: Mapping[tuple[str, str], Reason] = {
+    **{
+        (name, f"scaling.{part}"): _NO_SCALING
+        for name in ("NumericEntry", "NumericDisplay")
+        for part in ("plc2", "display2")
+    },
     ("IncDecValue", "data_type"): _step_type(
         {
             **dict.fromkeys(("S16", "S32"), ("?", 0)),

@@ -18,12 +18,12 @@ from typing import Any
 import pytest
 
 from pycmore import Tag, TagDataType, screens
-from pycmore.ea9 import _images, _script
+from pycmore.ea9 import _images, _script, micro
 from pycmore.ea9 import objects as ea9_objects
 from pycmore.ea9._ea9_defaults import ea9_defaults
 from pycmore.ea9._fonts import EA9_FONTS, stored_font
 from pycmore.ea9._images import Picture, PictureFile, decode_file, held_files
-from pycmore.ea9._micro import TYPES, page_settings
+from pycmore.ea9._micro import NOT_USED, TYPES, page_settings
 from pycmore.ea9._object import (
     Caption,
     Label,
@@ -78,6 +78,7 @@ from pycmore.ea9.svg import to_svg
 from pycmore.screens import (
     PANEL_7IN,
     PANEL_EA3_4IN,
+    PANEL_EA9_7IN,
     PLANT_LIGHT,
     Colors,
     Font,
@@ -719,10 +720,11 @@ def test_the_object_on_top_stays_on_top(top: int) -> None:
 def test_a_scale_stays(exact: bool) -> None:
     scaling = Scaling(True, 0.0, 4095.0, 0.0, 150.0)
     entry = NumericEntry("Speed", Rect(10, 10, 200, 90), tag="W", total_digits=4, scaling=scaling)
-    project = project_of((entry,))
+    # A number on a C-more Micro has no scaling.
+    page = ea9_objects.Screen(1, "Main", (entry,))
+    project = ea9_project(page, tags={"W": Tag("W", TagDataType.SIGNED_INT_16)})
     code = format_script(project, exact=exact)
-    [new] = screens_of(code, project)[0].objects
-    assert isinstance(new, NumericEntry)
+    [new] = [o for o in screens_of(code, project)[0].objects if isinstance(o, NumericEntry)]
     assert (new.scaling, new.total_digits) == (scaling, 4)
 
 
@@ -1286,6 +1288,29 @@ def test_an_ea9_scale_has_its_digits_or_its_scaling(cls: Any, exact: bool) -> No
     assert (first.display.total_digits, first.display.fractional_digits) == (5, 1)
     assert (first.scaling.enabled, second.scaling) == (False, scaling)
     assert (second.display.shown, second.divisions.tick_numbers) == (False, False)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize(("width", "size"), [(98, 16), (105, 17), (107, 18)])
+def test_a_number_that_is_too_narrow_on_an_ea9_panel_gets_a_smaller_font(
+    width: int, size: int, exact: bool
+) -> None:
+    """At 105 pixels, the EA9 editor leaves out the last digit of -8888.888 in this font. At 107, it shows them all."""
+    font = Font("Arial", 18, bold=True)
+    tags = [Tag("Flow", TagDataType.FLOATING_PT_32)]
+    with Panel(PANEL_EA9_7IN, PLANT_LIGHT, tags=tags) as hmi, Screen(1, "Main", title_bar=False):
+        numeric_display("", tag="Flow", decimals=3, at=(20, 60, 300, 40), style=Style(font=font))
+    page = _fitted(hmi.screens[0], ProjectContents(hmi.tags, {1}))
+    narrow = [replace(o, rect=replace(o.rect, width=width)) for o in _styled(page)]
+    page = replace(page, objects=tuple(narrow))
+    project = replace(ea9_project(page, tags=hmi.tags), panel=PANEL_EA9_7IN, screens=(page,))
+    script = made_script(project, exact=exact)
+    assert script.missing == 0
+    # Without the smaller font, the script would stop here with an error.
+    (made,) = [o for o in _styled(screens_of(script.text, project)[0]) if o.name != "ST_Page"]
+    assert isinstance(made, NumericDisplay)
+    # Without *exact*, the only object of a row gets the whole width of the row, so it needs no smaller font.
+    assert not exact or (made.rect.width, made.value.font) == (width, replace(font, size=size))
 
 
 def _mixed_project(micro: bool) -> ScreenProject:
@@ -2897,3 +2922,76 @@ def test_the_title_bars_stay_what_they_are(
         assert [name for name in ("back", "next") if f"{name}=" in line] == [*options]
     for new, old in zip(screens_of(script.text, project), hmi.screens, strict=True):
         assert _places(new, exact) == _places(old, exact)
+
+
+@windows
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_comment_names_each_setting_that_a_c_more_micro_did_not_use(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exact: bool
+) -> None:
+    scaling = Scaling(True, 0.0, 4095.0, 0.0, 150.0)
+    objects = (
+        NumericEntry(
+            "Limited",
+            Rect(10, 10, 110, 60),
+            tag="W",
+            scaling=scaling,
+            range=Range(True, 0.0, 100.0),
+        ),
+        NumericEntry(
+            "Other", Rect(130, 10, 110, 60), tag="W", use_display_tag=True, display_tag="Shown"
+        ),
+        NumericDisplay("Read", Rect(250, 10, 110, 60), tag="W", scaling=scaling),
+        with_fields(
+            BarMeter("Level", Rect(10, 80, 200, 80), tag="W", scaling=scaling),
+            {
+                "range.minimum": 0.0,
+                "range.maximum": 100.0,
+                "display.shown": False,
+                "divisions.tick_numbers": False,
+                "bipolar.enabled": True,
+                "bipolar.value": 50.0,
+                "bar_blink": True,
+            },
+        ),
+        with_fields(
+            AnalogMeter("Speed", Rect(230, 80, 150, 150), tag="W"),
+            {"range.minimum": 0.0, "range.maximum": 100.0, "display.shown": False},
+        ),
+    )
+    tags = [Tag("W", TagDataType.UNSIGNED_INT_16), Tag("Shown", TagDataType.UNSIGNED_INT_16)]
+    with monkeypatch.context() as patch:
+        # pycmore 0.4.0 wrote such objects.
+        patch.setattr(micro, "refusals", lambda *_, **__: iter(()))
+        write_micro(tmp_path / "old.mgp", [micro_candidates.micro_screen(1, "Main", objects)], tags)
+    old = replace(read_micro(tmp_path / "old.mgp"), path=Path("old.mgp"))
+    # Only EA1-PGM writes the tag of a band, so add what `read_micro` says about it.
+    screen, tag = old.screens[0], Unread("low.tag", "Shown", NOT_USED, None, True)
+    old = replace(
+        old,
+        screens=(
+            replace(
+                screen,
+                objects=tuple(
+                    replace(obj, unread=(tag,)) if isinstance(obj, AnalogMeter) else obj
+                    for obj in screen.objects
+                ),
+            ),
+        ),
+    )
+    scaled = (
+        "scaling.enabled was True, scaling.plc1 was 0, scaling.plc2 was 4095, scaling.display1 was 0, "
+        "scaling.display2 was 150."
+    )
+    several = "C-more Micro did not use these settings, so they are missing here: "
+    said = {
+        "Limited": f"{several}{scaled} The limits of the entry count for the number in the tag. If they were meant for the scaled number, change them.",
+        "Other": f'{several}use_display_tag was True, display_tag was "SHOWN".',
+        "Read": several + scaled,
+        "Level": f"{several}bar_blink was True, bipolar.enabled was True, bipolar.value was 50, {scaled}",
+        "Speed": 'C-more Micro did not use this setting, so it is missing here: low.tag was "Shown".',
+    }
+    code = format_script(old, exact=exact)
+    # Each comment stands directly above the call of its object.
+    above = re.findall(r'((?: +# .*\n)+) +\w+\([^#]*?name="(\w+)"', code)
+    assert {name: re.sub(r"\s+(?:# )?", " ", text).strip(" #") for text, name in above} == said

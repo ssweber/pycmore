@@ -1225,8 +1225,11 @@ class StyledObject:
                 break
         return best
 
-    def ways_narrower(self, width: int, project: ProjectContents) -> list[str]:
+    def ways_narrower(self, width: int, project: ProjectContents, fits: int) -> list[str]:
         """Return each change after which the object needs only *width*, and not a larger `standard_width`.
+
+        *fits* is the largest width that has room in the row. A change after which the object needs only that much is
+        enough too.
 
         Each is the end of a sentence, such as ``set divisions.major to 5``. The layout shows them if the object
         is in a row that is too wide.
@@ -1240,6 +1243,14 @@ class StyledObject:
         The layout also uses this for an object with no standard width in a row that is too long.
         """
         return width
+
+    def spare_width(self, project: ProjectContents) -> int:
+        """Return by how many pixels an object without a standard width can be narrower than `standard_width`.
+
+        `size_problem` accepts such a width, and the user gets a warning. A type overrides this if it shows only a few
+        numbers wrong at that width.
+        """
+        return 0
 
     def size_problem(self, rect: Rect, *, touch: int, project: ProjectContents) -> str | None:
         """Return why the object cannot have the size of *rect*, or None.

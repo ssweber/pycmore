@@ -243,8 +243,11 @@ class MicroType:
     unused: Mapping[int, int] = field(default_factory=dict)
     """The settings that changed nothing in the simulator, each with the ID of the setting that turns it on.
 
-    They are in `calculated` too. If one is on, `ea9_record` returns it, so `read_micro` has a note about it.
+    If that setting is on, `ea9_record` leaves them out and returns them, so `read_micro` has a note about each. If
+    it is off, the field keeps the number, except for a setting that is in `calculated` too.
     """
+    unused_with: Mapping[int, tuple[int, str]] = field(default_factory=dict)
+    """For a setting of `unused`, the ID of another switch and the sentences that the note adds if it is on."""
     renamed: Mapping[int, int] = field(default_factory=dict)
     """The settings of EA9 that have another ID in C-more Micro, each with that ID."""
     joined: Joined | None = None
@@ -284,7 +287,9 @@ class MicroType:
             return key != self.joined.setting
         if key in self.apart:
             return True
-        return self.has(key) and key not in self.calculated and key not in _UNPROVEN
+        return self.has(key) and not (
+            key in self.calculated or key in self.unused or key in _UNPROVEN
+        )
 
 
 # The settings of the types, as EA1-PGM 4.51 lists them. tests/test_micro_settings.py compares them
@@ -326,6 +331,16 @@ _NUMBER = {
 }
 # The total digits. EA1-PGM 4.51 leaves out a 3 when it saves a numeric entry or a numeric display.
 _DIGITS = {0x2684: 3}
+# The scaling of a number and of a bar, each setting with the switch. The dialogs of EA1-PGM for a number do not
+# have it, and in the simulator of an EA3-T4CL it changed nothing. EA1-PGM can still save numbers for it, with the
+# switch off.
+_SCALING = dict.fromkeys((0x1385, *range(0x5386, 0x538A)), 0x1385)
+_NO_SCALING = "It shows the number in the tag. Scale the number in the PLC. If only the point is wrong, pass decimals=."
+_SCALED_LIMITS = "The limits of the entry count for the number in the tag. If they were meant for the scaled number, change them."
+# The switch and the display tag of a numeric entry. The dialog of EA1-PGM has one tag, "Data Entry Tag & Data
+# Display Tag". In the simulator of an EA3-T4CL, the entry showed the tag that it writes, with the switch on and off.
+_DISPLAY_TAG = {0x1681: 0x1681, 0x306C: 0x1681}
+_NO_DISPLAY_TAG = "The entry shows the tag that it writes. Add a numeric_display with the other tag next to the entry."
 _TEXT = {0x30D9, 0x30DA, 0x312D, 0x628B, 0x328D, 0x228F}
 # The text of a tag. 0x277A and 0x177E are for a text that scrolls.
 _STRING = (_BOXED | _TEXT) - {0x628B} | {0x3075, 0x128C, 0x128E, 0x16AC, 0x277A, 0x177E}
@@ -356,7 +371,7 @@ _UNUSED_POINT: Mapping[int, int | None] = dict.fromkeys(range(16))
 # In the simulator of an EA3-T4CL, a start in the middle, scaling and blinking changed nothing.
 _BAR_UNUSED = {
     **dict.fromkeys((0x1359, 0x535A), 0x1359),
-    **dict.fromkeys((0x1385, *range(0x5386, 0x538A)), 0x1385),
+    **_SCALING,
     **{0x16AD: 0x16AD, 0x16AF: 0x16AF},
 }
 # The tag of each band, with its source. In the simulator, the band began at the number of its value.
@@ -507,8 +522,17 @@ TYPES: Mapping[str, MicroType] = {
             0x5354: 0.0,  # The lowest number that an operator can enter.
             0x36C9: 11401,  # The keypad. It is the default of the field too.
         },
+        unused=_SCALING | _DISPLAY_TAG,
+        unused_with={0x1385: (0x1353, _SCALED_LIMITS)},
+        advice={0x1385: _NO_SCALING, 0x1681: _NO_DISPLAY_TAG},
     ),
-    "NumericDisplay": MicroType("NumericDisplay", frozenset(_BOXED | _NUMBER), defaults=_DIGITS),
+    "NumericDisplay": MicroType(
+        "NumericDisplay",
+        frozenset(_BOXED | _NUMBER),
+        defaults=_DIGITS,
+        unused=_SCALING,
+        advice={0x1385: _NO_SCALING},
+    ),
     "ChangeScreen": MicroType(
         "ScreenChangePushButton",
         frozenset(_BOXED | _TEXT | {0x128C, 0x2674, 0x26A4, 0x36A5, 0x66A6, 0x276D}),
@@ -936,9 +960,16 @@ def refusals(
         if any(prop.id == key and get_field(obj, prop.path) != needed for prop in obj.SETTINGS):
             yield Refusal(None, None, reason)
             return
+    on = {prop.id for prop in obj.SETTINGS if get_field(obj, prop.path) is True}
     for prop in obj.SETTINGS:
         value = get_field(obj, prop.path)
         if not prop.rule.is_set(value) or (fitted and prop.id in kind.calculated):
+            continue
+        # EA1-PGM saves numbers for the scaling of a number object also with the scaling off.
+        if prop.id not in kind.calculated and kind.unused.get(prop.id, prop.id) not in {
+            prop.id,
+            *on,
+        }:
             continue
         if prop.id in kind.apart:
             # A switch that is off needs no other object, and `parts` adds one for a switch that is on.
@@ -1142,8 +1173,6 @@ def data_type_property(obj: StyledObject, tags: Mapping[str, Tag]) -> Property |
     """Return the DATATYPE that `micro_record` writes for *obj*, or None if it writes none."""
     if not TYPES[type(obj).__name__].has(_DATATYPE):
         return None
-    # The number that the object shows. A display tag can have another type than the tag that the
-    # object writes.
     tag = tags.get(obj.shown_tag() or "")
     return None if tag is None else number_format(tag)
 
@@ -1189,7 +1218,8 @@ def ea9_record(
         once = counts[item.id] == 1
         # A flag is True, and the source TAG of a band is 1.
         if has.get(kind.unused.get(item.id, 0)) == 1:
-            lost.append((item, NOT_USED))
+            switch, more = kind.unused_with.get(item.id, (0, ""))
+            lost.append((item, f"{NOT_USED} {more}" if has.get(switch) is True else NOT_USED))
             continue
         if item.id in dropped or (once and (item == _BY_NUMBER or _is_off(item, flags))):
             continue

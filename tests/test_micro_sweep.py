@@ -123,6 +123,8 @@ def _plan() -> FilePlan:
 
 def _is_accepted(obj: StyledObject) -> bool:
     """Return True if `write_micro` accepts a project with *obj*. This does not need the database."""
+    # `read_micro` gives each object its project, so the checks know an old object.
+    obj = replace(obj, project=CONTENTS)
     others = [micro_screen(screen.number, screen.title) for screen in fields.SCREENS[1:]]
     try:
         micro._check((micro_screen(1, "Main", (obj,)), *others), _plan(), {})

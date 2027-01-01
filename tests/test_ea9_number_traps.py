@@ -8,8 +8,8 @@ from __future__ import annotations
 import itertools
 import re
 import warnings
-from collections.abc import Callable
-from functools import partial
+from collections.abc import Callable, Collection
+from functools import partial, partialmethod
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,9 @@ from pycmore.ea9._draw import Lines
 from pycmore.ea9._number_formats import bcd_state
 from pycmore.ea9._object import StyledObject
 from pycmore.ea9._panels import EA9_PANELS
+from pycmore.ea9.kinds._scales import Scale
+from pycmore.ea9.kinds.meters import BarMeter
+from pycmore.ea9.kinds.up_downs import Thumbwheel
 from pycmore.screens import (
     CLASSIC,
     MATERIAL_DARK,
@@ -35,8 +38,13 @@ from pycmore.screens import (
     Font,
     Panel,
     Screen,
+    Style,
+    bar,
     button,
     clock,
+    column,
+    gauge,
+    grid,
     lamp,
     language_button,
     numeric_display,
@@ -45,6 +53,8 @@ from pycmore.screens import (
     recipe_button,
     row,
     screen_button,
+    selector,
+    slider,
     text,
     text_display,
     text_entry,
@@ -166,27 +176,26 @@ def test_only_the_pictures_of_a_bcd_tag_get_a_warning_on_a_micro(tmp_path: Path)
 
 FLOATS = "only one of its two tags is of the type Floating_PT_32"
 LETTERS = "the keypad shows letters then, such as C for 12"
-MINUS = "-12 writes another number"
 PAIRS = [
-    # The tag, the display tag, the decimals, and the warning on a CM5 or an EA9 panel and on a C-more Micro.
-    (T.FLOATING_PT_32, T.SIGNED_INT_16, 1, FLOATS, FLOATS),
-    (T.UNSIGNED_INT_32, T.FLOATING_PT_32, 1, FLOATS, FLOATS),
-    (T.FLOATING_PT_32, T.SIGNED_INT_16, 0, None, None),
-    (T.SIGNED_INT_16, T.FLOATING_PT_32, 0, None, None),
-    (T.UNSIGNED_INT_16, T.FLOATING_PT_32, 0, None, MINUS),
-    (T.BCD_INT_16, T.FLOATING_PT_32, 0, None, MINUS),
-    (T.UNSIGNED_INT_16, T.BCD_INT_16, 0, LETTERS, None),
-    (T.UNSIGNED_INT_32, T.BCD_INT_32, 1, LETTERS, None),
-    (T.BCD_INT_16, T.UNSIGNED_INT_16, 1, None, None),
-    (T.SIGNED_INT_16, T.BCD_INT_16, 1, None, None),
-    (T.SIGNED_INT_16, T.UNSIGNED_INT_16, 1, None, None),
-    (T.FLOATING_PT_32, T.FLOATING_PT_32, 1, None, None),
+    # The tag, the display tag, the decimals, and the warning.
+    (T.FLOATING_PT_32, T.SIGNED_INT_16, 1, FLOATS),
+    (T.UNSIGNED_INT_32, T.FLOATING_PT_32, 1, FLOATS),
+    (T.FLOATING_PT_32, T.SIGNED_INT_16, 0, None),
+    (T.SIGNED_INT_16, T.FLOATING_PT_32, 0, None),
+    (T.UNSIGNED_INT_16, T.FLOATING_PT_32, 0, None),
+    (T.BCD_INT_16, T.FLOATING_PT_32, 0, None),
+    (T.UNSIGNED_INT_16, T.BCD_INT_16, 0, LETTERS),
+    (T.UNSIGNED_INT_32, T.BCD_INT_32, 1, LETTERS),
+    (T.BCD_INT_16, T.UNSIGNED_INT_16, 1, None),
+    (T.SIGNED_INT_16, T.BCD_INT_16, 1, None),
+    (T.SIGNED_INT_16, T.UNSIGNED_INT_16, 1, None),
+    (T.FLOATING_PT_32, T.FLOATING_PT_32, 1, None),
 ]
 
 
-@pytest.mark.parametrize(("tag", "display_tag", "decimals", "large", "micro"), PAIRS)
+@pytest.mark.parametrize(("tag", "display_tag", "decimals", "wanted"), PAIRS)
 def test_two_tags_that_the_simulators_mix_up_get_a_warning(
-    tag: T, display_tag: T, decimals: int, large: str | None, micro: str | None
+    tag: T, display_tag: T, decimals: int, wanted: str | None
 ) -> None:
     tags = Tag("N", tag), Tag("Shown", display_tag)
 
@@ -194,12 +203,51 @@ def test_two_tags_that_the_simulators_mix_up_get_a_warning(
         settings: Any = {"use_display_tag": True, "display_tag": "Shown"}
         numeric_entry("N", tag="N", decimals=decimals, settings=settings)
 
-    for size, wanted in ((CM5, large), (EA9, large), (MICRO, micro)):
+    for size in (CM5, EA9):
         found = said(size, fill, *tags)
-        assert [each for each in (FLOATS, LETTERS, MINUS) if each in found] == [
+        assert [each for each in (FLOATS, LETTERS) if each in found] == [
             each for each in (wanted,) if each
         ]
-        assert not any(each in said(size, fill) for each in (FLOATS, LETTERS, MINUS))
+        assert not any(each in said(size, fill) for each in (FLOATS, LETTERS))
+
+
+def test_an_entry_on_a_micro_has_no_display_tag() -> None:
+    """In the simulator of an EA3-T4CL, the entry showed the tag that it writes, 111, and not the display tag, 222."""
+    settings: Any = {"use_display_tag": True, "display_tag": "Shown"}
+    fill = partial(numeric_entry, "N", tag="N", settings=settings)
+    errors, found = report(lambda: _on_a_micro(fill))
+    assert found == ()
+    # One error for the switch, with the advice, and one for the tag.
+    switch, tag = errors
+    assert "Add a numeric_display with the other tag next to the entry." in switch
+    assert "settings['display_tag'] is 'Shown'. " in tag
+
+
+def _on_a_micro(fill: Callable[[], object]) -> None:
+    tags = [Tag(name, T.SIGNED_INT_16) for name in ("N", "Shown")]
+    with Panel(MICRO, tags=tags), Screen(1, "One", title_bar=False):
+        fill()
+
+
+@pytest.mark.parametrize(
+    "data_type", [T.SIGNED_INT_16, T.SIGNED_INT_32, T.UNSIGNED_INT_16, T.UNSIGNED_INT_32]
+)
+def test_a_selector_on_a_micro_warns_that_it_leaves_the_upper_bits(data_type: T) -> None:
+    """In the simulator of an EA3-T4CL, the button for 2 wrote -65534 into a tag that held -1.
+
+    In the simulators of C-more 9.03 and of the EA9 editor, it wrote 2.
+    """
+    fill = partial(selector, "Mode", tag="Mode", states={1: "Hand", 2: "Auto"}, width=200)
+    tag, says = Tag("Mode", data_type), "a press changes only the lower 16 bits of the tag"
+    long = data_type in (T.SIGNED_INT_32, T.UNSIGNED_INT_32)
+    assert (says in said(MICRO, fill, tag)) == long
+    assert says not in said(CM5, fill, tag) + said(EA9, fill, tag)
+
+
+@pytest.mark.parametrize("states", [{-1: "a", 2: "b"}, {65536: "a", 131072: "b"}])
+def test_a_selector_refuses_a_number_that_a_micro_cannot_write(states: dict[int, str]) -> None:
+    errors, _ = report(lambda: _on_a_micro(partial(selector, "M", tag="N", states=states)))
+    assert any("So the numbers must be 1, 2, in this order." in error for error in errors)
 
 
 def test_a_tag_that_sets_the_point_counts_as_decimals() -> None:
@@ -311,6 +359,231 @@ def test_the_size_or_the_font_that_a_message_advises_gets_no_message(name: str) 
                 font = Font("Arial", int(points), bold=True)
                 assert about_size(size, theme, label, height=height, font=font) == [], message
     assert bool(fonts) == name.startswith("numeric")
+
+
+# A bar, a slider or a thumbwheel that is too narrow
+
+WITHOUT = "In the simulator of the EA9 editor, such an object may show no digits."
+LONG, POINT, COUNT, SHORT, CODE = (
+    Tag("Long", T.SIGNED_INT_32),
+    Tag("Point", T.SIGNED_INT_32),
+    Tag("Count", T.UNSIGNED_INT_32),
+    Tag("Short", T.SIGNED_INT_16),
+    Tag("Code", T.BCD_INT_16),
+)
+ENDS = {LONG: 2_000_000_000, POINT: 200_000_000, COUNT: 400_000_000, SHORT: 30_000}
+
+
+UP, UP_POINT = (partial(bar, look="up", decimals=decimals) for decimals in (None, 1))
+
+
+def with_digits(
+    kind: Any, tag: Tag, font: Font, width: int, frame: Any = "simple"
+) -> Callable[[], object]:
+    if kind is thumbwheel:
+        style = Style(font=font, frame=frame)
+        return lambda: thumbwheel("", tag=tag, at=(2, 2, width, 120), style=style)
+    settings: Any = {"divisions.tick_numbers": False, "display.font": font}
+    limits, style = (0 if tag == COUNT else -ENDS[tag], ENDS[tag]), Style(frame=frame)
+    return lambda: kind(
+        "", tag=tag, limits=limits, at=(2, 2, width, 120), settings=settings, style=style
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "tag", "font", "frame", "hidden", "shown"),
+    # Measured in 6.80. *hidden* is the largest width without digits, and *shown* the next one. pycmore can ask for up
+    # to 15 pixels more.
+    [
+        (bar, LONG, Font("Arial", 14, bold=True), "simple", 122, 124),
+        (bar, SHORT, Font("Arial", 18, bold=True), "simple", 89, 91),
+        (bar, LONG, Font("Arial", 24, bold=True), "simple", 223, 225),
+        (bar, LONG, Font("Verdana", 20, bold=True), "simple", 223, 225),
+        (bar, LONG, Font("Tahoma", 18, bold=True), "simple", 184, 186),
+        (bar, SHORT, Font("Arial", 18, bold=True), "3d2", 107, 109),
+        (bar, SHORT, Font("Arial", 18, bold=True), "double", 105, 107),
+        (UP, LONG, Font("Arial", 12, bold=True), "simple", 110, 112),
+        (UP, LONG, Font("Arial", 18, bold=True), "simple", 156, 161),
+        (UP, LONG, Font("Tahoma", 18, bold=True), "simple", 182, 188),
+        (UP_POINT, POINT, Font("Arial", 12, bold=True), "simple", 121, 122),
+        (UP_POINT, POINT, Font("Arial", 12, bold=True), "raised", 140, 141),
+        (UP_POINT, POINT, Font("Arial", 16, bold=True), "simple", 161, 162),
+        (UP_POINT, POINT, Font("Arial", 24, bold=True), "simple", 243, 244),
+        (UP_POINT, POINT, Font("Times New Roman", 16, bold=True), "simple", 147, 148),
+        (UP_POINT, POINT, Font("Arial Black", 16, bold=True), "simple", 201, 202),
+        (UP_POINT, COUNT, Font("Arial", 12, bold=True), "simple", 110, 111),
+        (UP_POINT, COUNT, Font("Arial", 12, bold=True), "raised", 129, 130),
+        (UP_POINT, COUNT, Font("Arial", 16, bold=True), "simple", 147, 148),
+        (UP_POINT, COUNT, Font("Arial", 24, bold=True), "simple", 223, 224),
+        (UP_POINT, COUNT, Font("Times New Roman", 16, bold=True), "simple", 136, 137),
+        (partial(bar, decimals=1), COUNT, Font("Arial", 12, bold=True), "simple", 110, 111),
+        (slider, LONG, Font("Arial Black", 20, bold=True), "simple", 197, 199),
+        (thumbwheel, CODE, Font("Arial", 12, bold=True), "simple", 72, 76),
+        (thumbwheel, CODE, Font("Arial", 18, bold=True), "simple", 88, 92),
+    ],
+)  # fmt: skip
+def test_an_object_without_room_for_its_digits_gets_a_warning_on_an_ea9_panel(
+    kind: Any, tag: Tag, font: Font, frame: Any, hidden: int, shown: int
+) -> None:
+    what = EMPTY if kind is thumbwheel else WITHOUT
+    assert what in about(EA9, kind, tag, font, frame, hidden)
+    assert what not in about(EA9, kind, tag, font, frame, shown + 15)
+    assert what not in about(CM5, kind, tag, font, frame, hidden)
+
+
+@pytest.mark.parametrize(
+    ("kind", "settings", "frame", "label", "hidden", "shown"),
+    # Measured in 6.80 with the digits in Arial 12, bold. pycmore can ask for up to 12 pixels more.
+    [
+        (slider, {}, "raised", "", 108, 110),
+        (slider, {}, "simple", "", 92, 94),
+        (slider, {"divisions.tick_numbers": False}, "simple", "Tank 1", 94, 96),
+        (bar, {"divisions.shown": False}, "simple", "", 56, 58),
+        (bar, {"divisions.shown": False}, "double", "", 74, 76),
+    ],
+)
+def test_an_object_that_is_too_low_for_its_digits_gets_a_warning_on_an_ea9_panel(
+    kind: Any, settings: Any, frame: Any, label: str, hidden: int, shown: int
+) -> None:
+    def said(size: Any, height: int) -> str:
+        def build() -> None:
+            more = {**settings, "display.font": Font("Arial", 12, bold=True)}
+            with Panel(size, PLANT_LIGHT, tags=[SHORT]), Screen(1, "Main", title_bar=False):
+                at, style = (2, 2, 300, height), Style(frame=frame)
+                kind(label, tag=SHORT, limits=(0, 100), at=at, settings=more, style=style)
+
+        found = report(build)
+        assert not found.errors
+        return " ".join(" ".join(found.warnings).split())
+
+    text = said(EA9, hidden)
+    assert WITHOUT in text
+    assert f"is {hidden} pixels high" in text
+    found = re.search(r"at least (\d+) pixels high", text)
+    assert found
+    least = int(found[1])
+    assert shown <= least <= shown + 12
+    assert WITHOUT in said(EA9, least - 1)
+    assert WITHOUT not in said(EA9, least)
+    assert WITHOUT not in said(CM5, hidden)
+
+
+def about(size: Any, kind: Any, tag: Tag, font: Font, frame: Any, width: int) -> str:
+    """Return the errors and the warnings about an object that is *width* pixels wide."""
+
+    def build() -> None:
+        with Panel(size, tags=[tag]), Screen(1, "Main", title_bar=False):
+            with_digits(kind, tag, font, width, frame)()
+
+    found = report(build)
+    return " ".join(" ".join((*found.errors, *found.warnings)).split())
+
+
+def alone(add: Callable[[str], object]) -> None:
+    add("A")
+
+
+def in_a_row(add: Callable[[str], object]) -> None:
+    with row():
+        add("A")
+        add("B")
+
+
+def in_a_column(add: Callable[[str], object]) -> None:
+    with column():
+        add("A")
+
+
+def in_a_grid(add: Callable[[str], object]) -> None:
+    with grid(columns=2):
+        for name in "AB":
+            add(name)
+
+
+def test_two_bars_without_a_sign_fit_side_by_side_on_the_smallest_panel() -> None:
+    """In the simulator of 6.80, such a bar showed no digits with 147 pixels, and all of them with 148."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with Panel(EA9_PANELS["PANEL_EA9_6IN"], CLASSIC, tags=[COUNT]) as hmi:
+            with Screen(1, "Main", title_bar=False), row():
+                for name in "AB":
+                    bar(name, tag=COUNT, limits=(0, 100), look="up", decimals=1)
+    bars = [obj for obj in hmi.screens[0].objects if isinstance(obj, BarMeter)]
+    assert [obj.rect.width for obj in bars] == [148, 148]
+
+
+# Each of these bars needs 158 to 160 pixels for a number with a sign, 10 digits and a point, as measured in 6.80. A
+# screen of 320 pixels has no room for two of them.
+TWO_TOO_WIDE = {("classic", "bar up"), ("classic", "bar down")}
+LOOKS = ("up", "down", "right", "left", "circle_1", "circle_3")
+DIALS = {
+    **{f"bar {look}": partial(bar, look=look) for look in LOOKS},
+    "gauge": gauge,
+    "slider": slider,
+    "thumbwheel": thumbwheel,
+}
+
+
+@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("kind", DIALS)
+def test_no_object_with_the_standard_width_may_show_no_digits(
+    kind: str, theme: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The width for an EA9 panel gives no message in a screen that has none without it, except in `TWO_TOO_WIDE`."""
+    several: list[Any] = [alone, in_a_row, in_a_column, in_a_grid]
+    options: list[tuple[Tag, Any]] = [
+        (tag, {"limits": limits, "decimals": decimals})
+        for tag, limits, decimals in (
+            (SHORT, (0, 100), 0),
+            (LONG, (0, 100), 0),
+            (LONG, (0, 1_000_000), 0),
+            (POINT, (0, 100), 1),
+        )
+    ]
+    if kind == "thumbwheel":
+        options = [(CODE, {})]
+
+    cases = dict(enumerate(((place, *each) for place in several for each in options), 1))
+
+    def with_a_message(panel: str, numbers: Collection[int] = cases.keys()) -> set[int]:
+        """Return those of *numbers* whose case has an error or a warning. Each case is on a screen of its own."""
+
+        def build() -> None:
+            with Panel(EA9_PANELS[panel], THEMES[theme], tags=[SHORT, LONG, POINT, CODE]):
+                for number in numbers:
+                    place, tag, more = cases[number]
+                    with Screen(number, f"Case {number}", title_bar=False):
+                        place(partial(DIALS[kind], tag=tag, **more))
+
+        made = report(build)
+        if made.errors and len(numbers) > 1:
+            # An error can hide the warnings about the other screens.
+            return {number for number in numbers if with_a_message(panel, [number])}
+        said = [re.search(r'Screen (\d+) "', text) for text in (*made.errors, *made.warnings)]
+        assert all(said), made
+        return {int(number[1]) for number in said if number}
+
+    found = {panel: numbers for panel in EA9_PANELS if (numbers := with_a_message(panel))}
+    # Two of these objects can be too wide for the 320 pixels of the smallest panel.
+    assert found.keys() <= {"PANEL_EA9_6IN"}
+    monkeypatch.setattr(Scale, "_ea9_width", lambda *_: 0)
+    monkeypatch.setattr(
+        Thumbwheel, "_least_width", partialmethod(_without_ea9, Thumbwheel._least_width)
+    )  # noqa: SLF001
+    added = {
+        number for panel, numbers in found.items() for number in numbers - with_a_message(panel)
+    }
+    wide = {
+        number
+        for number, (place, tag, _) in cases.items()
+        if place in (in_a_row, in_a_grid) and tag == POINT
+    }
+    assert added == (wide if (theme, kind) in TWO_TOO_WIDE else set())
+
+
+def _without_ea9(self: Any, least: Any, *args: Any, ea9: bool = False) -> int:
+    """Return the least width of a thumbwheel on a CM5."""
+    return least(self, *args)
 
 
 def test_only_the_ea9_panels_have_higher_objects(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -265,6 +265,7 @@ class IncDecValue(StyledObject):
     )
     ROLES: ClassVar[tuple[str, ...]] = ("secondary",)
     REFUSED_EXTRA: ClassVar[Mapping[int, str]] = NO_INTERLOCK
+    PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({_NO_TEXT})
     PRESSABLE: ClassVar[bool] = True
     DRAWN: ClassVar[frozenset[str]] = frozenset({"object_style"})
     # The tags, and what a press does to the number. An `up_down` does not show the number.
@@ -581,23 +582,27 @@ class Thumbwheel(StyledObject):
         other = self.data_type in (NumberFormat.OCTAL, NumberFormat.HEX)
         yield "tag", Shows.OTHER_FORMAT if other else 0
 
-    def _least_width(self, tag: Tag | None, wheels: int) -> int:
+    def _least_width(self, tag: Tag | None, wheels: int, *, ea9: bool = False) -> int:
         """Return the width that the digits need, with *wheels* wheels if nobody knows how many it has.
 
-        In a narrower thumbwheel, C-more 9.03 cut off the sides of the digits. It can be some pixels too
-        large.
+        In a narrower thumbwheel, C-more 9.03 cut off the sides of the digits. With *ea9*, the simulator of the EA9
+        editor shows them at this width too. Below its own least width, it showed none. The result can be some pixels
+        too large.
         """
         sides = text_edges(self.shown_frame(), self.shown_label(), groove=False)[0] + 2
         count = self.wheels or self._most_wheels(tag) or wheels
         line = self._line()
         digits = "0ABCDEF" if self.data_type == NumberFormat.HEX else "0"
         widest = max(line.number_width(digit * count, micro=False) for digit in digits)
-        # Between two digits are the sides of their wheels, 3 pixels together.
-        return sides + widest + 3 * count
+        # Between two digits are the sides of their wheels, 3 pixels together. The simulator of the EA9 editor needs 9 or
+        # 10 pixels beside each digit.
+        one = max(line.number_width(digit, micro=False, ea9=True) for digit in digits) + 10
+        return max(sides + widest + 3 * count, sides + one * count if ea9 else 0)
 
     def standard_width(self, width: int, project: ProjectContents) -> int:
         most = _wheels_of(self.data_type)
-        return max(width, self._least_width(self.known_tag(project, "tag"), most))
+        tag = self.known_tag(project, "tag")
+        return max(width, self._least_width(tag, most, ea9=project.panel.ea9))
 
     def _width_problem(self, width: int, tag: Tag | None) -> str | None:
         """Return why the digits do not fit in a thumbwheel that is *width* pixels wide, or None."""
@@ -634,15 +639,35 @@ class Thumbwheel(StyledObject):
         return edges + max(math.ceil(height), whole)
 
     def empty_flaw(self, project: ProjectContents) -> Flaw | None:
-        least = self.least_height(ea9=project.panel.ea9)
-        if not project.panel.ea9 or self.rect.height >= least:
+        if not project.panel.ea9:
             return None
-        text = (
-            f"is {self.rect.height} pixels high. {CAN_BE_EMPTY} Make it at least {least} pixels high, or use a "
-            "smaller font."
+        tag, width, height = self.known_tag(project, "tag"), self.rect.width, self.rect.height
+        high, wide = (
+            self.least_height(ea9=True),
+            self._least_width(tag, min(_WHEELS.values()), ea9=True),
         )
-        short = f"{OBJECT} is too low for its font, and an EA9 panel may show it empty"
-        advice = ("Make it higher, or use a smaller font.",)
+        if height >= high and width >= wide:
+            return None
+        if width >= wide:
+            now, least, small, larger = (
+                f"{height} pixels high",
+                f"{high} pixels high",
+                "low",
+                "higher",
+            )
+        elif height >= high:
+            now, least, small, larger = (
+                f"{width} pixels wide",
+                f"{wide} pixels wide",
+                "narrow",
+                "wider",
+            )
+        else:
+            now, least = f"{width} x {height} pixels", f"{wide} x {high} pixels"
+            small, larger = "small", "larger"
+        text = f"is {now}. {CAN_BE_EMPTY} Make it at least {least}, or use a smaller font."
+        short = f"{OBJECT} is too {small} for its font, and an EA9 panel may show it empty"
+        advice = (f"Make it {larger}, or use a smaller font.",)
         return Flaw(text, kind="text", short=short, advice=advice)
 
     def standard_height(self, height: int, project: ProjectContents) -> int:

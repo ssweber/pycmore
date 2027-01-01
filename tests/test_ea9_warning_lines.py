@@ -118,9 +118,6 @@ def test_a_scaled_number_has_the_range_of_its_scaling() -> None:
 
     (line,) = found_lines(said(fill)[0])
     assert line == 'digits  "N" shows -99 to 99, its scaling goes from 0 to 100'
-    # A C-more Micro can put the point into the scaled number, so only the digits are known.
-    (line,) = found_lines(said(fill, size=PANEL_EA3_6IN)[0])
-    assert line == 'digits  "N" shows 2 digits, its scaling needs up to 3 digits'
 
 
 def test_a_row_says_where_the_number_comes_from_and_what_helps() -> None:

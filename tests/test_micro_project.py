@@ -61,6 +61,7 @@ from pycmore.ea9.build import (
     when,
 )
 from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.kinds.numbers import NumericDisplay, Scaling
 from pycmore.ea9.kinds.pictures import AnimationBitmap, StaticBitmap
 from pycmore.ea9.kinds.shapes import Circle, Line, LineStyle, Rectangle
 from pycmore.ea9.kinds.up_downs import IncDecValue
@@ -335,10 +336,10 @@ def test_a_number_has_the_data_type_of_its_tag(tmp_path: Path) -> None:
 @windows
 def test_the_data_type_is_that_of_the_number_on_the_object(tmp_path: Path) -> None:
     tags = [Tag("WRITTEN", T.UNSIGNED_INT_16), Tag("SHOWN", T.FLOATING_PT_32)]
-    obj = NumericEntry("NE", RECT, tag="WRITTEN", use_display_tag=True, display_tag="SHOWN")
-    unused = replace(obj, name="NE2", rect=Rect(10, 90, 90, 20), use_display_tag=False)
-    project = _project(tmp_path, micro_screen(1, "Main", (obj, unused)), tags=tags)
-    assert [_properties(o).get(0x267D) for o in project.screens[0].objects] == [5, None]
+    obj = NumericEntry("NE", RECT, tag="WRITTEN", display_tag="SHOWN")
+    float_too = NumericEntry("NE2", Rect(10, 90, 90, 20), tag="SHOWN")
+    project = _project(tmp_path, micro_screen(1, "Main", (obj, float_too)), tags=tags)
+    assert [_properties(o).get(0x267D) for o in project.screens[0].objects] == [None, 5]
 
 
 @windows
@@ -683,6 +684,33 @@ def test_the_builder_gives_no_advice_for_a_style_that_is_missing(settings: Any) 
     (found,) = _problems(lambda: numeric_entry("N", tag="N", settings=settings))
     assert "in C-more Micro" in found or "In C-more Micro" in found
     assert "Set object_style" not in found and "no effect" not in found
+
+
+@pytest.mark.parametrize("function", [numeric_display, numeric_entry])
+def test_the_builder_refuses_scaling_of_a_number(function: Any) -> None:
+    # The simulator of C-more Micro showed the number in the tag, also with the scaling on.
+    found = _problems(lambda: function("N", tag="N", settings={"scaling.enabled": True}))
+    (first,) = (text for text in found if "scaling.enabled" in text)
+    assert "is True. C-more Micro does not have that. It shows the number in the tag. " in first
+    assert "Scale the number in the PLC. If only the point is wrong, pass decimals=." in first
+
+
+@windows
+@pytest.mark.parametrize("cls", [NumericDisplay, NumericEntry])
+def test_a_number_has_the_numbers_of_a_scaling_only_while_it_is_off(
+    tmp_path: Path, cls: Any
+) -> None:
+    ends = Scaling(plc1=0.0, plc2=4000.0, display1=0.0, display2=100.0)
+    word = Tag("W", T.UNSIGNED_INT_16)
+    obj = cls("X", RECT, tag="W", scaling=ends)
+    refused = _refused(replace(obj, scaling=replace(ends, enabled=True)), tags=[word])
+    assert any("scaling.enabled is True. " in found for found in refused)
+    # EA1-PGM saves such numbers for some tags.
+    write_micro(tmp_path / "off.mgp", [micro_screen(1, "Main", (obj,))], [word])
+    project = read_micro(tmp_path / "off.mgp")
+    assert project.losses == ()
+    (kept,) = project.screens[0].objects
+    assert isinstance(kept, cls) and kept.scaling == ends
 
 
 @pytest.mark.parametrize("function", [box, circle])

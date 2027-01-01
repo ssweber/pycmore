@@ -214,7 +214,7 @@ OWN_NAMES = {
 # These names do not prove what the setting does, and no picture shows it. Somebody must check these fields in
 # the dialogs of EA1-PGM.
 UNCLEAR = {
-    "use_display_tag": "SingleTag",  # It does not say that True uses the display tag.
+    "use_display_tag": "SingleTag",  # The simulator of an EA3-T4CL does the same with True and with False.
     # The name sounds like the tag that the entry writes. In the dialog of EA9, it is the Data Display Tag.
     "display_tag": "EntryTag",
     "visibility.enabled": "Visible",  # It does not say that True turns the condition on.

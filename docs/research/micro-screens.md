@@ -223,8 +223,8 @@ shape in its object gets a file in the size of the object, with clear pixels aro
 | `IncDecValue` | `rollover`, `password`, `locked` |
 | `RadioButton` | `press_delay`, `press_delay_seconds`, `sound`, `password`, `locked` |
 | `TriStateSwitch` | `press_delay`, `press_delay_seconds`, `sound`, `password`, `locked` |
-| `NumericEntry` | `value.back_blink`, `label.back_effect`, all of `focus`, all of `notification`, `password`, `locked` |
-| `NumericDisplay` | `value.back_blink`, `label.back_effect`, `locked` |
+| `NumericEntry` | `value.back_blink`, `label.back_effect`, `use_display_tag`, `display_tag`, all of `scaling`, all of `focus`, all of `notification`, `password`, `locked` |
+| `NumericDisplay` | `value.back_blink`, `label.back_effect`, all of `scaling`, `locked` |
 | `ChangeScreen` | `content.back_blink`, `locked` |
 | `ScreenSelector` | `object_style`, `button_columns`, `button_rows`, `button_order`, `next_page`, `previous_page`, `rollover`, all of `on`, all of `off`, `locked` |
 | `AdjustContrast` | `frame`, `value.text_blink`, `value.back_effect`, `value.back_blink`, `password`, `locked` |
@@ -902,6 +902,19 @@ does not have it, the limits are off, even if the file has a maximum. These fact
 off. If the limits are on and the minimum is missing, the minimum is 0. If the maximum is missing, the field
 stays None and `write_micro` refuses the entry. `move_screens` uses 65535, the value that EA1-PGM leaves out.
 
+0.4.0 accepted any limits and up to 11 digits if the scaling of a number was on. We wrote such objects with 0.4.0 and
+looked at them in the simulator of an EA3-T4CL:
+
+- An entry takes each number of its tag that is between the limits. With 0.5 and 950.5 on a `Signed_int_16` tag, it
+  took 1 and 950, and refused 0 and 951. With 0.2 and 0.8 it took nothing.
+- The digits of the object count, and not those of the type. With 7 digits and 6 decimals, 32767 in a `Signed_int_16`
+  tag showed as 0.032767. With 5 digits and 5 decimals, it showed as .32767.
+- With 11 digits and 3 decimals, 1234567 in a `Floating_PT_32` tag showed as 1234567.000. With 7 digits, it showed as
+  4567.000.
+
+So `read_micro` keeps the digits, and rounds the limits to numbers that the tag can hold. The simulators of 9.03 and 6.80
+showed the same whole numbers as that of C-more Micro with the same digits.
+
 The files cannot show what a panel does. The help (topic CMM198) says that a panel shows an error for a
 number outside the limits if the box is set. In the simulator of an EA3-T4CL, an entry with the box refused such
 a number. An entry without it accepted 9999 and -123 in one run. Nobody has tested an entry on a panel.
@@ -1135,8 +1148,5 @@ list on December 22, 2026.
   With the flag 0x10 in the font list, the import turned Arial into KOYO6x8LO. So pycmore writes 0 there.
 
 The runs of the editor cannot settle some points, because its picture does not show them. The simulator settled
-the others, as "What the simulator showed" says. This one is left:
-
-| Assumption | What would settle it |
-| --- | --- |
-| DATATYPE is that of the display tag, if a numeric entry has one. | A project in which somebody made a numeric entry with a display tag |
+them, as "What the simulator showed" says. One result is not in that section: a numeric entry with a display tag
+showed the tag that it writes, and not the display tag.
