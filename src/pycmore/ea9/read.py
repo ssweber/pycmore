@@ -21,6 +21,7 @@ from ._devices import ProjectDevices
 from ._images import read_images
 from ._micro_messages import read_messages
 from ._palette import PALETTE
+from ._panel_manager import without_settings
 from ._panels import CM5_PANELS, EA9_MODELS, EA9_PANELS, PANEL_7IN, PANEL_EA3_4IN, PanelSize
 from ._program import PROGRAMS
 from ._records import ProjectRecord, parse_project
@@ -40,6 +41,7 @@ from .micro import (
     read_pages,
     read_tables,
     read_tags,
+    setting_losses,
     table_losses,
 )
 from .project import (
@@ -72,6 +74,7 @@ _SECTIONS = {
 _UNREAD = "It has bytes that pycmore does not decode, and they are not those of a blank project."
 # Where the first section has the version of the editor and the number of the panel.
 _VERSION, _PANEL_TYPE = slice(10, 12), 60
+_RHMI = 100  # The number of an EA9-RHMI in `EA9_MODELS`.
 _PULL = "Open the project in the EA9 editor 6.80 or in C-more 9.03. `pycmore pull` then reads"
 
 
@@ -108,9 +111,12 @@ def read_ea9(path: str | Path) -> ScreenProject:
     `messages` has the messages of the project as `pycmore.Message`. The `text_size` is the number in the file.
 
     `losses` also names what the project has besides screens and tags: events, messages, sounds and the settings
-    of the panel. It does not name the version, the dates and the backup folder of the file. It names what
-    `write_ea9` refuses of a single object. It does not name what `write_ea9` refuses of a tag or of a whole
-    screen, such as two objects with the same name. `write_ea9` then raises an error with the names.
+    of the Panel Manager. A setting that differs from that of a new project has a note, such as Start Screen Number. If
+    pycmore does not know the setting, `losses` only names the section ``EA-ATR``.
+
+    `losses` does not name the version, the dates and the backup folder of the file. It names what `write_ea9`
+    refuses of a single object. It does not name what `write_ea9` refuses of a tag or of a whole screen, such as two
+    objects with the same name. `write_ea9` then raises an error with the names.
 
     Raises:
         ValueError: The file is not an `.eap9` project that pycmore can read. The message names the file.
@@ -143,6 +149,7 @@ def read_ea9(path: str | Path) -> ScreenProject:
             "the screens for another panel too, and keeps the places of the objects."
         )
         losses.append(Loss(None, "Panel", f"{width} x {height}", reason, note=True))
+    losses += setting_losses(sections[PANEL_MANAGER], micro=False)
     losses += _section_losses(sections)
     losses += _count_losses(counts)
     messages, found = _read_messages(texts.dicts())
@@ -288,9 +295,13 @@ def _panel(first: bytes) -> tuple[int, int]:
 
 def _section_losses(sections: Sequence[bytes | None]) -> Iterator[Loss]:
     """Yield a loss for each of *sections* that nothing here reads and that is not that of a blank project."""
-    base = _base().sections
+    base, first = _base().sections, sections[0]
+    assert first is not None  # parse_project checked it.
     for number, own in enumerate(sections):
         blank = base[number] if number < len(base) else None
+        if number == PANEL_MANAGER and blank and first[_PANEL_TYPE] == _RHMI:
+            # A new project for this panel has another number here.
+            blank = blank[:68] + bytes([blank[68] | 0x01]) + blank[69:]
         if number in (_DATABASE, _PICTURES, SHEETS):
             continue
         body = _undecoded(number, own)
@@ -306,12 +317,12 @@ def _section_losses(sections: Sequence[bytes | None]) -> Iterator[Loss]:
 def _undecoded(number: int, section: bytes | None) -> bytes:
     """Return the bytes of section *number* that say something about the project and that pycmore does not decode.
 
-    They are not the version, the dates, the backup folder, the drivers of the PLCs, the size of the panel and the
-    box Disable Exponent Notation.
+    They are not the version, the dates, the backup folder, the drivers of the PLCs, the size of the panel and
+    the settings of the Panel Manager that pycmore knows.
     """
     section = section or b""
     if number == PANEL_MANAGER and section:
-        section = with_exponents(section, True)
+        section = without_settings(with_exponents(section, True), micro=False)
     if number:
         return section[60:] if section.startswith(b"EA-") else section
     _, at = protocol_list(section, EA9)
