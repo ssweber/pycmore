@@ -20,6 +20,7 @@
 
 - `Panel(..., exponents=False)` makes screens on which a `Floating_PT_32` number shows without an exponent, such as 0.0 instead of 2.0e-02. After the import, check Disable Exponent Notation in the Panel Manager of your project, because an import does not bring it. On an EA9 panel, a number that is too long then shows without its first digits. [Guide](https://pyrung.com/pycmore/guides/screens-objects/#numbers-without-an-exponent)
   - `read_ea9` and `pycmore write-script` keep the setting of an old EA9 project. 0.4.0 only listed it as a section that pycmore does not decode.
+- `pycmore write-script` now lists, at the top of the script, settings of the Panel Manager that a new project does not have, such as `Start Screen Number: 9`. `losses` of `read_ea9` and `read_micro` names them too. Check these settings in the project that you import the screens into. [Guide](https://pyrung.com/pycmore/guides/screens-old-project/#what-you-get)
 
 ### Fixed
 

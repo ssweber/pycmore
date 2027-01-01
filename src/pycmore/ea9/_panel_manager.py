@@ -77,6 +77,7 @@ def _box(name: str, at: int, bit: int, *, standard: bool) -> _Number:
 
 
 def _from_one(number: int) -> int | None:
+    """Return *number*, or None for 0, because pycmore does not know what that means."""
     return number or None
 
 
@@ -151,12 +152,11 @@ class _BannerSize(_Setting):
         return []
 
 
-_FRAME_AT = 76
-_AFTER_LANGUAGES = 13
+_FRAME_AT = 76  # Where an `.eap9` file has the name of the frame style.
+_AFTER_LANGUAGES = 13  # The bytes after the nine languages in an `.eap9` file.
 # The names of the styles, from frame.ini in the program folder of the EA9 editor.
-_EA9_STYLES = (
-    *("Default", "3D1", "3D2", "3D3", "3D4", "3D5", "3D6", "Simple", "Aqua", "Black", "Classic", "Classic2"),
-    *("Gray1", "Gray2", "Gray3", "Gray4", "Gray5", "Green"),
+_EA9_STYLES = tuple(
+    "Default 3D1 3D2 3D3 3D4 3D5 3D6 Simple Aqua Black Classic Classic2 Gray1 Gray2 Gray3 Gray4 Gray5 Green".split()
 )
 
 
@@ -187,6 +187,7 @@ _MICRO_STYLES = {
 
 EA9_SETTINGS: tuple[_Setting, ...] = (
     _Number("Start Screen Number", 1, 60, 1, _from_one, 0xFFFF, 2),
+    _Number("Alarm Display Time (sec)", 5, 62, 5, _from_one),
     _Number("Default Language Number", 1, 66, 0, lambda n: n + 1 if n < 9 else None),
     _box("Display Large Key Pad On Panel", 67, 0x04, standard=False),
     _Frame("Default Frame Style", "3D5", _FRAME_AT, dict.fromkeys(_EA9_STYLES, b"")),
@@ -196,7 +197,12 @@ MICRO_SETTINGS: tuple[_Setting, ...] = (
     _Number("Start Screen Number", 1, 60, 1, _from_one, 0xFFFF, 2),
     # The Panel Manager writes 1 or 2 into the upper half of the byte.
     _Number(
-        "Numeric Entry and Text Entry Clear Option", False, 68, 0x10, {0x10: False, 0x20: True}.get, 0xF0
+        "Numeric Entry and Text Entry Clear Option",
+        False,
+        68,
+        0x10,
+        {0x10: False, 0x20: True}.get,
+        0xF0,
     ),
     # The Panel Manager shows the box as checked for 0 and for 1.
     _Number("Enable Text Antialiasing", True, 74, 0, {0: True, 1: True, 2: False}.get),
@@ -225,7 +231,7 @@ def without_settings(section: bytes, *, micro: bool) -> bytes:
 
 
 def _settings(section: bytes, micro: bool) -> tuple[_Setting, ...]:
-    """Return the settings of the program, or none if *section* ends before the last number of `EA9_SETTINGS`."""
+    """Return the settings of the program, or none if *section* is too short to have them."""
     if not section.startswith(b"EA-ATR") or len(section) <= _FRAME_AT:
         return ()
     return MICRO_SETTINGS if micro else EA9_SETTINGS

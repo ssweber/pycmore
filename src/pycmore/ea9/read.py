@@ -110,9 +110,12 @@ def read_ea9(path: str | Path) -> ScreenProject:
     `messages` has the messages of the project as `pycmore.Message`. The `text_size` is the number in the file.
 
     `losses` also names what the project has besides screens and tags: events, messages, sounds and the settings
-    of the panel. It does not name the version, the dates and the backup folder of the file. It names what
-    `write_ea9` refuses of a single object. It does not name what `write_ea9` refuses of a tag or of a whole
-    screen, such as two objects with the same name. `write_ea9` then raises an error with the names.
+    of the Panel Manager. A setting that is not that of a new project has a note, such as Start Screen Number. If pycmore
+    does not know the setting, `losses` only names the section ``EA-ATR``.
+
+    `losses` does not name the version, the dates and the backup folder of the file. It names what `write_ea9`
+    refuses of a single object. It does not name what `write_ea9` refuses of a tag or of a whole screen, such as two
+    objects with the same name. `write_ea9` then raises an error with the names.
 
     Raises:
         ValueError: The file is not an `.eap9` project that pycmore can read. The message names the file.

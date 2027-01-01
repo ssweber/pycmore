@@ -40,7 +40,7 @@ The comments in the script tell you what is different:
 
 - `Missing:` is an object that pycmore cannot make. Add it by hand after the import.
 - `Different in the old project:` is a setting that pycmore cannot write.
-- The list at the top has what concerns the whole project, such as lost colors and passwords.
+- The list at the top has what concerns the whole project, such as lost colors and passwords. It also names settings of the Panel Manager that a new project does not have, such as another Start Screen Number. Check them in the project that you import the screens into.
 
 ## Before you import
 

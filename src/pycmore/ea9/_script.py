@@ -2879,8 +2879,9 @@ def write_script(
 
     The script has a comment for each object that pycmore cannot make, and for each setting of an object that
     differs from the old one. If pycmore refuses the setting, the comment says why. The top of the script lists
-    what pycmore guessed, and each password or interlock that is gone. If `write_ea9` or `write_micro` refuses the
-    project, the top says why. The script can still save its previews.
+    what pycmore guessed, each password or interlock that is gone, and the settings of the Panel Manager that a new
+    project does not have. If `write_ea9` or `write_micro` refuses the project, the top says why. The script can
+    still save its previews.
 
     The screens have the standard theme of pycmore, but a number or a text that was much larger than the others
     stays larger. With ``exact=True``, each object has its old place, size, colors, font and frame, and each

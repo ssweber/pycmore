@@ -166,7 +166,8 @@ class Loss:
     `note` is True if `move_screens` moves the screens in spite of the loss. Only the look changes then, or
     there is something to set or check in C-more. In the result of `read_micro` and `read_ea9`, it is True for a
     setting that has no effect, for a text display without a trigger, for a tag whose text can be too long for
-    its object, for a number or a text that C-more shows wrong, and for a Data Type that `write_ea9` adds.
+    its object, for a number or a text that C-more shows wrong, for a setting of the Panel Manager, and for a
+    Data Type that `write_ea9` adds.
     """
 
     screen: int | None
@@ -313,6 +314,9 @@ def read_micro(path: str | Path) -> ScreenProject:
     An object is a `RawObject` if pycmore has no dataclass for its type in C-more Micro. The type then has
     the name from the file, such as ``TxScrollText``. The objects of a group are on the screen without the
     group.
+
+    `losses` has a note for each setting of the Panel Manager that is not that of a new project, such as Start Screen
+    Number. If pycmore does not know the setting, `losses` only names the section ``EA-ATR``.
 
     `losses` also names what the project has besides screens, tags, messages and alarms, a picture that no object
     shows, and a tag that pycmore cannot hold. It does not name these, because they say nothing about the
@@ -646,7 +650,9 @@ def _section_losses(
 def _undecoded(number: int, section: bytes | None) -> bytes:
     """Return the bytes of section *number* that nothing else in this module reads.
 
-    The settings of `setting_losses` are those of a new project. It leaves out the version of the program and the date in the head of the section, and the folder at the
+    The settings that `setting_losses` names are those of a new project in the result.
+
+    It leaves out the version of the program and the date in the head of the section, and the folder at the
     end of the first one. In the first section, it also leaves out a number that depends on the KOYO fonts of the
     project. EA1-PGM writes it again when it saves.
     """

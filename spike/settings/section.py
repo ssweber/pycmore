@@ -1,6 +1,6 @@
 """Change bytes of the Panel Manager section of an `.eap9` or `.mgp` file that pycmore wrote.
 
-The second section of both starts with ``EA-ATR``. The places up to byte 75 are the same in every file of a program.
+The second section of both starts with ``EA-ATR``. `docs/research/panel-manager-settings.md` has the places.
 """
 
 from __future__ import annotations

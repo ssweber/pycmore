@@ -52,7 +52,9 @@ def micro_frame(name: str) -> Change:
 
     def change(section: bytes) -> bytes:
         assert section.startswith(standard, 75)
-        return section[:75] + _encode_text(name) + _MICRO_STYLES[name] + section[75 + len(standard) :]
+        return (
+            section[:75] + _encode_text(name) + _MICRO_STYLES[name] + section[75 + len(standard) :]
+        )
 
     return change
 
@@ -61,7 +63,10 @@ def banner(size: int, languages: int = 9, *, which: int = 37) -> Change:
     """Return the change that writes *size* for some languages, as the last of the two sizes or as the first one."""
 
     def change(section: bytes) -> bytes:
-        new, entry = bytearray(section), 39  # The bytes of "Language 1", a byte, Arial and the two sizes.
+        new, entry = (
+            bytearray(section),
+            39,
+        )  # The bytes of "Language 1", a byte, Arial and the two sizes.
         start = section.index("Language 1".encode("utf-16-le")) - 1
         for n in range(languages):
             new[start + n * entry + which] = size
@@ -73,6 +78,7 @@ def banner(size: int, languages: int = 9, *, which: int = 37) -> Change:
 CASES: list[tuple[bool, Change, str, Any]] = [
     (False, put(60, 2), "Start Screen Number", 2),
     (False, put(60, 0xF4, 0x01), "Start Screen Number", 500),
+    (False, put(62, 12), "Alarm Display Time (sec)", 12),
     (False, put(66, 2), "Default Language Number", 3),
     (False, put(67, 0xC5), "Display Large Key Pad On Panel", True),
     (False, ea9_frame("Aqua"), "Default Frame Style", "Aqua"),
@@ -87,6 +93,7 @@ NAMES = [f"{'micro' if micro else 'ea9'} {name} {value}" for micro, _, name, val
 # Each leaves something that pycmore cannot read.
 UNKNOWN: list[tuple[bool, Change]] = [
     (False, put(60, 0, 0)),
+    (False, put(62, 0)),
     (False, put(66, 9)),
     (False, put(67, 0xC3)),
     (False, put(68, 0x14)),
@@ -233,7 +240,9 @@ def said(project: sc.ScreenProject) -> list[str]:
 
 @windows
 @pytest.mark.parametrize("micro", [False, True])
-def test_the_script_of_a_project_with_standard_settings_says_nothing(tmp_path: Path, micro: bool) -> None:
+def test_the_script_of_a_project_with_standard_settings_says_nothing(
+    tmp_path: Path, micro: bool
+) -> None:
     old = read(old_project(tmp_path, micro, lambda section: section))
     assert said(old) == []
     sc.write_script(tmp_path / "s.py", old)
@@ -252,13 +261,17 @@ def test_the_readers_and_the_script_name_each_setting(
     text = (tmp_path / "s.py").read_text(encoding="utf-8")
     shown = {True: "on", False: "off"}[value] if isinstance(value, bool) else value
     assert text.count(f"\n- {name}: {shown}\n") == 1
-    assert text.count("Panel Manager") == 2  # Where it is in C-more 9.03, and in the other programs.
+    assert (
+        text.count("Panel Manager") == 2
+    )  # Where it is in C-more 9.03, and in the other programs.
     assert "EA-ATR" not in text
 
 
 @windows
 @pytest.mark.parametrize(("micro", "change"), UNKNOWN)
-def test_the_general_line_covers_the_other_bytes(tmp_path: Path, micro: bool, change: Change) -> None:
+def test_the_general_line_covers_the_other_bytes(
+    tmp_path: Path, micro: bool, change: Change
+) -> None:
     (line,) = said(read(old_project(tmp_path, micro, change)))
     assert line.startswith("Section 'EA-ATR': It has bytes that pycmore does not decode")
 
