@@ -163,7 +163,7 @@ def test_an_old_entry_that_takes_hardly_any_number_gets_one_warning(old: Any) ->
         ends = _entered(limits, tag) if limits.enabled and whole else (0, 1)
         wanted = ends is None or ends[0] == ends[1]
         assert len(said) == wanted, obj
-        if limits.minimum == 40000:
+        if wanted and limits.minimum == 40000:
             assert "has the limits 40000 and 70000, so an operator can enter at most one" in said[0]
         narrow += wanted
     assert narrow > 10
