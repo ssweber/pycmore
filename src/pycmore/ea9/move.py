@@ -19,7 +19,9 @@ from ._micro import (
     BLANK_COLOR,
     _other_target,
     background,
+    blinks,
     data_type_property,
+    is_effect,
     micro_defaults,
     page_settings,
 )
@@ -31,7 +33,7 @@ from ._records import Property
 from ._rect import Rect
 from ._schema import LANGUAGES, FontRef, Frame
 from ._sizes import SMALLEST as READABLE
-from ._values import shown
+from ._values import shown, some_of
 from .build import _BLANK, _PAGE_NAME, _free_name, with_free_names
 from .kinds.numbers import Pointed
 from .kinds.shapes import RectangleStyle
@@ -42,9 +44,9 @@ from .project import _count_uses, _object_problems
 
 __all__ = ["MoveError", "move_screens"]
 
-# The fields that only change the look, by the last part of the path, and InnerLine. Every other field can
-# change what the object does.
-_LOOK = {"frame", "text_color", "back_color", "back_effect", "font", "alignment", "position"}
+# The fields that only change the look, by the last part of the path, and InnerLine. `is_effect` names the fill
+# effects. Every other field can change what the object does.
+_LOOK = {"frame", "text_color", "back_color", "font", "alignment", "position"}
 _LOOK |= {"text_blink", "back_blink", "justify", "line_width", "line_color", "line_style", "corner"}
 _LOOK |= {"stretch", "keep_ratio", "transparent_color"}
 _LOOK |= {
@@ -107,6 +109,9 @@ def move_screens(
     A screen keeps the password groups that can open it. The passwords of the groups stay in the old project. Set them
     in C-more after the import.
 
+    Nothing blinked on a C-more Micro, so the result has no blinking text or background. `losses` has one note with the
+    names of these objects.
+
     `losses` of the result lists what differs from *project*. A `Loss` with `note` is a changed look, or
     something to set or check in C-more. Any other `Loss` is a lost object or function. `move_screens` returns
     such a loss only with ``allow_loss=True``. Otherwise it raises `MoveError`. An object that could then do
@@ -162,6 +167,7 @@ def move_screens(
     mover = _Mover(project, panel, fit, fonts or {}, new_tags)
     mover.about_project()
     screens = tuple(mover.screen(screen) for screen in project.screens)
+    mover.about_blinks()
     errors = [loss for loss in mover.losses if not loss.note]
     if errors and not allow_loss:
         raise MoveError(errors)
@@ -217,6 +223,8 @@ class _Mover:
         self.losses: list[Loss] = []
         # Why an object with this tag would do something else.
         self.changed: dict[str, str] = {}
+        # The names of the objects with a blink that the C-more Micro did not show.
+        self.still: list[str] = []
 
     def _loser(self, *what: Any) -> Callable:
         """Return a function that adds a loss of *what*: the screen, the kind and the name."""
@@ -303,6 +311,13 @@ class _Mover:
             reason = f"Everything gets smaller, to {float(self.factor):.0%} of its size."
             lose("Panel", None, reason, note=True)
 
+    def about_blinks(self) -> None:
+        """Add one note about all moved objects with a blink."""
+        if self.still:
+            names = some_of([shown(name) for name in dict.fromkeys(self.still)])
+            reason = f"Nothing blinked on the C-more Micro, so the blink of {names} is off."
+            self._loser(None)("Look", None, reason, note=True)
+
     def screen(self, screen: Screen) -> Screen:
         """Return *screen* for the new panel."""
         lose = self._loser(screen.number, "Screen", screen.title)
@@ -378,6 +393,8 @@ class _Mover:
         # EA1-PGM leaves out the number of an unsigned tag, which is 1.
         natural = data_type_property(obj, self.old.tags) or Property(_DATATYPE, 1)
         paths = {prop.id: prop.path for prop in obj.SETTINGS}
+        if still := blinks(obj):
+            obj = with_fields(obj, dict.fromkeys(still, False))
         # The object does the same without these, so it still moves.
         only = {path: obj.MICRO_ONLY[key] for key, path in paths.items() if key in obj.MICRO_ONLY}
         for path, reason in only.items():
@@ -410,8 +427,11 @@ class _Mover:
                     lose(reason, path, item.value)
                     continue
                 faults.setdefault(path, (item.value, cannot))
+        effects = {prop.path for prop in obj.SETTINGS if is_effect(prop.rule)}
         functions = [
-            path for path in faults if path.rpartition(".")[2] not in _LOOK and path not in unused
+            path
+            for path in faults
+            if path.rpartition(".")[2] not in _LOOK and path not in {*effects, *unused}
         ]
         for path in functions:
             value, why = faults[path]
@@ -459,6 +479,8 @@ class _Mover:
             lose(reason, note=True)
             if warning := new.size_warning(new.rect, touch=0):
                 lose(warning, note=True)
+        if still:
+            self.still.append(obj.name)
         return parts
 
     def _sized(self, obj: StyledObject, old: Rect, lose: Callable) -> StyledObject:
