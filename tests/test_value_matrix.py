@@ -32,7 +32,6 @@ Paths = dict[tuple[str, str], tuple[str, str]]
 
 ELSEWHERE: Paths = {
     # Discrete tags.
-    ("PushButton", "tag"): (LIVE, "test_the_action_of_a_button_changes_its_tag"),
     ("BitmapButton", "tag"): (LIVE, "test_a_picture_button_shows_its_other_picture_during_a_press"),
     ("BitmapButton", "lamp"): (LIVE, "test_a_picture_button_with_a_lamp_shows_only_that_bit"),
     ("IndicatorButton", "tag"): (
@@ -70,8 +69,6 @@ ELSEWHERE: Paths = {
         "test_a_trend_with_a_record_tag_records_only_while_the_tag_is_on",
     ),
     ("ShowPopupWindow", "tag"): (LIVE, "test_the_window_that_opened_last_is_on_top"),
-    # Texts.
-    ("TextEntry", "tag"): (LIVE, "test_an_operator_types_a_text"),
     # A bit. `value_parts` copies the numbers and a text.
     ("Recipe", "source_tags"): (
         f"{MICRO}words_live.py",
@@ -90,16 +87,8 @@ ELSEWHERE: Paths = {
 }
 """The tests of the tags that no screen of `value_parts` has."""
 
-UNTESTED = {
-    ("NumericEntry", "focus.tag"),
-    ("TextEntry", "focus.tag"),
-    ("NumericEntry", "notification.tag"),
-    ("NumericEntry", "notification.handshake_tag"),
-    ("Recipe", "notification.tag"),
-    ("Recipe", "notification.handshake_tag"),
-    ("Recipe", "load_tag"),
-}
-"""The tags that no test uses in a simulator. If you test one, take it out of here."""
+UNTESTED: set[tuple[str, str]] = set()
+"""The tags that no test uses in a simulator. Write the reason next to each. If you test one, take it out of here."""
 
 
 def shared(row: vm.Row) -> bool:
@@ -180,11 +169,11 @@ def test_the_sessions_have_each_screen_once_and_reach_all_of_them(program: str) 
     assert titles == [page.title for page in parts.build(program).pages]
     # The project in C-more 9.03 has one more screen.
     assert most is None or all(len(project.screens) < most for project in projects)
-    assert len(projects) == (2 if program == vm.CM5 else 1)
+    assert len(projects) == (3 if program == vm.CM5 else 1)
 
 
 def test_the_parts_have_the_order_of_the_tests() -> None:
-    """In another order, the tests in 9.03 change between the two sessions, and each start takes three minutes."""
+    """In another order, the tests in 9.03 change between the sessions, and each start takes three minutes."""
     text = (Path(__file__).parent / "test_simulator_values_live.py").read_text(encoding="utf-8")
     start = text.index("SHOWN = (")
     shown = re.findall(r'"(\w+)"', text[start : text.index(")", start)])

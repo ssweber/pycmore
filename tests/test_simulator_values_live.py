@@ -1,7 +1,7 @@
 """Live tests of the numbers that objects show, compare and write, for every type of tag.
 
 `value_matrix` has the table and says how it is made, and `value_parts` has the screens. The tests run in the simulators
-of C-more 9.03, of the EA9 editor 6.80 and of C-more Micro 4.51, in one session for each. In 9.03, a second session has
+of C-more 9.03, of the EA9 editor 6.80 and of C-more Micro 4.51, in one session for each. In 9.03, two more sessions have
 the screens that the Screen List of the first one cannot reach. A session has only the screens of the tests that run.
 This runs the bars in 9.03 only:
 
@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
 import cmore_simulator as cs  # noqa: E402
 
-from pycmore.ea9._object import StyledObject  # noqa: E402
+from pycmore.ea9._object import StyledObject, get_field  # noqa: E402
 from pycmore.ea9.objects import Screen as Plain  # noqa: E402
 from pycmore.screens import write_ea9, write_micro  # noqa: E402
 from pycmore.tags import TagDataType  # noqa: E402
@@ -41,6 +41,8 @@ T = TagDataType
 UP, DOWN = (0.25, 0.7), (0.75, 0.7)
 STARTS = 6
 """How many numbers an `up_down` starts from: the ones nearest to 0 and to the ends of its type."""
+BOXES = (vm.NOTE, vm.LOADED)
+"""The bits that the part "signals" shows."""
 
 
 class Run:
@@ -156,6 +158,7 @@ SHOWN = (
     "wheels",
     "ticks",
     "formats",
+    "focused",
 )
 
 
@@ -292,9 +295,7 @@ def test_each_button_of_a_selector_writes_its_number(run: Run, data_type: TagDat
 def test_a_slider_writes_both_ends_of_its_range(run: Run, data_type: TagDataType) -> None:
     page = next(p for p in run.pages("dragged") if f"got {vm.short(data_type)}" in str(p.cells))
     run.sim.open(page.number)
-    (slider,) = [
-        c for c in page.cells if isinstance(c, parts.Dial) and c.data_type == data_type
-    ]
+    (slider,) = [c for c in page.cells if isinstance(c, parts.Dial) and c.data_type == data_type]
     run.sim.press("A")
     faults = []
     for end, wanted in zip((1, 0), reversed(slider.ends()), strict=True):
@@ -337,3 +338,44 @@ def test_a_trend_draws_the_number_of_each_type(run: Run) -> None:
                 if abs(first + (part - low) * whole - height) > 3
             ]
     assert faults == []
+
+
+# ---------------------------------------------------------------- bits between the panel and the PLC
+
+
+@pytest.mark.part("signals")
+def test_the_panel_and_the_plc_tell_each_other_with_bits(run: Run) -> None:
+    (page,) = run.pages("signals")
+    run.sim.open(page.number)
+
+    def seen() -> dict[str, bool]:
+        """Return which bits are on, and which entry has the focus."""
+        picture = run.sim.settle()
+        looks = {name: run.look(page, name, picture) for name in ("Number", "Text", *BOXES)}
+        found = {name: parts.has_focus(look) for name, look in looks.items()}
+        for name in BOXES:
+            look = looks[name]
+            rect = look.obj.rect
+            at = look.picture.at(rect.x + rect.width // 2, rect.y + rect.height // 2)
+            found[name] = at == look.color(get_field(look.obj, "on_color"))
+        return found
+
+    nothing = {"Number": False, "Text": False, vm.NOTE: False, vm.LOADED: False}
+    assert seen() == nothing
+    # An entry sets its bit after the operator enters a number, and the answer clears it.
+    assert run.sim.type("Ask", "12")
+    assert seen() == nothing | {vm.NOTE: True, "Number": True}
+    run.sim.press("Yes")
+    assert seen() == nothing
+    run.sim.press("Quiet")
+    # A bit presses a recipe button.
+    run.sim.press("Go")
+    loaded = nothing | {vm.LOADED: True, "Text": True}
+    assert seen() == loaded
+    # With the answer, a recipe button clears its bit. Without it, the panel waits and takes no press.
+    run.sim.press("Yes")
+    run.sim.press("Tell")
+    assert seen() == loaded
+    run.sim.press("Quiet")
+    run.sim.press("Tell")
+    assert seen()[vm.NOTE]

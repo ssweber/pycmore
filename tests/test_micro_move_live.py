@@ -281,8 +281,10 @@ def test_ea1_pgm_leaves_out_the_defaults(tmp_path: Path, panel_type: int) -> Non
         if text:
             needs["tag"] = "MOVE NOTE"
         if name in ("BarMeter", "AnalogMeter"):
-            # They show no digits on a C-more Micro. A gauge needs the edges of its bands.
+            # They show no digits on a C-more Micro. A gauge needs the edges of its bands, and a bar its target.
             needs["display.shown"] = False
+            if name == "BarMeter":
+                needs["target.value"] = 50
             if name == "AnalogMeter":
                 needs["needle_style"] = NeedleStyle.THIN_LINE
             edges = {"low_low": 10, "low": 20, "high": 80, "high_high": 90}
@@ -311,6 +313,7 @@ def test_ea1_pgm_leaves_out_the_defaults(tmp_path: Path, panel_type: int) -> Non
     bands = ("low_low", "low", "high", "high_high")
     always = {
         ("BarMeter", "range.maximum"),
+        ("BarMeter", "target.color"),
         ("AnalogMeter", "range.maximum"),
         ("AnalogMeter", "frame"),
     }

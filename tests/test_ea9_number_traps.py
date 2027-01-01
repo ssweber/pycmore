@@ -470,7 +470,13 @@ def test_an_object_that_is_too_low_for_its_digits_gets_a_warning_on_an_ea9_panel
 
 @pytest.mark.parametrize(
     ("frame", "label", "shown"),
-    [("simple", "", 68), ("none", "L", 70), ("double", "", 76), ("raised", "", 84), ("3d2", "", 84)],
+    [
+        ("simple", "", 68),
+        ("none", "L", 70),
+        ("double", "", 76),
+        ("raised", "", 84),
+        ("3d2", "", 84),
+    ],
 )
 def test_an_upright_slider_of_an_ea9_panel_has_a_least_width(
     frame: Any, label: str, shown: int

@@ -37,12 +37,13 @@ from pycmore.screens import (  # noqa: E402
     when,
     write_micro,
 )
-from pycmore.tags import Tag, TagDataType, write_tags_csv  # noqa: E402
+from pycmore.tags import Device, Tag, TagDataType, write_tags_csv  # noqa: E402
 
+CLICK = Device("click")
 TAGS = [
-    Tag("RUN CMD", TagDataType.DISCRETE, "C1", "DEV001", 113),
-    Tag("SPEED", TagDataType.SIGNED_INT_16, "DS1", "DEV001", 113),
-    Tag("WORD", TagDataType.UNSIGNED_INT_16, "DH1", "DEV001", 113),
+    Tag("RUN CMD", TagDataType.DISCRETE, "C1", CLICK),
+    Tag("SPEED", TagDataType.SIGNED_INT_16, "DS1", CLICK),
+    Tag("WORD", TagDataType.UNSIGNED_INT_16, "DH1", CLICK),
     Tag("INT BIT", TagDataType.DISCRETE),
 ]
 TAG_DB, MESSAGE_DB = "Tag Name Database", "Message Database"

@@ -457,7 +457,9 @@ def test_a_number_with_too_many_decimals_gets_no_advice_that_changes_it(tmp_path
     project = with_objects(small(tmp_path), number)
     tags = {**project.tags, "W": Tag("W", TagDataType.SIGNED_INT_16)}
     said = comments(made_script(replace(project, tags=tags), target=tmp_path / "made.py").text)
-    assert "its number has 6 decimals, and one of the type Signed_int_16 has at most 5 digits." in said
+    assert (
+        "its number has 6 decimals, and one of the type Signed_int_16 has at most 5 digits." in said
+    )
     assert "the operator sees 10 times the number" in said
     assert "Pass fractional_digits" not in said
 

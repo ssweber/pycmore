@@ -16,7 +16,7 @@ from fractions import Fraction
 from functools import cache
 from itertools import count
 from pathlib import Path
-from tempfile import mkdtemp
+from tempfile import TemporaryDirectory
 from typing import Any, ClassVar, NamedTuple
 
 from cmore_simulator import Picture
@@ -172,7 +172,9 @@ class Pictures(States):
     def fault(self, look: vm.Look, load: int) -> str | None:
         value, rect = int(vm.VALUES[self.data_type][load]), look.obj.rect
         seen = look.picture.at(rect.x + 20, rect.y + 20)
-        near = [n for n, paint in zip(self.numbers, PAINTS, strict=False) if math.dist(paint, seen) < 20]
+        near = [
+            n for n, paint in zip(self.numbers, PAINTS, strict=False) if math.dist(paint, seen) < 20
+        ]
         shown = str(near[0]) if near else ""
         wanted = self.shown(value, vm.said(self, look.program), look.program)
         return None if shown == wanted else f"{value} -> {shown!r}, not {wanted!r}"
@@ -183,11 +185,17 @@ PAINTS = tuple((40 * n, 240 - 40 * n, 120) for n in range(6))
 
 
 @cache
+def _folder() -> TemporaryDirectory[str]:
+    """Return the folder for `paints`. Python deletes it at the end."""
+    return TemporaryDirectory(prefix="pycmore-paints-")
+
+
+@cache
 def paints() -> tuple[Path, ...]:
     """Return a picture file for each of `PAINTS`."""
-    folder, found = Path(mkdtemp(prefix="pycmore-paints-")), []
+    found = []
     for n, paint in enumerate(PAINTS):
-        found.append(folder / f"{n}.png")
+        found.append(Path(_folder().name) / f"{n}.png")
         found[-1].write_bytes(png(40, 40, 8, 2, (b"\0" + bytes(paint) * 40) * 40))
     return tuple(found)
 
@@ -229,7 +237,7 @@ class Shape:
     def fault(self, look: vm.Look, load: int) -> str | None:
         rect, obj = look.obj.rect, look.obj
         seen = look.picture.at(rect.x + rect.width // 2, rect.y + rect.height // 2)
-        on, off = (look.color(getattr(obj, name)) for name in ("on_color", "color"))
+        on, off = (look.color(getattr(obj, name)) for name in ("on_color", "off_color"))
         assert on != off
         return None if seen == (on if load % 2 else off) else f"{load % 2} -> {seen}"
 
@@ -363,21 +371,27 @@ class Dial:
 
         y = max(range(rect.y, rect.bottom), key=lambda y: row(y).count(track))
         # The handle is dark gray. A line around the track, which the EA9 editor draws, is black.
-        handle = [
-            rect.x + n
-            for n, point in enumerate(row(y))
-            if 3 < n < rect.width - 4 and 100 <= sum(point) < 330
-        ]
-        assert handle, self.name
+        gray = [rect.x + n for n, point in enumerate(row(y)) if 100 <= sum(point) < 330]
+        # It has a light line in its middle. The edge of the digits below an upright slider can be gray too.
+        groups: list[list[int]] = [[]]
+        for x in gray:
+            if groups[-1] and x - groups[-1][-1] > 4:
+                groups.append([])
+            groups[-1].append(x)
+        handle = max(groups, key=len)
+        assert len(handle) > 4, self.name
         return left, right, (handle[0] + handle[-1]) / 2, y
 
-    def _needle(self, look: vm.Look) -> float:
-        rect, picture = look.obj.rect, look.picture
+    def dial(self, look: vm.Look) -> Any:
+        """Return the arc of a gauge, as the preview of pycmore draws it."""
         tag = Tag(vm.short(self.data_type), self.data_type)
         micro = look.program == vm.MICRO
         obj: Any = look.obj
         obj = obj.fitted(ProjectContents({tag.tag_name: tag}, None, micro))
-        dial = obj._arc(obj._inside(Canvas(micro=micro), rect))
+        return obj._arc(obj._inside(Canvas(micro=micro), obj.rect))
+
+    def _needle(self, look: vm.Look) -> float:
+        rect, picture, dial = look.obj.rect, look.picture, self.dial(look)
 
         def red(x: int, y: int) -> bool:
             r, g, b = picture.at(x, y)
@@ -641,17 +655,23 @@ class Zones(Dial):
         )
 
     def fault(self, look: vm.Look, load: int) -> str | None:
-        edge = self.part_of(vm.next_to(self.data_type, load))
+        number = vm.next_to(self.data_type, load)
+        edge = self.part_of(number)
         needle, dial = self.part(load), self.dial(look)
         colors = {name: look.color(n) for name, n in (("low", FILLED), ("high", TRACK))}
         for n in range(1, 20):
             part = n / 20
             if min(abs(part - edge), abs(part - needle)) < 0.06:
                 continue
-            points = [dial.point(part, dial.radius * share / 100) for share in range(86, 100, 2)]
+            points = [dial.point(part, dial.radius * share / 100) for share in range(86, 112, 2)]
             around = [look.picture.at(round(x), round(y)) for x, y in points]
             seen = [name for name, color in colors.items() if color in around]
-            if seen != ["low" if part < edge else "high"]:
+            if number < self.ends()[0]:
+                # Measured in C-more 9.03, which then draws neither band.
+                wanted = []
+            else:
+                wanted = ["low" if part < edge else "high"]
+            if seen != wanted:
                 return f"{part:.0%} of the scale is {seen}, and the edge is at {edge:.0%}"
         return None
 
@@ -935,6 +955,98 @@ def dragged() -> Iterator[vm.Part]:
         yield result(t)
 
 
+@dataclass(frozen=True)
+class Focus:
+    """An entry without a keypad that has the focus while the tag of *data_type* has the number of *load*."""
+
+    function: str
+    data_type: TagDataType
+    load: int
+    size: tuple[int, int] = (110, 50)
+
+    @property
+    def name(self) -> str:
+        return f"focus {self.function} {vm.short(self.data_type)}"
+
+    def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
+        settings = {
+            "object_style": "no_keypad",
+            "focus.enabled": True,
+            "focus.tag": vm.short(self.data_type),
+            "focus.condition": "equal",
+            "focus.value": int(vm.VALUES[self.data_type][self.load]),
+        }
+        more: dict[str, Any] = {"at": (*at, *self.size), "settings": settings, "name": self.name}
+        if self.function == "text_entry":
+            # No load writes this tag.
+            sc.text_entry("", tag=vm.COPIED_WORDS, longest_text=1, **more)
+        else:
+            sc.numeric_entry("", tag="C S16", limits=(0, 9), **more)
+
+    def fault(self, look: vm.Look, load: int) -> str | None:
+        values = vm.VALUES[self.data_type]
+        seen, wanted = has_focus(look), values[load] == values[self.load]
+        return None if seen == wanted else f"{values[load]} -> {seen}"
+
+
+def has_focus(look: vm.Look) -> bool:
+    """Return whether C-more draws its blue line around the object."""
+    rect, color = look.obj.rect, (0, 0, 255 & vm.PROGRAMS[look.program].color_bits)
+    points = ((x, y) for x in range(rect.x, rect.right) for y in range(rect.y, rect.y + 3))
+    return sum(look.picture.at(x, y) == color for x, y in points) > rect.width // 2
+
+
+@dataclass(frozen=True)
+class Signals:
+    """The objects with a bit that the panel sets for the PLC, or that the PLC sets for the panel."""
+
+    size: tuple[int, int] = (440, 150)
+    data_type: ClassVar[TagDataType] = T.DISCRETE
+    function: ClassVar[str] = "numeric_entry"
+    name: ClassVar[str] = "Ask"
+
+    def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
+        def there(x: int, y: int, width: int, height: int) -> dict[str, Any]:
+            return {"at": (at[0] + x, at[1] + y, width, height)}
+
+        note = {"notification.enabled": True, "notification.tag": vm.NOTE}
+        # The time for the answer, in milliseconds.
+        answer = {"notification.handshake_tag": vm.ANSWER, "notification.timeout": 20_000}
+        sc.numeric_entry(
+            "", tag="S16", name=self.name, settings=note | answer, **there(0, 0, 176, 60)
+        )
+        for n, bit in enumerate((vm.NOTE, vm.LOADED)):
+            sc.box(tag=bit, role="danger", name=bit, **there(180, 32 * n, 30, 30))
+        for n, (text, tag, action) in enumerate(
+            (("Yes", vm.ANSWER, "set_on"), ("Quiet", vm.ANSWER, "set_off"), ("Go", vm.GO, "set_on"))
+        ):
+            push: Any = action
+            sc.button(text, tag=tag, action=push, **there(214, 46 * n, 60, 44))
+        load = {"use_load_tag": True, "load_tag": vm.GO}
+        sc.recipe_button("Load", values={vm.LOADED: 1}, settings=load, **there(0, 70, 80, 60))
+        sc.recipe_button(
+            "Tell", values={"C S16": 7}, settings=note | answer, **there(84, 70, 80, 60)
+        )
+        focus = {"object_style": "no_keypad", "focus.enabled": True, "focus.condition": "equal"}
+        focus["focus.value"] = 1
+        settings = {bit: focus | {"focus.tag": bit} for bit in (vm.NOTE, vm.LOADED)}
+        sc.numeric_entry(
+            "", tag="C U16", name="Number", settings=settings[vm.NOTE], **there(300, 0, 130, 60)
+        )
+        words: dict[str, Any] = {"settings": settings[vm.LOADED], "longest_text": 1}
+        sc.text_entry("", tag=vm.COPIED_WORDS, name="Text", **words, **there(300, 64, 130, 60))
+
+    def fault(self, look: vm.Look, load: int) -> str | None:
+        """Return None. A test of its own presses these objects."""
+
+
+def focused() -> Iterator[Focus]:
+    # Only one object of a screen can have the focus, so each has the number of another load.
+    for function in ("numeric_entry", "text_entry"):
+        for n, t in enumerate(t for t in vm.TYPES if t in vm.WHOLE_NUMBERS):
+            yield Focus(function, t, 2 * n + (function == "text_entry"))
+
+
 def copied(program: str) -> Iterator[vm.Part]:
     yield Copy()
     yield Words()
@@ -1033,6 +1145,7 @@ PARTS: dict[str, Callable[[str], Sequence[vm.Part]]] = {
     # On a C-more Micro, these numbers have a font of their own, which the `Reader` does not know.
     "ticks": lambda program: () if program == vm.MICRO else tuple(ticks(program)),
     "formats": lambda program: tuple(formats(program)),
+    "focused": lambda program: () if program == vm.MICRO else tuple(focused()),
     "copied": lambda program: tuple(copied(program)),
     "typed": lambda program: tuple(typed()),
     "stepped": lambda program: tuple(stepped()),
@@ -1040,6 +1153,8 @@ PARTS: dict[str, Callable[[str], Sequence[vm.Part]]] = {
     "chosen": lambda program: tuple(chosen()),
     "dragged": lambda program: () if program == vm.MICRO else tuple(dragged()),
     "trend": lambda program: tuple(trends()),
+    # A C-more Micro has none of these settings.
+    "signals": lambda program: () if program == vm.MICRO else (Signals(),),
 }
 
 

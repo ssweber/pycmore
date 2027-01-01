@@ -1444,7 +1444,9 @@ class _Writer:
         if made is None and "display.shown" in item.has:
             made = self.scale(item)
         if made is None:
-            item.refused = f"pycmore refuses this call: {self.too_many_places(item) or _reason(problems[0])}"
+            item.refused = (
+                f"pycmore refuses this call: {self.too_many_places(item) or _reason(problems[0])}"
+            )
             return
         tried: set[str] = set()
         while True:
@@ -1476,12 +1478,17 @@ class _Writer:
 
         The error of pycmore advises fewer decimals. Here, the operator would then see another number than before.
         """
-        places, tag = item.arguments.get("decimals") or 0, self.project.tags.get(item.has.get("tag") or "")
-        if tag is None or tag.data_type not in WHOLE_NUMBERS or places <= TYPE_DIGITS[tag.data_type]:
+        places, tag = (
+            item.arguments.get("decimals") or 0,
+            self.project.tags.get(item.has.get("tag") or ""),
+        )
+        if not places or tag is None or tag.data_type not in WHOLE_NUMBERS:
+            return None
+        if places <= (most := TYPE_DIGITS[TagDataType(tag.data_type)]):
             return None
         return (
             f"its number has {places} decimals, and one of the type {tag.data_type} has at most "
-            f"{TYPE_DIGITS[tag.data_type]} digits. With one decimal less, the operator sees 10 times the number. "
+            f"{most} digits. With one decimal less, the operator sees 10 times the number. "
             "Scale the number in the PLC, or make this object in C-more."
         )
 

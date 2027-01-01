@@ -119,6 +119,8 @@ def stored(value: float, data_type: str) -> Fraction:
 POINTS = {T.UNSIGNED_INT_16: "P U16", T.BCD_INT_16: "P B16"}
 """The tags that say where the point of a number is. The load *n* writes ``n % 4`` into them."""
 BIT, WORDS, COPIED_WORDS = "Bit", "Words", "C Words"
+NOTE, ANSWER, GO, LOADED = SIGNALS = "Note", "Answer", "Go", "Loaded"
+"""The bits with which a panel and a PLC tell each other something."""
 TAGS = (
     *(Tag(short(t), t) for t in TYPES),
     # The objects that copy a number write it into these.
@@ -126,7 +128,7 @@ TAGS = (
     *(Tag(name, t) for t, name in POINTS.items()),
     # The load *n* writes the number of the next load into these.
     *(Tag(f"E {short(t)}", t) for t in TYPES),
-    Tag(BIT, T.DISCRETE),
+    *(Tag(name, T.DISCRETE) for name in (BIT, *SIGNALS)),
     *(Tag(name, T.ASCII_STRING, data_count=10) for name in (WORDS, COPIED_WORDS)),
 )
 
@@ -140,6 +142,7 @@ def next_to(data_type: TagDataType, load: int) -> float:
 def words_of(load: int) -> str:
     """Return the text that *load* writes into `WORDS`."""
     return f"{load}x{9 * load}.5k"
+
 
 # ---------------------------------------------------------------- the objects
 

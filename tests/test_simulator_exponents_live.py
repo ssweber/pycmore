@@ -73,7 +73,12 @@ FORMATS: tuple[tuple[int, int, dict[str, Any]], ...] = (
         *(7, 1),
         {
             "scaling.enabled": True,
-            **{"scaling.plc1": 0, "scaling.plc2": 10, "scaling.display1": 0, "scaling.display2": 20},
+            **{
+                "scaling.plc1": 0,
+                "scaling.plc2": 10,
+                "scaling.display1": 0,
+                "scaling.display2": 20,
+            },
         },
     ),
     (7, 0, {"use_decimal_point_tag": True, "decimal_point_tag": POINT}),

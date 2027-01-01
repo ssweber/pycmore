@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from pycmore.ea9._blocks import LayoutError
-from pycmore.ea9._container import MICRO, parse_container
+from pycmore.ea9._container import MICRO, format_container, parse_container
 from pycmore.ea9._devices import ProjectDevices
 from pycmore.ea9._object import ProjectContents
 from pycmore.ea9._panels import PanelSize
@@ -441,6 +441,21 @@ def test_reading_keeps_the_box(tmp_path: Path) -> None:
     assert box(write(tmp_path / "b.eap9", old.screens, old.tags))
     plain = read_ea9(write(tmp_path / "c.eap9", screens(CM5, number)))
     assert plain.panel.exponents
+
+
+@writes_tags
+@pytest.mark.parametrize("length", [None, 0, 50, 67, 68])
+def test_a_file_without_the_box_has_a_loss(tmp_path: Path, length: int | None) -> None:
+    path = write(tmp_path / "a.eap9", screens(CM5, number, exponents=False))
+    file = parse_container(path.read_bytes())
+    first, manager, *others = file.sections
+    assert manager is not None
+    cut = None if length is None else manager[:length]
+    path.write_bytes(format_container(replace(file, sections=(first, cut, *others))))
+    old = read_ea9(path)
+    said = [loss for loss in old.losses if loss.name == "EA-ATR" and "missing or" in loss.reason]
+    assert len(said) == (length != 68)
+    assert old.panel.exponents == (length != 68)
 
 
 def test_two_panels_must_agree(tmp_path: Path) -> None:
