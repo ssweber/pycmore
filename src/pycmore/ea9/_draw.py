@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cache, lru_cache, partial
 from typing import TYPE_CHECKING, Self
@@ -1223,6 +1223,43 @@ def fit_text(
             "give the label fewer lines" if len(lines.lines) > 1 else "use a smaller font for it"
         )
     return lines, flaw(1, what, needed, shorter)
+
+
+# The simulator of the EA9 editor showed the color of an object with a label if each side of the part inside the outer
+# frame had this many pixels. The next smaller size in the pictures was 1 to 6 pixels smaller, and the middle was gray.
+_COLORED_FROM: Mapping[int, int] = {
+    Frame.THREE_D_1: 33,
+    Frame.THREE_D_2: 33,
+    Frame.THREE_D_4: 17,
+    Frame.AQUA: 29,
+    Frame.BLACK: 25,
+    Frame.CLASSIC: 29,
+    Frame.CLASSIC_2: 23,
+    Frame.GRAY_1: 23,
+    Frame.GRAY_2: 21,
+    Frame.GRAY_3: 25,
+    Frame.GRAY_4: 25,
+    Frame.GRAY_5: 25,
+    Frame.GREEN: 25,
+}
+
+
+def colored_size(frame: int | None, label: Label) -> tuple[int, int] | None:
+    """Return the smallest size at which an EA9 panel shows the color of an object with *frame* and *label*.
+
+    In a smaller object, the middle can be gray. C-more draws the frame twice: around the object, and around the part
+    without the label. Return None for a frame that never had a gray middle.
+
+    The rule comes from pictures of lamps, buttons, switches and text displays. A round lamp kept its color.
+    """
+    least = None if frame is None else _COLORED_FROM.get(frame)
+    if least is None:
+        return None
+    caption, sides = text_lines(label.text, label.font), 2 * side_of(frame)
+    count = len(caption.lines)
+    # Each further line of the label takes 2 pixels more than its own height.
+    strip = 5 + caption.label_height * count + 2 * (count - 1)
+    return least + sides, least + sides + strip
 
 
 def frame_growth(frame: int | None) -> int:

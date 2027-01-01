@@ -1,7 +1,7 @@
 """The shapes of a frame and of a fill effect in the SVG preview.
 
 `FRAMES` and `_ACROSS` have the numbers, so no frame and no effect has code of its own. They come from pictures of the
-simulators of C-more 9.03, of the EA9 editor 6.80 and of C-more Micro 4.51, at two or more sizes and in several colors.
+simulators of C-more 9.03, of the EA9 editor 6.80 and of C-more Micro 4.51.
 """
 
 from __future__ import annotations
@@ -331,7 +331,7 @@ _ACROSS_EA9: Mapping[int, tuple[_Line, _Stops]] = {
 }
 """The effects of `_ACROSS` whose color has another place on an EA9 panel."""
 _DIAGONAL = range(FillEffect.DIAGONAL_UP_1, FillEffect.DIAGONAL_DOWN_4 + 1)
-_BANDS = 32
+_BANDS = 64
 """How many bands of one color the preview draws for a diagonal effect of an EA9 panel or a C-more Micro."""
 
 
@@ -443,8 +443,11 @@ def _parts(box: Box, effect: int, *, pale: bool) -> list[_Part]:
     return []
 
 
-def _edged_elements(box: Box, color: int, *, turned: bool) -> list[str]:
-    """Return the effect Mixed2, which looks like a frame of 5 pixels. With *turned*, return Mixed2a."""
+def _edged_elements(box: Box, color: int, *, turned: bool, pale: bool) -> list[str]:
+    """Return the effect Mixed2, which looks like a frame of 5 pixels. With *turned*, return Mixed2a.
+
+    *pale* is that of `fill_elements`.
+    """
     long, short = (box.height, box.width) if turned else (box.width, box.height)
 
     def part(x: int, y: int, width: int, height: int, factor: float) -> str:
@@ -462,8 +465,9 @@ def _edged_elements(box: Box, color: int, *, turned: bool) -> list[str]:
         part(edge, edge, long_in, short_in, 0),
     ]
     fade = short // 16
+    dark, more = (-0.35, 1.45) if pale else (-0.5, 0.4)
     for n in range(fade):
-        factor = -0.5 * (1 - (n + 0.5) / (fade + 0.4))
+        factor = dark * (1 - (n + 0.5) / (fade + more))
         result.append(part(edge, edge + n, long_in, 1, factor))
         result.append(part(edge, short - edge - 1 - n, long_in, 1, factor))
     result.append(part(edge, edge, 1, short_in, 2 / 3))
@@ -490,7 +494,7 @@ def fill_elements(
     effect, inner = effect or 0, inner or box
     result = [rect_element(box, hex_color(color))]
     if effect in (FillEffect.MIXED_2, FillEffect.MIXED_2A):
-        result += _edged_elements(inner, color, turned=effect == FillEffect.MIXED_2A)
+        result += _edged_elements(inner, color, turned=effect == FillEffect.MIXED_2A, pale=pale)
     elif effect and min(inner.width, inner.height) > 1:
         place = box if effect & 0xFF in _ACROSS else inner
         end = _end(effect, pale=pale)

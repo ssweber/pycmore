@@ -396,6 +396,7 @@ def to_svg(
     - DATATYPE, a decimal point that comes from a tag, or on a CM5 `justify` without a value of the tag
     - the frame of a static text without a back color, or of a picture that shows one of several files
     - DISPLAYFRAME on an object with no frame type
+    - a thick frame around an object with a label on an EA9 panel, if the object is so small that its middle can be gray
     - a value in `extra` that the field cannot hold, such as a font number that was not in
       the font map
 
@@ -551,6 +552,10 @@ def to_svg(
             notes.append(f"Not shown: {', '.join(differences)}.")
         if guess := obj.guess():
             notes.append(guess)
+        if ea9 and obj.can_be_gray():
+            notes.append(
+                "Its middle can be gray on the panel, because it is too small for its frame."
+            )
         if depends:
             notes.append(
                 "C-more shows this value differently for each data type. Pass Panel(tags=...)."

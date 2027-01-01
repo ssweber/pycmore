@@ -32,6 +32,7 @@ from ._draw import (
     box_inside,
     circle_edges,
     circle_room,
+    colored_size,
     draw_control,
     edges_of,
     frame_depth,
@@ -39,6 +40,7 @@ from ._draw import (
     label_growth,
     narrow_depth,
     several_lines,
+    size_flaws,
     text_lines,
     text_room,
 )
@@ -616,9 +618,14 @@ class StyledObject:
             yield flaw
 
     def wrong_shows(self, project: ProjectContents) -> Iterator[str]:
-        """Yield the `wrong_numbers` and the `empty_flaw`. `move_screens` and `read_ea9` make a note of each."""
+        """Yield the `wrong_numbers`, and the `gray_flaw` or else the `empty_flaw`.
+
+        `move_screens` and `read_ea9` make a note of each.
+        """
         yield from self.wrong_numbers(project)
-        if flaw := self.empty_flaw(project):
+        if project.panel.ea9 and (flaw := self.gray_flaw()):
+            yield f"is {self.rect.width} x {self.rect.height} pixels. {flaw}"
+        elif flaw := self.empty_flaw(project):
             yield flaw
 
     def empty_flaw(self, project: ProjectContents) -> str | None:
@@ -631,6 +638,65 @@ class StyledObject:
         flaws = replace(self, ea9=True).text_flaws(micro=False)
         found = next((start + flaw for start, flaw in flaws if isinstance(flaw, EmptyFlaw)), None)
         return found and f"is {self.rect.width} x {self.rect.height} pixels. {found}"
+
+    def least_colored(self) -> tuple[int, int] | None:
+        """Return the smallest size at which an EA9 panel shows the color of the object, or None if any size does."""
+        label = self.shown_label()
+        if label is None or self.is_round():
+            return None
+        faces = [face for state in self.states() if (face := self.face(state))]
+        # Nobody has looked at a picture in such a frame.
+        if not any(face.back is not None and face.picture is None for face in faces):
+            return None
+        return colored_size(self.shown_frame(), label)
+
+    def can_be_gray(self) -> bool:
+        """Return whether the middle of the object can be gray on an EA9 panel, because its frame is too thick."""
+        least = self.least_colored()
+        return least is not None and (self.rect.width < least[0] or self.rect.height < least[1])
+
+    def gray_flaw(self) -> Flaw | None:
+        """Return the warning that the object `can_be_gray`, or None.
+
+        Its advice names a size at which the texts have enough room too, so the object needs no warning about them.
+        """
+        least = self.least_colored()
+        if least is None or not self.can_be_gray():
+            return None
+        rect, backs = (
+            self.rect,
+            {face.back for state in self.states() if (face := self.face(state))},
+        )
+        color = "the color of its state" if len(backs) > 1 else "its own color"
+        width, height = self._with_room(max(rect.width, least[0]), max(rect.height, least[1]))
+        text = (
+            f"In the simulator of the EA9 editor, the middle of such an object is gray instead of {color}. Make it at "
+            f"least {width} x {height} pixels{self.or_thinner_frame()}."
+        )
+        short = (
+            f"{OBJECT} is {rect.width} x {rect.height}, too small for its frame, so its middle can be gray instead "
+            f"of {color}"
+        )
+        advice = (f"Make it larger, or use a thinner frame, such as {shown(Frame.SIMPLE)}.",)
+        return Flaw(text, kind="look", short=short, advice=advice)
+
+    def _with_room(self, width: int, height: int) -> tuple[int, int]:
+        """Return the size from *width* x *height* pixels on at which an EA9 panel shows each text whole.
+
+        It is higher rather than wider if that is enough. If no such size was found, return *width* and *height*.
+        """
+
+        def fits(wide: int, high: int) -> bool:
+            placed = replace(self, ea9=True, rect=Rect(0, 0, wide, high))
+            return not size_flaws(flaw for _, flaw in placed.text_flaws(micro=False))
+
+        heights = range(height, height + _TRIED)
+        least = next((high for high in heights if fits(_WIDE, high)), None)
+        if least is None:
+            return width, height
+        if high := next((high for high in heights if high >= least and fits(width, high)), None):
+            return width, high
+        return next(wide for wide in range(width, _WIDE + 1) if fits(wide, least)), least
 
     def _bcd_flaw(self, project: ProjectContents) -> Flaw | None:
         """Return the warning about a state that C-more does not show for its number in a BCD tag, or None."""
@@ -1139,6 +1205,9 @@ class StyledObject:
                 if high := next((high for high in tried if high >= room + edges(high)[1]), None):
                     found = high
                     break
+        if project.panel.ea9 and (colored := self.least_colored()):
+            # The label and the frame can need more than the text, or there is no text.
+            found = max(found, colored[1])
         return found
 
     def round_faces(self, state: str) -> Sequence[Face]:
@@ -1286,9 +1355,10 @@ class StyledObject:
     def size_warning(self, rect: Rect, *, touch: int) -> str | None:
         """Return what is ugly or hard to use if the object has the size of *rect*, or None.
 
-        The layout warns about it and builds the object. *touch* is that of `size_problem`.
+        The layout warns about it and builds the object. *touch* is that of `size_problem`. A type that overrides this
+        gives no `gray_flaw`.
         """
-        return None
+        return replace(self, rect=rect).gray_flaw() if self.ea9 else None
 
     def states(self) -> dict[str, str]:
         """Return each state that `draw` accepts, with words that say when the object is in it.
