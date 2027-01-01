@@ -318,7 +318,11 @@ def dark_lines(picture: Picture, rect: Rect) -> list[tuple[int, int, int]]:
 
 
 def framed(picture: Picture, rect: Rect) -> Rect:
-    """Return the inside of the box with the digits in *rect*. It has a dark line at its top and on both sides."""
+    """Return the inside of the box with the digits in *rect*. It has a dark line at its top and on both sides.
+
+    C-more 9.03 makes the box wider for a number with an exponent. In a narrow bar, its sides are then outside the
+    object, and its top and its bottom go from one edge of the object to the other.
+    """
 
     def sides(left: int, right: int, top: int) -> int:
         """Return how far down there is a dark line both at *left* and at *right*."""
@@ -333,6 +337,15 @@ def framed(picture: Picture, rect: Rect) -> Rect:
         for left, right, top in dark_lines(picture, rect)
         if 10 < (high := sides(left, right, top)) < 32
     ]
+    if not boxes:
+        inside = range(rect.x + 2, rect.right - 2)
+        across = [
+            y
+            for y in range(rect.y + 2, rect.bottom)
+            if all(sum(picture.at(x, y)) < 100 for x in inside)
+        ]
+        if len(across) == 2 and 10 < across[1] - across[0] < 32:
+            boxes = [Rect(rect.x, across[0] + 1, rect.width, across[1] - across[0] - 1)]
     assert boxes, f"no box in {rect}"
     # The track of a slider and the filled part of an upright bar have such lines too, and are above the digits.
     return max(boxes, key=lambda box: box.y)
@@ -463,13 +476,20 @@ class Ticks:
 
     def fault(self, look: vm.Look, load: int) -> str | None:
         rect, picture = look.obj.rect, look.picture
-        # The numbers are above the line of the scale.
-        line = next(
+
+        def dark(x: int, y: int) -> bool:
+            return sum(picture.at(x, y)) < 100
+
+        # The numbers are above the line of the scale and its marks. Those of a slider are longer than those of a bar.
+        top = next(
             y
             for y in range(rect.y + 10, rect.bottom)
-            if sum(sum(picture.at(x, y)) < 100 for x in range(rect.x, rect.right)) > rect.width // 2
+            if sum(dark(x, y) for x in range(rect.x, rect.right)) > rect.width // 2
         )
-        band = Rect(rect.x + 2, rect.y + 3, rect.width - 4, line - rect.y - 9)
+        end = next(x for x in range(rect.x, rect.right) if dark(x, top))
+        while dark(end, top - 1):
+            top -= 1
+        band = Rect(rect.x + 2, rect.y + 3, rect.width - 4, top - rect.y - 4)
         seen = look.reader.read(picture, band)
         wanted = "".join(f"{end:.{self.places}f}" for end in self.ends())
         return None if seen == wanted else f"{seen!r}, not {wanted!r}"
