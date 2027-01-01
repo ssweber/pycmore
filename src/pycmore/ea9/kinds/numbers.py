@@ -1193,7 +1193,7 @@ class NumericEntry(_Number):
         tag = None if self.scaling.enabled else self.known_tag(project, "tag")
         # `problems` refuses these limits on a new entry.
         if is_old(self) and self._takes_hardly_any(tag):
-            low, high = self.said(self.range.minimum or 0), self.said(self.range.maximum or 0)
+            low, high = (f"{end or 0:.12g}" for end in (self.range.minimum, self.range.maximum))
             says = f"has the limits {low} and {high}, so an operator can enter at most one number"
             check = "Check its limits."
             yield Flaw(f"{says}. {check}", kind="digits", short=f"{OBJECT} {says}", advice=(check,))

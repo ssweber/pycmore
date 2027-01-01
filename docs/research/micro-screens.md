@@ -902,6 +902,19 @@ does not have it, the limits are off, even if the file has a maximum. These fact
 off. If the limits are on and the minimum is missing, the minimum is 0. If the maximum is missing, the field
 stays None and `write_micro` refuses the entry. `move_screens` uses 65535, the value that EA1-PGM leaves out.
 
+0.4.0 accepted any limits and up to 11 digits if the scaling of a number was on. We wrote such objects with 0.4.0 and
+looked at them in the simulator of an EA3-T4CL:
+
+- An entry takes each number of its tag that is between the limits. With 0.5 and 950.5 on a `Signed_int_16` tag, it
+  took 1 and 950, and refused 0 and 951. With 0.2 and 0.8 it took nothing.
+- The digits of the object count, and not those of the type. With 7 digits and 6 decimals, 32767 in a `Signed_int_16`
+  tag showed as 0.032767. With 5 digits and 5 decimals, it showed as .32767.
+- With 11 digits and 3 decimals, 1234567 in a `Floating_PT_32` tag showed as 1234567.000. With 7 digits, it showed as
+  4567.000.
+
+So `read_micro` keeps the digits, and rounds the limits to numbers that the tag can hold. The simulators of 9.03 and 6.80
+showed the same whole numbers as that of C-more Micro with the same digits.
+
 The files cannot show what a panel does. The help (topic CMM198) says that a panel shows an error for a
 number outside the limits if the box is set. In the simulator of an EA3-T4CL, an entry with the box refused such
 a number. An entry without it accepted 9999 and -123 in one run. Nobody has tested an entry on a panel.

@@ -1,9 +1,9 @@
 """Live tests of the numbers that objects show, compare and write, for every type of tag.
 
 `value_matrix` has the table and says how it is made, and `value_parts` has the screens. The tests run in the simulators
-of C-more 9.03, of the EA9 editor 6.80 and of C-more Micro 4.51, in one session for each. In 9.03, a second session has the screens that
-the Screen List of the first one cannot reach. A session has only the screens of the tests that run. This runs the
-bars in 9.03 only:
+of C-more 9.03, of the EA9 editor 6.80 and of C-more Micro 4.51, in one session for each. In 9.03, a second session has
+the screens that the Screen List of the first one cannot reach. A session has only the screens of the tests that run.
+This runs the bars in 9.03 only:
 
     pytest tests/test_simulator_values_live.py -k "9.03 and bar"
 
