@@ -659,9 +659,9 @@ PARTS: dict[str, Callable[[str], Sequence[vm.Part]]] = {
     # On a C-more Micro, these numbers have a font of their own, which the `Reader` does not know.
     "ticks": lambda program: () if program == vm.MICRO else tuple(ticks()),
     "formats": lambda program: tuple(formats(program)),
+    "copied": lambda program: tuple(copied(program)),
     "typed": lambda program: tuple(typed()),
     "stepped": lambda program: tuple(stepped()),
-    "copied": lambda program: tuple(copied(program)),
     "chosen": lambda program: tuple(chosen()),
 }
 

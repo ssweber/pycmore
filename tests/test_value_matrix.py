@@ -224,8 +224,16 @@ def test_the_sessions_have_each_screen_once_and_reach_all_of_them(program: str) 
     assert titles == [page.title for page in parts.build(program).pages]
     # The project in C-more 9.03 has one more screen.
     assert most is None or all(len(project.screens) < most for project in projects)
-    # A second session takes minutes.
     assert len(projects) == (2 if program == vm.CM5 else 1)
+
+
+def test_the_parts_have_the_order_of_the_tests() -> None:
+    """In another order, the tests in 9.03 change between the two sessions, and each start takes three minutes."""
+    text = (Path(__file__).parent / "test_simulator_values_live.py").read_text(encoding="utf-8")
+    start = text.index("SHOWN = (")
+    shown = re.findall(r'"(\w+)"', text[start : text.index(")", start)])
+    marks = re.findall(r'^@pytest\.mark\.part\("(\w+)"\)', text, re.M)
+    assert [*shown, *marks] == list(parts.PARTS)
 
 
 S32, F32 = T.SIGNED_INT_32, T.FLOATING_PT_32
