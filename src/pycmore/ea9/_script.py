@@ -2224,6 +2224,12 @@ class _Writer:
             if loss.screen is None and not (loss.setting and loss.value is None)
             if loss.kind != "Message" or loss.name is None
             if loss.kind != "Alarm" or loss.setting == "TagID"
+            if loss.kind != "Panel Manager"
+        ]
+        settings = [
+            f"{loss.setting}: {_switch(loss.value)}"
+            for loss in self.project.losses
+            if loss.kind == "Panel Manager"
         ]
         old_fonts = {
             value.name
@@ -2234,6 +2240,12 @@ class _Writer:
             if isinstance(value, Font) and _shipped(value, self.fonts).name != value.name
         }
         for text, points in (
+            (
+                "These settings of the old project are not those of a new one. Check them in the project that you import "
+                "the screens into, under Home > Panel Manager in C-more 9.03, or Setup > Panel Manager in the other "
+                "programs:",
+                settings,
+            ),
             ("These parts of the project are only in the old file:", file),
             (
                 "pycmore cannot write these fonts. The texts have Arial or the font of the theme instead:",
@@ -2248,6 +2260,11 @@ class _Writer:
             if points:
                 say(text, points)
         return "\n".join([*lines, ""]).replace("\\", "\\\\").replace('"""', "'''")
+
+
+def _switch(value: object) -> object:
+    """Return *value* as the top of the script shows a setting: on or off for a check box."""
+    return {True: "on", False: "off"}[value] if isinstance(value, bool) else value
 
 
 def panel_code(project: ScreenProject, panels: Mapping[str, PanelSize]) -> tuple[str, str]:

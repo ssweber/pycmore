@@ -21,6 +21,7 @@ from ._devices import ProjectDevices
 from ._images import read_images
 from ._micro_messages import read_messages
 from ._palette import PALETTE
+from ._panel_manager import without_settings
 from ._panels import CM5_PANELS, EA9_MODELS, EA9_PANELS, PANEL_7IN, PANEL_EA3_4IN, PanelSize
 from ._program import PROGRAMS
 from ._records import ProjectRecord, parse_project
@@ -40,6 +41,7 @@ from .micro import (
     read_pages,
     read_tables,
     read_tags,
+    setting_losses,
     table_losses,
 )
 from .project import (
@@ -143,6 +145,7 @@ def read_ea9(path: str | Path) -> ScreenProject:
             "the screens for another panel too, and keeps the places of the objects."
         )
         losses.append(Loss(None, "Panel", f"{width} x {height}", reason, note=True))
+    losses += setting_losses(sections[PANEL_MANAGER], micro=False)
     losses += _section_losses(sections)
     losses += _count_losses(counts)
     messages, found = _read_messages(texts.dicts())
@@ -306,12 +309,12 @@ def _section_losses(sections: Sequence[bytes | None]) -> Iterator[Loss]:
 def _undecoded(number: int, section: bytes | None) -> bytes:
     """Return the bytes of section *number* that say something about the project and that pycmore does not decode.
 
-    They are not the version, the dates, the backup folder, the drivers of the PLCs, the size of the panel and the
-    box Disable Exponent Notation.
+    They are not the version, the dates, the backup folder, the drivers of the PLCs, the size of the panel and
+    the settings of the Panel Manager that pycmore knows.
     """
     section = section or b""
     if number == PANEL_MANAGER and section:
-        section = with_exponents(section, True)
+        section = without_settings(with_exponents(section, True), micro=False)
     if number:
         return section[60:] if section.startswith(b"EA-") else section
     _, at = protocol_list(section, EA9)

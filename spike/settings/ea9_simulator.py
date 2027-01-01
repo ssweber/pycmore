@@ -53,7 +53,7 @@ def banner_sizes(error: int, alarm: int) -> Any:
 CASES: dict[str, Any] = {
     "plain": {},
     "start screen 2": {60: 2},
-    "alarm time 20": {62: 20},
+    "alarm time 12": {62: 12},
     "language 3": {66: 2},
     "no beep": {67: 0xC0},
     "large keypad": {67: 0xC5},
@@ -75,7 +75,7 @@ def write(program: programs.Program, out: Path) -> tuple[Path, Any, dict[str, Pa
         warnings.simplefilter("ignore")
         with sc.Panel(size, sc.PLANT_LIGHT, tags=TAGS) as hmi:
             with sc.Screen(1, "One", title_bar=False):
-                sc.numeric_entry("", tag="N", name="Entry", at=(10, 10, 100, 30), style=sc.Style(frame="default"))
+                sc.numeric_entry("", tag="N", name="Entry", at=(10, 2, 100, 46), style=sc.Style(frame="default"))
                 sc.text_lookup("", tag="Message_No", name="Text", at=(120, 10, 200, 30))
                 sc.recipe_button("Load", values={"Message_No": 1}, at=(10, 50, 100, 40))
                 sc.button("Alarm", tag="Alarm", action="toggle", at=(120, 50, 100, 40))
@@ -90,15 +90,19 @@ def write(program: programs.Program, out: Path) -> tuple[Path, Any, dict[str, Pa
     alarm = AlarmAction(["W" * n for n in range(1, 10)])
     if program == programs.EA9:
         message, alarm = with_palette_numbers(message), with_palette_numbers(alarm)
-    event = Event(number=1, name="A", trigger=TagTrigger.for_tag(TAGS[2]), actions=[alarm])
+    other = AlarmAction(["V" * (n + 9) for n in range(1, 10)], back_color=alarm.back_color, text_color=alarm.text_color)
+    events = [
+        Event(number=n, name=f"Alarm {n}", trigger=TagTrigger.for_tag(TAGS[2]), actions=[action])
+        for n, action in ((1, alarm), (2, other))
+    ]
     files = {"messages": out / "messages.xls", "events-all": out / "events.xls"}
     files["messages"].write_bytes(format_messages_xls([message], check_limits=False))
-    files["events-all"].write_bytes(format_events_all_xls([event], check_limits=False))
+    files["events-all"].write_bytes(format_events_all_xls(events, check_limits=False))
     return project, hmi, files
 
 
 def steps(sim: cs.Simulator, name: str) -> dict[str, Any]:
-    """Go through the steps, and return the start screen, how long the banner shows, and the pictures."""
+    """Go through the steps, and return the start screen, how long the banner shows an alarm, and the pictures."""
     seen: dict[str, Any] = {"start": sim.shown}
     sim.open(1)
     seen["screen"] = sim.settle()
@@ -116,15 +120,16 @@ def steps(sim: cs.Simulator, name: str) -> dict[str, Any]:
     if before != seen["message"].rows:
         seen["cancel"] = "missed"  # The keys are at other places.
         return seen
-    x, y = sim.place("Alarm")
-    started = time.monotonic()
-    sim._touch((x, y), 0.15)
+    sim._touch(sim.place("Alarm"), 0.15)
     time.sleep(1)
     seen["banner"] = sim.picture(f"{name}_banner")
-    shown = seen["banner"].rows
-    while sim.picture().rows == shown and time.monotonic() - started < 30:
+    # The banner shows one alarm after the other. Each one shows for the Alarm Display Time.
+    shown, changes, started = seen["banner"].rows, [], time.monotonic()
+    while len(changes) < 2 and time.monotonic() - started < 50:
         time.sleep(0.2)
-    seen["seconds"] = round(time.monotonic() - started)
+        if (rows := sim.picture().rows) != shown:
+            shown, changes = rows, [*changes, time.monotonic()]
+    seen["seconds"] = round(changes[1] - changes[0]) if len(changes) == 2 else None
     sim.open(2)
     seen["alarms"] = sim.picture(f"{name}_alarms")
     return seen

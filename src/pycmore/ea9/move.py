@@ -275,6 +275,8 @@ class _Mover:
                 self.losses.append(loss)
             elif loss.kind == "Alarm" and loss.setting is not None:
                 self.losses.append(replace(loss, note=True))
+            elif loss.kind == "Panel Manager":
+                self.losses.append(loss)
             elif loss.kind in ("Section", "Alarms"):
                 reason = "A part that pycmore cannot read does not move. A function may be missing."
                 self.losses.append(replace(loss, reason=reason, note=True))

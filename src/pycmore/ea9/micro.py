@@ -95,6 +95,7 @@ from ._micro_messages import (
 from ._number_formats import DATATYPE
 from ._object import ProjectContents, StyledObject, Unread, get_field, held, with_fields
 from ._overlaps import screen_warnings
+from ._panel_manager import found_settings, without_settings
 from ._panels import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from ._program import PROGRAMS, Program
 from ._protections import protection_warnings
@@ -111,6 +112,7 @@ from .project import (
     _DATABASE,
     _FIRST_SYSTEM_TAG,
     _PICTURES,
+    PANEL_MANAGER,
     _build,
     _count_uses,
     _font_problems,
@@ -365,6 +367,7 @@ def read_micro(path: str | Path) -> ScreenProject:
     losses += found
     pictures, found = _read_pictures(sections, blank)
     losses += found
+    losses += setting_losses(sections[PANEL_MANAGER], micro=True)
     losses += _section_losses(sections, blank)
     losses += table_losses(counts)
 
@@ -610,6 +613,22 @@ def picture_losses(unread: Mapping[int, str]) -> list[Loss]:
     ]
 
 
+def setting_losses(section: bytes | None, *, micro: bool) -> list[Loss]:
+    """Return a note for each setting of the Panel Manager in *section* that a new project does not have."""
+    return [
+        Loss(
+            None,
+            "Panel Manager",
+            None,
+            f"A new project has {shown(standard)}. The screens do not have this setting, so set it in C-more.",
+            name,
+            value,
+            note=True,
+        )
+        for name, value, standard in found_settings(section, micro=micro)
+    ]
+
+
 def _section_losses(
     sections: Sequence[bytes | None], base: Sequence[bytes | None]
 ) -> Iterator[Loss]:
@@ -627,11 +646,13 @@ def _section_losses(
 def _undecoded(number: int, section: bytes | None) -> bytes:
     """Return the bytes of section *number* that nothing else in this module reads.
 
-    It leaves out the version of the program and the date in the head of the section, and the folder at the
+    The settings of `setting_losses` are those of a new project. It leaves out the version of the program and the date in the head of the section, and the folder at the
     end of the first one. In the first section, it also leaves out a number that depends on the KOYO fonts of the
     project. EA1-PGM writes it again when it saves.
     """
     section = section or b""
+    if number == PANEL_MANAGER:
+        section = without_settings(section, micro=True)
     if number:
         return section[:10] + section[12:52] + section[60:]
     _, at = _read_list(section)
