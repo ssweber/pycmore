@@ -213,7 +213,7 @@ def test_a_script_says_what_the_operator_sees_with_fewer_digits(
         tag=T.FLOATING_PT_32.name,
         total_digits=digits,
         fractional_digits=places,
-        scaling=Scaling(True, 0.0, 4000.0, 0.0, 99999999999.0),
+        scaling=Scaling(True, 0.0, 4000.0, 0.0, 10.0 ** (digits - places) - 1),
     )
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(micro, "refusals", lambda *_, **__: iter(()))
