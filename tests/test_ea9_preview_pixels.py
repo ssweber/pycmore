@@ -49,15 +49,24 @@ def test_the_preview_has_the_colors_of_the_simulator(entry: dict[str, Any]) -> N
 
 
 @pytest.mark.parametrize("program", SIZES)
-def test_each_fill_effect_and_each_frame_was_measured(program: str) -> None:
-    found = [entry["settings"] for entry in MEASURED if entry["program"] == program]
+def test_each_effect_of_a_button_and_each_frame_of_a_button_and_a_lamp_was_measured(
+    program: str,
+) -> None:
+    found = [entry for entry in MEASURED if entry["program"] == program]
     effects, frames = set(words(FillEffect)) - {"solid"}, set(words(Frame))
     if program == "4.51":
         # C-more Micro has five frames, and neither the mixed effects nor the light ones.
         effects = {word for word in effects if not (word[-1] == "a" or word.startswith("mixed"))}
         frames = {"none", "simple", "default", "raised", "double"}
-    assert {each.get("off.back_effect") for each in found} - {None, "solid"} == effects
-    assert {each["frame"] for each in found} == frames
+    shown = {each["settings"].get("off.back_effect") for each in found}
+    assert shown - {None, "solid"} == effects
+    for function in ("button", "lamp"):
+        framed = [
+            each for each in found if name_of(each).startswith(f"{program}-{function}-frame-")
+        ]
+        # C-more Micro has no button without a frame.
+        missing = {"none"} if (program, function) == ("4.51", "button") else set()
+        assert {each["settings"]["frame"] for each in framed} == frames - missing
 
 
 @pytest.mark.parametrize("frame", ["simple", "default", "raised", "double"])

@@ -6,8 +6,9 @@ simulators of C-more 9.03, of the EA9 editor 6.80 and of C-more Micro 4.51.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from itertools import pairwise
 from typing import NamedTuple
 
@@ -237,11 +238,21 @@ FRAMES: Mapping[int, Look] = {
 """The frames of C-more 9.03, and of the EA9 editor 6.80, which draws all but `EA9_FRAMES` the same. The simple frame is
 not here, because it has a shade at the bottom: `_draw._simple_face` draws it."""
 EA9_FRAMES: Mapping[int, Look] = {
+    Frame.AQUA: Look(
+        _AQUA,
+        _AQUA
+        + _fixed(
+            "bfbfbf b5b5b5 989898 868686 939393",
+            "eeeeee c1c1c1 979797 838383 979797",
+            "c0c0c0 bdbdbd a2a2a2 878787 9d9d9d dadada",
+            "7f7f7f acacac b2b2b2 a3a3a3 dcdcdc fefefe",
+        ),
+    ),
     Frame.CLASSIC_2: Look(
         _CLASSIC_2,
         _CLASSIC_2
         + _fixed(*["000000 2*808080 000000"] * 2, *["000000 2*808080 000000 ffffff"] * 2),
-    )
+    ),
 }
 """The frames that look different in the EA9 editor 6.80."""
 
@@ -301,25 +312,42 @@ def _light_to_dark(middle: float) -> tuple[_Stops, _Stops]:
 
 
 # Mixed3 and Mixed5 look like a pipe with an edge on each side. Mixed3a and Mixed5a are the same from the other side.
-_PIPE: _Stops = (
-    *((0, -2 / 3), (1 / 16, 0), (1 / 16, 0.9), (7 / 16, -0.1)),
-    *((1 / 2, -1 / 6), (15 / 16, 0), (1, -0.5)),
-)
-_PIPE_A: _Stops = tuple((1 - at, factor) for at, factor in reversed(_PIPE))
 
-_ACROSS: Mapping[int, tuple[_Line, _Stops]] = {
+
+def _pipe(length: int, *, turned: bool = False) -> _Stops:
+    """Return the stops of Mixed3 and Mixed5 on *length* pixels. With *turned*, return those of Mixed3a and Mixed5a.
+
+    At each end, a fifteenth of the length is a dark edge. Its color changes by the same step with each whole pixel, so
+    the stops are at the middle of a pixel.
+    """
+    edge = length // 15
+    first, last = (-0.5, -2 / 3) if turned else (-2 / 3, -0.5)
+    light = [(edge / length, 0.9), (7 / 16, -0.1), (1 / 2, -1 / 6), (1 - edge / length, 0.0)]
+    if turned:
+        light = [(1 - at, factor) for at, factor in reversed(light)]
+    if not edge:
+        return tuple(light)
+    half = 0.5 / edge
+    return (
+        *((0, first), (0.5 / length, first), (edge / length, first * half)),
+        *light,
+        *((1 - (edge - 0.5) / length, 0), (1, last * (1 - half))),
+    )
+
+
+_ACROSS: Mapping[int, tuple[_Line, _Stops | Callable[[int], _Stops]]] = {
     **{FillEffect.HORIZONTAL_1 + n: (_BELOW, stops) for n, stops in enumerate(_VARIANTS)},
     **{FillEffect.VERTICAL_1 + n: (_RIGHT, stops) for n, stops in enumerate(_VARIANTS)},
     **{FillEffect.DIAGONAL_UP_1 + n: ((0, 0, 1, 1), stops) for n, stops in enumerate(_VARIANTS)},
     **{FillEffect.DIAGONAL_DOWN_1 + n: ((1, 0, 0, 1), stops) for n, stops in enumerate(_VARIANTS)},
     FillEffect.MIXED_1: (_RIGHT, _light_to_dark(1 / 2)[0]),
     FillEffect.MIXED_1A: (_RIGHT, _light_to_dark(1 / 2)[1]),
-    FillEffect.MIXED_3: (_RIGHT, _PIPE),
-    FillEffect.MIXED_3A: (_RIGHT, _PIPE_A),
+    FillEffect.MIXED_3: (_RIGHT, _pipe),
+    FillEffect.MIXED_3A: (_RIGHT, partial(_pipe, turned=True)),
     FillEffect.MIXED_4: (_BELOW, _light_to_dark(1 / 2)[0]),
     FillEffect.MIXED_4A: (_BELOW, _light_to_dark(1 / 2)[1]),
-    FillEffect.MIXED_5: (_BELOW, _PIPE),
-    FillEffect.MIXED_5A: (_BELOW, _PIPE_A),
+    FillEffect.MIXED_5: (_BELOW, _pipe),
+    FillEffect.MIXED_5A: (_BELOW, partial(_pipe, turned=True)),
 }
 """The effects with one gradient over the whole object. An effect with an `a` above 0xFF has the same shape as the one
 without it, and its end is white."""
@@ -415,7 +443,10 @@ def _parts(box: Box, effect: int, *, pale: bool) -> list[_Part]:
     whole = (x, y), (r, y), (r, b), (x, b)
     effect &= 0xFF
     if effect in _ACROSS:
-        return [(whole, *(_ACROSS_EA9 if pale and effect in _ACROSS_EA9 else _ACROSS)[effect])]
+        line, stops = (_ACROSS_EA9 if pale and effect in _ACROSS_EA9 else _ACROSS)[effect]
+        if not isinstance(stops, tuple):
+            stops = stops(box.width if line == _RIGHT else box.height)
+        return [(whole, line, stops)]
     if 0 <= (n := effect - FillEffect.CORNER_1) < 4:
         # One corner has the color of the object. From the opposite corner, a line at 45 degrees divides the box. Each
         # gradient is as long as the shorter side.
