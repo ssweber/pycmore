@@ -483,10 +483,11 @@ def to_svg(
             for obj in screen.objects
         )
         screen = replace(screen, objects=tuple(objects))
-    if not size.exponents:
+    if size.ea9 or not size.exponents:
         # A reader does not set these on its objects.
+        on_panel: Any = {"ea9": size.ea9, "exponents": size.exponents}
         objects = (
-            replace(obj, ea9=size.ea9, exponents=False) if isinstance(obj, StyledObject) else obj
+            replace(obj, **on_panel) if isinstance(obj, StyledObject) else obj
             for obj in screen.objects
         )
         screen = replace(screen, objects=tuple(objects))

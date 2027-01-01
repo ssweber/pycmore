@@ -750,6 +750,25 @@ def test_the_advice_for_a_full_row_of_bars_names_fewer_decimals(
     assert warned(fewer, grow=1) == ""
 
 
+def test_the_advice_for_a_row_of_narrow_bars_is_enough() -> None:
+    def warned(**options: Any) -> str:
+        def build() -> None:
+            with Panel(PANEL_7IN, CLASSIC, tags=[FLOAT]), Screen(1, "A", title_bar=False), row():
+                for n in range(5):
+                    fill: Any = {"limits": (0, 0.5), "decimals": 4, "look": "up", **options}
+                    bar(f"{n}", tag="Float", **fill)
+
+        found = report(build)
+        assert not found.errors
+        return " ".join(found.warnings)
+
+    assert "set display.shown to False and pass grow=1" in warned()
+    hidden = {"settings": {"display.shown": False}}
+    # The bars have a standard width that five of them do not fit into.
+    assert "pixels" in warned(**hidden)
+    assert warned(**hidden, grow=1) == ""
+
+
 def test_the_advice_about_an_exponent_names_decimals_only_if_there_are_some() -> None:
     at: Any = {"height": 110, "width": 80, "look": "right"}
     assert "Make it at least 101 pixels wide, or use a smaller font." in bar_warnings(**at)

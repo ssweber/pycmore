@@ -19,6 +19,7 @@ from .._draw import (
     hex_color,
     rect_element,
     stroke_element,
+    text_edges,
 )
 from .._fonts import Font
 from .._schema import (
@@ -172,6 +173,12 @@ class Slider(Scale):
 
     def ea9_beside(self, number: str, digit: int, point: int) -> int:
         return 4
+
+    def ea9_least_width(self) -> int:
+        if self.object_style in (SliderStyle.RIGHT, SliderStyle.LEFT):
+            return 0
+        # Measured in the simulator of 6.80 with 4 fonts, 5 frames, 3 heights and with and without divisions.
+        return 68 + text_edges(self.shown_frame(), self.shown_label(), groove=False)[0]
 
     def ea9_higher(self) -> int:
         if self.object_style not in (SliderStyle.RIGHT, SliderStyle.LEFT):

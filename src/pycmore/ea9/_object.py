@@ -1247,10 +1247,10 @@ class StyledObject:
         return best
 
     def ways_narrower(self, width: int, project: ProjectContents, fits: int) -> list[str]:
-        """Return each change after which the object needs only *width*, and not a larger `standard_width`.
+        """Return each change after which the object fits in *fits*, the largest width that has room.
 
-        *fits* is the largest width that has room in the row. A change after which the object needs only that much is
-        enough too.
+        *width* is the width that the object gets if it does not need a larger `standard_width`. It can be larger than
+        *fits*. The object then also has to grow or to fill its cell, and the layout says so.
 
         Each is the end of a sentence, such as ``set divisions.major to 5``. The layout shows them if the object
         is in a row that is too wide.

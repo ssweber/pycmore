@@ -615,6 +615,12 @@ CALLS: dict[str, tuple[str, Callable | None, dict[str, Callable]]] = {
     ),
 }
 _PARTS_OF_A_SCALE = ("display.shown", "divisions.shown", "divisions.tick_numbers")
+_ROOM_OF_A_SCALE = (
+    *_PARTS_OF_A_SCALE,
+    *("object_style", "start_angle", "sweep", "bar_width", "input_type", "frame"),
+    *("divisions.major", "divisions.font", "display.font", "label.font"),
+)
+"""The settings that decide how much room a scale needs. Another font or direction can need more than the panel has."""
 _OTHER_WAYS = {
     "ShowPopupWindow": "To open a screen as a window, make that screen with Popup().",
 }
@@ -1435,11 +1441,8 @@ class _Writer:
         if made is None and item.arguments.keys() & {"name", "role"}:
             item.arguments = {k: v for k, v in item.arguments.items() if k not in ("name", "role")}
             made, problems = self.trial(item, {})
-        if made is None:
-            # A scale can need more room than the old object has, if it did not show every part of it.
-            hidden = {path: False for path in _PARTS_OF_A_SCALE if item.has.get(path) is False}
-            made, _ = self.trial(item, hidden) if hidden else (None, None)
-            item.settings |= hidden if made else {}
+        if made is None and "display.shown" in item.has:
+            made = self.scale(item)
         if made is None:
             item.refused = f"pycmore refuses this call: {_reason(problems[0])}"
             return
@@ -1458,7 +1461,7 @@ class _Writer:
                 break
             tried |= new.keys()
             made = self.add(item, new) or made
-        for path in sorted(_FOLLOWS & item.settings.keys()):
+        for path in sorted({*_FOLLOWS, *_ROOM_OF_A_SCALE} & item.settings.keys()):
             rest = {p: v for p, v in item.settings.items() if p != path}
             other, _ = self.trial(replace(item, settings=rest), {})
             if other and self.lost(item.obj, other) == self.lost(item.obj, made):
@@ -1467,6 +1470,34 @@ class _Writer:
             item.font = value.font
         item.lost = self.lost(item.obj, made)
         item.colors = _lost_colors(item, self.meaning(made))
+
+    def scale(self, item: Item) -> StyledObject | None:
+        """Return what the call of a slider, a bar or a gauge makes with more of the old settings, or None.
+
+        *item* then has these settings. `settle` takes out the ones that change nothing.
+        """
+        hidden = {path: False for path in _PARTS_OF_A_SCALE if item.has.get(path) is False}
+        room = {
+            path: _shipped(value, self.fonts)
+            for path in _ROOM_OF_A_SCALE
+            if (value := item.has.get(path)) is not None
+        }
+        arguments, digits = item.arguments, "display.total_digits"
+        longer = {name: value for name, value in arguments.items() if name != "digits"}
+        for given in (arguments, longer) if "digits" in arguments else (arguments,):
+            item.arguments = given
+            for more in (hidden, room):
+                made, problems = self.trial(item, more)
+                if made is not None:
+                    item.settings |= more
+                    return made
+            if given is arguments:
+                refused = problems[0]
+                # With more digits, the object shows each number that the old one showed.
+                item.left_out[digits] = _reason(refused)
+        item.arguments = arguments
+        item.left_out.pop(digits, None)
+        return None
 
     def add(self, item: Item, new: dict[str, Any]) -> StyledObject | None:
         """Give *item* the settings of *new* that pycmore accepts together, and say why it refuses the others.

@@ -622,6 +622,7 @@ class _Measured(NamedTuple):
     least: int
     any_type: bool
     narrower: Callable[[int], list[str]] | None
+    usual: int
     inside: Callable[[int, int], tuple[int, int]] | None
     circle_way: str | None
 
@@ -996,6 +997,7 @@ class Call:
             least=measured.least,
             any_type=measured.any_type,
             narrower=measured.narrower,
+            usual=measured.usual,
             parts=parts or (1, 1),
             inside=measured.inside,
             fault=None if self.problems else partial(_fault, styled, project),
@@ -1051,7 +1053,8 @@ class Call:
             if self._no_label and checked_inside and not in_title_bar:
                 # On a 4 inch panel, the frame can leave too little of the lower object to press.
                 height += max(0, rows * TOUCH - pressed(width or 1000, height)[1])
-        ways = circle_way = None
+        ways, usual = None, 0
+        circle_way = None
         least, any_type = styled.standard_width(1, project), False
         if width is not None:
             usual, width = width, styled.standard_width(width, project)
@@ -1082,7 +1085,7 @@ class Call:
             standard, asked = (width, height), (wide, high)
             width, height = styled.round_size(standard, asked, project, fixed=in_title_bar)
         inside = pressed if checked_inside and not self.problems else None
-        return _Measured((width, height), least, any_type, ways, inside, circle_way)
+        return _Measured((width, height), least, any_type, ways, usual, inside, circle_way)
 
     def _check_tags(self, obj: StyledObject) -> None:
         """Report each tag that is wrong, and each tag that *obj* needs and does not have.

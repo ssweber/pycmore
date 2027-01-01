@@ -222,8 +222,8 @@ class Leaf:
     `arrange` then reports `problems` and calculates the layout without the object.
     `warnings` are about the arguments, like `problems`, but the object is built all the same.
     `condition` is a `Visibility` if the object shows only while that is true.
-    `narrower` gets the largest width that has room. It returns what the user can do so that the object needs less
-    width, as the ends of sentences.
+    `narrower` gets the largest width that has room. It returns what the user can do so that the object fits there, as
+    the ends of sentences. `usual` is the width that the object still gets then if nothing makes it grow.
     `moved` is by how many places C-more draws the object later than the order of the calls says. A
     `stack` sets it, because its first object lies on top.
     `areas` is for a call that adds several objects, such as a lamp with a drawing on a CM5. It gets the
@@ -253,6 +253,7 @@ class Leaf:
     condition: Any = None
     moved: int = 0
     narrower: Callable[[int], list[str]] | None = None
+    usual: int = 0
     areas: Callable[[Rect], tuple[tuple[Rect, bool], ...]] | None = None
     note: str = ""
 
@@ -997,12 +998,21 @@ def _ways_to(node: Node, fits: int) -> _Ways | None:
     return _together(_ways_to(child, fits) for child in flow)
 
 
+def _ways_of_item(node: Node, fits: int) -> _Ways | None:
+    """Return what makes *node*, an item of a row, at most *fits* pixels wide, or None."""
+    ways = _ways_to(node, fits)
+    if ways and isinstance(node, Leaf) and node.usual > fits and not node.options.grow:
+        # Without grow=, the object would get its usual width, which has no room.
+        return [(leaf, [f"{way} and pass grow=1" for way in each]) for leaf, each in ways]
+    return ways
+
+
 def _ways_in_row(nodes: Iterable[Node], remove: int) -> _Ways | None:
     """Return what takes *remove* pixels from the width of *nodes* together, or None."""
     rest = [*nodes]
     while rest:
         each = -(remove // -len(rest))
-        found = [_ways_to(node, _natural(node, 0, 0) - each) for node in rest]
+        found = [_ways_of_item(node, _natural(node, 0, 0) - each) for node in rest]
         if (ways := _together(found)) is not None:
             return ways
         # The others have to give more.
