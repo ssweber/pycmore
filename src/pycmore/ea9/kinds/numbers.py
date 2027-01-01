@@ -1348,8 +1348,13 @@ def set_limits(call: Call, limits: object, more: Mapping[str, Any] | None = None
 _FLOAT_LIMIT = 1e10
 
 
-def lost_digits(old: StyledObject, made: StyledObject, project: ProjectContents) -> str:
-    """Return what the operator sees if *made* shows fewer digits of a Floating_PT_32 tag than *old*, or ""."""
+def lost_digits(
+    old: StyledObject, made: StyledObject, project: ProjectContents, *, unknown: bool = False
+) -> str:
+    """Return what the operator sees if *made* shows fewer digits of a Floating_PT_32 tag than *old*, or "".
+
+    *unknown* says that the panel can be a CM5 or an EA9 panel.
+    """
     if not (
         isinstance(old, _Number) and isinstance(made, _Number) and made._is_plain_float(project)
     ):
@@ -1360,27 +1365,29 @@ def lost_digits(old: StyledObject, made: StyledObject, project: ProjectContents)
     value = "1234567"[: max(before - places, 0)]
     if before <= after or places != (old.fractional_digits or 0) or len(value) <= after - places:
         return ""
-    sees, saw = (
-        number_text(
+
+    def text(total: int, *, ea9: bool = project.panel.ea9) -> str:
+        return number_text(
             Fraction(value),
             TagDataType.FLOATING_PT_32,
             total,
             places,
             None,
             micro=project.micro,
-            ea9=project.panel.ea9,
+            ea9=ea9,
             exponents=project.exponents,
         ).strip()
-        for total in (after, before)
-    )
-    longer = "C-more shows a longer number with an exponent"
-    if project.cuts_numbers:
-        program = "A C-more Micro" if project.micro else "An EA9 panel"
-        longer = f"{program} leaves out the first digits of a longer number"
+
+    saw, sees = text(before), text(after)
+    longer = "C-more shows a longer number with an exponent."
+    if project.micro:
+        longer = "A C-more Micro leaves out the first digits of a longer number."
     elif not project.exponents:
-        longer = f"A CM5 shows {'#' * after} for a longer number"
+        longer = _longer_numbers(project, old=unknown)
+        if unknown:
+            sees = f"{text(after, ea9=True)} on an EA9 panel, and as {text(after, ea9=False)} on a CM5 panel"
     return (
-        f"The old object showed {before} digits, and this one shows {after}. {longer}. For example, {saw} shows as "
+        f"The old object showed {before} digits, and this one shows {after}. {longer} For example, {saw} shows as "
         f"{sees}."
     )
 

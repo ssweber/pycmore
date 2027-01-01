@@ -685,6 +685,10 @@ class Scale(Pointed):
                 found.append(Exponent(edges + int(line.width(wide)[0]), number, text.strip()))
         return found
 
+    def _exponent_width(self, project: ProjectContents) -> int:
+        """Return the width at which a CM5 shows the longest number with an exponent whole, or 0 if there is none."""
+        return max((each.needs for each in self._exponents(project)), default=0)
+
     def _exponent_numbers(self, total: int, places: int) -> tuple[Fraction, ...]:
         """Return the numbers that must fit if they have an exponent: a small one and a large one."""
         return -Fraction(1, 25 * 10**places), -(Fraction(10) ** (total - places))
@@ -1321,7 +1325,11 @@ class Scale(Pointed):
         # `room_problem` names it if the object gets too little.
         if width == 1:
             return width
-        needed = max(self._standard(0, width, project), self._ea9_width(project))
+        needed = max(
+            self._standard(0, width, project),
+            self._ea9_width(project),
+            self._exponent_width(project),
+        )
         # For an object wider than the panel, the advice of `room_problem` helps more.
         return needed if needed <= project.panel.width else width
 
@@ -1332,7 +1340,8 @@ class Scale(Pointed):
 
         def works(obj: Scale) -> bool:
             problems = obj._shown_problems(Tag("", data_type), ())
-            fits = obj._fits(0, width, data_type) and obj._ea9_width(project) <= width
+            others = max(obj._ea9_width(project), obj._exponent_width(project))
+            fits = obj._fits(0, width, data_type) and others <= width
             return fits and not [*problems]
 
         if tag is None and self._fits(0, width, TagDataType.SIGNED_INT_16):

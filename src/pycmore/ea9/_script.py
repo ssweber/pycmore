@@ -1603,6 +1603,12 @@ class _Writer:
             item.arguments = {**item.arguments, "longest_text": min(fitting, before)}
         return fitting > 0
 
+    def may_be_ea9(self) -> bool:
+        """Return whether the script has the size of a CM5, and the old project can be for an EA9 panel."""
+        panel = self.project.panel
+        same = [size for size in self.target.panels.values() if size == panel]
+        return not panel.ea9 and (not same or any(size.ea9 for size in same))
+
     def characters(self, obj: DynamicText | TextEntry) -> int:
         """Return about how many characters of its tag the old object *obj* could show."""
         tag = self.project.tags.get(obj.tag or "")
@@ -1930,7 +1936,9 @@ class _Writer:
                             f"The old object had room for about {before} characters. This one has "
                             f"room for about {after}."
                         )
-                if item and (sees := lost_digits(old, obj, self.contents)):
+                if item and (
+                    sees := lost_digits(old, obj, self.contents, unknown=self.may_be_ea9())
+                ):
                     item.comments.append(sees)
                 has = protections(old)
                 gone = [

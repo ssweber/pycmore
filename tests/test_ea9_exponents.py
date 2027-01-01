@@ -237,13 +237,13 @@ def test_the_warnings_about_too_few_digits_say_what_the_panel_shows() -> None:
         (
             CM5,
             False,
-            "shows ####### for a longer number. For example, 1234567.000 shows as #######.",
+            "A longer number shows as ####. For example, 1234567.000 shows as #######.",
         ),
         (EA9, True, "with an exponent. For example, 1234567.000 shows as 1.235e+06."),
         (
             EA9,
             False,
-            "leaves out the first digits of a longer number. For example, 1234567.000 shows as 4567.000.",
+            "A longer number shows without its first digits. For example, 1234567.000 shows as 4567.000.",
         ),
     ],
 )
