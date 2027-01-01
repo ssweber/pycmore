@@ -394,7 +394,7 @@ def to_svg(
     - a fill effect that the picture does not show, such as that of a slider or of a text without a back color
     - `visibility.enabled` without a tag, or with a part of the condition that no field can hold
     - DATATYPE, a decimal point that comes from a tag, or on a CM5 `justify` without a value of the tag
-    - the frame of a static text without a back color
+    - the frame of a static text without a back color, or of a picture that shows one of several files
     - DISPLAYFRAME on an object with no frame type
     - a value in `extra` that the field cannot hold, such as a font number that was not in
       the font map

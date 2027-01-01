@@ -260,7 +260,7 @@ EA1-PGM saves the delays of a button. pycmore refuses them for the reason in "Wh
 A call refuses the settings that make a text or its back color blink. EA1-PGM keeps them if a file has them, and the
 DLLs list them. But its dialogs hide the check box, its help names no blinking text, and its simulator showed every
 text without blinking for 15 seconds. That was so for twelve types, such as `PushButton`, `NumericDisplay` and `Recipe`.
-`read_micro` and `write_micro` keep the values of an old project.
+`read_micro` and `write_micro` keep the values of an old project. `move_screens` turns each blink off.
 
 Some values are missing too:
 

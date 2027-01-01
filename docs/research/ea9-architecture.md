@@ -386,8 +386,9 @@ effect was there in two colors and at three sizes. What we saw:
   sides has the same gradient along the long side.
 - 9.03 draws a Diagonal effect as one gradient from corner to corner. 6.80 and 4.51 draw lines of one color. On an
   object that is wider than high, the left end of a line moves from the top to the bottom while its other end moves the
-  same number of pixels to the right corner. So the lines are parallel only on a square. We checked the rule at 76 x 44,
-  224 x 60 and 60 x 140 pixels.
+  same number of pixels to the right corner. So the lines are parallel only on a square.
+- We checked the rules for Corner and Diagonal at 76 x 44 pixels in all three programs, and at 224 x 60 and 60 x 140 in
+  9.03 and 4.51. Nobody has looked at the two other sizes in 6.80 yet.
 - In 6.80, a lamp with a label and the frame 3D1 or 3D2 showed no color in the middle if it was 70 pixels high. Only its
   frame had the color of the state. At 80 pixels, the color was there. The preview shows the color at 70 pixels too.
 
