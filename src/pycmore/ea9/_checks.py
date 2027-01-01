@@ -25,7 +25,7 @@ from ..tags import (
 )
 from ._arguments import written
 from ._layout import warning
-from ._object import COMPARE, Caption, StyledObject, get_field
+from ._object import COMPARE, Caption, StyledObject, get_field, is_old
 from ._schema import WHOLE_NUMBERS, Condition, Press
 from ._values import cut, first_text, one_line, shown, some_of, word_list
 from ._warned import NAME, OTHERS, Flaw, Site, Warned, site_of
@@ -350,11 +350,6 @@ def address_warnings(screens: Iterable[Screen], tags: Mapping[str, Tag]) -> Iter
                 advice="Correct one address, or use one name for both.",
                 place=site_of(obj, None),
             )
-
-
-def is_old(part: Any) -> bool:
-    """Return whether a reader made *part*, an object or an alarm, and not a call in a `Panel` block."""
-    return getattr(part, "project", None) is not None and not getattr(part, "added_by", "")
 
 
 def machine_problems(

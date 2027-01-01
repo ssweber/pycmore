@@ -89,8 +89,8 @@ def read_ea9(path: str | Path) -> ScreenProject:
     It reads the files of the EA9 editor 6.52 and 6.80, and those of `write_ea9`.
 
     Each setting of an object is in its field, in its `extra`, or in `losses`. The editor 6.80 leaves out a
-    setting that has its default. The field is then None, except where `write_ea9` needs a value, such as the
-    `screen` of a `ChangeScreen`. The field then has the default itself.
+    setting that has its default. The field is then None, except where `write_ea9` needs a value or would choose
+    another one, such as the `total_digits` of a `NumericEntry`. The field then has the default itself.
 
     A field is also None, or False for a flag, if it cannot hold what the file has. `losses` then has the value,
     and `write_ea9` refuses the object. Each object also has in `unread` what its fields could not hold.

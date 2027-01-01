@@ -19,9 +19,9 @@ from typing import Any, Literal, NamedTuple, get_args
 from .._common import collection
 from ..tags import Tag, TagDataType
 from ._calls import COMPARISONS, When, tag_name
-from ._checks import _bit_value, _similar, better, is_old, range_problem, two_tags
+from ._checks import _bit_value, _similar, better, range_problem, two_tags
 from ._decimals import Meant, number_in
-from ._object import Visibility
+from ._object import Visibility, is_old
 from ._panels import PanelSize
 from ._schema import NUMBER, Condition
 from ._values import cut, shown

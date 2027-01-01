@@ -219,6 +219,46 @@ def test_the_arguments_are_refused(arguments: Any, reason: str) -> None:
     assert reason in problem(lambda: selector("Mode", **arguments))
 
 
+ON = {"on_texts": ("Hand on", "Off on", "Auto on")}
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{"tag": "N", "states": STATES}, {"tags": dict(zip("ABC", STATES.values(), strict=True))}],
+)
+def test_a_pressed_button_can_have_another_text(arguments: dict[str, Any]) -> None:
+    obj = added(lambda: selector("Mode", **arguments, settings=ON))
+    plain = added(lambda: selector("Mode", **arguments))
+
+    assert obj == replace(plain, on_texts=ON["on_texts"])
+    assert plain.on_texts == plain.off_texts == tuple(STATES.values())
+    pressed, usual = ([face.lines for face in each.faces("on 2")] for each in (obj, plain))
+    # Only button 2 is on, so only it shows its other text.
+    assert [n for n in range(3) if pressed[n] != usual[n]] == [1]
+
+
+@pytest.mark.parametrize(
+    ("settings", "reason"),
+    [
+        ({"on_texts": ("a", "b")}, "on_texts has 2 texts, and button_count is 3."),
+        ({"on_texts": ("a", "b", "c", "d")}, "on_texts has 4 texts, and button_count is 3."),
+        ({"on_texts": ("a", "b", "x" * 41)}, "It has 41 characters. The most is 40."),
+        (
+            {"off_texts": ("a", "b", "c")},
+            "settings['off_texts'] sets a field that states= decides.",
+        ),
+    ],
+)
+def test_the_texts_of_pressed_buttons_are_refused(settings: Any, reason: str) -> None:
+    assert reason in problem(lambda: selector("Mode", tag="N", states=STATES, settings=settings))
+
+
+def test_a_long_text_on_a_pressed_button_is_a_warning() -> None:
+    settings: Any = {"on_texts": ("Hand", "Off", "Automatic operation is on")}
+    said = warning(lambda: selector("Mode", tag="N", states=STATES, settings=settings))
+    assert "which needs 98 pixels of width and has 94" in said
+
+
 @pytest.mark.parametrize(
     ("count", "style", "size"),
     [

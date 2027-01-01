@@ -164,8 +164,14 @@ class Slider(Scale):
         # A small number has no exponent on a CM5. A large one matters only within the limits.
         return tuple(Fraction(str(limit)) for limit in self.limits() or ())
 
-    def ea9_room(self, box: int) -> int:
-        return box + 4
+    def ea9_beside(self, number: str, digit: int, point: int) -> int:
+        return 4
+
+    def ea9_higher(self) -> int:
+        if self.object_style not in (SliderStyle.RIGHT, SliderStyle.LEFT):
+            return 0
+        # Measured in the simulator of 6.80 with 6 fonts and 6 frames.
+        return 10 + 2 * (self.shown_label() is not None) if self._shows_tick_numbers() else 3
 
     def straight(self, box: Box) -> Track:
         return self._parts(box)[0]

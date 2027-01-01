@@ -119,7 +119,7 @@ from ._tag_code import TagCode, tag_code
 from ._values import first_text, shown, some_of, word_list
 from .build import _PAGE_NAME
 from .kinds.messages import AlarmView
-from .kinds.numbers import WHOLE_NUMBERS
+from .kinds.numbers import WHOLE_NUMBERS, lost_digits
 from .kinds.pictures import AnimationBitmap, MultiStateBitmap, StaticBitmap
 from .kinds.popup_windows import ShowPopupWindow
 from .kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
@@ -471,9 +471,9 @@ def _numbered_texts(has: Mapping[str, Any]) -> dict[int, str]:
 
 
 def _lines(has: Mapping[str, Any]) -> dict[str, str]:
-    """Return the name of each line of a trend by its tag."""
+    """Return the name of each line of a trend by its tag. C-more shows no name for a line without one."""
     rows = zip_longest(has["tags"] or (), has["line_names"] or ())
-    return {tag: first_text(name) or tag for tag, name in rows if tag}
+    return {tag: first_text(name) for tag, name in rows if tag}
 
 
 _ON_OFF_FILES: dict[str, Callable] = {
@@ -1930,6 +1930,8 @@ class _Writer:
                             f"The old object had room for about {before} characters. This one has "
                             f"room for about {after}."
                         )
+                if item and (sees := lost_digits(old, obj, self.contents)):
+                    item.comments.append(sees)
                 has = protections(old)
                 gone = [
                     f"{p} was {flat(code(v))}" for p, v in there.items() if protection_of(p) in has

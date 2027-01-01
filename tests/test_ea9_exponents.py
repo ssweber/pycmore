@@ -26,7 +26,7 @@ from pycmore.ea9._schema import Justify
 from pycmore.ea9._script import made_script
 from pycmore.ea9.kinds._scales import DigitalDisplay, Divisions
 from pycmore.ea9.kinds.meters import AnalogMeter, BarMeter
-from pycmore.ea9.kinds.numbers import Pointed, Range, number_text
+from pycmore.ea9.kinds.numbers import Pointed, Range, lost_digits, number_text
 from pycmore.ea9.kinds.sliders import Slider
 from pycmore.ea9.move import move_screens
 from pycmore.ea9.project import _base
@@ -228,6 +228,30 @@ def test_the_warnings_about_too_few_digits_say_what_the_panel_shows() -> None:
     (ea9,) = warned(EA9, digits=4, decimals=1)
     assert "the operator sees only the last 4 digits. The first ones are missing." in ea9
     assert "an exponent" not in cm5 + ea9
+
+
+@pytest.mark.parametrize(
+    ("size", "exponents", "says"),
+    [
+        (CM5, True, "with an exponent. For example, 1234567.000 shows as 1.235e+06."),
+        (
+            CM5,
+            False,
+            "shows ####### for a longer number. For example, 1234567.000 shows as #######.",
+        ),
+        (EA9, True, "with an exponent. For example, 1234567.000 shows as 1.235e+06."),
+        (
+            EA9,
+            False,
+            "leaves out the first digits of a longer number. For example, 1234567.000 shows as 4567.000.",
+        ),
+    ],
+)
+def test_a_script_says_which_digits_the_panel_loses(size: Any, exponents: bool, says: str) -> None:
+    (obj,) = objects(screens(size, lambda: numeric_display("N", tag="Float", decimals=3)))
+    panel = replace(size, exponents=exponents)
+    contents = ProjectContents({"Float": FLOAT}, None, panel=panel)
+    assert lost_digits(replace(obj, total_digits=11), obj, contents).endswith(says)
 
 
 def test_an_ea9_panel_warns_as_a_micro_does() -> None:

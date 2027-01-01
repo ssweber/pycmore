@@ -22,28 +22,28 @@ import pytest
 
 from pycmore.cli import main
 from pycmore.ea9 import _micro
+from pycmore.ea9._object import StyledObject, get_field
+from pycmore.ea9._records import parse_project
 from pycmore.ea9.kinds import CLASSES
+from pycmore.ea9.micro import _head_to_write
 from pycmore.live._hidden import is_class
 from pycmore.screens import read_ea9, read_micro, write_ea9, write_micro
 
 from . import editor_differences as found
 from . import editor_objects as made
+from . import editor_pairs as pairs
 from . import editor_reasons as table
+from .ea9_reports import whole_texts
 from .editor_differences import Both
 from .editor_reasons import Kind
 
 PROGRAMS = pytest.mark.parametrize("micro", [False, True], ids=["ea9", "micro"])
-PROJECTS = pytest.mark.parametrize(
-    ("project", "micro"),
-    [(project, micro) for micro in (False, True) for project in made.projects(micro)],
-)
 WRITES_TAGS = pytest.mark.skipif(
     sys.platform != "win32", reason="Jet writes the tags of a project, and it runs only on Windows."
 )
 # Without these values, nobody would notice a wrong number that takes the place of the known one.
 WITH_VALUES = {Kind.OPERATOR, Kind.NO_EFFECT, Kind.OFF}
 
-_NO_COLOR = r"transparent(\[0\])? is True, and the transparent color is not set"
 _NOT_READ = "The project has no picture with this number"
 _TWO_PICTURES = (
     rf"^on\.picture: {_NOT_READ}",
@@ -51,29 +51,13 @@ _TWO_PICTURES = (
     r"on\.picture and off\.picture are None",
     "It has no effect, because there is no picture",
 )
-_BUTTON_TEXTS = ("on_texts has 0 texts", "off_texts has 0 texts")
+# While the trigger is off, C-more hides the text and leaves the frame. A condition of pycmore hides both.
 _TRIGGER = "^TRIGGERTAGID: The text shows only while this trigger is true"
 REFUSED: Mapping[bool, Mapping[str, Sequence[str]]] = {
-    False: {
-        "RadioButton": _BUTTON_TEXTS,
-        "MultiStateIndicator": (
-            "^texts: No field can hold it",
-            "texts is None",
-            "number_type is 0. Pass 1",
-        ),
-        "LineTrendGraph": ("^DATATYPE: C-more changes limits that this type cannot hold",),
-        "DynamicText": (_TRIGGER,),
-        "AlarmMessage2": (r"\[8\] is the button Reset Count",),
-        "QR": ("text is .* It has a tab",),
-        **dict.fromkeys(("MultiStateBitmap", "AnimationBitmap"), (_NO_COLOR,)),
-        **dict.fromkeys(
-            ("DynamicBitmap", "BitmapButton"), (rf"on\.{_NO_COLOR}", rf"off\.{_NO_COLOR}")
-        ),
-    },
+    False: {"DynamicText": (_TRIGGER,)},
     # EA1-PGM loaded no picture on the hidden desktop, so its projects have none.
     True: {
-        "RadioButton": _BUTTON_TEXTS,
-        "TriStateSwitch": (r"\btexts has 0 texts",),
+        # Nobody chose a tag, so a press does nothing.
         "Recipe": ("tags is None",),
         "DynamicText": (_TRIGGER,),
         "MultiStateBitmap": (f"^pictures: {_NOT_READ}", "pictures is None"),
@@ -83,6 +67,21 @@ REFUSED: Mapping[bool, Mapping[str, Sequence[str]]] = {
 }
 """All that pycmore refuses in the projects of the editors: an object that nobody finished, or that would show something
 wrong. The settings and the reasons of the losses match these patterns."""
+NOTES: Mapping[bool, Mapping[tuple[str, str], str]] = {
+    False: {
+        ("LineTrendGraph", "DATATYPE"): "pycmore writes 2, for floating point.",
+        ("ScreenSelector", "screens"): "It has no effect",
+    },
+    True: {
+        ("LineTrendGraph", "DATATYPE"): "Only numbers below 0 look different",
+        ("BarMeter", "OUTLINE"): "It has no effect",
+        ("IncDecValue", "content.text"): "It has no effect",
+        ("ScreenSelector", "screens"): "It has no effect",
+        ("TextEntry", "longest_text"): "The panel cuts off the rest",
+        ("DynamicText", "longest_text"): "The panel cuts off the rest",
+    },
+}
+"""What a reader says about an object that pycmore writes again, by the type and the setting."""
 
 
 @pytest.fixture(scope="module")
@@ -257,28 +256,109 @@ def test_pycmore_refuses_only_what_is_known(micro: bool) -> None:
 
 
 @WRITES_TAGS
-@PROJECTS
-def test_pycmore_writes_what_the_editor_made(project: str, micro: bool, tmp_path: Path) -> None:
-    """`REFUSED` has the types that pycmore cannot write again."""
-    read, refused = _read(project, micro)
-    entries = made.entries(project, micro)
-    names = [type(obj).__name__ for obj in read.screens[0].objects][-len(entries) :]
-    assert names == [found.type_of(entry) for entry in entries]
-    kept = [obj for obj in read.screens[0].objects if type(obj).__name__ not in refused]
-    assert len(kept) > 1
-    target = tmp_path / made.fixture(project, micro).name
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        # write_ea9 refuses the head of a screen that the editor 6.80 saved.
-        screens = [replace(screen, head=None) for screen in read.screens]
-        screens[0] = replace(screens[0], objects=tuple(kept))
-        (write_micro if micro else write_ea9)(target, screens, read.tags)
-    again = found.objects(target, micro)[1]
-    assert [obj.type_name for obj in again] == [
-        obj.type_name
-        for obj in found.objects(made.fixture(project, micro), micro)[1]
-        if found.NAMES.get(obj.type_name, obj.type_name) not in refused
-    ]
+@PROGRAMS
+def test_a_reader_says_only_what_is_known(micro: bool) -> None:
+    said = {
+        (loss.kind, loss.setting): loss.reason
+        for project in made.projects(micro)
+        for loss in _read(project, micro)[0].losses
+        if loss.note and loss.screen is not None
+    }
+    assert said.keys() == NOTES[micro].keys()
+    for key, part in NOTES[micro].items():
+        assert part in said[key]
+
+
+@WRITES_TAGS
+@PROGRAMS
+def test_an_object_of_the_editor_stays_as_it_is(micro: bool, tmp_path: Path) -> None:
+    """`table.REWRITTEN` has the reason for each setting that differs after a read and a write.
+
+    A setting that the editor left out counts as its default. So the test also fails if a writer chooses another value
+    for it, such as more digits.
+    """
+    rows, wrong, there = table.REWRITTEN[micro], [], set()
+    for project in made.projects(micro):
+        read, refused = _read(project, micro)
+        entries = made.entries(project, micro)
+        names = [type(obj).__name__ for obj in read.screens[0].objects][-len(entries) :]
+        assert names == [found.type_of(entry) for entry in entries]
+        old, target = made.fixture(project, micro), tmp_path / made.fixture(project, micro).name
+        screens = [
+            replace(
+                screen,
+                objects=tuple(o for o in screen.objects if type(o).__name__ not in refused),
+            )
+            for screen in read.screens
+        ]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            (write_micro if micro else write_ea9)(target, screens, read.tags)
+            again = (read_micro if micro else read_ea9)(target)
+        for screen, new in zip(screens, again.screens, strict=True):
+            for obj, written in zip(screen.objects, new.objects, strict=True):
+                assert isinstance(obj, StyledObject) and isinstance(written, StyledObject)
+                assert written.rect == obj.rect and written.extra == obj.extra
+                for prop in obj.SETTINGS:
+                    value = get_field(obj, prop.path)
+                    # None is a setting that the reader leaves to the writer. The values of the file follow below.
+                    assert value is None or get_field(written, prop.path) == value, prop.path
+        for number, records in found.objects(target, micro).items():
+            by_name = {record.name: record for record in found.objects(old, micro)[number]}
+            for record in records:
+                name = found.NAMES.get(record.type_name, record.type_name)
+                before = found.values_of(by_name[record.name], micro)
+                after = found.values_of(record, micro)
+                for setting in before.keys() | after.keys():
+                    if before.get(setting) == after.get(setting):
+                        continue
+                    row = next((k for k in ((name, setting), ("", setting)) if k in rows), None)
+                    if row is None:
+                        wrong.append((name, setting, before.get(setting), after.get(setting)))
+                    else:
+                        there.add(row)
+    assert not wrong, "\n".join(map(str, wrong))
+    assert not rows.keys() - there
+
+
+@WRITES_TAGS
+@pytest.mark.parametrize("name", ["AnalogMeter", "BarMeter"])
+def test_the_digits_and_the_scale_keep_their_own_decimals(name: str) -> None:
+    """In the simulator of the EA9 editor, such an object showed 12.5 as 13 beside a scale with 20.00."""
+    pair = pairs.variant(name, name, "F32", {"display.shown": True})
+    assert not pair.losses
+    paths = ("divisions.decimals", "display.fractional_digits", "display.total_digits")
+    assert [get_field(pair.obj, path) for path in paths] == [2, 0, 5]
+
+
+@WRITES_TAGS
+def test_each_of_sixteen_buttons_has_a_text() -> None:
+    selector: Any = pairs.variant("16", "RadioButton", "U16", {"button_count": 16}).obj
+    assert selector.on_texts == tuple(f"On #{n}" for n in range(1, 17))
+    assert selector.off_texts == tuple(f"Off #{n}" for n in range(1, 17))
+
+
+@WRITES_TAGS
+def test_a_qr_code_with_another_text_for_each_language_is_refused() -> None:
+    """In the simulator of the EA9 editor, the code changed with the language."""
+    texts = "\t".join(f"https://192.0.2.1/{n}" for n in range(9))
+    (loss,) = pairs.variant("QR", "QR", None, {0x628B: texts, 0xE70A: None}).losses
+    assert not loss.note and "It has a tab" in loss.reason
+
+
+@WRITES_TAGS
+@PROGRAMS
+def test_a_script_shows_the_same_texts(micro: bool, tmp_path: Path) -> None:
+    script = tmp_path / "old.py"
+    assert main(["write-script", str(made.fixture("numbers", micro)), str(script)]) == 0
+    code = script.read_text(encoding="utf-8")
+    assert (
+        code.count("""settings={"on_texts": ("On #1", "On #2\"""") == code.count("selector(") == 4
+    )
+    # C-more shows no name for a line of a trend without one.
+    assert code.count(': ""}, limits=') == code.count("trend(") == len(made.NUMBERS)
+    assert "Different in the old project: on_texts" not in code
+    assert "Different in the old project: line_names" not in code
 
 
 @WRITES_TAGS
@@ -298,3 +378,34 @@ def test_a_list_of_c_more_micro_is_a_list() -> None:
     """`devtools/editor_objects.py` finds the Tag Name Database of C-more Micro by this class."""
     assert is_class("TListView", "syslistview32")
     assert not is_class("TEdit", "syslistview32")
+
+
+@WRITES_TAGS
+def test_a_saved_project_can_be_written_again_and_warns_about_few_digits(tmp_path: Path) -> None:
+    """The EA9 editor 6.80 saved the project, and the screens go back as `read_ea9` returned them."""
+    old = read_ea9(made.fixture("numbers", False))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        write_ea9(tmp_path / "again.eap9", old.screens, old.tags)
+    said = whole_texts(caught)
+    few = [text for text in said if " digits that its tag can have" in text]
+    entry = next(text for text in few if "NumericEntry 'NumericEntry3'" in text)
+    assert (
+        "shows 5 of the 10 digits that its tag can have. Above 99999 or below -99999, the operator sees only the "
+        "last 5 digits on an EA9 panel, and ##### on a CM5 panel. Pass total_digits=10 for the object, or make sure "
+        "that the PLC never has a number above 99999 or below -99999."
+    ) in entry
+    wheel = next(text for text in few if "Thumbwheel 'Thumbwheel1'" in text)
+    assert "Pass wheels=5 for the object" in wheel
+    # An S16 and a U16 tag have no more than five digits.
+    assert not [text for text in few if "NumericEntry1'" in text or "NumericEntry2'" in text]
+
+
+def test_a_head_that_says_more_than_its_version_stays() -> None:
+    """Nobody knows what such bytes mean, so the writer refuses the screen."""
+    head = parse_project(made.fixture("numbers", False).read_bytes()).screens[0].head
+    assert _head_to_write(head, micro=False) is None
+    strange = head[:20] + b"\1" + head[21:]
+    assert _head_to_write(strange, micro=False) == strange
+    ours = head[:10] + b"\x34\x06" + head[12:]
+    assert _head_to_write(ours, micro=False) == ours

@@ -10,8 +10,8 @@ import math
 import operator
 import re
 import warnings
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from itertools import count
 from typing import Any, ClassVar, NamedTuple
@@ -176,10 +176,12 @@ class Dial:
     data_type: TagDataType
     size: tuple[int, int]
     settings: Mapping[str, Any] = field(default_factory=dict)
+    #: The direction of a bar, or None for that of a call without `look=`, which is to the right.
+    look: str | None = None
 
     @property
     def name(self) -> str:
-        return f"{self.function} {vm.short(self.data_type)}"
+        return " ".join(filter(None, (self.function, vm.short(self.data_type), self.look)))
 
     def part(self, load: int) -> float:
         """Return which part of the range is below the number of *load*. A larger number stays at the end."""
@@ -197,6 +199,7 @@ class Dial:
             limits=ends_of(self.data_type),
             name=self.name,
             at=(*at, *self.size),
+            **({"look": self.look} if self.look else {}),
             settings={
                 "divisions.tick_numbers": False,
                 "back_color": BACK,
@@ -229,16 +232,21 @@ class Dial:
 
     def _filled(self, look: vm.Look) -> float:
         rect, picture = look.obj.rect, look.picture
-        rows = [
+        lines: Iterable[Sequence[tuple[int, ...]]] = [
             [picture.at(x, y) for x in range(rect.x, rect.right)]
             for y in range(rect.y, rect.bottom)
         ]
+        if self.look in ("up", "down"):
+            lines = [*zip(*lines, strict=True)]
         colors = look.color(FILLED), look.color(TRACK)
-        # The row in the middle of the bar has the most points in the two colors.
-        best = max(rows, key=lambda row: sum(point in colors for point in row))
+        # The line in the middle of the bar has the most points in the two colors.
+        best = max(lines, key=lambda line: sum(point in colors for point in line))
         lit = [point == colors[0] for point in best if point in colors]
-        assert len(lit) > rect.width // 2, self.name
-        assert sorted(lit, reverse=True) == lit, f"{self.name} is not filled from the left"
+        if self.look in ("up", "left"):
+            lit.reverse()
+        # The test accepts an error of 3 %, so a point must be less than that.
+        assert len(lit) > 40, self.name
+        assert sorted(lit, reverse=True) == lit, f"{self.name} is not filled from its start"
         return sum(lit) / len(lit)
 
     def _handle(self, look: vm.Look) -> float:
@@ -326,13 +334,85 @@ def framed(picture: Picture, rect: Rect) -> Rect:
         if 10 < (high := sides(left, right, top)) < 32
     ]
     assert boxes, f"no box in {rect}"
-    # The track of a slider has such lines too, and is wider.
-    return min(boxes, key=lambda box: box.width)
+    # The track of a slider and the filled part of an upright bar have such lines too, and are above the digits.
+    return max(boxes, key=lambda box: box.y)
 
 
-def bars() -> Iterator[Dial]:
-    look = {"bar_color": FILLED, "track_color": TRACK}
-    yield from (Dial("bar", t, (236, 78), settings=look) for t in vm.TYPES)
+def bars(program: str) -> Iterator[Dial]:
+    colors = {"bar_color": FILLED, "track_color": TRACK}
+    yield from (Dial("bar", t, (236, 78), settings=colors) for t in vm.TYPES)
+    # The longest number and one with an exponent, in each direction. An EA9 panel shows no digits in a bar that is too
+    # narrow, so these have the least width without a warning.
+    for look in ("right", "left", "up", "down"):
+        for data_type in (T.SIGNED_INT_32, T.FLOATING_PT_32):
+            size = (60, 150 if look in ("up", "down") else 78)
+            yield narrowest(Dial("bar", data_type, size, settings=colors, look=look), program)
+
+
+@dataclass(frozen=True)
+class Ring:
+    """A `bar` that is a ring with digits, and whose range is smaller than that of the type of its tag."""
+
+    data_type: TagDataType
+    look: str
+    size: tuple[int, int] = (150, 150)
+    function: ClassVar[str] = "bar"
+    limits: ClassVar[tuple[int, int]] = (-20, 100)
+
+    @property
+    def name(self) -> str:
+        return f"ring {vm.short(self.data_type)} {self.look}"
+
+    @property
+    def places(self) -> int:
+        return 0 if self.data_type in vm.WHOLE_NUMBERS else 1
+
+    def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
+        look: Any = self.look
+        sc.bar(
+            "",
+            tag=vm.short(self.data_type),
+            limits=self.limits,
+            decimals=self.places or None,
+            look=look,
+            name=self.name,
+            at=(*at, *self.size),
+            settings={"divisions.tick_numbers": False, "display.font": vm.FONTS[program]},
+        )
+
+    def fault(self, look: vm.Look, load: int) -> str | None:
+        assert not (said := vm.said(self, look.program)), said
+        rect, value = look.obj.rect, vm.VALUES[self.data_type][load]
+        middle = Rect(rect.x + 40, rect.y + rect.height // 2 - 14, rect.width - 80, 28)
+        number = vm.stored(value, self.data_type)
+        if look.program == vm.EA9:
+            # A ring of the EA9 editor shows the nearest limit for a number outside its range.
+            number = min(max(number, Fraction(self.limits[0])), Fraction(self.limits[1]))
+        digits = look.reader.read(look.picture, middle)
+        meant = vm.Meant(number, self.data_type, look.program, self.places)
+        return None if meant.right(digits) else f"{value} -> {digits!r}"
+
+
+def rings() -> Iterator[Ring]:
+    for n in range(1, 5):
+        yield from (Ring(t, f"circle_{n}") for t in (T.SIGNED_INT_16, T.FLOATING_PT_32))
+
+
+_SIZE = re.compile(r"at least (?:(\d+) x \d+|(\d+) pixels wide)")
+
+
+def narrowest(dial: Dial, program: str) -> Dial:
+    """Return *dial* with the least width that pycmore accepts without a warning. It is not below that of its size."""
+    while True:
+        try:
+            texts = vm.said(dial, program)
+        except sc.LayoutError as error:
+            texts = (str(error),)
+        if not texts:
+            return dial
+        width = max(int(n) for text in texts for found in _SIZE.findall(text) for n in found if n)
+        assert width > dial.size[0], texts
+        dial = replace(dial, size=(width, dial.size[1]))
 
 
 def gauges(program: str) -> Iterator[Dial]:
@@ -349,15 +429,21 @@ def sliders() -> Iterator[Dial]:
 
 @dataclass(frozen=True)
 class Ticks:
-    """A `bar` with the numbers of its two ends on its scale."""
+    """A `bar` or a `slider` with the numbers of its two ends on its scale, and without digits."""
 
     data_type: TagDataType
     size: tuple[int, int] = (300, 76)
-    function: ClassVar[str] = "bar"
+    function: str = "bar"
+    #: The two ends, or None for those of the type.
+    limits: tuple[float, float] | None = None
+    places: int = 0
 
     @property
     def name(self) -> str:
-        return f"ticks {vm.short(self.data_type)}"
+        return f"ticks {self.function} {vm.short(self.data_type)} {self.places}"
+
+    def ends(self) -> tuple[float, float]:
+        return self.limits or ends_of(self.data_type)
 
     def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
         settings = {
@@ -365,10 +451,11 @@ class Ticks:
             "divisions.font": vm.FONTS[program],
             "display.shown": False,
         }
-        sc.bar(
+        getattr(sc, self.function)(
             "",
             tag=vm.short(self.data_type),
-            limits=ends_of(self.data_type),
+            limits=self.ends(),
+            decimals=self.places or None,
             name=self.name,
             at=(*at, *self.size),
             settings=settings,
@@ -384,12 +471,17 @@ class Ticks:
         )
         band = Rect(rect.x + 2, rect.y + 3, rect.width - 4, line - rect.y - 9)
         seen = look.reader.read(picture, band)
-        wanted = "".join(str(end) for end in ends_of(self.data_type))
+        wanted = "".join(f"{end:.{self.places}f}" for end in self.ends())
         return None if seen == wanted else f"{seen!r}, not {wanted!r}"
 
 
-def ticks() -> Iterator[Ticks]:
+def ticks(program: str) -> Iterator[Ticks]:
     yield from (Ticks(t) for t in vm.TYPES)
+    if program == vm.EA9:
+        # A Floating_PT_32 number has at most 7 digits in the digits of an object. The scale of a bar or a slider of the
+        # EA9 editor shows more, without an exponent. pycmore refuses such a scale for 9.03.
+        for function in ("bar", "slider"):
+            yield Ticks(T.FLOATING_PT_32, (300, 90), function, (0, 9_999_999), 1)
 
 
 # ---------------------------------------------------------------- more tags
@@ -569,15 +661,16 @@ PARTS: dict[str, Callable[[str], Sequence[vm.Part]]] = {
     "entry": lambda program: vm.numbers("numeric_entry", program),
     "visible": lambda program: tuple(conditions()),
     "states": lambda program: tuple(states()),
-    "bar": lambda program: tuple(bars()),
+    "bar": lambda program: tuple(bars(program)),
+    "ring": lambda program: () if program == vm.MICRO else tuple(rings()),
     "gauge": lambda program: tuple(gauges(program)),
     "slider": lambda program: () if program == vm.MICRO else tuple(sliders()),
     # On a C-more Micro, these numbers have a font of their own, which the `Reader` does not know.
-    "ticks": lambda program: () if program == vm.MICRO else tuple(ticks()),
+    "ticks": lambda program: () if program == vm.MICRO else tuple(ticks(program)),
     "formats": lambda program: tuple(formats(program)),
+    "copied": lambda program: tuple(copied(program)),
     "typed": lambda program: tuple(typed()),
     "stepped": lambda program: tuple(stepped()),
-    "copied": lambda program: tuple(copied(program)),
     "chosen": lambda program: tuple(chosen()),
 }
 
@@ -612,3 +705,22 @@ def build(program: str, parts: Iterable[str] = tuple(PARTS)) -> Project:
                     for cell, at in placed:
                         cell.add(program, at)
     return Project(program, hmi.screens, vm.TAGS, tuple(pages))
+
+
+def most_screens(program: str) -> int | None:
+    """Return how many screens `Simulator.open` can reach in the Screen List of *program*, or None for all."""
+    simulator = vm.PROGRAMS[program]
+    return None if simulator.list_box or simulator.wheel else 2 * simulator.rows
+
+
+def sessions(program: str, parts: Collection[str]) -> list[Project]:
+    """Return a project for each session of the simulator. Together, they have the screens of *parts*."""
+    found: list[list[str]] = [[]]
+    most = most_screens(program)
+    for part in (part for part in PARTS if part in parts):
+        # A project of 9.03 also has the empty screen that it started with.
+        together = len(build(program, [*found[-1], part]).screens) + 1
+        if found[-1] and most is not None and together > most:
+            found.append([])
+        found[-1].append(part)
+    return [build(program, each) for each in found]

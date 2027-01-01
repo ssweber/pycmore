@@ -215,8 +215,8 @@ def _scaled(plc1: float, plc2: float, display1: float, display2: float) -> dict[
 
 
 # What the objects have in `fields.mgp`, and not here. Nobody can turn scaling on in EA1-PGM, or choose a display tag.
-# But an older pycmore wrote both into this project, and EA1-PGM kept them when it saved the file. `write_micro` refuses
-# both, and also a limit with a point for a tag that holds whole numbers and has no scaling.
+# But an older pycmore wrote both into this project, and EA1-PGM kept them when it saved the file. `read_micro` leaves
+# both out. It also returns the limit 950.5 as 950, the highest number that the operator could enter.
 _SHOWN = {"use_display_tag": True, "display_tag": "SHOWN DWORD"}
 OLDER: dict[str, dict[str, Any]] = {
     "NE Full": {"range.maximum": 950.5, **_SHOWN, **_scaled(12.0, 3400.0, 5.0, 670.0)},

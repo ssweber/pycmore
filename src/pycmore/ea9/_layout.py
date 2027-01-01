@@ -1709,10 +1709,15 @@ class _Solver:
         )
         advice = _Advice()
         if not axis:
+            # Columns of the same weight can differ by a pixel. Equal objects in them must get the same advice.
+            narrowest: dict[int, int] = {}
+            for _, track, _ in needed:
+                weight = specs[track][1]
+                narrowest[weight] = min(lengths[track], narrowest.get(weight, lengths[track]))
             wide = (
-                _ways_to(node, lengths[track])
+                _ways_to(node, narrowest[specs[track][1]])
                 for need, track, node in needed
-                if need > lengths[track]
+                if need > narrowest[specs[track][1]]
             )
             advice = _Advice.narrower(_together(wide))
         if axis and box.rows is None:
