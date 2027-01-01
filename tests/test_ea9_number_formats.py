@@ -196,12 +196,13 @@ def test_a_number_that_is_too_long_shows_as_the_simulators_showed_it(
 
 @pytest.mark.parametrize(
     ("value", "digits", "places", "expected"),
-    # As the simulator of an EA3-T4CL showed a Signed_int_16 tag.
     [
+        # As the simulator of an EA3-T4CL showed a Signed_int_16 tag.
         (32767, 5, 5, ".32767"),
         (-32768, 5, 5, "-.32768"),
         (5, 5, 5, ".00005"),
         (32767, 7, 6, "0.032767"),
+        # Nobody has measured this one.
         (5, 5, 3, "0.005"),
     ],
 )

@@ -243,6 +243,14 @@ class Panel(_blocks.PanelBlock):
     area below the title bar. Without them, both are 16 pixels, or 8 on a 4 inch panel. *font* is that of
     `Screen`, for each screen of the panel. With ``font="grow"``, each screen finds its own sizes.
 
+    C-more shows a very small or a very large number of a Floating_PT_32 tag with an exponent, such as 0.02 as
+    ``2e-02``. With ``exponents=False``, it shows 0, and the numbers need less width. A number with more digits than
+    its object then shows as ``####`` on a CM5, and **without its first digits on an EA9 panel**. This is the box
+    Disable Exponent Notation in the Panel Manager of C-more. `write_ea9` checks it in the file, but an import does
+    not bring it into your project. A C-more Micro never shows an exponent, so nothing changes there. If you leave
+    *exponents* out, *size* decides: `PANEL_7IN` and the others show exponents, and the `panel` of an old project keeps
+    its setting.
+
     `Panel` is also the type of `hmi` for the annotations of your functions:
 
         def save(hmi: Panel, name: str) -> None:
@@ -298,9 +306,16 @@ class Panel(_blocks.PanelBlock):
         gap: int | None = None,
         padding: int | tuple[int, int] | None = None,
         font: Font | Literal["grow"] | None = None,
+        exponents: bool | None = None,
     ) -> None:
         source = _blocks.call_source(1, "Panel")
         problems: list[str] = []
+        if exponents is not None and not isinstance(exponents, bool):
+            problems.append(
+                f"Panel() at {source} has exponents={shown(exponents)}. Pass True or False."
+            )
+        elif exponents is not None and isinstance(size, PanelSize):
+            size = replace(size, exponents=exponents)
         warnings: list[Flaw] = []
         known = None
         if tags is not None:
@@ -1534,7 +1549,7 @@ def _said(node: _layout.Leaf, rect: Rect, size: PanelSize, *, grown: bool) -> Sa
     refused, warned = _layout.size_messages(
         node, rect.width, rect.height, touch=size.touch, micro=size.micro
     )
-    styled = replace(make(rect), ea9=size.ea9)
+    styled = replace(make(rect), ea9=size.ea9, exponents=size.exponents)
     margin, cut = styled.grow_margin(), bool(refused)
     found, tight = [*refused, *warned], []
     for obj in styled.parts():
@@ -1664,8 +1679,9 @@ def _objects(
         obj = make(item.rect, below)
         name = names.get(id(item), obj.name)
         call = _added_by(item.node)
-        ea9 = _blocks.open_size().ea9
-        obj = replace(obj, name=name, added_by=call, known_tags=make.tags, ea9=ea9)
+        size = _blocks.open_size()
+        obj = replace(obj, name=name, added_by=call, known_tags=make.tags)
+        obj = replace(obj, ea9=size.ea9, exponents=size.exponents)
         for part in with_free_names(obj.parts(), taken):
             drawn.append((part, _role_of(part, make)))
             found.append((item.node, part))

@@ -1190,7 +1190,8 @@ class _Writer:
             alone = ("back" in p.options and "next" not in p.options for p, _ in pages)
             self.back_at_edge = self.back_at_edge or any(alone)
         blocks += given.values()
-        self.ran = flat(with_block("Panel(size, look, tags=tags) as hmi", blocks))
+        head = "Panel(size, look, tags=tags, exponents=size.exponents) as hmi"
+        self.ran = flat(with_block(head, blocks))
         names: dict[str, Any] = {
             **self.names,
             "size": self.project.panel,
@@ -1602,6 +1603,12 @@ class _Writer:
             item.arguments = {**item.arguments, "longest_text": min(fitting, before)}
         return fitting > 0
 
+    def may_be_ea9(self) -> bool:
+        """Return whether the script has the size of a CM5, and the old project can be for an EA9 panel."""
+        panel = self.project.panel
+        same = [size for size in self.target.panels.values() if size == panel]
+        return not panel.ea9 and (not same or any(size.ea9 for size in same))
+
     def characters(self, obj: DynamicText | TextEntry) -> int:
         """Return about how many characters of its tag the old object *obj* could show."""
         tag = self.project.tags.get(obj.tag or "")
@@ -1929,7 +1936,9 @@ class _Writer:
                             f"The old object had room for about {before} characters. This one has "
                             f"room for about {after}."
                         )
-                if item and (sees := lost_digits(old, obj, self.contents)):
+                if item and (
+                    sees := lost_digits(old, obj, self.contents, unknown=self.may_be_ea9())
+                ):
                     item.comments.append(sees)
                 has = protections(old)
                 gone = [
@@ -2041,9 +2050,10 @@ class _Writer:
             main += [f"{self.old_name} = {self.old_code}", ""]
         size, note = panel_code(project, self.target.panels)
         main += [f"# {line}" for line in wrap(note, WIDTH - 2)]
-        head = call(
-            "Panel", [size, *(["theme"] if self.changed and self.exact else []), "tags=tags"]
-        )
+        given = [size, *(["theme"] if self.changed and self.exact else []), "tags=tags"]
+        if not project.panel.exponents:
+            given.append("exponents=False")
+        head = call("Panel", given)
         pages = "\n\n".join(page.code(page.write()) for page in self.pages)
         main += [with_block(f"{head} as hmi", [pages])]
         main += ["", *texts, f"hmi.save_preview({code(Beside(self.folder))})", "", write, ""]

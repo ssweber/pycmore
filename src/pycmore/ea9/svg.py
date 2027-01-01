@@ -483,6 +483,13 @@ def to_svg(
             for obj in screen.objects
         )
         screen = replace(screen, objects=tuple(objects))
+    if not size.exponents:
+        # A reader does not set these on its objects.
+        objects = (
+            replace(obj, ea9=size.ea9, exponents=False) if isinstance(obj, StyledObject) else obj
+            for obj in screen.objects
+        )
+        screen = replace(screen, objects=tuple(objects))
     if values:
         screen = replace(screen, objects=tuple(_with_values(screen.objects, values)))
     if state == "on":

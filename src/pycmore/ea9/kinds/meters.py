@@ -22,6 +22,7 @@ from .._draw import (
     decimal,
     hex_color,
     rect_element,
+    text_edges,
 )
 from .._object import ProjectContents, Shows, get_field, with_fields
 from .._palette import contrast
@@ -49,6 +50,7 @@ from .._schema import (
 from .._values import shown
 from ..themes import STATES, role_advice
 from ._scales import (
+    EMPTY_EXPONENT,
     FILL_COLOR,
     LIMITS,
     NO_FILL,
@@ -63,7 +65,7 @@ from ._scales import (
     least_size,
     set_scale,
 )
-from .numbers import LIMITS_WANTED, SCALING, are_limits, number_problem
+from .numbers import LIMITS_WANTED, SCALING, Exponent, are_limits, number_problem
 
 if TYPE_CHECKING:
     from .._settings import BarSettings, GaugeSettings
@@ -285,6 +287,7 @@ class BarMeter(Scale):
     ROLES: ClassVar[tuple[str, ...]] = ("reading",)
     # In the simulator, a bar left no pixels below its label besides one line of the label.
     MICRO_REST: ClassVar[int | None] = 0
+    CUT_EXPONENT: ClassVar[str] = EMPTY_EXPONENT
     DRAWN: ClassVar[frozenset[str]] = Scale.DRAWN | {
         *("object_style", "bar_color", "track_color", "start_angle", "sweep", "bar_width"),
         *(f"target.{name}" for name in ("enabled", "source", "value", "tag", "color")),
@@ -466,8 +469,26 @@ class BarMeter(Scale):
 
     def _digits_text(self) -> str:
         text = super()._digits_text()
-        # In C-more's simulator, only the box of a bar that grows to the left was as narrow as its number.
-        return text.strip() if self.object_style == BarStyle.LEFT and not self.micro else text
+        return text.strip() if self._has_narrow_digits() else text
+
+    def _has_narrow_digits(self) -> bool:
+        # In the simulator of C-more 9.03, only the box of a bar that grows to the left was so narrow.
+        return self.object_style == BarStyle.LEFT and not self.micro
+
+    def _exponents(self, project: ProjectContents) -> list[Exponent]:
+        # The digits of a ring have no box, and nobody has measured how C-more cuts them.
+        return [] if self._is_ring() else super()._exponents(project)
+
+    def _exponent_edges(self) -> int:
+        # Measured with one font, for a frame of each depth in `_draw.py`.
+        edges = text_edges(self.shown_frame(), self.shown_label(), groove=True)[0]
+        return edges + 6 * (not self.shown_frame()) + self._has_narrow_digits()
+
+    def _is_ring(self) -> bool:
+        return self.object_style is not None and self.object_style > BarStyle.LEFT
+
+    def _zeros(self) -> dict[str, Any]:
+        return {"minus_zero": True} if self.ea9 else {}
 
     def ea9_beside(self, number: str, digit: int, point: int) -> int | None:
         if self.object_style is not None and self.object_style > BarStyle.LEFT:
@@ -543,8 +564,7 @@ class BarMeter(Scale):
         return ways
 
     def _ways_larger(self) -> list[str]:
-        ring = self.object_style is not None and self.object_style > BarStyle.LEFT
-        if not ring or self.bar_width == _BUILD_RING_WIDTH:
+        if not self._is_ring() or self.bar_width == _BUILD_RING_WIDTH:
             return []
         return [f"set bar_width to {_BUILD_RING_WIDTH} and make it larger"]
 
@@ -897,6 +917,7 @@ class AnalogMeter(Scale):
         *(f"{band}.{name}" for band in _BANDS for name in ("enabled", "color", "source", "value")),
     }
     PLAIN: ClassVar[Mapping[str, object]] = {"back_effect": 0}
+    EA9_EXPONENTS: ClassVar[bool] = True
     IN_TAG: ClassVar[Mapping[str, str]] = {
         **Scale.IN_TAG,
         **{f"{band}.value": "tag" for band in _BANDS},

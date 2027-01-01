@@ -289,6 +289,22 @@ def test_an_old_scale_gets_a_warning_and_no_refusal(
     assert all(part in line for part, line in zip(said, shorts, strict=True)), shorts
 
 
+@pytest.mark.parametrize("name", ["AnalogMeter", "BarMeter"])
+@pytest.mark.parametrize("exponents", [True, False])
+@pytest.mark.parametrize("ea9", [True, False])
+def test_an_old_scale_says_what_a_cm5_shows_without_exponents(
+    name: str, exponents: bool, ea9: bool, project: Any
+) -> None:
+    """A project on an EA9 panel can be on its way to a CM5."""
+    size = replace(project[1].panel, ea9=ea9, exponents=exponents)
+    obj = _old(project, name, _FLOAT, 0, 9999, **{"display.shown": False})
+    problems, warned = _written(obj, replace(project[1], panel=size))
+    assert problems == []
+    (said,) = (flaw_of(text).line(named=True) for text in warned)
+    shows = "with an exponent" if exponents else "as #####"
+    assert said.endswith(f"{_LONG} them {shows}")
+
+
 def test_a_call_with_the_same_numbers_is_refused(project: Any) -> None:
     contents = project[1]
     old = _old(project, "BarMeter", _DOUBLE, 0, 100000)

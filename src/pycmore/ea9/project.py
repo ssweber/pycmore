@@ -30,7 +30,8 @@ import struct
 import sys
 import tempfile
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
@@ -102,6 +103,9 @@ if TYPE_CHECKING:
 PANEL_WIDTH, PANEL_HEIGHT = 800, 480  # The panel of `_BASE`.
 
 _BASE = Path(__file__).with_name("base_t7cl.eap9.gz")
+PANEL_MANAGER = 1  # The section that starts with "EA-ATR". It has the boxes of the Panel Manager.
+_BOXES = 67  # The byte with eight of these boxes.
+_NO_EXPONENTS = 0x20  # The bit of the box Disable Exponent Notation.
 _PICTURES = 3  # The section that holds the pictures.
 _DATABASE = 6  # The section that holds the Jet database.
 _DATABASE_HEAD = 48  # The bytes before the database in that section. They are six dates.
@@ -250,6 +254,88 @@ def check_panels(screens: Iterable[Screen], *, micro: bool) -> None:
             )
 
 
+def shows_exponents(sections: Sequence[bytes | None]) -> bool:
+    """Return whether the box Disable Exponent Notation is clear in the project with *sections*."""
+    section = sections[PANEL_MANAGER] or b""
+    return not (len(section) > _BOXES and section[_BOXES] & _NO_EXPONENTS)
+
+
+def with_exponents(section: bytes, exponents: bool) -> bytes:
+    """Return the *section* `PANEL_MANAGER` with the box Disable Exponent Notation clear, or checked."""
+    changed = bytearray(section)
+    if len(changed) > _BOXES:
+        changed[_BOXES] = changed[_BOXES] & ~_NO_EXPONENTS | (0 if exponents else _NO_EXPONENTS)
+    return bytes(changed)
+
+
+def _same_exponents(screens: Iterable[Screen]) -> tuple[tuple[Screen, ...], bool, Flaw | None]:
+    """Return *screens* as they show in one file, whether it shows exponents, and a warning about old screens.
+
+    A file has one setting for all screens. The `Panel` blocks decide it. Without one, the old project does.
+
+    Raises:
+        ValueError: Two `Panel` blocks differ.
+    """
+    screens = tuple(screens)
+    panels: dict[bool, Screen] = {}
+    old: dict[bool, Screen] = {}
+    for screen in screens:
+        if screen.panel is not None:
+            found = panels if screen.project is None else old
+            found.setdefault(screen.panel.exponents, screen)
+    if len(panels) > 1:
+        raise ValueError(
+            f"The Panel of screen {panels[False].number} has exponents=False, and the Panel of screen "
+            f"{panels[True].number} does not. A file has one setting for all screens. Pass the same exponents= to "
+            "both, or write a file for each panel."
+        )
+    exponents = next(iter(panels or old), True)
+    flaw = None
+    # A C-more Micro has no such setting, so its screens say nothing about it.
+    if (other := old.get(not exponents)) and not other.project.micro:
+        now, was = ("shows", "does not") if exponents else ("does not show", "does")
+        short = f"The file {now} numbers with an exponent, and the old project of screen {other.number} {was}"
+        advice = f"Pass exponents={not exponents} to Panel to keep the numbers of the old screens."
+        if not exponents and any(screen.panel.ea9 for screen in screens if screen.panel):
+            advice = f"An EA9 panel then leaves out the first digits of a number that is too long. {advice}"
+        flaw = Flaw(f"{short}. {advice}", kind="digits", short=short, advice=advice)
+    same = tuple(
+        screen
+        if (size := screen.panel or _ANY_PANEL).exponents == exponents
+        else replace(screen, panel=replace(size, exponents=exponents))
+        for screen in screens
+    )
+    return same, exponents, flaw
+
+
+def _about_import(
+    path: Path, screens: Iterable[Screen], exponents: bool, target: ProjectDevices | None
+) -> str | None:
+    """Return what to do in the project that gets the *screens* of the file *path*, or None if there is nothing.
+
+    An import keeps the box Disable Exponent Notation of the project that gets the screens. *target* is the project of
+    ``workspace=``. pycmore can read the box only in an `.eap9` file.
+    """
+    box = "Disable Exponent Notation"
+    there = None if target is None else target.exponents
+    if target is None or there is None:
+        if exponents:
+            return None
+        return (
+            f"{path.name}: If you import these screens, check {box} in the Panel Manager of your project. An import "
+            "does not bring it."
+        )
+    if there == exponents:
+        return None
+    name = target.file.name if target.file else target.where
+    if exponents:
+        said = f"{path.name}: {box} is checked in {name}, so your screens show no exponents there."
+        # Without a `Panel`, all screens are from an old project.
+        from_panel = any(screen.panel and screen.project is None for screen in screens)
+        return f"{said} Pass exponents=False to Panel." if from_panel else said
+    return f"{path.name}: Check {box} in the Panel Manager of {name}. An import does not bring it."
+
+
 def write_ea9(
     path: str | Path,
     screens: Panel | Iterable[Screen],
@@ -334,6 +420,10 @@ def write_ea9(
     panel is only a CM5 panel, more are an error. Otherwise you get a warning, because the EA9 editor can open such
     a file.
 
+    With ``Panel(exponents=False)``, this function prints a line that tells you to check Disable Exponent Notation in
+    the project that gets the screens. It is no warning. If *workspace* is an `.eap9` file, pycmore reads the box there,
+    and prints a line only if the box and the panel differ.
+
     This function replaces a file that is already at *path* without asking, also one that pycmore did
     not write. If it raises, it writes no file, and the old file stays as it was.
 
@@ -352,7 +442,7 @@ def write_ea9(
         raise ValueError(f"{path.name!r} does not end in .eap9. C-more opens no other name.")
     target = None if workspace is None else target_project(workspace, path, micro=False)
     pages, found, project = panel_contents(screens, tags, micro=False, target=target)
-    whole = tuple(pages.values())
+    whole, exponents, changed = _same_exponents(pages.values())
     plan = plan_file(found, _count_uses(whole), project)
     records = plan.tags
     system = _system_tags() if records and sys.platform == "win32" else {}
@@ -364,15 +454,24 @@ def write_ea9(
         more=[
             *screen_warnings(whole, micro=False),
             *protection_warnings(whole, target, micro=False),
+            *([Warned(NOWHERE, changed)] if changed else []),
         ],
     )
     built = _build(_base(), fitted, plan)
+    if not exponents:
+        sections = list(built.sections)
+        sections[PANEL_MANAGER] = with_exponents(sections[PANEL_MANAGER] or b"", False)
+        built = replace(built, sections=tuple(sections))
     if problem := _too_many_fonts(built):
         if any(_only_cm5(screen.panel) for screen in fitted):
             raise ValueError(problem)
         flaw = problem.but(f"{problem} The EA9 editor 6.80 opened a file with 176 fonts.")
         issue([Warned(NOWHERE, flaw)], "write_ea9", depth=1)
     _replace_file(path, format_container(built))
+    if (note := _about_import(path, whole, exponents, target)) and sys.stderr is not None:
+        # The file is complete. So a closed stderr must not look like an error of this function.
+        with suppress(OSError, ValueError):
+            print(note, file=sys.stderr)
 
 
 def _too_many_fonts(project: Container) -> Flaw | None:

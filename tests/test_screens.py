@@ -110,7 +110,7 @@ def test_a_panel_shows_only_what_a_user_may_use() -> None:
 @pytest.mark.parametrize(
     ("block", "arguments"),
     [
-        (Panel, "size theme tags gap padding font"),
+        (Panel, "size theme tags gap padding font exponents"),
         (Screen, "number title back next title_bar gap padding theme font password"),
         (Popup, "number title tag over modal close at width height gap padding font password"),
     ],

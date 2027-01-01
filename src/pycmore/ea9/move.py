@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from .._common import OPT_OUT
 from ..messages import Message, check_message_limits
-from ..tags import ETHERNET_KINDS, KINDS, Device, Tag, _unique_tags
+from ..tags import ETHERNET_KINDS, KINDS, Device, Tag, TagDataType, _unique_tags
 from ._checks import one_project
 from ._draw import PAD, Canvas, fit_text, size_flaws, text_lines, text_room
 from ._drawings import check_settings
@@ -33,6 +33,7 @@ from ._schema import LANGUAGES, FontRef, Frame
 from ._sizes import SMALLEST as READABLE
 from ._values import shown
 from .build import _BLANK, _PAGE_NAME, _free_name, with_free_names
+from .kinds.numbers import Pointed
 from .kinds.shapes import RectangleStyle
 from .kinds.texts import StaticText
 from .micro import Loss, ScreenProject, _without_refusals, of_project, refusals
@@ -221,6 +222,20 @@ class _Mover:
         """Return a function that adds a loss of *what*: the screen, the kind and the name."""
         return lambda *why, **more: self.losses.append(Loss(*what, *why, **more))
 
+    def _shows_floats(self) -> bool:
+        """Return whether an object shows the number of a Floating_PT_32 tag."""
+        tags = self.contents.tags
+        return any(
+            isinstance(obj, Pointed)
+            and obj.shows_number()
+            and any(
+                name in tags and tags[name].data_type == TagDataType.FLOATING_PT_32
+                for _, name, _ in obj.used_tags()
+            )
+            for screen in self.old.screens
+            for obj in screen.objects
+        )
+
     def about_project(self) -> None:
         """Add the losses that belong to no screen, and compare the tags."""
         lose, old, tags = self._loser(None), self.old.tags, self.contents.tags
@@ -278,6 +293,12 @@ class _Mover:
             lose("PLC", plc.name, _about_plc(plc), note=True)
         reason = "Frames look different in C-more 9.03 and in the EA9 editor. A number is in the middle of its object."
         lose("Look", None, reason, note=True)
+        if self.contents.exponents and self._shows_floats():
+            reason = (
+                "A C-more Micro never shows an exponent. C-more shows a very small or a very large Floating_PT_32 "
+                "number with one, such as 1e+04, unless you check Disable Exponent Notation in the Panel Manager."
+            )
+            lose("Numbers", None, reason, note=True)
         if self.factor < 1:
             reason = f"Everything gets smaller, to {float(self.factor):.0%} of its size."
             lose("Panel", None, reason, note=True)

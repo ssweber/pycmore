@@ -1349,6 +1349,7 @@ _ARGUMENTS = {
         "size": ((800, 480), PanelSize(40000, 480)),
         "theme": (5, "dark"),
         "tags": (5, [*[Tag("Bit", TagDataType.DISCRETE)] * 2]),
+        "exponents": ("no", 0),
         **_SPACE,
         **_FONT,
     },

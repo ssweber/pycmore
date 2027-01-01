@@ -908,7 +908,7 @@ looked at them in the simulator of an EA3-T4CL:
 - An entry takes each number of its tag that is between the limits. With 0.5 and 950.5 on a `Signed_int_16` tag, it
   took 1 and 950, and refused 0 and 951. With 0.2 and 0.8 it took nothing.
 - The digits of the object count, and not those of the type. With 7 digits and 6 decimals, 32767 in a `Signed_int_16`
-  tag showed as 0.032767. With 5 digits and 5 decimals, it showed as .32767.
+  tag showed as 0.032767. With 5 digits and 5 decimals, 32767 showed as .32767, -32768 as -.32768, and 5 as .00005.
 - With 11 digits and 3 decimals, 1234567 in a `Floating_PT_32` tag showed as 1234567.000. With 7 digits, it showed as
   4567.000.
 

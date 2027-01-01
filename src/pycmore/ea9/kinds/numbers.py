@@ -102,10 +102,11 @@ _BCD = (TagDataType.BCD_INT_16, TagDataType.BCD_INT_32)
 MAX_DIGITS = 11
 """The most digits that the editor allows for a number."""
 _CUT_DECIMALS = 3
-"""From how many decimals on pycmore warns that a C-more Micro cuts a large Floating_PT_32 number.
+"""From how many decimals on pycmore warns that a panel cuts a large Floating_PT_32 number.
 
-It shows 7 digits with those after the point, so with 3 decimals already 10,000 is too large. A call with 1 or 2 decimals
-is common, and few of its numbers are that large.
+A C-more Micro does it, and so does an EA9 panel without exponents. Both show 7 digits with those after the point, so
+with 3 decimals already 10,000 is too large. A call with 1 or 2 decimals is common, and few of its numbers are that
+large.
 """
 
 
@@ -281,32 +282,44 @@ def number_text(
     *,
     micro: bool,
     ea9: bool = False,
+    exponents: bool = True,
+    rounds: bool = False,
+    minus_zero: bool | None = None,
     commas: bool = False,
     ends: tuple[str, str] = ("", ""),
 ) -> str:
     """Return *value* as the simulators of the three programs showed it, between the *ends*.
 
     If a number has more than *total* digits, a CM5 shows ``####``, and an EA9 panel only the last digits. For a
-    Floating_PT_32 tag, both show an exponent, also if a number that is not 0 has only zeros in its *places*. A
-    C-more Micro shows the last digits, and 0 for a Floating_PT_32 tag with 10,000,000 or more. It has no spaces
-    for unused digits. If all of its digits are after the point, it shows no 0 before the point, such as .32767.
+    Floating_PT_32 tag, both show an exponent, also if a number that is not 0 has only zeros in its *places*. Without
+    *exponents*, they treat it as any other number, and round the small one. With *rounds*, only the small one is
+    rounded. *minus_zero* says whether a negative number that is rounded to 0 keeps its minus sign, as in ``-0.0``. If
+    it is None, the number keeps its sign only if it has decimals. A C-more Micro shows the last digits, and 0 for a
+    Floating_PT_32 tag with 10,000,000 or more. It has no spaces for unused digits. If all of its digits are after the
+    point, it shows no 0 before the point, such as .32767.
     """
     whole, sign, number = data_type in WHOLE_NUMBERS, "-" if value < 0 else "", abs(value)
     if not whole:
         number = min(number, Fraction(LARGEST_FLOAT))
         number = Fraction(struct.unpack("<f", struct.pack("<f", number))[0])
+        if not (exponents or micro):
+            # The simulator of the EA9 editor showed 8000000 for 1e20 with 7 digits, so it knows only 15 digits.
+            number = Fraction(f"{float(number):.15g}")
     digits = str(math.floor(number * (1 if whole else 10**places) + Fraction(1, 2)))
     if micro:
         if not whole and number >= 10**7:
             sign, digits = "", "0"
         digits = digits[-total:]
-    elif whole and len(digits) > total:
+    elif (whole or not exponents) and len(digits) > total:
         if not ea9:
             return "#" * total
         digits = digits[-total:]
-    elif digits == "0":
-        sign = "" if whole else sign
-    if micro or whole or (len(digits) <= total and not 0 < number < Fraction(1, 10**places)):
+    elif digits == "0" and whole:
+        sign = ""
+    elif digits == "0" and (rounds or not exponents):
+        sign = sign if (places if minus_zero is None else minus_zero) else ""
+    tiny = 0 < number < Fraction(1, 10**places) and not rounds
+    if micro or whole or not exponents or (len(digits) <= total and not tiny):
         least = min(places + 1, total) if micro else places + 1
         digits = digits.zfill(total if justify == Justify.LEADING_ZEROS else least)
         free = 0 if micro else total - len(digits)
@@ -509,7 +522,7 @@ class Pointed(StyledObject):
         if number is None or tag is None:
             return None
         total = total or TYPE_DIGITS[TagDataType(tag.data_type)]
-        more |= {"micro": self.micro, "ea9": self.ea9}
+        more |= {"micro": self.micro, "ea9": self.ea9, "exponents": self.exponents}
         return number_text(number, tag.data_type, total, places, justify, **more)
 
     def guess(self) -> str | None:
@@ -526,13 +539,57 @@ def _is_whole(tag: Tag) -> bool:
     return tag.data_type in WHOLE_NUMBERS
 
 
-class _Exponent(NamedTuple):
+class Exponent(NamedTuple):
     """A number that C-more shows with an exponent."""
 
     #: The width of an object that shows it whole.
     needs: int
     number: Fraction
     text: str
+
+
+CUT_EXPONENT = "the operator does not see its last digits, so the number looks like another one"
+
+
+def fewer_places_help(places: int, limits: Sequence[float], works: Callable[[int], bool]) -> bool:
+    """Return whether *works* is True for fewer digits after the point than *places*, with which *limits* stay whole."""
+    return any(
+        works(fewer)
+        for fewer in range(places)
+        if all(round(each, fewer) == each for each in limits)
+    )
+
+
+def exponent_flaw(
+    width: int, found: Sequence[Exponent], sees: str, *, most: int, fewer: str
+) -> Flaw | None:
+    """Return the `Flaw` that an object of *width* cuts one of the numbers *found*, or None.
+
+    *sees* says what the operator sees of such a number. *most* is the width of the panel. *fewer* names the setting that
+    takes digits after the point away, or is empty if that does not help.
+    """
+    needed = max((each.needs for each in found), default=0)
+    if width >= needed:
+        return None
+    _, number, text = next(each for each in found if width < each.needs)
+    # A slider on a CM5 rounds a small number.
+    small = any(abs(each.number) < 1 for each in found)
+    which = "a very small or a very large number" if small else "a very large number"
+    smaller = f"use a smaller font{' or ' * bool(fewer)}{fewer}"
+    ways, short_ways = f"U{smaller[1:]}", f"U{smaller[1:]}"
+    if needed <= most:
+        ways = f"Make it at least {needed} pixels wide, or {smaller}"
+        short_ways = f"Make the object wider, or {smaller}"
+    said = (
+        f"is {width} pixels wide. C-more shows {which} with an exponent, such as "
+        f"{shown(float(number))} as {text}. At this width, {sees}. {ways}."
+    )
+    advice = (
+        f"C-more shows {which} with an exponent. If it does not fit, {sees}.",
+        f"{short_ways}. Fine if the PLC never sends such a number.",
+    )
+    short = f"{OBJECT} is {width} pixels wide, and needs {needed} for a number such as {text}"
+    return Flaw(said, kind="digits", short=short, advice=advice)
 
 
 @dataclass(frozen=True)
@@ -668,9 +725,9 @@ class _Number(Pointed):
         places = self.fractional_digits or 0
         most = TYPE_DIGITS.get(tag.data_type, 0)
         plain = not (self.use_decimal_point_tag or self.scaling.enabled)
-        # A CM5 and an EA9 panel show an exponent instead. `docs/limits.md` has the cases with fewer decimals.
+        # With exponents, a CM5 and an EA9 panel show one instead. `docs/limits.md` has the cases with fewer decimals.
         cut = places >= _CUT_DECIMALS and plain
-        if project.micro and tag.data_type == TagDataType.FLOATING_PT_32 and cut:
+        if project.cuts_numbers and tag.data_type == TagDataType.FLOATING_PT_32 and cut:
             if total is None or total >= most:
                 old = is_old(self)
                 # An object of an old project can have more digits than the type.
@@ -820,13 +877,13 @@ class _Number(Pointed):
         found = self._exponents(project)
         return max((each.needs for each in found), default=0)
 
-    def _exponents(self, project: ProjectContents) -> list[_Exponent]:
+    def _exponents(self, project: ProjectContents) -> list[Exponent]:
         """Return the longest numbers that C-more shows with an exponent: one near 0, and a large one.
 
         The list is empty if there is none, or if *project* does not have the tag.
         """
         tag, places = self._number_tag(project), self.fractional_digits or 0
-        if tag is None or tag.data_type != TagDataType.FLOATING_PT_32 or project.micro:
+        if tag is None or tag.data_type != TagDataType.FLOATING_PT_32 or not project.exponents:
             return []
         # A tag that sets the point can show any number of digits after it.
         if self.use_decimal_point_tag or not self.shows_number():
@@ -853,32 +910,30 @@ class _Number(Pointed):
         for number in numbers:
             text = number_text(number, tag.data_type, 0, places, None, micro=False, ends=ends)
             needed = line.number_width(text, micro=False, ea9=project.panel.ea9)
-            found.append(_Exponent(side + spaces + needed, number, text))
+            found.append(Exponent(side + spaces + needed, number, text))
         return found
 
     def _exponent_flaw(self, project: ProjectContents) -> Flaw | None:
         """Return the `Flaw` that a number with an exponent does not fit in the width of the object, or None."""
-        width, found = self.rect.width, self._exponents(project)
-        needed = max((each.needs for each in found), default=0)
         # An object that waits for its place has no width yet. `with_placed_warnings` asks again.
-        if width >= needed or self.rect == NO_RECT:
+        if self.rect == NO_RECT:
             return None
-        _, number, text = next(each for each in found if width < each.needs)
         sees = "the operator sees almost nothing of it"
         if project.panel.ea9:
-            sees = "the operator does not see its last digits, so the number looks like another one"
-        said = (
-            f"is {width} pixels wide. C-more shows a very small or a very large number with an exponent, such as "
-            f"{shown(float(number))} as {text}. At this width, {sees}. Make it at least "
-            f"{needed} pixels wide."
+            sees = CUT_EXPONENT
+        width, most, found = self.rect.width, project.panel.width, self._exponents(project)
+        needed = self._exponent_width(project)
+        # If the panel is too narrow, fewer digits help only together with a larger width.
+        room = width if needed <= most else most
+
+        def works(places: int) -> bool:
+            return replace(self, fractional_digits=places)._exponent_width(project) <= room
+
+        helps = needed > width and fewer_places_help(
+            self.fractional_digits or 0, self._limits() or (), works
         )
-        advice = (
-            "C-more shows a very small or a very large number with an exponent. "
-            f"If it does not fit, {sees}.",
-            "Make the object wider. Fine if the PLC never sends such a number.",
-        )
-        short = f"{OBJECT} is {width} pixels wide, and needs {needed} for a number such as {text}"
-        return Flaw(said, kind="digits", short=short, advice=advice)
+        fewer = "fewer decimals=" if helps else ""
+        return exponent_flaw(width, found, sees, most=most, fewer=fewer)
 
     def _width_problem(self, width: int, project: ProjectContents) -> str | None:
         """Return why the longest number does not fit in an object that is *width* pixels wide, or None."""
@@ -1321,8 +1376,13 @@ def set_limits(call: Call, limits: object, more: Mapping[str, Any] | None = None
 _FLOAT_LIMIT = 1e10
 
 
-def lost_digits(old: StyledObject, made: StyledObject, project: ProjectContents) -> str:
-    """Return what the operator sees if *made* shows fewer digits of a Floating_PT_32 tag than *old*, or ""."""
+def lost_digits(
+    old: StyledObject, made: StyledObject, project: ProjectContents, *, unknown: bool = False
+) -> str:
+    """Return what the operator sees if *made* shows fewer digits of a Floating_PT_32 tag than *old*, or "".
+
+    *unknown* says that the panel can be a CM5 or an EA9 panel.
+    """
     if not (
         isinstance(old, _Number) and isinstance(made, _Number) and made._is_plain_float(project)
     ):
@@ -1333,25 +1393,29 @@ def lost_digits(old: StyledObject, made: StyledObject, project: ProjectContents)
     value = "1234567"[: max(before - places, 0)]
     if before <= after or places != (old.fractional_digits or 0) or len(value) <= after - places:
         return ""
-    sees, saw = (
-        number_text(
+
+    def text(total: int, *, ea9: bool = project.panel.ea9) -> str:
+        return number_text(
             Fraction(value),
             TagDataType.FLOATING_PT_32,
             total,
             places,
             None,
             micro=project.micro,
-            ea9=project.panel.ea9,
+            ea9=ea9,
+            exponents=project.exponents,
         ).strip()
-        for total in (after, before)
-    )
-    longer = (
-        "A C-more Micro leaves out the first digits of a longer number"
-        if project.micro
-        else "C-more shows a longer number with an exponent"
-    )
+
+    saw, sees = text(before), text(after)
+    longer = "C-more shows a longer number with an exponent."
+    if project.micro:
+        longer = "A C-more Micro leaves out the first digits of a longer number."
+    elif not project.exponents:
+        longer = _longer_numbers(project, old=unknown)
+        if unknown:
+            sees = f"{text(after, ea9=True)} on an EA9 panel, and as {text(after, ea9=False)} on a CM5 panel"
     return (
-        f"The old object showed {before} digits, and this one shows {after}. {longer}. For example, {saw} shows as "
+        f"The old object showed {before} digits, and this one shows {after}. {longer} For example, {saw} shows as "
         f"{sees}."
     )
 
@@ -1479,7 +1543,7 @@ class FewerDecimals(NamedTuple):
 
 
 def _cut_float(total: int, places: int, fewer: FewerDecimals, *, promise: bool) -> Flaw:
-    """Return the `Flaw` that a C-more Micro leaves out the first digits of a large Floating_PT_32 number.
+    """Return the `Flaw` that a panel leaves out the first digits of a large Floating_PT_32 number.
 
     The object shows *total* digits there, and the *places* after the point count too.
     """
@@ -1532,27 +1596,28 @@ def _sees_of_longer(total: int, *, whole: bool, project: ProjectContents, old: b
     """Return what the operator sees of a number with more than *total* digits, after the word "the operator"."""
     if project.micro:
         return "does not see the whole number"
-    if not whole:
+    if not whole and project.exponents:
         return "sees a number with an exponent, such as 1e+04"
     last, signs = f"only the last {total} digits", "#" * total
     if old:
         # The project can be on its way to the other panel.
         return f"sees {last} on an EA9 panel, and {signs} on a CM5 panel"
-    return f"sees {last if project.panel.ea9 else signs}"
+    if project.panel.ea9:
+        return f"sees {last}" if whole else f"sees {last}. The first ones are missing"
+    return f"sees {signs}"
 
 
 def _longer_numbers(project: ProjectContents, *, old: bool) -> str:
     """Return the sentence about longer numbers that stands below a table."""
     if project.micro:
         return "The operator does not see the whole of a longer number."
+    first, signs = "A longer number shows without its first digits", "as ####"
     if old:
-        return (
-            "A longer number shows without its first digits on an EA9 panel, as #### on a CM5 panel, or with an "
-            "exponent on both."
-        )
-    if project.panel.ea9:
-        return "A longer number shows without its first digits or with an exponent."
-    return "A longer number shows as #### or with an exponent."
+        if not project.exponents:
+            return f"{first} on an EA9 panel, and {signs} on a CM5 panel."
+        return f"{first} on an EA9 panel, {signs} on a CM5 panel, or with an exponent on both."
+    shows = first if project.panel.ea9 else f"A longer number shows {signs}"
+    return f"{shows} or with an exponent." if project.exponents else f"{shows}."
 
 
 def old_digits_flaw(tag: Tag, path: str, total: int, places: int, project: ProjectContents) -> Flaw:
@@ -1803,7 +1868,8 @@ def numeric_display(
     the tag can need: 5 for 16 bits, 10 for 32 bits, 4 and 8 for BCD, and 7 for Floating_PT_32. Pass
     fewer only if the PLC keeps the number that short. pycmore gives a warning about fewer digits. In C-more's
     simulators, 12345 with 4 digits showed as ``####`` on a CM5, and **as 2345 on an EA9 panel**. For a
-    Floating_PT_32 tag, it showed as ``1e+04`` on both.
+    Floating_PT_32 tag, it showed as ``1e+04`` on both. With ``Panel(exponents=False)``, a number of such a tag
+    shows as ``####`` or without its first digits too.
 
     *limits* is your promise that the PLC sends no number outside these two, as in ``digits=3, limits=(0, 999)``.
     They are the numbers that the operator sees. pycmore then gives no warning about fewer digits, and *digits* must

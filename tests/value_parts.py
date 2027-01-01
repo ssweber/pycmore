@@ -318,7 +318,11 @@ def dark_lines(picture: Picture, rect: Rect) -> list[tuple[int, int, int]]:
 
 
 def framed(picture: Picture, rect: Rect) -> Rect:
-    """Return the inside of the box with the digits in *rect*. It has a dark line at its top and on both sides."""
+    """Return the inside of the box with the digits in *rect*. It has a dark line at its top and on both sides.
+
+    C-more 9.03 makes the box wider for a number with an exponent. In a narrow bar, its sides are then outside the
+    object, and its top and its bottom go from one edge of the object to the other.
+    """
 
     def sides(left: int, right: int, top: int) -> int:
         """Return how far down there is a dark line both at *left* and at *right*."""
@@ -333,6 +337,15 @@ def framed(picture: Picture, rect: Rect) -> Rect:
         for left, right, top in dark_lines(picture, rect)
         if 10 < (high := sides(left, right, top)) < 32
     ]
+    if not boxes:
+        inside = range(rect.x + 2, rect.right - 2)
+        across = [
+            y
+            for y in range(rect.y + 2, rect.bottom)
+            if all(sum(picture.at(x, y)) < 100 for x in inside)
+        ]
+        if len(across) == 2 and 10 < across[1] - across[0] < 32:
+            boxes = [Rect(rect.x, across[0] + 1, rect.width, across[1] - across[0] - 1)]
     assert boxes, f"no box in {rect}"
     # The track of a slider and the filled part of an upright bar have such lines too, and are above the digits.
     return max(boxes, key=lambda box: box.y)
@@ -345,10 +358,7 @@ def bars(program: str) -> Iterator[Dial]:
     # narrow, so these have the least width without a warning.
     for look in ("right", "left", "up", "down"):
         for data_type in (T.SIGNED_INT_32, T.FLOATING_PT_32):
-            # C-more 9.03 makes the box of the digits wider for an exponent. At 78 pixels, which pycmore accepts, the
-            # last digit of -1e-06 was missing.
-            wide = 120 if program == vm.CM5 and data_type == T.FLOATING_PT_32 else 60
-            size = (wide, 150 if look in ("up", "down") else 78)
+            size = (60, 150 if look in ("up", "down") else 78)
             yield narrowest(Dial("bar", data_type, size, settings=colors, look=look), program)
 
 
@@ -432,15 +442,21 @@ def sliders() -> Iterator[Dial]:
 
 @dataclass(frozen=True)
 class Ticks:
-    """A `bar` with the numbers of its two ends on its scale."""
+    """A `bar` or a `slider` with the numbers of its two ends on its scale, and without digits."""
 
     data_type: TagDataType
     size: tuple[int, int] = (300, 76)
-    function: ClassVar[str] = "bar"
+    function: str = "bar"
+    #: The two ends, or None for those of the type.
+    limits: tuple[float, float] | None = None
+    places: int = 0
 
     @property
     def name(self) -> str:
-        return f"ticks {vm.short(self.data_type)}"
+        return f"ticks {self.function} {vm.short(self.data_type)} {self.places}"
+
+    def ends(self) -> tuple[float, float]:
+        return self.limits or ends_of(self.data_type)
 
     def add(self, program: str, at: tuple[int, int] = (0, 0)) -> None:
         settings = {
@@ -448,10 +464,11 @@ class Ticks:
             "divisions.font": vm.FONTS[program],
             "display.shown": False,
         }
-        sc.bar(
+        getattr(sc, self.function)(
             "",
             tag=vm.short(self.data_type),
-            limits=ends_of(self.data_type),
+            limits=self.ends(),
+            decimals=self.places or None,
             name=self.name,
             at=(*at, *self.size),
             settings=settings,
@@ -459,20 +476,32 @@ class Ticks:
 
     def fault(self, look: vm.Look, load: int) -> str | None:
         rect, picture = look.obj.rect, look.picture
-        # The numbers are above the line of the scale.
-        line = next(
+
+        def dark(x: int, y: int) -> bool:
+            return sum(picture.at(x, y)) < 100
+
+        # The numbers are above the line of the scale and its marks. Those of a slider are longer than those of a bar.
+        top = next(
             y
             for y in range(rect.y + 10, rect.bottom)
-            if sum(sum(picture.at(x, y)) < 100 for x in range(rect.x, rect.right)) > rect.width // 2
+            if sum(dark(x, y) for x in range(rect.x, rect.right)) > rect.width // 2
         )
-        band = Rect(rect.x + 2, rect.y + 3, rect.width - 4, line - rect.y - 9)
+        end = next(x for x in range(rect.x, rect.right) if dark(x, top))
+        while dark(end, top - 1):
+            top -= 1
+        band = Rect(rect.x + 2, rect.y + 3, rect.width - 4, top - rect.y - 4)
         seen = look.reader.read(picture, band)
-        wanted = "".join(str(end) for end in ends_of(self.data_type))
+        wanted = "".join(f"{end:.{self.places}f}" for end in self.ends())
         return None if seen == wanted else f"{seen!r}, not {wanted!r}"
 
 
-def ticks() -> Iterator[Ticks]:
+def ticks(program: str) -> Iterator[Ticks]:
     yield from (Ticks(t) for t in vm.TYPES)
+    if program == vm.EA9:
+        # A Floating_PT_32 number has at most 7 digits in the digits of an object. The scale of a bar or a slider of the
+        # EA9 editor shows more, without an exponent. pycmore refuses such a scale for 9.03.
+        for function in ("bar", "slider"):
+            yield Ticks(T.FLOATING_PT_32, (300, 90), function, (0, 9_999_999), 1)
 
 
 # ---------------------------------------------------------------- more tags
@@ -657,7 +686,7 @@ PARTS: dict[str, Callable[[str], Sequence[vm.Part]]] = {
     "gauge": lambda program: tuple(gauges(program)),
     "slider": lambda program: () if program == vm.MICRO else tuple(sliders()),
     # On a C-more Micro, these numbers have a font of their own, which the `Reader` does not know.
-    "ticks": lambda program: () if program == vm.MICRO else tuple(ticks()),
+    "ticks": lambda program: () if program == vm.MICRO else tuple(ticks(program)),
     "formats": lambda program: tuple(formats(program)),
     "copied": lambda program: tuple(copied(program)),
     "typed": lambda program: tuple(typed()),
