@@ -85,6 +85,7 @@ from ._object import (
 )
 from ._overlaps import pairs_of, press_both
 from ._palette import hue
+from ._panel_manager import START_SCREEN
 from ._panels import (
     CM5_PANELS,
     EA9_MODELS,
@@ -2092,6 +2093,21 @@ class _Writer:
         )
         return f"{comment(said)}\n{made}"
 
+    def setting(self, loss: Loss) -> object:
+        """Return the value of a setting of the Panel Manager as the top of the script shows it.
+
+        For the start screen, it is the number that the screen has in this script.
+        """
+        if isinstance(loss.value, bool):
+            return "on" if loss.value else "off"
+        if loss.setting != START_SCREEN:
+            return loss.value
+        assert isinstance(loss.value, int)
+        new = self.numbers.get(loss.value)
+        if new is None:
+            return f"{loss.value} (the old project has no such screen)"
+        return new if new == loss.value else f"{new} ({loss.value} in the old project)"
+
     def head(self, lost: int, problems: Sequence[str], others: int) -> str:
         """Return the docstring of the script, with what it lacks and what pycmore guessed.
 
@@ -2227,7 +2243,7 @@ class _Writer:
             if loss.kind != "Panel Manager"
         ]
         settings = [
-            f"{loss.setting}: {_switch(loss.value)}"
+            f"{loss.setting}: {self.setting(loss)}"
             for loss in self.project.losses
             if loss.kind == "Panel Manager"
         ]
@@ -2241,9 +2257,9 @@ class _Writer:
         }
         for text, points in (
             (
-                "These settings of the old project are not those of a new one. Check them in the project that you import "
-                "the screens into, under Home > Panel Manager in C-more 9.03, or Setup > Panel Manager in the other "
-                "programs:",
+                "The old project has these settings in the Panel Manager, and a new project has others. Check them in "
+                "the project that you import the screens into. Open Home > Panel Manager in C-more 9.03, or Setup > "
+                "Panel Manager in the other programs:",
                 settings,
             ),
             ("These parts of the project are only in the old file:", file),
@@ -2260,11 +2276,6 @@ class _Writer:
             if points:
                 say(text, points)
         return "\n".join([*lines, ""]).replace("\\", "\\\\").replace('"""', "'''")
-
-
-def _switch(value: object) -> object:
-    """Return *value* as the top of the script shows a setting: on or off for a check box."""
-    return {True: "on", False: "off"}[value] if isinstance(value, bool) else value
 
 
 def panel_code(project: ScreenProject, panels: Mapping[str, PanelSize]) -> tuple[str, str]:
@@ -2879,8 +2890,8 @@ def write_script(
 
     The script has a comment for each object that pycmore cannot make, and for each setting of an object that
     differs from the old one. If pycmore refuses the setting, the comment says why. The top of the script lists
-    what pycmore guessed, each password or interlock that is gone, and the settings of the Panel Manager that a new
-    project does not have. If `write_ea9` or `write_micro` refuses the project, the top says why. The script can
+    what pycmore guessed, each password or interlock that is gone, and the settings of the Panel Manager that differ
+    from those of a new project. If `write_ea9` or `write_micro` refuses the project, the top says why. The script can
     still save its previews.
 
     The screens have the standard theme of pycmore, but a number or a text that was much larger than the others

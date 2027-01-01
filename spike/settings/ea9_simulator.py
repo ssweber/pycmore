@@ -64,7 +64,8 @@ CASES: dict[str, Any] = {
     "classic alarms": {68: 0x00},
     "frame Aqua": ea9_frame("Aqua"),
     "size 1 is 20": banner_sizes(20, 9),
-    "size 2 is 20": banner_sizes(9, 20),
+    "size 2 is 14": banner_sizes(9, 14),
+    "size 2 is 18": banner_sizes(9, 18),
 }
 
 

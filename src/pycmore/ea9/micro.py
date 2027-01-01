@@ -315,8 +315,8 @@ def read_micro(path: str | Path) -> ScreenProject:
     the name from the file, such as ``TxScrollText``. The objects of a group are on the screen without the
     group.
 
-    `losses` has a note for each setting of the Panel Manager that is not that of a new project, such as Start Screen
-    Number. If pycmore does not know the setting, `losses` only names the section ``EA-ATR``.
+    `losses` has a note for each setting of the Panel Manager that differs from that of a new project, such as Start
+    Screen Number. If pycmore does not know the setting, `losses` only names the section ``EA-ATR``.
 
     `losses` also names what the project has besides screens, tags, messages and alarms, a picture that no object
     shows, and a tag that pycmore cannot hold. It does not name these, because they say nothing about the
@@ -618,7 +618,7 @@ def picture_losses(unread: Mapping[int, str]) -> list[Loss]:
 
 
 def setting_losses(section: bytes | None, *, micro: bool) -> list[Loss]:
-    """Return a note for each setting of the Panel Manager in *section* that a new project does not have."""
+    """Return a note for each setting of the Panel Manager in *section* that differs from that of a new project."""
     return [
         Loss(
             None,
@@ -650,7 +650,7 @@ def _section_losses(
 def _undecoded(number: int, section: bytes | None) -> bytes:
     """Return the bytes of section *number* that nothing else in this module reads.
 
-    The settings that `setting_losses` names are those of a new project in the result.
+    In the result, each setting that pycmore can read has the value of a new project.
 
     It leaves out the version of the program and the date in the head of the section, and the folder at the
     end of the first one. In the first section, it also leaves out a number that depends on the KOYO fonts of the

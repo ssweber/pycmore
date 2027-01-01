@@ -19,9 +19,9 @@ from pycmore import screens as sc
 from pycmore.ea9._container import EA9, MICRO, format_container, parse_container
 from pycmore.ea9._panel_manager import (
     _AFTER_LANGUAGES,
-    _EA9_STYLES,
     _MICRO_STYLES,
     EA9_SETTINGS,
+    EA9_STYLES,
     MICRO_SETTINGS,
     found_settings,
     without_settings,
@@ -77,12 +77,13 @@ def banner(size: int, languages: int = 9, *, which: int = 37) -> Change:
 
 CASES: list[tuple[bool, Change, str, Any]] = [
     (False, put(60, 2), "Start Screen Number", 2),
-    (False, put(60, 0xF4, 0x01), "Start Screen Number", 500),
+    (False, put(60, 0xE7, 0x03), "Start Screen Number", 999),
     (False, put(62, 12), "Alarm Display Time (sec)", 12),
     (False, put(66, 2), "Default Language Number", 3),
     (False, put(67, 0xC5), "Display Large Key Pad On Panel", True),
     (False, ea9_frame("Aqua"), "Default Frame Style", "Aqua"),
-    (False, banner(20), "Alarm Banner Text Size", 20),
+    (False, banner(14), "Alarm Banner Text Size", 14),
+    (False, banner(18), "Alarm Banner Text Size", 18),
     (True, put(60, 2), "Start Screen Number", 2),
     (True, put(68, 0x21), "Numeric Entry and Text Entry Clear Option", True),
     (True, put(74, 2), "Enable Text Antialiasing", False),
@@ -93,15 +94,23 @@ NAMES = [f"{'micro' if micro else 'ea9'} {name} {value}" for micro, _, name, val
 # Each leaves something that pycmore cannot read.
 UNKNOWN: list[tuple[bool, Change]] = [
     (False, put(60, 0, 0)),
+    (False, put(60, 0xE8, 0x03)),
+    (False, put(60, 0xFF, 0xFF)),
     (False, put(62, 0)),
+    (False, put(62, 61)),
+    (False, put(62, 255)),
     (False, put(66, 9)),
     (False, put(67, 0xC3)),
     (False, put(68, 0x14)),
     (False, ea9_frame("Aqua 7")),
     (False, put(76, 8)),
-    (False, banner(20, 4)),
-    (False, banner(20, which=35)),
+    (False, banner(0)),
+    (False, banner(20)),
+    (False, banner(255)),
+    (False, banner(18, 4)),
+    (False, banner(18, which=35)),
     (True, put(60, 0, 0)),
+    (True, put(60, 0xE8, 0x03)),
     (True, put(66, 2)),
     (True, put(67, 5)),
     (True, put(68, 0x12)),
@@ -158,7 +167,7 @@ def test_all_settings_together(micro: bool) -> None:
     assert without_settings(section, micro=micro) == blank(micro)
 
 
-@pytest.mark.parametrize("name", _EA9_STYLES)
+@pytest.mark.parametrize("name", EA9_STYLES)
 def test_each_frame_style_of_the_ea9_editor(name: str) -> None:
     section = ea9_frame(name)(blank(False))
     found = [each.value for each in found_settings(section, micro=False)]
@@ -184,10 +193,10 @@ def test_the_size_of_the_banner_does_not_depend_on_what_is_before_the_languages(
     section = blank(False)
     at = section.index("Language 1".encode("utf-16-le")) - 1
     longer = section[:at] + bytes(range(1, 60)) + section[at:]
-    (found,) = found_settings(banner(12)(longer), micro=False)
-    assert found.value == 12
+    (found,) = found_settings(banner(14)(longer), micro=False)
+    assert found.value == 14
     # One more byte at the end is a layout that pycmore does not know.
-    assert found_settings(banner(12)(section) + b"\0", micro=False) == []
+    assert found_settings(banner(14)(section) + b"\0", micro=False) == []
     assert _AFTER_LANGUAGES == len(section) - at - 9 * 39
 
 
@@ -201,14 +210,19 @@ def test_a_short_section_has_no_settings(micro: bool) -> None:
 
 
 @pytest.mark.parametrize("micro", [False, True])
-def test_random_bytes_raise_nothing_and_never_hide_a_byte_without_a_name(micro: bool) -> None:
+def test_random_bytes_raise_nothing_and_a_byte_has_a_name_or_stays(micro: bool) -> None:
     chance = random.Random(7)
     for _ in range(300):
         new = bytearray(blank(micro))
         for _ in range(chance.randint(1, 4)):
-            new[chance.randrange(60, len(new))] = chance.randrange(256)
+            # Most of the settings are in the first bytes.
+            end = chance.choice([76, len(new)])
+            new[chance.randrange(60, end)] = chance.choice([1, 2, 5, 0x21, chance.randrange(256)])
         section = bytes(new)
         rest = without_settings(section, micro=micro)
+        if rest == blank(micro) and not found_settings(section, micro=micro):
+            # Only this byte has two numbers with the same meaning.
+            assert section == blank(micro) or micro and section == put(74, 1)(blank(micro))
         assert found_settings(rest, micro=micro) == []
         assert without_settings(rest, micro=micro) == rest
 
@@ -216,10 +230,10 @@ def test_random_bytes_raise_nothing_and_never_hide_a_byte_without_a_name(micro: 
 # The readers and the script
 
 
-def old_project(folder: Path, micro: bool, change: Change) -> Path:
+def old_project(folder: Path, micro: bool, change: Change, *, screen: int = 1) -> Path:
     """Write a project with *change* in the section ``EA-ATR``."""
     size, form = (sc.PANEL_EA3_4IN, MICRO) if micro else (sc.PANEL_EA9_7IN, EA9)
-    with sc.Panel(size, tags=TAGS) as hmi, sc.Screen(1, "Main"):
+    with sc.Panel(size, tags=TAGS) as hmi, sc.Screen(screen, "Main"):
         sc.numeric_entry("N", tag="N")
     path = folder / f"old{form.suffix}"
     (sc.write_micro if micro else sc.write_ea9)(path, hmi)
@@ -260,10 +274,12 @@ def test_the_readers_and_the_script_name_each_setting(
     sc.write_script(tmp_path / "s.py", old)
     text = (tmp_path / "s.py").read_text(encoding="utf-8")
     shown = {True: "on", False: "off"}[value] if isinstance(value, bool) else value
+    if name == "Start Screen Number":
+        shown = f"{value} (the old project has no such screen)"
     assert text.count(f"\n- {name}: {shown}\n") == 1
     assert (
-        text.count("Panel Manager") == 2
-    )  # Where it is in C-more 9.03, and in the other programs.
+        " ".join(text.split()).count("The old project has these settings in the Panel Manager") == 1
+    )
     assert "EA-ATR" not in text
 
 
@@ -292,12 +308,37 @@ def test_a_blank_project_for_an_ea9_rhmi_has_another_byte(
 
 
 @windows
-def test_a_moved_project_keeps_the_notes(tmp_path: Path) -> None:
-    old = read(old_project(tmp_path, True, put(68, 0x21)))
-    new = move_screens(old, sc.PANEL_7IN, tags=TAGS)
-    (loss,) = [each for each in new.losses if each.kind == "Panel Manager"]
-    assert (loss.setting, loss.value, loss.note) == (
-        "Numeric Entry and Text Entry Clear Option",
-        True,
-        True,
+@pytest.mark.parametrize(("micro", "line"), [(False, "9"), (True, "109 (9 in the old project)")])
+def test_the_script_has_the_new_number_of_the_start_screen(
+    tmp_path: Path, micro: bool, line: str
+) -> None:
+    old = read(old_project(tmp_path, micro, put(60, 9), screen=9))
+    sc.write_script(tmp_path / "s.py", old)
+    text = (tmp_path / "s.py").read_text(encoding="utf-8")
+    assert text.count(f"\n- Start Screen Number: {line}\n") == 1
+    assert ("Each screen number is 100 higher" in text) == micro
+    assert f"Screen({109 if micro else 9}, " in text
+
+
+@windows
+@pytest.mark.parametrize("panel", [sc.PANEL_7IN, sc.PANEL_EA9_7IN])
+@pytest.mark.parametrize(
+    ("change", "name", "value", "reason"),
+    [
+        (put(60, 2), "Start Screen Number", 2, "Set it in the new one too."),
+        (put(67, 0), "Enable Beep", False, "Set it in the new one too."),
+        (micro_frame("Green"), "Default Frame Style", "Green", "Set it in the new one too."),
+        (micro_frame("NewBlack"), "Default Frame Style", "NewBlack", "has no such style"),
+        (put(68, 0x21), None, None, ""),
+        (put(74, 2), None, None, ""),
+    ],
+)
+def test_a_moved_project_names_what_its_program_has(
+    tmp_path: Path, panel: Any, change: Change, name: str | None, value: Any, reason: str
+) -> None:
+    new = move_screens(read(old_project(tmp_path, True, change)), panel, tags=TAGS)
+    found = [each for each in new.losses if each.kind == "Panel Manager"]
+    assert [(each.setting, each.value, each.note) for each in found] == (
+        [] if name is None else [(name, value, True)]
     )
+    assert all(reason in each.reason for each in found)

@@ -1,8 +1,9 @@
 """Read the Panel Manager of EA1-PGM for files that differ in one setting.
 
-    python spike/settings/micro_manager.py OUT
+    python spike/settings/micro_manager.py OUT [SAMPLE.mgp]
 
-OUT must not exist. Each file is a project of pycmore with one change in the section ``EA-ATR``. The script opens it,
+OUT must not exist. With the name of an installed sample, the files are a copy of it and two copies with another byte
+74. Without one, each file is a project of pycmore with one change in the section ``EA-ATR``. The script opens it,
 opens the Panel Manager, writes down each visible control, takes a picture and presses Cancel. Then it prints what
 differs from the file without a change.
 """
@@ -20,6 +21,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "devtools"), str(Path(__file__).parent)]
 
 import cmore_desktop as cd  # noqa: E402
 import cmore_runner as cr  # noqa: E402
+import micro_folder  # noqa: E402
 import micro_state  # noqa: E402
 from section import changed, micro_frame  # noqa: E402
 
@@ -81,10 +83,8 @@ def controls(desktop: cd.Desktop, window: cd.Window) -> dict[str, Any]:
     return found
 
 
-def main() -> None:
-    out = Path(sys.argv[1]).resolve()
-    out.mkdir(parents=True)
-    outside: dict[str, Any] = {}
+def made_files(out: Path) -> list[tuple[str, Path]]:
+    """Write the projects of pycmore. Return the panel and the path of each one."""
     files: list[tuple[str, Path]] = []
     for panel, size in (("T4CL", sc.PANEL_EA3_4IN), ("T6CL", sc.PANEL_EA3_6IN)):
         with sc.Panel(size, tags=TAGS) as hmi:
@@ -96,6 +96,22 @@ def main() -> None:
         files.append((panel, plain))
         for name, change in CASES.items():
             files.append((panel, changed(plain, out / f"{panel} {name}.mgp", change)))
+    return files
+
+
+def sample_files(out: Path, name: str) -> list[tuple[str, Path]]:
+    """Copy the installed sample *name*, and write the copies with another byte 74."""
+    plain = out / "sample plain.mgp"
+    micro_folder.copy_project(micro_folder.SAMPLES / name, plain, out)
+    others = [changed(plain, out / f"sample byte 74 is {n}.mgp", {74: n}) for n in (0, 1)]
+    return [("sample", path) for path in (plain, *others)]
+
+
+def main() -> None:
+    out = Path(sys.argv[1]).resolve()
+    out.mkdir(parents=True)
+    outside: dict[str, Any] = {}
+    files = sample_files(out, sys.argv[2]) if len(sys.argv) > 2 else made_files(out)
     seen: dict[str, dict[str, Any]] = {}
     with (
         micro_state.guard(outside),

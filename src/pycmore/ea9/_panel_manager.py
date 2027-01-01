@@ -18,8 +18,10 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from ._records import _Cursor, _encode_text
+from ._schema import LAST_SCREEN
 
 Value = bool | int | str
+START_SCREEN = "Start Screen Number"
 
 
 class Found(NamedTuple):
@@ -76,9 +78,9 @@ def _box(name: str, at: int, bit: int, *, standard: bool) -> _Number:
     return _Number(name, standard, at, bit if standard else 0, bool, bit)
 
 
-def _from_one(number: int) -> int | None:
-    """Return *number*, or None for 0, because pycmore does not know what that means."""
-    return number or None
+def _up_to(last: int) -> Callable[[int], int | None]:
+    """Return a function that returns a number from 1 to *last*, and None for one that the dialog does not accept."""
+    return lambda number: number if 1 <= number <= last else None
 
 
 @dataclass(frozen=True)
@@ -112,12 +114,18 @@ class _Frame(_Setting):
 
 @dataclass(frozen=True)
 class _BannerSize(_Setting):
-    """The size of the text in the alarm banner. Each of the nine languages has it, next to its font."""
+    """The size of the text in the alarm banner. Each of the nine languages has it, next to its font.
+
+    *sizes* are those that the dialog offers.
+    """
+
+    sizes: tuple[int, ...]
 
     def read(self, section: bytes) -> Value | None:
-        sizes = {section[at : at + 2] for at in self._places(section)}
-        # The Panel Manager writes one size for all languages.
-        return int.from_bytes(sizes.pop(), "little") if len(sizes) == 1 else None
+        found = {section[at : at + 2] for at in self._places(section)}
+        # The dialog has one size for all languages.
+        size = int.from_bytes(found.pop(), "little") if len(found) == 1 else None
+        return size if size in self.sizes else None
 
     def reset(self, section: bytes) -> bytes:
         new = bytearray(section)
@@ -155,7 +163,7 @@ class _BannerSize(_Setting):
 _FRAME_AT = 76  # Where an `.eap9` file has the name of the frame style.
 _AFTER_LANGUAGES = 13  # The bytes after the nine languages in an `.eap9` file.
 # The names of the styles, from frame.ini in the program folder of the EA9 editor.
-_EA9_STYLES = tuple(
+EA9_STYLES = tuple(
     "Default 3D1 3D2 3D3 3D4 3D5 3D6 Simple Aqua Black Classic Classic2 Gray1 Gray2 Gray3 Gray4 Gray5 Green".split()
 )
 
@@ -186,16 +194,16 @@ _MICRO_STYLES = {
 }
 
 EA9_SETTINGS: tuple[_Setting, ...] = (
-    _Number("Start Screen Number", 1, 60, 1, _from_one, 0xFFFF, 2),
-    _Number("Alarm Display Time (sec)", 5, 62, 5, _from_one),
+    _Number(START_SCREEN, 1, 60, 1, _up_to(LAST_SCREEN), 0xFFFF, 2),
+    _Number("Alarm Display Time (sec)", 5, 62, 5, _up_to(60)),
     _Number("Default Language Number", 1, 66, 0, lambda n: n + 1 if n < 9 else None),
     _box("Display Large Key Pad On Panel", 67, 0x04, standard=False),
-    _Frame("Default Frame Style", "3D5", _FRAME_AT, dict.fromkeys(_EA9_STYLES, b"")),
-    _BannerSize("Alarm Banner Text Size", 9),
+    _Frame("Default Frame Style", "3D5", _FRAME_AT, dict.fromkeys(EA9_STYLES, b"")),
+    _BannerSize("Alarm Banner Text Size", 9, (9, 14, 18)),
 )
 MICRO_SETTINGS: tuple[_Setting, ...] = (
-    _Number("Start Screen Number", 1, 60, 1, _from_one, 0xFFFF, 2),
-    # The Panel Manager writes 1 or 2 into the upper half of the byte.
+    _Number(START_SCREEN, 1, 60, 1, _up_to(LAST_SCREEN), 0xFFFF, 2),
+    # EA1-PGM shows the box as checked if the upper half of the byte is 2.
     _Number(
         "Numeric Entry and Text Entry Clear Option",
         False,
@@ -204,11 +212,18 @@ MICRO_SETTINGS: tuple[_Setting, ...] = (
         {0x10: False, 0x20: True}.get,
         0xF0,
     ),
-    # The Panel Manager shows the box as checked for 0 and for 1.
+    # EA1-PGM shows the box as checked for 0 and for 1.
     _Number("Enable Text Antialiasing", True, 74, 0, {0: True, 1: True, 2: False}.get),
     _box("Touch Screen / Function Key Beep", 67, 0x01, standard=True),
     _Frame("Frame Style", "Classic2", 75, _MICRO_STYLES),
 )
+
+EA9_NAMES = {
+    START_SCREEN: START_SCREEN,
+    "Touch Screen / Function Key Beep": "Enable Beep",
+    "Frame Style": "Default Frame Style",
+}
+"""The name in the EA9 editor and in C-more 9.03 of each setting of `MICRO_SETTINGS` that they have too."""
 
 
 def found_settings(section: bytes | None, *, micro: bool) -> list[Found]:
