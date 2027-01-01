@@ -443,9 +443,7 @@ _LONG_SCALE = (
 )
 
 
-EMPTY_EXPONENT = (
-    "the operator sees only a part of it. If the screen opens with such a number, the digits stay empty"
-)
+EMPTY_EXPONENT = "the operator sees only a part of it. If the screen opens with such a number, the digits stay empty"
 
 
 def _wrong(text: str, shows: str, advice: str = _AS_BEFORE) -> Flaw:

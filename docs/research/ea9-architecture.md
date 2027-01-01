@@ -895,7 +895,7 @@ frame, its groove and the label.
 | `bar` without a frame | 6 pixels and the label |
 | `bar` with `look="left"` | One pixel more than the other bars, but its text has no spaces |
 | `slider` | The frame, the label and 6 pixels, in the frames None, Simple and 3D 1 |
-| `gauge` | The frame, but a narrower one only cuts the text |
+| `gauge` | The frame and the label, but a narrower one only cuts the text |
 
 `spike/exponent/frames.py` measured this with Courier New 10 bold on a CM5-T7W, in a frame of each depth.
 `spike/exponent/standard.py` repeated it with the standard width of an upright bar, in three themes on a CM5-T4W and a
