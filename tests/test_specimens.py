@@ -456,3 +456,27 @@ def test_no_object_touches_another_one_on_a_screen_of_the_run(program: str) -> N
             taken |= points
             seen.append(variant)
     assert len(seen) == len(specimens.available(specimens.sheet("button"), program))
+
+
+def test_the_page_says_which_program_lacks_the_object() -> None:
+    page = specimen_page.page(specimens.sheet("switch"))
+    assert "C-more Micro 4.51 has no switch." in page
+    assert "not on Micro" not in page
+    assert "<b>Micro:</b>" not in page
+
+
+def test_the_page_says_which_number_a_tag_has() -> None:
+    page = specimen_page.page(specimens.sheet("numeric_display"))
+    assert (
+        page.count("The tag Number has the number 1234, unless the picture says another one.") == 1
+    )
+    assert page.count("Number is 1234") == 0
+    figure = page.partition('<figure id="number-minus-1234"')[2].partition("</figure>")[0]
+    assert '<span class="standard">Number is -1234</span>' in figure
+
+
+def test_the_page_says_that_it_has_only_some_words_of_a_setting() -> None:
+    found = specimen_page.left_out(specimens.sheet("lamp"))
+    words = "The sheet has only 4 of its 55 words. The sheet of button has all of them."
+    assert found["label.back_effect"] == words
+    assert "label.back_effect" not in specimen_page.left_out(specimens.sheet("button"))

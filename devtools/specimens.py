@@ -744,6 +744,11 @@ _LONG = (165, 60)
 """The size for a Floating_PT_32 number, which can have an exponent, and for a number with a unit."""
 
 
+def _signed(number: int) -> tuple[object, ...]:
+    """Return the parts of a key for *number*. A key cannot have a minus sign."""
+    return ("minus", -number) if number < 0 else (number,)
+
+
 def _number_rows(make: Maker) -> Iterator[Row]:
     """Yield the rows of a numeric display or a numeric entry that are about its number."""
     of = make.variant
@@ -752,7 +757,7 @@ def _number_rows(make: Maker) -> Iterator[Row]:
         "decimals=…",
         tuple(
             of(
-                _key("decimals", n, "of", number % 65536),
+                _key("decimals", n, "of", *_signed(number)),
                 f"decimals={n}",
                 decimals=n,
                 numbers={NUMBER: number},
@@ -763,7 +768,7 @@ def _number_rows(make: Maker) -> Iterator[Row]:
     yield Row(
         "Other numbers",
         tuple(
-            of(f"number-{number % 65536}", 'tag="Number"', numbers={NUMBER: number})
+            of(_key("number", *_signed(number)), 'tag="Number"', numbers={NUMBER: number})
             for number in (0, -1234, 32767, -32768)
         ),
         code=False,
@@ -1033,9 +1038,10 @@ def not_drawn(picture: str) -> str | None:
 
 def drawn(picture: str) -> str:
     """Return the objects of *picture*, without what differs between two panels or only names an object."""
-    # The first object is the background of the screen, which is as large as the panel.
-    _, _, *objects = _TITLE.sub("", picture).split("<g>")
-    return _LENGTH.sub("", "".join(objects))
+    _, *objects = picture.split("<g>")
+    # On CM5 and EA9, the background of the screen is an object too. It is as large as the panel.
+    drawings = "".join(each for each in objects if "<title>StaticText ST_Page</title>" not in each)
+    return _LENGTH.sub("", _TITLE.sub("", drawings))
 
 
 def available(sheet: Sheet, program: str) -> Sequence[Variant]:
