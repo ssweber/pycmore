@@ -76,6 +76,8 @@ from pycmore.ea9.objects import (
 from pycmore.ea9.project import _fitted
 from pycmore.ea9.svg import to_svg
 from pycmore.screens import (
+    CLASSIC,
+    PANEL_4IN,
     PANEL_7IN,
     PANEL_EA3_4IN,
     PANEL_EA9_7IN,
@@ -93,13 +95,16 @@ from pycmore.screens import (
     button,
     lamp,
     numeric_display,
+    read_ea9,
     recipe_button,
     screen_button,
+    slider,
     stack,
     text,
     text_lookup,
     title_bar,
     when,
+    write_ea9,
     write_micro,
 )
 from pycmore.tags import CLICK_PROTOCOL, INTERNAL_DEVICE, Device, device_name
@@ -156,8 +161,8 @@ def run(code: str, folder: Path) -> ScreenProject:
             runpy.run_path("made.py")
     finally:
         os.chdir(before)
-    name = re.findall(r'write_micro\(\s*HERE / "([^"]+)"', code)[-1]
-    return read_micro(folder / name)
+    kind, name = re.findall(r'write_(micro|ea9)\(\s*HERE / "([^"]+)"', code)[-1]
+    return {"micro": read_micro, "ea9": read_ea9}[kind](folder / name)
 
 
 def look(obj: StyledObject) -> dict:
@@ -408,6 +413,115 @@ def test_write_script_writes_utf_8(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     monkeypatch.chdir(tmp_path)
     write_script("made.py", project)
     assert (tmp_path / "made.py").read_bytes().decode("utf-8") == format_script(project)
+
+
+@windows
+def test_an_upright_bar_that_fits_only_upright_is_in_the_script(tmp_path: Path) -> None:
+    tags = [Tag("F", TagDataType.FLOATING_PT_32)]
+    style = Style(font=Font("Arial", 28))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with Panel(PANEL_4IN.portrait, CLASSIC, tags=tags) as hmi, Screen(1, "A", title_bar=False):
+            # A bar that lies there is not wide enough for these numbers.
+            bar("N", tag="F", limits=(0, 100), decimals=3, look="up", width=212, style=style)
+        path = tmp_path / "old.eap9"
+        write_ea9(path, hmi)
+    code = made_script(read_ea9(path), target=tmp_path / "made.py").text
+    assert "Missing:" not in code and "spacer(" not in code
+    (made,) = (o for o in run(code, tmp_path).screens[0].objects if isinstance(o, BarMeter))
+    assert made.object_style == BarStyle.UP and made.display.font == Font("Arial", 28)
+
+
+@windows
+def test_a_slider_whose_digits_are_too_few_is_in_the_script(tmp_path: Path) -> None:
+    tags = [Tag("N", TagDataType.SIGNED_INT_32)]
+    with Panel(PANEL_7IN, CLASSIC, tags=tags) as hmi, Screen(1, "A", title_bar=False):
+        slider("N", tag="N", limits=(0, 100000))
+    path = tmp_path / "old.eap9"
+    write_ea9(path, hmi)
+    old = read_ea9(path)
+    (screen,) = old.screens
+    few = {"display.total_digits": 5}
+    found = [with_fields(o, few) if isinstance(o, Slider) else o for o in screen.objects]
+    old = replace(old, screens=(replace(screen, objects=tuple(found)),))
+    code = made_script(old, target=tmp_path / "made.py").text
+    assert "Missing:" not in code
+    assert "Different in the old project: display.total_digits was 5." in comments(code)
+    (made,) = (o for o in run(code, tmp_path).screens[0].objects if isinstance(o, Slider))
+    assert made.display.total_digits != 5
+
+
+@windows
+def test_an_old_slider_gets_the_digits_that_its_limits_need(tmp_path: Path) -> None:
+    """All 10 digits of its type need more room than the panel has."""
+    tags = [Tag("N", TagDataType.SIGNED_INT_32)]
+    style = Style(font=Font("Arial", 20))
+    with Panel(PANEL_7IN, CLASSIC, tags=tags) as hmi, Screen(1, "A", title_bar=False):
+        slider(
+            "N", tag="N", limits=(0, 100000), digits=6, look="up", at=(8, 8, 170, 400), style=style
+        )
+    path = tmp_path / "old.eap9"
+    write_ea9(path, hmi)
+    old = read_ea9(path)
+    (screen,) = old.screens
+    few = {"display.total_digits": 5}
+    found = [with_fields(o, few) if isinstance(o, Slider) else o for o in screen.objects]
+    old = replace(old, screens=(replace(screen, objects=tuple(found)),))
+    code = made_script(old, target=tmp_path / "made.py", exact=True).text
+    assert "Missing:" not in code
+    assert "Different in the old project: display.total_digits was 5." in comments(code)
+    (made,) = (o for o in run(code, tmp_path).screens[0].objects if isinstance(o, Slider))
+    assert made.display.total_digits == 6
+
+
+@windows
+@pytest.mark.parametrize(
+    ("data_type", "digits", "size", "font"),
+    [
+        (TagDataType.SIGNED_INT_16, 7, (84, 300), 12),
+        (TagDataType.FLOATING_PT_32, 9, (110, 300), 16),
+    ],
+)
+@pytest.mark.parametrize("exact", [False, True])
+def test_an_old_slider_does_not_get_fewer_digits(
+    tmp_path: Path,
+    data_type: TagDataType,
+    digits: int,
+    size: tuple[int, int],
+    font: int,
+    exact: bool,
+) -> None:
+    """It can have more digits than its type, which a call refuses. Its limits need only 3, but the PLC can send more."""
+    tags = [Tag("N", data_type)]
+    with Panel(PANEL_7IN, CLASSIC, tags=tags) as hmi, Screen(1, "A", title_bar=False):
+        slider("N", tag="N", limits=(0, 100), look="up", at=(8, 8, 200, 300))
+    path = tmp_path / "old.eap9"
+    write_ea9(path, hmi)
+    old = read_ea9(path)
+    (screen,) = old.screens
+    fields = {"display.total_digits": digits, "display.font": Font("Arial", font)}
+    found = [
+        replace(with_fields(o, fields), rect=Rect(8, 8, *size)) if isinstance(o, Slider) else o
+        for o in screen.objects
+    ]
+    old = replace(old, screens=(replace(screen, objects=tuple(found)),))
+    code = made_script(old, target=tmp_path / "made.py", exact=exact).text
+    assert "digits=3" not in code
+    # With `exact`, the script names the slider as missing, because all digits of the type have no room.
+    assert ("Missing:" in code) == exact
+
+
+@windows
+def test_a_number_with_too_many_decimals_gets_no_advice_that_changes_it(tmp_path: Path) -> None:
+    number = NumericDisplay("N", Rect(0, 0, 200, 60), tag="W", total_digits=7, fractional_digits=6)
+    project = with_objects(small(tmp_path), number)
+    tags = {**project.tags, "W": Tag("W", TagDataType.SIGNED_INT_16)}
+    said = comments(made_script(replace(project, tags=tags), target=tmp_path / "made.py").text)
+    assert (
+        "its number has 6 decimals, and one of the type Signed_int_16 has at most 5 digits." in said
+    )
+    assert "the operator sees 10 times the number" in said
+    assert "Pass fractional_digits" not in said
 
 
 @windows

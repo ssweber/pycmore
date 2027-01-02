@@ -254,17 +254,19 @@ _DIGITS = (
 )
 _FLOAT, _DOUBLE = TagDataType.FLOATING_PT_32, TagDataType.SIGNED_INT_32
 _LONG = "has numbers of 6 digits on its scale, and a CM5 panel shows"
+# A file without the decimals of the scale has 2 of them, and 0 for the digits.
+_OTHER = "with 2 decimals, and an EA9 panel with 0"
 
 
 @pytest.mark.parametrize(
     ("name", "kind", "lowest", "highest", "shown", "said"),
     [
         ("AnalogMeter", _FLOAT, 0, 1000, False, [_LONG]),
-        ("AnalogMeter", _FLOAT, 0, 1000, True, [_LONG, "99999"]),
+        ("AnalogMeter", _FLOAT, 0, 1000, True, [_LONG, _OTHER, "-999.99 to 999.99"]),
         ("AnalogMeter", _FLOAT, 0, 65535, False, ["has numbers of 7 digits on its scale"]),
         ("BarMeter", _FLOAT, 0, 9999, False, [_LONG]),
         ("BarMeter", _DOUBLE, 0, 100000, False, [_LONG]),
-        ("BarMeter", _FLOAT, 0, 1, True, ["with 0 decimals", "99999"]),
+        ("BarMeter", _FLOAT, 0, 1, True, [_OTHER, "-999.99 to 999.99"]),
         ("Slider", _DOUBLE, 0, 100000, True, [_LONG, "99999"]),
         ("Slider", _FLOAT, 0, 5, True, ["with 0 decimals", "99999"]),
         ("Slider", _DOUBLE, 0, 100, True, ["99999"]),
@@ -344,6 +346,7 @@ def test_enough_digits_for_the_tag_can_be_too_few_for_the_limits(
     if name == "AnalogMeter" and highest < 200:
         pytest.skip("the bands of this gauge go up to 200")
     digits = {"display.total_digits": total, "display.fractional_digits": places}
+    digits["divisions.decimals"] = places
     obj = _old(project, name, _FLOAT, 0, highest, **digits, **{"display.shown": True})
     problems, warned = _written(obj, project[1])
     assert problems == []

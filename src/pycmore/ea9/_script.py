@@ -120,8 +120,9 @@ from ._sizes import SMALL_GAP, TITLE_HEIGHT
 from ._tag_code import TagCode, tag_code
 from ._values import first_text, shown, some_of, word_list
 from .build import _PAGE_NAME
+from .kinds._scales import Scale
 from .kinds.messages import AlarmView
-from .kinds.numbers import WHOLE_NUMBERS, lost_digits
+from .kinds.numbers import TYPE_DIGITS, WHOLE_NUMBERS, lost_digits
 from .kinds.pictures import AnimationBitmap, MultiStateBitmap, StaticBitmap
 from .kinds.popup_windows import ShowPopupWindow
 from .kinds.recipe_buttons import Recipe, RecipeSource, RecipeType
@@ -617,6 +618,12 @@ CALLS: dict[str, tuple[str, Callable | None, dict[str, Callable]]] = {
     ),
 }
 _PARTS_OF_A_SCALE = ("display.shown", "divisions.shown", "divisions.tick_numbers")
+_ROOM_OF_A_SCALE = (
+    *_PARTS_OF_A_SCALE,
+    *("object_style", "start_angle", "sweep", "bar_width", "input_type", "frame"),
+    *("divisions.major", "divisions.font", "display.font", "label.font"),
+)
+"""The settings that decide how much room a scale needs. Another font or direction can need more than the panel has."""
 _OTHER_WAYS = {
     "ShowPopupWindow": "To open a screen as a window, make that screen with Popup().",
 }
@@ -1437,13 +1444,15 @@ class _Writer:
         if made is None and item.arguments.keys() & {"name", "role"}:
             item.arguments = {k: v for k, v in item.arguments.items() if k not in ("name", "role")}
             made, problems = self.trial(item, {})
+        perhaps = set(_FOLLOWS)
+        if made is None and "display.shown" in item.has:
+            made = self.scale(item)
+            # `scale` adds all of these, also the ones that change nothing.
+            perhaps.update(_ROOM_OF_A_SCALE)
         if made is None:
-            # A scale can need more room than the old object has, if it did not show every part of it.
-            hidden = {path: False for path in _PARTS_OF_A_SCALE if item.has.get(path) is False}
-            made, _ = self.trial(item, hidden) if hidden else (None, None)
-            item.settings |= hidden if made else {}
-        if made is None:
-            item.refused = f"pycmore refuses this call: {_reason(problems[0])}"
+            item.refused = (
+                f"pycmore refuses this call: {self.too_many_places(item) or _reason(problems[0])}"
+            )
             return
         tried: set[str] = set()
         while True:
@@ -1460,7 +1469,7 @@ class _Writer:
                 break
             tried |= new.keys()
             made = self.add(item, new) or made
-        for path in sorted(_FOLLOWS & item.settings.keys()):
+        for path in sorted(perhaps & item.settings.keys()):
             rest = {p: v for p, v in item.settings.items() if p != path}
             other, _ = self.trial(replace(item, settings=rest), {})
             if other and self.lost(item.obj, other) == self.lost(item.obj, made):
@@ -1469,6 +1478,69 @@ class _Writer:
             item.font = value.font
         item.lost = self.lost(item.obj, made)
         item.colors = _lost_colors(item, self.meaning(made))
+
+    def too_many_places(self, item: Item) -> str | None:
+        """Return why *item* is refused if its number has more decimals than its tag has digits, or None.
+
+        The error of pycmore advises fewer decimals. Here, the operator would then see another number than before.
+        """
+        places = item.arguments.get("decimals") or 0
+        tag = self.project.tags.get(item.has.get("tag") or "")
+        if not places or tag is None or tag.data_type not in WHOLE_NUMBERS:
+            return None
+        if places <= (most := TYPE_DIGITS[TagDataType(tag.data_type)]):
+            return None
+        return (
+            f"its number has {places} decimals, and one of the type {tag.data_type} has at most "
+            f"{most} digits. With one decimal less, the operator sees 10 times the number. "
+            "Scale the number in the PLC, or make this object in C-more."
+        )
+
+    def scale(self, item: Item) -> StyledObject | None:
+        """Return what the call of a slider, a bar or a gauge makes with more of the old settings, or None.
+
+        *item* then has these settings. `settle` takes out the ones that change nothing.
+        """
+        hidden = {path: False for path in _PARTS_OF_A_SCALE if item.has.get(path) is False}
+        room = {
+            path: _shipped(value, self.fonts)
+            for path in _ROOM_OF_A_SCALE
+            if (value := item.has.get(path)) is not None
+        }
+        digits, arguments = "display.total_digits", item.arguments
+        calls = [arguments]
+        if "digits" in arguments:
+            longer = {name: value for name, value in arguments.items() if name != "digits"}
+            calls.append(longer)
+            # The old object can have too little room for all digits of the type, but enough for those of the limits.
+            # These must be more than it had, because the PLC can also send a number outside the limits.
+            old, needed = item.has.get(digits), None
+            if isinstance(item.obj, Scale):
+                needed = item.obj.range_digits(self.contents)
+            if old is not None and needed is not None and needed > old:
+                if not any(self.has_room(item, longer, more) for more in (hidden, room)):
+                    calls = [arguments, {**arguments, "digits": needed}, longer]
+        for given in calls:
+            item.arguments = given
+            for more in (hidden, room):
+                made, problems = self.trial(item, more)
+                if made is not None:
+                    item.settings |= more
+                    return made
+            if given is arguments:
+                refused = problems[0]
+                # With more digits, the object shows each number that the old one showed.
+                item.left_out[digits] = _reason(refused)
+        item.arguments = arguments
+        item.left_out.pop(digits, None)
+        return None
+
+    def has_room(self, item: Item, arguments: dict[str, Any], more: Mapping[str, Any]) -> bool:
+        """Return whether the call of *item* with these *arguments* and *more* settings fits in the old rectangle."""
+        made, _ = self.trial(replace(item, arguments=arguments), more)
+        assert isinstance(item.obj, StyledObject)
+        old = item.obj.rect
+        return made is not None and not made.size_problem(old, touch=0, project=self.contents)
 
     def add(self, item: Item, new: dict[str, Any]) -> StyledObject | None:
         """Give *item* the settings of *new* that pycmore accepts together, and say why it refuses the others.

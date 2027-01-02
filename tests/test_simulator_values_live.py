@@ -1,7 +1,7 @@
 """Live tests of the numbers that objects show, compare and write, for every type of tag.
 
 `value_matrix` has the table and says how it is made, and `value_parts` has the screens. The tests run in the simulators
-of C-more 9.03, of the EA9 editor 6.80 and of C-more Micro 4.51, in one session for each. In 9.03, a second session has
+of C-more 9.03, of the EA9 editor 6.80 and of C-more Micro 4.51, in one session for each. In 9.03, two more sessions have
 the screens that the Screen List of the first one cannot reach. A session has only the screens of the tests that run.
 This runs the bars in 9.03 only:
 
@@ -13,6 +13,7 @@ The tests run only with ``PYCMORE_LIVE=1``. What a simulator shows is no proof f
 from __future__ import annotations
 
 import sys
+import time
 import warnings
 from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
@@ -25,14 +26,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devtools"))
 
 import cmore_simulator as cs  # noqa: E402
 
-from pycmore.ea9._object import StyledObject  # noqa: E402
+from pycmore.ea9._object import StyledObject, get_field  # noqa: E402
 from pycmore.ea9.objects import Screen as Plain  # noqa: E402
 from pycmore.screens import write_ea9, write_micro  # noqa: E402
 from pycmore.tags import TagDataType  # noqa: E402
 
 from . import value_matrix as vm  # noqa: E402
 from . import value_parts as parts  # noqa: E402
-from .test_simulator_live import import_project  # noqa: E402
+from .test_simulator_live import drag_slider, import_project  # noqa: E402
 
 pytestmark = pytest.mark.cmore
 
@@ -40,6 +41,8 @@ T = TagDataType
 UP, DOWN = (0.25, 0.7), (0.75, 0.7)
 STARTS = 6
 """How many numbers an `up_down` starts from: the ones nearest to 0 and to the ends of its type."""
+BOXES = (vm.NOTE, vm.LOADED)
+"""The bits that the part "signals" shows."""
 
 
 class Run:
@@ -144,12 +147,18 @@ SHOWN = (
     "entry",
     "visible",
     "states",
+    "pictures",
+    "shapes",
     "bar",
     "ring",
     "gauge",
     "slider",
+    "old",
+    "zones",
+    "wheels",
     "ticks",
     "formats",
+    "focused",
 )
 
 
@@ -186,6 +195,9 @@ def test_a_button_copies_a_number_of_each_type(run: Run) -> None:
         run.sim.press(load)
         run.sim.press("Copy")
         faults += [(t, wrong) for t in vm.TYPES if (wrong := run.got(page, t, vm.VALUES[t][n]))]
+        (words,) = [cell for cell in page.cells if isinstance(cell, parts.Words)]
+        if wrong := words.fault(run.look(page, words.name, run.sim.settle()), n):
+            faults.append((words.data_type, wrong))
     assert faults == []
 
 
@@ -239,6 +251,23 @@ def test_an_up_down_stops_at_the_ends_of_each_type(run: Run, data_type: TagDataT
     assert faults == []
 
 
+@pytest.mark.part("summed")
+@pytest.mark.parametrize("data_type", vm.TYPES)
+def test_an_up_down_adds_to_the_number_of_another_tag(run: Run, data_type: TagDataType) -> None:
+    page = next(p for p in run.pages("summed") if f"got {vm.short(data_type)}" in str(p.cells))
+    run.sim.open(page.number)
+    low, high = vm.WHOLE_NUMBERS.get(data_type, (-(10**9), 10**9))
+    faults = []
+    for load, name in enumerate(vm.LOADS[:STARTS]):
+        for place, step in ((UP, 1), (DOWN, -1)):
+            run.sim.press(name)
+            run.sim.press(vm.short(data_type), part=place)
+            wanted = min(max(vm.next_to(data_type, load) + step, low), high)
+            if wrong := run.got(page, data_type, wanted):
+                faults.append((name, step, wrong))
+    assert faults == []
+
+
 @pytest.mark.part("chosen")
 @pytest.mark.parametrize("data_type", parts.CHOICES)
 def test_each_button_of_a_selector_writes_its_number(run: Run, data_type: TagDataType) -> None:
@@ -259,3 +288,100 @@ def test_each_button_of_a_selector_writes_its_number(run: Run, data_type: TagDat
         if wrong := run.got(page, data_type, kept + 2**button):
             faults.append((button, wrong))
     assert faults == []
+
+
+@pytest.mark.part("dragged")
+@pytest.mark.parametrize("data_type", vm.TYPES)
+def test_a_slider_writes_both_ends_of_its_range(run: Run, data_type: TagDataType) -> None:
+    page = next(p for p in run.pages("dragged") if f"got {vm.short(data_type)}" in str(p.cells))
+    run.sim.open(page.number)
+    (slider,) = [c for c in page.cells if isinstance(c, parts.Dial) and c.data_type == data_type]
+    run.sim.press("A")
+    faults = []
+    for end, wanted in zip((1, 0), reversed(slider.ends()), strict=True):
+        look = run.look(page, slider.name, run.sim.settle())
+        left, right, handle, middle = slider.track(look)
+        # The finger goes past the end of the track.
+        there = right + 12 if end else left - 12
+        drag_slider(run.sim, (round(handle), middle), (there, middle))
+        if wrong := run.got(page, data_type, wanted):
+            faults.append((end, wrong))
+    assert faults == []
+
+
+# ---------------------------------------------------------------- recorded numbers
+
+
+@pytest.mark.part("trend")
+def test_a_trend_draws_the_number_of_each_type(run: Run) -> None:
+    faults = []
+    for page in run.pages("trend"):
+        run.sim.open(page.number)
+        heights: dict[str, list[tuple[float, float]]] = {cell.name: [] for cell in page.cells}
+        for load, name in enumerate(vm.LOADS[:STARTS]):
+            run.sim.press(name)
+            # The panel records once a second.
+            time.sleep(2.5)
+            picture = run.sim.settle()
+            for cell in page.cells:
+                assert isinstance(cell, parts.Trend)
+                height = cell.height(run.look(page, cell.name, picture))
+                heights[cell.name].append((cell.part(load), height))
+        for name, found in heights.items():
+            # The highest and the lowest number say where the two ends of the scale are.
+            (low, first), (high, last) = min(found), max(found)
+            whole = (last - first) / (high - low)
+            assert whole > 40, name
+            faults += [
+                (name, part, height)
+                for part, height in found
+                if abs(first + (part - low) * whole - height) > 3
+            ]
+    assert faults == []
+
+
+# ---------------------------------------------------------------- bits between the panel and the PLC
+
+
+@pytest.mark.part("signals")
+def test_the_panel_and_the_plc_tell_each_other_with_bits(run: Run) -> None:
+    (page,) = run.pages("signals")
+    run.sim.open(page.number)
+
+    def seen() -> dict[str, bool]:
+        """Return which bits are on, and which entry has the focus."""
+        picture = run.sim.settle()
+        looks = {name: run.look(page, name, picture) for name in ("Number", "Text", *BOXES)}
+        found = {name: parts.has_focus(look) for name, look in looks.items()}
+        for name in BOXES:
+            look = looks[name]
+            rect = look.obj.rect
+            at = look.picture.at(rect.x + rect.width // 2, rect.y + rect.height // 2)
+            found[name] = at == look.color(get_field(look.obj, "on_color"))
+        return found
+
+    nothing = {"Number": False, "Text": False, vm.NOTE: False, vm.LOADED: False}
+    assert seen() == nothing
+    # An entry sets its bit after the operator enters a number, and the answer clears it. The simulator of the EA9
+    # editor draws nothing while it waits, so there the answer comes first.
+    waits = run.project.program == vm.CM5
+    if not waits:
+        run.sim.press("Yes")
+    run.sim.type("Ask", "12")
+    if waits:
+        assert seen() == nothing | {vm.NOTE: True, "Number": True}
+        run.sim.press("Yes")
+    assert seen() == nothing
+    run.sim.press("Quiet")
+    # A bit presses a recipe button.
+    run.sim.press("Go")
+    loaded = nothing | {vm.LOADED: True, "Text": True}
+    assert seen() == loaded
+    # With the answer, a recipe button clears its bit. Without it, a CM5 panel waits and takes no press.
+    run.sim.press("Yes")
+    run.sim.press("Tell")
+    assert seen() == loaded
+    if waits:
+        run.sim.press("Quiet")
+        run.sim.press("Tell")
+        assert seen()[vm.NOTE]

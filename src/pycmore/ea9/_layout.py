@@ -222,8 +222,8 @@ class Leaf:
     `arrange` then reports `problems` and calculates the layout without the object.
     `warnings` are about the arguments, like `problems`, but the object is built all the same.
     `condition` is a `Visibility` if the object shows only while that is true.
-    `narrower` gets the largest width that has room. It returns what the user can do so that the object needs less
-    width, as the ends of sentences.
+    `narrower` gets the largest width that has room. It returns what the user can do so that the object fits there, as
+    the ends of sentences. `usual` is the width that the object still gets then if nothing makes it grow.
     `moved` is by how many places C-more draws the object later than the order of the calls says. A
     `stack` sets it, because its first object lies on top.
     `areas` is for a call that adds several objects, such as a lamp with a drawing on a CM5. It gets the
@@ -253,6 +253,7 @@ class Leaf:
     condition: Any = None
     moved: int = 0
     narrower: Callable[[int], list[str]] | None = None
+    usual: int = 0
     areas: Callable[[Rect], tuple[tuple[Rect, bool], ...]] | None = None
     note: str = ""
 
@@ -983,6 +984,9 @@ def _ways_to(node: Node, fits: int) -> _Ways | None:
         return None
     if isinstance(node, Leaf):
         ways = node.narrower(fits) if node.narrower else []
+        if node.usual > fits and not node.options.grow:
+            # Without grow=, the object would get its usual width, which has no room.
+            ways = [f"{way} and pass grow=1" for way in ways]
         return [(node, ways)] if ways else None
     flow = [child for child in node.children if child.options.at is None]
     if _main_axis(node) == 0:

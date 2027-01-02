@@ -244,6 +244,14 @@ def test_open_scrolls_a_long_screen_list_to_its_ends(tmp_path: Path) -> None:
         assert desktop.shown == micro.shown == number
 
 
+def test_a_screen_list_that_does_not_answer_is_no_list_at_its_top(
+    desktop: FakeSimulator, sim: cs.Simulator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(desktop, "top_row", lambda _: None)
+    with pytest.raises(cs.SimulatorError, match="did not answer"):
+        sim._top_row()
+
+
 def test_a_press_goes_to_the_object_with_the_text(
     desktop: FakeSimulator, sim: cs.Simulator
 ) -> None:

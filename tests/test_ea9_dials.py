@@ -17,10 +17,11 @@ from pycmore.ea9 import objects, project
 from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._checks import needed_tag_problems
 from pycmore.ea9._draw import Canvas, hex_color
+from pycmore.ea9._ea9_defaults import _default
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import ProjectContents, StyledObject, get_field, with_fields
 from pycmore.ea9._palette import contrast
-from pycmore.ea9._panels import PANEL_7IN, PanelSize
+from pycmore.ea9._panels import PANEL_7IN, PANEL_EA9_7IN, PanelSize
 from pycmore.ea9._records import Property
 from pycmore.ea9._rect import Rect
 from pycmore.ea9._schema import Condition, Justify, LabelPosition
@@ -585,6 +586,63 @@ def test_the_zones_become_the_bands_of_the_gauge(
     assert [*obj.problems(_project(T.SIGNED_INT_16, "G"))] == []
 
 
+_EDGE_TAGS = [Tag(name, TagDataType.SIGNED_INT_16) for name in ("N", "Hi", "Top")]
+
+
+def _with_bands(panel: PanelSize, **bands: tuple[int | None, int | str]) -> tuple[Any, str]:
+    """Return a gauge with these bands, each a color or None and a fixed edge or a tag, and its warnings."""
+    settings: dict[str, Any] = {}
+    for name, (color, edge) in bands.items():
+        source = ("tag", "tag") if isinstance(edge, str) else ("static", "value")
+        values = {"enabled": True, "color": color, "source": source[0], source[1]: edge}
+        settings |= {f"{name}.{path}": value for path, value in values.items() if value is not None}
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
+        with Panel(panel, CLASSIC, tags=_EDGE_TAGS) as hmi, Screen(1, "A"):
+            gauge("G", tag="N", limits=(0, 100), settings=settings)
+    (obj,) = (o for o in hmi.screens[0].objects if isinstance(o, AnalogMeter))
+    tags = {tag.tag_name: tag for tag in _EDGE_TAGS}
+    return obj.fitted(ProjectContents(tags, None, panel=panel)), " ".join(
+        str(each.message) for each in said
+    )
+
+
+@pytest.mark.parametrize("panel", [PANEL_7IN, PANEL_EA9_7IN])
+def test_a_high_band_with_a_tag_keeps_its_color_on_an_ea9_panel(panel: PanelSize) -> None:
+    """In the simulator of the EA9 editor, it has the color of `high_high`, also while that is off."""
+    obj, said = _with_bands(panel, high=(60, "Hi"))
+    assert (obj.high_high.enabled, obj.high_high.color, obj.low_low.color) == (False, 60, None)
+    assert said == ""
+    # A fixed edge has its own color, and so have two edges of the same kind.
+    obj, said = _with_bands(panel, high=(60, 80))
+    assert obj.high_high.color is None and said == ""
+    for edges in ((80, 90), ("Hi", "Top"), (80, "Top")):
+        obj, said = _with_bands(panel, high=(60, edges[0]), high_high=(50, edges[1]))
+        assert obj.high_high.color == 50 and said == ""
+
+
+def test_a_high_band_that_gets_the_color_of_another_one_gives_a_warning() -> None:
+    bands: Any = {"high": (60, "Hi"), "high_high": (50, 90)}
+    assert _with_bands(PANEL_7IN, **bands)[1] == ""
+    said = " ".join(_with_bands(PANEL_EA9_7IN, **bands)[1].split())
+    assert "shows high in the color of high_high on an EA9 panel" in said
+    assert "Pass a tag for both, or for none." in said
+    same: Any = {"high": (60, "Hi"), "high_high": (60, 90)}
+    assert _with_bands(PANEL_EA9_7IN, **same)[1] == ""
+
+
+def test_a_band_without_a_color_has_the_one_of_c_more() -> None:
+    """C-more uses its own colors if the file has none, and those of `high` and `high_high` differ."""
+    defaults = [_default(AnalogMeter, f"{name}.color") for name in ("high", "high_high")]
+    assert defaults == [33, 16]
+    obj, said = _with_bands(PANEL_EA9_7IN, high=(None, "Hi"))
+    assert obj.high_high.color == 33 and said == ""
+    cases = {(None, None): True, (16, None): False, (None, 33): False, (None, 16): True}
+    for (high, outer), warns in cases.items():
+        _, said = _with_bands(PANEL_EA9_7IN, high=(high, "Hi"), high_high=(outer, 90))
+        assert ("in the color of high_high" in " ".join(said.split())) == warns
+
+
 @pytest.mark.parametrize(
     ("zones", "message"),
     [
@@ -731,8 +789,11 @@ def test_a_scale_without_digits_has_room_for_its_numbers(cls: Any) -> None:
     obj = _scale(cls, 0, 100000, display=hidden)
     assert obj.fitted(project).display.total_digits == 10
     assert [*obj.problems(project)] == []
-    (problem,) = replace(obj, display=replace(hidden, total_digits=5)).problems(project)
+    few = replace(obj, display=replace(hidden, total_digits=5))
+    (problem,) = few.problems(project)
     assert "need 6 digits, and C-more shows ##### for a longer number" in problem
+    # The simulator of 6.80 showed 1000000 in full.
+    assert [*few.problems(replace(project, panel=PANEL_EA9_7IN))] == []
 
     # C-more shows 1000.0625 as 1.0001e+03.
     project = _project(T.FLOATING_PT_32, "S")

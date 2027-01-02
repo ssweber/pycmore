@@ -45,6 +45,7 @@ from .micro import (
     table_losses,
 )
 from .project import (
+    _BOXES,
     _DATABASE,
     _PICTURES,
     PANEL_HEIGHT,
@@ -72,6 +73,10 @@ _SECTIONS = {
     9: "Filters of the editor's lists",
 }
 _UNREAD = "It has bytes that pycmore does not decode, and they are not those of a blank project."
+_CUT = (
+    "It is missing or too short, so pycmore cannot tell whether Disable Exponent Notation is checked. It reads the "
+    "project as if it is not."
+)
 # Where the first section has the version of the editor and the number of the panel.
 _VERSION, _PANEL_TYPE = slice(10, 12), 60
 _RHMI = 100  # The number of an EA9-RHMI in `EA9_MODELS`.
@@ -303,6 +308,9 @@ def _section_losses(sections: Sequence[bytes | None]) -> Iterator[Loss]:
             # A new project for this panel has another number here.
             blank = blank[:68] + bytes([blank[68] | 0x01]) + blank[69:]
         if number in (_DATABASE, _PICTURES, SHEETS):
+            continue
+        if number == PANEL_MANAGER and len(own or b"") <= _BOXES:
+            yield Loss(None, "Section", "EA-ATR", _CUT)
             continue
         body = _undecoded(number, own)
         if not body.strip(b"\0") or body == _undecoded(number, blank):

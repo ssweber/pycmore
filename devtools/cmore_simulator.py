@@ -276,19 +276,25 @@ class Simulator:
         items, chosen = box
         return [int(item.partition(" - ")[0]) for item in items], chosen
 
+    def _top_row(self) -> int:
+        """Return the index of the first row that the Screen List shows."""
+        if (row := self.desktop.top_row(self._list)) is None:
+            raise SimulatorError("The Screen List did not answer.")
+        return row
+
     def _row_of(self, number: int) -> int:
         """Turn the mouse wheel over the Screen List until the screen *number* is in view. Return its row."""
         numbers = self._rows()[0] if self.program.list_box else list(self.screens)
         index, exe = numbers.index(number), self.program.control_exe
         for _ in range(len(numbers) + 1):
-            first = self.desktop.top_row(self._list) or 0
+            first = self._top_row()
             if 0 <= index - first < self.program.rows:
                 return index - first
             step = WHEEL_STEP if index < first else -WHEEL_STEP
             self.desktop.mouse(exe, self._list, WM_MOUSEWHEEL, (0, 0), wheel=step)
             self.wait(
                 "The Screen List did not scroll",
-                lambda first=first: self.desktop.top_row(self._list) != first,
+                lambda first=first: self._top_row() != first,
             )
         raise SimulatorError(f"The Screen List did not scroll to the screen {number}.")
 
@@ -301,7 +307,7 @@ class Simulator:
         picture = self._list_picture()
         if self.program.wheel:
             # A press chooses only a row in view, and the list then stays where it is.
-            first = self.desktop.top_row(self._list) or 0
+            first = self._top_row()
             yield numbers[first : first + rows], picture
             return
         if len(numbers) <= rows or self.program.bar_ends is None:

@@ -24,7 +24,7 @@ from .._draw import (
     rect_element,
     text_edges,
 )
-from .._object import ProjectContents, Shows, get_field, with_fields
+from .._object import OBJECT, ProjectContents, Shows, get_field, with_fields
 from .._palette import contrast
 from .._schema import (
     COLOR,
@@ -48,6 +48,7 @@ from .._schema import (
     tag_row,
 )
 from .._values import shown
+from .._warned import Flaw
 from ..themes import STATES, role_advice
 from ._scales import (
     EMPTY_EXPONENT,
@@ -63,6 +64,7 @@ from ._scales import (
     display_rows,
     division_rows,
     least_size,
+    on_its_panel,
     set_scale,
 )
 from .numbers import LIMITS_WANTED, SCALING, Exponent, are_limits, number_problem
@@ -396,6 +398,7 @@ class BarMeter(Scale):
             "display.back_color": colors.back,
         }
 
+    @on_its_panel
     def problems(self, project: ProjectContents) -> Iterator[str]:
         yield from super().problems(project)
         yield from self._target_problems(project)
@@ -416,6 +419,7 @@ class BarMeter(Scale):
         elif value != int(value) and tag is not None and not self.scaling.enabled:
             yield f"bipolar.value is {shown(value)}. Pass a whole number."
 
+    @on_its_panel
     def _target_problems(self, project: ProjectContents) -> Iterator[str]:
         target, limits = self.target, self.limits()
         if target != TargetLine() and not project.micro:
@@ -475,8 +479,9 @@ class BarMeter(Scale):
         # In the simulator of C-more 9.03, only the box of a bar that grows to the left was so narrow.
         return self.object_style == BarStyle.LEFT and not self.micro
 
+    @on_its_panel
     def _exponents(self, project: ProjectContents) -> list[Exponent]:
-        # The digits of a ring have no box, and nobody has measured how C-more cuts them.
+        # C-more 9.03 showed each exponent whole in the smallest ring that `room` accepts, with 5 fonts.
         return [] if self._is_ring() else super()._exponents(project)
 
     def _exponent_edges(self) -> int:
@@ -858,10 +863,24 @@ _NOT_IN_A_GAUGE = {"divisions.position", "display.back_color"}
 
 
 _NORMAL_COLOR = 8  # A gray that stands out from the page in each theme.
+# The colors that C-more uses if the file has none.
+_HIGH_COLOR, _HIGH_HIGH_COLOR = 33, 16
 _BAND = 1 / 8  # The thickness of the arc of a gauge, as a part of its radius.
 _DIGITS_UP = 12  # The pixels between the center of a gauge and the box of its digits.
 _NEEDLE = 0.95  # The length of the needle, as a part of the radius of the arc.
 _LEAST_TIP = 8  # The least length of the needle that the digits leave free. pycmore chose it.
+
+
+_TWO_EDGES = "The edge of high comes from a tag, and that of high_high does not. Pass a tag for both, or for none."
+
+
+def _or(color: int | None, default: int) -> int:
+    return default if color is None else color
+
+
+def _from_tag(band: Band) -> bool:
+    """Return whether the panel shows *band* and takes its edge from a tag."""
+    return band.enabled is not False and band.source == BandSource.TAG
 
 
 @dataclass(frozen=True)
@@ -960,6 +979,27 @@ class AnalogMeter(Scale):
             # C-more compares the number of the tag with that of the edge.
             yield from ((f"{name}.tag", point) for name in _BANDS if self.is_on(f"{name}.source"))
 
+    @on_its_panel
+    def fitted(self, project: ProjectContents) -> Self:
+        obj = super().fitted(project)
+        high, outer = obj.high, obj.high_high
+        if obj.micro or not _from_tag(high) or outer.enabled is not False:
+            return obj
+        # An EA9 panel shows such a `high` in the color of `high_high`, which is off. `low` has its own color.
+        return with_fields(obj, {"high_high.color": _or(high.color, _HIGH_COLOR)})
+
+    @on_its_panel
+    def number_warnings(self, project: ProjectContents) -> Iterator[str]:
+        yield from super().number_warnings(project)
+        high, outer = self.high, self.high_high
+        fixed = outer.enabled is not False and outer.source != BandSource.TAG
+        differ = _or(high.color, _HIGH_COLOR) != _or(outer.color, _HIGH_HIGH_COLOR)
+        if self.ea9 and _from_tag(high) and fixed and differ:
+            says = "shows high in the color of high_high on an EA9 panel"
+            yield Flaw(
+                f"{says}. {_TWO_EDGES}", kind="look", short=f"{OBJECT} {says}", advice=(_TWO_EDGES,)
+            )
+
     def look(self, theme: Theme, role: str) -> dict[str, Any]:
         normal = _NORMAL_COLOR if self.normal_color is None else self.normal_color
         # C-more paints the digits on the color of the band that the number is in.
@@ -975,6 +1015,7 @@ class AnalogMeter(Scale):
             "display.text_color": max((0, WHITE), key=worst),
         }
 
+    @on_its_panel
     def problems(self, project: ProjectContents) -> Iterator[str]:
         yield from super().problems(project)
         tag, limits = self.known_tag(project, "tag"), self.limits()
