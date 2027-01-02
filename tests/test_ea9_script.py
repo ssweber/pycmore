@@ -475,6 +475,41 @@ def test_an_old_slider_gets_the_digits_that_its_limits_need(tmp_path: Path) -> N
 
 
 @windows
+@pytest.mark.parametrize(
+    ("data_type", "digits", "size", "font"),
+    [
+        (TagDataType.SIGNED_INT_16, 7, (84, 300), 12),
+        (TagDataType.FLOATING_PT_32, 9, (110, 300), 16),
+    ],
+)
+@pytest.mark.parametrize("exact", [False, True])
+def test_an_old_slider_does_not_get_fewer_digits(
+    tmp_path: Path,
+    data_type: TagDataType,
+    digits: int,
+    size: tuple[int, int],
+    font: int,
+    exact: bool,
+) -> None:
+    """It can have more digits than its type, which a call refuses. Its limits need only 3, but the PLC can send more."""
+    tags = [Tag("N", data_type)]
+    with Panel(PANEL_7IN, CLASSIC, tags=tags) as hmi, Screen(1, "A", title_bar=False):
+        slider("N", tag="N", limits=(0, 100), look="up", at=(8, 8, 200, 300))
+    path = tmp_path / "old.eap9"
+    write_ea9(path, hmi)
+    old = read_ea9(path)
+    (screen,) = old.screens
+    fields = {"display.total_digits": digits, "display.font": Font("Arial", font)}
+    found = [
+        replace(with_fields(o, fields), rect=Rect(8, 8, *size)) if isinstance(o, Slider) else o
+        for o in screen.objects
+    ]
+    old = replace(old, screens=(replace(screen, objects=tuple(found)),))
+    code = made_script(old, target=tmp_path / "made.py", exact=exact).text
+    assert "digits=3" not in code
+
+
+@windows
 def test_a_number_with_too_many_decimals_gets_no_advice_that_changes_it(tmp_path: Path) -> None:
     number = NumericDisplay("N", Rect(0, 0, 200, 60), tag="W", total_digits=7, fractional_digits=6)
     project = with_objects(small(tmp_path), number)

@@ -863,6 +863,8 @@ _NOT_IN_A_GAUGE = {"divisions.position", "display.back_color"}
 
 
 _NORMAL_COLOR = 8  # A gray that stands out from the page in each theme.
+# The colors that C-more uses if the file has none.
+_HIGH_COLOR, _HIGH_HIGH_COLOR = 33, 16
 _BAND = 1 / 8  # The thickness of the arc of a gauge, as a part of its radius.
 _DIGITS_UP = 12  # The pixels between the center of a gauge and the box of its digits.
 _NEEDLE = 0.95  # The length of the needle, as a part of the radius of the arc.
@@ -870,6 +872,10 @@ _LEAST_TIP = 8  # The least length of the needle that the digits leave free. pyc
 
 
 _TWO_EDGES = "The edge of high comes from a tag, and that of high_high does not. Pass a tag for both, or for none."
+
+
+def _or(color: int | None, default: int) -> int:
+    return default if color is None else color
 
 
 def _from_tag(band: Band) -> bool:
@@ -980,14 +986,15 @@ class AnalogMeter(Scale):
         if obj.micro or not _from_tag(high) or outer.enabled is not False:
             return obj
         # An EA9 panel shows such a `high` in the color of `high_high`, which is off. `low` has its own color.
-        return with_fields(obj, {"high_high.color": high.color})
+        return with_fields(obj, {"high_high.color": _or(high.color, _HIGH_COLOR)})
 
     @on_its_panel
     def number_warnings(self, project: ProjectContents) -> Iterator[str]:
         yield from super().number_warnings(project)
         high, outer = self.high, self.high_high
         fixed = outer.enabled is not False and outer.source != BandSource.TAG
-        if self.ea9 and _from_tag(high) and fixed and high.color != outer.color:
+        differ = _or(high.color, _HIGH_COLOR) != _or(outer.color, _HIGH_HIGH_COLOR)
+        if self.ea9 and _from_tag(high) and fixed and differ:
             says = "shows high in the color of high_high on an EA9 panel"
             yield Flaw(
                 f"{says}. {_TWO_EDGES}", kind="look", short=f"{OBJECT} {says}", advice=(_TWO_EDGES,)

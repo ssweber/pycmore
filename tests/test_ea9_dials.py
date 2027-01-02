@@ -17,6 +17,7 @@ from pycmore.ea9 import objects, project
 from pycmore.ea9._blocks import LayoutError
 from pycmore.ea9._checks import needed_tag_problems
 from pycmore.ea9._draw import Canvas, hex_color
+from pycmore.ea9._ea9_defaults import _default
 from pycmore.ea9._fonts import Font
 from pycmore.ea9._object import ProjectContents, StyledObject, get_field, with_fields
 from pycmore.ea9._palette import contrast
@@ -588,13 +589,13 @@ def test_the_zones_become_the_bands_of_the_gauge(
 _EDGE_TAGS = [Tag(name, TagDataType.SIGNED_INT_16) for name in ("N", "Hi", "Top")]
 
 
-def _with_bands(panel: PanelSize, **bands: tuple[int, int | str]) -> tuple[Any, str]:
-    """Return a gauge with these bands, each a color and a fixed edge or a tag, and its warnings."""
+def _with_bands(panel: PanelSize, **bands: tuple[int | None, int | str]) -> tuple[Any, str]:
+    """Return a gauge with these bands, each a color or None and a fixed edge or a tag, and its warnings."""
     settings: dict[str, Any] = {}
     for name, (color, edge) in bands.items():
         source = ("tag", "tag") if isinstance(edge, str) else ("static", "value")
         values = {"enabled": True, "color": color, "source": source[0], source[1]: edge}
-        settings |= {f"{name}.{path}": value for path, value in values.items()}
+        settings |= {f"{name}.{path}": value for path, value in values.items() if value is not None}
     with warnings.catch_warnings(record=True) as said:
         warnings.simplefilter("always")
         with Panel(panel, CLASSIC, tags=_EDGE_TAGS) as hmi, Screen(1, "A"):
@@ -628,6 +629,18 @@ def test_a_high_band_that_gets_the_color_of_another_one_gives_a_warning() -> Non
     assert "Pass a tag for both, or for none." in said
     same: Any = {"high": (60, "Hi"), "high_high": (60, 90)}
     assert _with_bands(PANEL_EA9_7IN, **same)[1] == ""
+
+
+def test_a_band_without_a_color_has_the_one_of_c_more() -> None:
+    """C-more uses its own colors if the file has none, and those of `high` and `high_high` differ."""
+    defaults = [_default(AnalogMeter, f"{name}.color") for name in ("high", "high_high")]
+    assert defaults == [33, 16]
+    obj, said = _with_bands(PANEL_EA9_7IN, high=(None, "Hi"))
+    assert obj.high_high.color == 33 and said == ""
+    cases = {(None, None): True, (16, None): False, (None, 33): False, (None, 16): True}
+    for (high, outer), warns in cases.items():
+        _, said = _with_bands(PANEL_EA9_7IN, high=(high, "Hi"), high_high=(outer, 90))
+        assert ("in the color of high_high" in " ".join(said.split())) == warns
 
 
 @pytest.mark.parametrize(

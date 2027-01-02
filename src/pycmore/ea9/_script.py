@@ -1512,10 +1512,13 @@ class _Writer:
             longer = {name: value for name, value in arguments.items() if name != "digits"}
             calls.append(longer)
             # The old object can have too little room for all digits of the type, but enough for those of the limits.
-            if isinstance(item.obj, Scale) and (needed := item.obj.range_digits(self.contents)):
-                calls = [arguments, {**arguments, "digits": needed}, longer]
-                if self.has_room(item, longer, hidden) or self.has_room(item, longer, room):
-                    calls = [arguments, longer]
+            # These must be more than it had, because the PLC can also send a number outside the limits.
+            old, needed = item.has.get(digits), None
+            if isinstance(item.obj, Scale):
+                needed = item.obj.range_digits(self.contents)
+            if old is not None and needed is not None and needed > old:
+                if not any(self.has_room(item, longer, more) for more in (hidden, room)):
+                    calls = [arguments, {**arguments, "digits": needed}, longer]
         for given in calls:
             item.arguments = given
             for more in (hidden, room):
