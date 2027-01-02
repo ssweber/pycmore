@@ -234,6 +234,18 @@ def test_the_preview_shows_the_installed_drawing(installed: Path) -> None:
         assert ">lock</text>" not in svg
 
 
+@pytest.mark.parametrize(("side", "sharp"), [(60, True), (32, False)])
+def test_a_drawing_that_c_more_scales_has_no_mixed_colors(
+    side: int, sharp: bool, installed: Path
+) -> None:
+    """In the simulator of an EA3-T4CL, each pixel of a scaled drawing had a color of the file."""
+    shape = GraphicIndicatorLight(
+        "L", Rect(0, 0, side, side), tag="CLAMP", object_style=Drawing.LOCK, frame=0, micro=True
+    )
+    svg = to_svg(micro_screen(1, "S", (shape,)), PANEL_EA3_4IN)
+    assert ('image-rendering="pixelated"' in svg) is sharp
+
+
 @pytest.mark.parametrize("style", [Drawing.LOCK, Drawing.CONTACT, Drawing.CHICKEN])
 def test_the_preview_without_the_drawing_shows_the_word(
     style: Drawing, request: pytest.FixtureRequest

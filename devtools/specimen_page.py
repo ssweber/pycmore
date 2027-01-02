@@ -13,9 +13,15 @@ it takes the C-more lock. The pictures stay in DIR, in `pictures`. Without `--ru
 If pycmore builds a variant in another way since then, for example with another color of the theme, the page says that it
 has no picture.
 
-After a run, the command lists what is wrong in the pictures, and then returns 1. It also lists the variants that look
-different in two of the programs, and says which of them have a note, or a preview of their own for each program. Compare
-them with the previews, and say in `Sheet.differs` what the preview does not show.
+The command returns 1 if it finds something wrong in the pictures, and lists it:
+
+- After a run, it checks the new pictures with `specimens.problems`.
+- With and without a run, it compares the place of each number with the preview. `Sheet.differs` needs a note about each
+  number that is in another place.
+
+After a run, it also lists the variants that look different in two of the programs, and says which of them have a note, or
+a preview of their own for each program. Compare them with the previews, and say in `Sheet.differs` what the preview does
+not show.
 
 `specimens.py` says what is on a sheet.
 """
@@ -36,6 +42,8 @@ from pathlib import Path
 
 import specimens
 from specimens import MARGIN, PROGRAMS, Lacks, Row, Sheet, Variant
+
+from pycmore.ea9._schema import offered
 
 _STYLE = """
 :root { --pixel: 1px; color-scheme: light; }
@@ -145,6 +153,11 @@ def _own_preview(sheet: Sheet, variant: Variant, program: str) -> str | None:
     return None if same or specimens.not_drawn(svg) else svg
 
 
+def _is_too_small(error: Lacks) -> bool:
+    """Return whether the program has every setting of a variant, but pycmore refuses the object at its size."""
+    return " pixels of height for the number, which needs " in str(error)
+
+
 def _cells(sheet: Sheet, variant: Variant, pictures: Pictures | None) -> list[Cell]:
     """Return the cells of *variant*: the preview, and with *pictures* one for each program.
 
@@ -155,12 +168,13 @@ def _cells(sheet: Sheet, variant: Variant, pictures: Pictures | None) -> list[Ce
     if specimens.not_drawn(svg):
         label = "Only a mark"
     cells = [Cell(label, (_svg(svg),))]
-    for program, (name, _, _) in PROGRAMS.items():
+    for program, (name, _, _) in specimens.programs(sheet).items():
         try:
             built = specimens.build(sheet.function, variant, program)
         except Lacks as error:
             if pictures:
-                cells.append(Cell(name, word="does not have it", reason=str(error)))
+                word = "pycmore refuses this size" if _is_too_small(error) else "does not have it"
+                cells.append(Cell(name, word=word, reason=str(error)))
             continue
         if own := _own_preview(sheet, variant, program):
             cells.append(Cell(f"Preview for {name}", (_svg(own),)))
@@ -189,6 +203,7 @@ def _twin(row: Row, variant: Variant, program: str, pictures: Pictures) -> Varia
 
 
 _LACKS = "It does not have this."
+_TOO_SMALL = "pycmore refuses this size, because the number needs more height."
 
 
 def notes(
@@ -196,11 +211,13 @@ def notes(
 ) -> list[tuple[str, str]]:
     """Return the sentences below *variant*, each with the name of the program that it is about."""
     found, docs = [], pictures is None
-    for program, (name, _, _) in PROGRAMS.items():
+    for program, (name, _, _) in specimens.programs(sheet).items():
         try:
             built = specimens.build(sheet.function, variant, program)
-        except Lacks:
-            if docs:
+        except Lacks as error:
+            if _is_too_small(error):
+                found.append((name, _TOO_SMALL))
+            elif docs:
                 found.append((name, _LACKS))
             continue
         if built.instead and docs:
@@ -236,7 +253,7 @@ def _card(sheet: Sheet, variant: Variant, row: Row, pictures: Pictures | None) -
         out += [f'<img src="{link}" alt="{alt}">' for link in cell.pictures]
         out.append("</div>")
     out.append("</div>")
-    chips = _states(variant)
+    chips = _states(sheet, variant)
     chips += ["standard"] if specimens.is_standard(sheet, variant) else []
     plain_words = not _is_code(variant.caption)
     text = escape(variant.caption)
@@ -248,12 +265,16 @@ def _card(sheet: Sheet, variant: Variant, row: Row, pictures: Pictures | None) -
     return "\n".join(out)
 
 
-def _states(variant: Variant) -> list[str]:
-    """Return what the picture of *variant* shows besides the code: the numbers of the tags, and a finger."""
+def _states(sheet: Sheet, variant: Variant) -> list[str]:
+    """Return what the picture of *variant* shows besides the code: the numbers of the tags, and a finger.
+
+    The text at the top of the page has the numbers of the plain object, so leave them out.
+    """
+    usual = sheet.variant("plain").numbers
     found = [
         "the bit is on" if tag == specimens.BIT else f"{tag} is {number}"
         for tag, number in variant.numbers.items()
-        if number
+        if number != usual.get(tag)
     ]
     return found + ["a finger on it"] * (variant.finger is not None)
 
@@ -263,11 +284,17 @@ def _is_code(caption: str) -> bool:
     return any(sign in caption for sign in '="(') and not caption.startswith("On a ")
 
 
+_ROUNDED = (
+    "C-more Micro rounds each color. So its gray and white surfaces have a slightly different tint than in the preview. "
+    "Those pictures have no yellow frame for that."
+)
+
+
 def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
     """Return the sheet as HTML. Without *pictures*, it is the version for the docs."""
     name = sheet.function
     if pictures:
-        programs = ", ".join(f"{p.name} is {p.long}" for p in PROGRAMS.values())
+        programs = ", ".join(f"{p.name} is {p.long}" for p in specimens.programs(sheet).values())
         lead = (
             f"Every way that a {name} can look, with the code for it. Each picture beside the preview comes from the "
             f"simulator: {programs}. A yellow frame means that the picture is not what the preview for that program "
@@ -276,10 +303,19 @@ def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
         )
     else:
         lead = f"Every way that a {name} can look, with the code for it. The pictures are previews of pycmore."
+    usual = sheet.variant("plain").numbers.items()
+    lead += "".join(
+        f" The tag {tag} has the number {number}, unless the picture says another one."
+        for tag, number in usual
+    )
+    has = specimens.programs(sheet)
+    lead += "".join(f" {p.long} has no {name}." for v, p in PROGRAMS.items() if v not in has)
     out = ["<!doctype html>", '<html lang="en">', '<meta charset="utf-8">']
     out += ['<meta name="viewport" content="width=device-width">', f"<title>{name}</title>"]
     out.append(f'<body class="{"test" if pictures else "docs"}">')
-    out += [f"<style>{_STYLE}</style>", f"<h1>{name}</h1>", f'<p class="lead">{escape(lead)}</p>']
+    out += [f"<style>{_STYLE}</style>", f"<h1>{name}</h1>"]
+    remarks = [*sheet.remarks, *[_ROUNDED] * ("4.51" in has)] if pictures else []
+    out += [f'<p class="lead">{escape(text)}</p>' for text in (lead, *remarks)]
     links = [f'<a href="#{group.lower()}">{group}</a>' for group in sheet.groups]
     if pictures:
         links.append('<a href="#differs">What differs</a>')
@@ -343,7 +379,15 @@ def left_out(sheet: Sheet) -> dict[str, str]:
     """Return the settings and the arguments that are not on *sheet*, each with the reason."""
     function, reasons = sheet.function, {**specimens.LEFT_OUT, **sheet.left_out}
     names = [*specimens.arguments(function), *specimens.gen_reference.accepted(function)]
-    return {name: reasons[name] for name in names if name in reasons}
+    found = {name: reasons[name] for name in names if name in reasons}
+    for name, setting in specimens.gen_reference.accepted(function).items():
+        enum = getattr(setting.rule, "enum", None)
+        if enum is not None and enum in sheet.some:
+            calls = (variant.options.get("settings", {}) for variant in sheet.variants())
+            shown = {settings[name] for settings in calls if name in settings}
+            count = f"{len(shown)} of its {len(offered(enum))} words"
+            found[name] = f"The sheet has only {count}. The sheet of button has all of them."
+    return found
 
 
 def _list_unlike(sheet: Sheet, pictures: Pictures) -> None:
@@ -374,13 +418,13 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True, metavar="DIR")
     parser.add_argument("--run", nargs="+", choices=PROGRAMS, default=(), metavar="VERSION")
     args = parser.parse_args(arguments)
+    # It loads the tools that drive C-more, which `--help` does not need.
+    import specimen_pictures
+
     sheet, folder = specimens.sheet(args.function), args.out / "pictures" / args.function
     args.out.mkdir(parents=True, exist_ok=True)
     wrong = False
     for program in args.run:
-        # It loads the tools that drive C-more, which only a run needs.
-        import specimen_pictures
-
         run = Path(tempfile.mkdtemp(prefix="pycmore-specimens-")).resolve()
         print(
             f"Taking the pictures in the simulator of {PROGRAMS[program].long}. "
@@ -395,10 +439,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
         for problem in specimens.problems(sheet, program, taken):
             wrong = True
             print(f"  {problem}")
+    saved = Pictures(sheet, folder)
+    for program in specimens.programs(sheet):
+        for problem in specimen_pictures.moved_numbers(sheet, program, saved.of):
+            wrong = True
+            print(f"{PROGRAMS[program].long}: {problem}")
     if args.run:
-        _list_unlike(sheet, Pictures(sheet, folder))
+        _list_unlike(sheet, saved)
     for name, pictures in (
-        (sheet.function, Pictures(sheet, folder)),
+        (sheet.function, saved),
         (f"{sheet.function}-docs", None),
     ):
         path = args.out / f"{name}.html"

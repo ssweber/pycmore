@@ -5,10 +5,11 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import warnings
 from collections import Counter
-from collections.abc import Callable, Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -26,16 +27,43 @@ import specimens
 from specimens import LEFT_OUT, PROGRAMS, Sheet, Variant
 
 from pycmore import screens as sc
+from pycmore.ea9 import _drawings
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._schema import offered
 from pycmore.ea9.svg import _NO_LOOK
 
 from . import value_matrix as vm
+from .test_micro_drawings import bmp
 
 SHEETS = pytest.mark.parametrize(
     "sheet", [specimens.sheet(name) for name in specimens.SHEETS], ids=lambda s: s.function
 )
 NO_PICTURE = b"no picture"
+
+
+@pytest.fixture(scope="module")
+def program_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Write a folder like that of C-more Micro, with a plain picture for each state of each drawing."""
+    folder = tmp_path_factory.mktemp("program")
+    images = folder / "GraphicIndicatorLight" / "Image"
+    images.mkdir(parents=True)
+    lines = []
+    for drawing in _drawings.Drawing:
+        lines += [f"[{drawing.value}]", f"60 = {drawing.value}on.dat, {drawing.value}off.dat"]
+        for state, green in (("on", 200), ("off", 100)):
+            (images / f"{drawing.value}{state}.dat").write_bytes(
+                bmp(60, 60, (drawing.value, green, 0))
+            )
+    (images.parent / "GraphicIndicatorLight.ini").write_text("\n".join(lines), encoding="cp1252")
+    return folder
+
+
+@pytest.fixture(autouse=True)
+def installed(
+    program_folder: Path, keep_drawings_of_the_computer_out: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Let pycmore find the drawings of `program_folder`, so that it can build each lamp on every computer."""
+    monkeypatch.setattr(_drawings, "micro_folder", lambda script="": program_folder)
 
 
 def settings_of(variant: Variant) -> dict[str, Any]:
@@ -55,10 +83,13 @@ def words_on(sheet: Sheet) -> Iterator[tuple[Any, Any]]:
 def test_each_setting_and_each_argument_is_on_the_sheet_or_has_a_reason(sheet: Sheet) -> None:
     variants = list(sheet.variants())
     shown = {name for v in variants for name in (*v.options, *settings_of(v))}
-    # Each variant has a size and a text.
-    shown |= {"width", "height", "text"}
-    accepted = specimens.gen_reference.accepted(sheet.function)
-    names = {*accepted, *specimens.arguments(sheet.function)}
+    accepted, arguments = (
+        specimens.gen_reference.accepted(sheet.function),
+        specimens.arguments(sheet.function),
+    )
+    # Each variant has a size and a text, which is the first argument.
+    shown |= {"width", "height", arguments[0]}
+    names = {*accepted, *arguments}
     assert names - shown - set(LEFT_OUT) - set(sheet.left_out) == set()
 
 
@@ -83,7 +114,7 @@ def test_each_word_of_a_setting_is_on_the_sheet(sheet: Sheet) -> None:
     left_out = {*LEFT_OUT, *sheet.left_out}
     rules = [setting.rule for name, setting in accepted.items() if name not in left_out]
     enums: set[Any] = {rule.enum for rule in rules if hasattr(rule, "enum")}
-    wanted = {(enum, word) for enum in enums for word in offered(enum)}
+    wanted = {(enum, word) for enum in enums for word in sheet.some.get(enum, offered(enum))}
     assert wanted - set(words_on(sheet)) == set()
 
 
@@ -178,6 +209,13 @@ def test_a_known_difference_is_no_problem() -> None:
     ]
 
 
+def test_an_object_that_does_not_blink_against_its_note_is_a_problem() -> None:
+    sheet = specimens.sheet("lamp")
+    assert sheet.differs["off-back-blink"]["9.03"] == specimens._BLINKS
+    pictures = _pictures(sheet, "9.03") | {"off-back-blink": [NO_PICTURE]}
+    assert list(specimens.problems(sheet, "9.03", pictures)) == ["off-back-blink does not blink."]
+
+
 def test_a_text_that_blinks_against_its_note_is_a_problem() -> None:
     sheet = replace(
         specimens.sheet("button"), differs={"off-text-blink": {"9.03": specimens._STILL}}
@@ -192,14 +230,20 @@ def test_a_text_that_blinks_against_its_note_is_a_problem() -> None:
 
 
 class FakePanel:
-    """A simulator that shows the numbers of the tags in the color of each pixel. It can lose one press."""
+    """A simulator that shows the numbers of the tags in the color of each pixel. It can lose one press.
 
-    def __init__(self, page: specimen_pictures.Page, lost: int | None) -> None:
-        self.page, self.lost, self.presses = page, lost, 0
+    Like a real one, it has no marks for the tags `Number`, `Float` and `Places`, and the tags keep their numbers when
+    another page opens.
+    """
+
+    def __init__(self, pages: Sequence[specimen_pictures.Page], lost: int | None) -> None:
+        self.pages, self.page = {page.number: page for page in pages}, pages[0]
+        self.lost, self.presses = lost, 0
         self.numbers: dict[str, float] = {tag.tag_name: 0 for tag in specimens.TAGS}
+        self.numbers["State"] = 0
 
     def open(self, number: int) -> None:
-        assert number == self.page.number
+        self.page = self.pages[number]
 
     def _counts(self) -> bool:
         self.presses += 1
@@ -207,7 +251,8 @@ class FakePanel:
 
     def press(self, text: str) -> None:
         if self._counts():
-            self.numbers = dict(self.page.states()[int(text.removeprefix("S")) - 1])
+            n = int(text.removeprefix("S")) - 1
+            self.numbers = {**self.page.states()[n], "State": self.page.first + n}
 
     @contextmanager
     def held(self, key: str) -> Generator[None]:
@@ -223,6 +268,7 @@ class FakePanel:
             raise cs.SimulatorError(what)
 
     def value(self, tag: str) -> float:
+        assert tag in ("Bit", "Other", "State")
         return self.numbers[tag]
 
     def settle(self) -> FakePanel:
@@ -231,41 +277,65 @@ class FakePanel:
     picture = settle
 
     def row(self, _x: int, _y: int, width: int) -> bytes:
-        return bytes(int(number) for number in self.numbers.values()) * width
+        shown = (number for tag, number in self.numbers.items() if tag != "State")
+        return bytes(map(int, shown)) * width
 
 
-def _in_states(*states: tuple[Mapping[str, float], Mapping[str, float] | None]) -> Any:
-    """Return a page with one variant for each of *states*: the numbers, and those with a finger."""
-    variant = specimens.sheet("button").variant("plain")
-    made = [
-        replace(variant, key=f"v{n}", numbers=numbers, finger=finger)
-        for n, (numbers, finger) in enumerate(states)
-    ]
-    return specimen_pictures.Page(2, tuple((each, (8, 32)) for each in made))
+State = tuple[Mapping[str, float], Mapping[str, float] | None]
+"""The numbers of the tags, and those with a finger on the object."""
 
 
-PAGE = _in_states(
-    ({}, None),
-    (specimens.ON, None),
-    ({}, {"Other": 1}),
-    ({"Number": 5}, None),
-    ({"Number": 7}, None),
+def _run_of(*pages: Sequence[State]) -> list[specimen_pictures.Page]:
+    """Return the pages of a run, with an object for each state of *pages*.
+
+    The first object of each page is large, so that it has no room on the page before.
+    """
+    plain, made = specimens.sheet("button").variant("plain"), []
+    for states in pages:
+        for n, (numbers, finger) in enumerate(states):
+            size, key = (60, 30) if n else (440, 180), f"v{len(made)}"
+            made.append(replace(plain, key=key, numbers=numbers, finger=finger, size=size))
+    sheet = Sheet("button", {"Look": (specimens.Row("", tuple(made)),)})
+    return list(specimen_pictures.pages(sheet, "9.03"))
+
+
+# The last two pages have one state each. A lost press on the last one must not pass for the press on the page before.
+PAGES = _run_of(
+    [
+        ({}, None),
+        (specimens.ON, None),
+        ({}, {"Other": 1}),
+        ({"Number": 5}, None),
+        ({"Number": 7}, None),
+    ],
+    [({"Number": 12}, None)],
+    [({"Number": 9}, None)],
 )
 
 
 def _taken(lost: int | None, monkeypatch: pytest.MonkeyPatch) -> dict[str, list[bytes]]:
     monkeypatch.setattr(specimen_pictures, "SLOW", 0)
-    sim: Any = FakePanel(PAGE, lost)
-    return specimen_pictures._take(sim, PAGE)
+    sim: Any = FakePanel(PAGES, lost)
+    return {key: pair for page in PAGES for key, pair in specimen_pictures._take(sim, page).items()}
 
 
 def test_each_variant_has_a_picture_with_its_own_numbers(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert [len(page.placed) for page in PAGES] == [5, 1, 1]
     taken = _taken(None, monkeypatch)
-    assert sorted(taken) == ["v0", "v1", "v2", "v3", "v4"]
-    assert len({pictures[0] for pictures in taken.values()}) == 5
+    assert sorted(taken) == ["v0", "v1", "v2", "v3", "v4", "v5", "v6"]
+    assert len({pictures[0] for pictures in taken.values()}) == 7
 
 
-@pytest.mark.parametrize("lost", range(1, 6))
+@SHEETS
+@pytest.mark.parametrize("program", PROGRAMS)
+def test_each_state_of_a_run_has_a_number_of_its_own(sheet: Sheet, program: str) -> None:
+    pages = specimen_pictures.pages(sheet, program)
+    found = [number for page in pages for number in page._marks()["State"]]
+    assert found == list(range(1, len(found) + 1))
+
+
+# The run presses a button for each state, and the object with a finger.
+@pytest.mark.parametrize("lost", range(1, 8))
 def test_a_lost_press_never_gives_a_picture_of_another_state(
     lost: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -275,19 +345,19 @@ def test_a_lost_press_never_gives_a_picture_of_another_state(
     except cs.SimulatorError as error:
         assert "did not get the numbers" in str(error)
     else:
-        # The tags have the numbers of the first state already.
-        assert (lost, taken) == (1, right)
+        assert taken == right
 
 
 @pytest.mark.parametrize("program", PROGRAMS)
-def test_each_screen_of_the_run_has_a_mark_for_each_number(program: str) -> None:
+def test_each_screen_of_the_run_has_a_mark_for_each_state(program: str) -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        hmi = sc.Panel(PROGRAMS[program].panel, specimens.THEME, tags=specimens.TAGS)
+        tags = (*specimens.TAGS, specimen_pictures.STATE)
+        hmi = sc.Panel(PROGRAMS[program].panel, specimens.THEME, tags=tags)
         with hmi, sc.Screen(2, "Page 2", title_bar=False):
-            PAGE.add_controls()
+            replace(PAGES[0], first=5).add_controls()
     names = [getattr(obj, "name", "") for obj in hmi.screens[0].objects]
-    wanted = {"Bit": (0, 1), "Other": (0, 1), "Number": (0, 5, 7)}
+    wanted = {"Bit": (0, 1), "Other": (0, 1), "State": (5, 6, 7, 8)}
     marks = {f"{cs.MARK} {tag} {number}" for tag, numbers in wanted.items() for number in numbers}
     assert marks <= set(names)
     assert [name for name in names if name.startswith("RC_")] == [
@@ -333,6 +403,67 @@ def test_a_variant_that_two_programs_show_in_another_way_is_listed_once() -> Non
     assert "role-danger" not in found
 
 
+def _with_number(sheet: Sheet, variant: Variant, moved: int | None) -> bytes:
+    """Return a gray picture of *variant* with a bar in place of its number, *moved* pixels to the right.
+
+    It also has a line beside the number, as some frames do. With None, it has neither of them.
+    """
+    width, height = (side + 2 * specimens.MARGIN for side in variant.size)
+    (line, *_) = specimen_pictures._lines(specimens.preview(sheet.function, variant, "6.80"))
+    left, right = map(round, line.edges())
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)
+        for x in range(width):
+            bar = (
+                left + (moved or 0) <= x < right + (moved or 0) and line.base - 10 <= y < line.base
+            )
+            black = moved is not None and (bar or x == right + 22)
+            rows += bytes([0 if black else 200]) * 3
+    return specimen_pictures.png(width, height, 8, 2, bytes(rows))
+
+
+@pytest.mark.parametrize(
+    ("moved", "said"),
+    [
+        (0, None),
+        (4, None),
+        (9, "is (9|10|8) pixels farther to the right than in the preview."),
+        (-9, "is (9|10|8) pixels farther to the left than in the preview."),
+        (None, "is not in the picture."),
+    ],
+)
+def test_a_number_in_another_place_needs_a_note(moved: int | None, said: str | None) -> None:
+    sheet = replace(specimens.sheet("numeric_display"), differs={})
+    variant = sheet.variant("float-negative")
+
+    def pictures(each: Variant, _program: str) -> list[bytes]:
+        return [_with_number(sheet, each, moved)] if each is variant else []
+
+    found = list(specimen_pictures.moved_numbers(sheet, "6.80", pictures))
+    assert len(found) == (said is not None)
+    for sentence in found:
+        assert re.fullmatch(f"float-negative has no note, and the number -0.25 {said}", sentence)
+    noted = replace(sheet, differs={variant.key: {"6.80": "It is farther to the right."}})
+    assert list(specimen_pictures.moved_numbers(noted, "6.80", pictures)) == []
+
+
+def test_the_command_returns_1_for_a_number_in_another_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It also looks at the pictures of an older run."""
+    sheet = replace(specimens.sheet("numeric_display"), differs={})
+    monkeypatch.setattr(specimens, "sheet", lambda _: sheet)
+    variant = sheet.variant("float-negative")
+    folder = tmp_path / "pictures" / sheet.function / "6.80"
+    command = [sheet.function, "--out", str(tmp_path)]
+    for moved, result in ((0, 0), (9, 1)):
+        picture = _with_number(sheet, variant, moved)
+        specimen_pictures.save(sheet, "6.80", {variant.key: [picture]}, folder)
+        assert specimen_page.main(command) == result
+    assert capsys.readouterr().out.count("the EA9 editor 6.80: float-negative has no note") == 1
+
+
 # ---------------------------------------------------------------- the page
 
 
@@ -344,7 +475,11 @@ def test_the_page_for_the_docs_has_only_previews_and_says_what_a_program_lacks()
     assert "<b>Micro:</b> It does not have this." in figure
     # The preview only marks these, so they have no picture there.
     assert 'id="off-back-blink"' not in page
-    assert "<code>&quot;off.back_blink&quot;: True</code> (not on Micro)" in page
+    words = page.partition("<code>&quot;off.back_blink&quot;: True</code> (")[2].partition(
+        ")</span>"
+    )[0]
+    assert words.startswith("CM5, EA9: It blinks between its color and ")
+    assert words.endswith(", not on Micro")
     figure = page.partition('<figure id="frame-3d2"')[2].partition("</figure>")[0]
     assert "<b>Micro:</b> &quot;raised&quot; instead" in figure
 
@@ -390,6 +525,8 @@ def test_the_captions_say_what_the_call_has() -> None:
     assert '<span class="standard">a finger on it</span>' in figure
     figure = page.partition('<figure id="two-texts-on"')[2].partition("</figure>")[0]
     assert '<span class="standard">the bit is on</span>' in figure
+    page = specimen_page.page(specimens.sheet("numeric_display"))
+    assert "<code>&quot;total_digits&quot;: 4, &quot;fractional_digits&quot;: 1</code>" in page
 
 
 def test_both_pictures_of_a_blinking_object_are_on_the_page(tmp_path: Path) -> None:
@@ -400,10 +537,19 @@ def test_both_pictures_of_a_blinking_object_are_on_the_page(tmp_path: Path) -> N
     assert found == [b"light", b"dark"]
 
 
+@SHEETS
 @pytest.mark.parametrize("program", PROGRAMS)
-def test_no_object_touches_another_one_on_a_screen_of_the_run(program: str) -> None:
+def test_pycmore_can_build_the_screens_of_the_run(sheet: Sheet, program: str) -> None:
+    """A recipe loads the numbers of the tags, and it cannot load each number that a tag can have."""
+    numbers = [page.number for page in specimen_pictures.pages(sheet, program)]
+    assert [screen.number for screen in specimen_pictures.panel(sheet, program).screens] == numbers
+
+
+@SHEETS
+@pytest.mark.parametrize("program", PROGRAMS)
+def test_no_object_touches_another_one_on_a_screen_of_the_run(sheet: Sheet, program: str) -> None:
     size, seen = PROGRAMS[program].panel, []
-    for page in specimen_pictures.pages(specimens.sheet("button"), program):
+    for page in specimen_pictures.pages(sheet, program):
         taken: set[tuple[int, int]] = set()
         for variant, (left, top) in page.placed:
             edge = specimens.MARGIN
@@ -418,4 +564,53 @@ def test_no_object_touches_another_one_on_a_screen_of_the_run(program: str) -> N
             assert not points & taken, variant.key
             taken |= points
             seen.append(variant)
-    assert len(seen) == len(specimens.available(specimens.sheet("button"), program))
+    assert len(seen) == len(specimens.available(sheet, program))
+
+
+def test_the_page_says_which_program_lacks_the_object() -> None:
+    page = specimen_page.page(specimens.sheet("switch"))
+    assert "C-more Micro 4.51 has no switch." in page
+    assert "not on Micro" not in page
+    assert "<b>Micro:</b>" not in page
+
+
+def test_the_page_with_pictures_says_which_differences_have_no_frame(tmp_path: Path) -> None:
+    def page(function: str) -> str:
+        sheet = specimens.sheet(function)
+        return specimen_page.page(sheet, specimen_page.Pictures(sheet, tmp_path))
+
+    assert "Only the first picture of each look has the yellow frame" in page("switch")
+    assert "The other drawings in a row have no yellow frame" in page("lamp")
+    assert "C-more Micro rounds each color." in page("button")
+    assert "C-more Micro rounds each color." not in page("switch")
+    assert "yellow frame" not in specimen_page.page(specimens.sheet("lamp"))
+
+
+def test_the_page_says_which_number_a_tag_has() -> None:
+    page = specimen_page.page(specimens.sheet("numeric_display"))
+    assert (
+        page.count("The tag Number has the number 1234, unless the picture says another one.") == 1
+    )
+    assert page.count("Number is 1234") == 0
+    figure = page.partition('<figure id="number-minus-1234"')[2].partition("</figure>")[0]
+    assert '<span class="standard">Number is -1234</span>' in figure
+
+
+def test_the_page_says_that_it_has_only_some_words_of_a_setting() -> None:
+    found = specimen_page.left_out(specimens.sheet("lamp"))
+    words = "The sheet has only {} of its 55 words. The sheet of button has all of them."
+    assert found["off.back_effect"] == words.format(4)
+    # These have the words of `off.back_effect` too, so one picture of each is enough.
+    assert found["label.back_effect"] == found["on.back_effect"] == words.format(1)
+    assert "label.back_effect" not in specimen_page.left_out(specimens.sheet("button"))
+
+
+@pytest.mark.parametrize("pictures", [False, True])
+def test_the_page_says_that_pycmore_refuses_a_size(pictures: bool, tmp_path: Path) -> None:
+    """Each program has the frame, but the number has no room in it on CM5 and EA9."""
+    sheet = specimens.sheet("numeric_display")
+    given = specimen_page.Pictures(sheet, tmp_path) if pictures else None
+    page = specimen_page.page(sheet, given)
+    figure = page.partition('<figure id="frame-low"')[2].partition("</figure>")[0]
+    assert "<b>CM5, EA9:</b> pycmore refuses this size" in figure
+    assert "does not have" not in figure

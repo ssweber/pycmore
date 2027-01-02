@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import warnings
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -216,3 +217,35 @@ def test_a_tag_with_more_characters_than_fit_is_a_note(tmp_path: Path, add: Any)
 def test_visibility_is_the_condition_of_when() -> None:
     display = _built(visible=when("RUN", "==", 0)).screens[0].objects[0]
     assert display.visibility == Visibility(True, "RUN", Condition.EQUAL, 0)
+
+
+# The least width at which a lamp showed "Stopped" on one line in the simulator of an EA3-T4CL. With one pixel less, it
+# showed "Stoppe" and "d". In a bold font, each character has one pixel more.
+WHOLE_IN_KOYO = [
+    (Font("KOYO6x8LO", 6), 48),
+    (Font("KOYO6x8LO", 6, bold=True), 55),
+    (Font("KOYO8x16LO", 12), 62),
+    (Font("KOYO8x16LO", 12, bold=True), 69),
+    (Font("KOYO16x16LO", 12), 118),
+    (Font("KOYO16x16LO", 12, bold=True), 125),
+    (Font("KOYO16x32LO", 24), 118),
+    (Font("KOYO16x32LO", 24, bold=True), 125),
+]
+
+
+@pytest.mark.parametrize(("font", "least"), WHOLE_IN_KOYO)
+@pytest.mark.parametrize("warned", [True, False])
+def test_a_word_in_a_koyo_font_that_is_a_pixel_too_wide_gets_a_warning(
+    font: Font, least: int, warned: bool
+) -> None:
+    with (
+        warnings.catch_warnings(),
+        Panel(PANEL_EA3_4IN, PLANT_LIGHT.with_fonts(small=True), tags=[RUN]) as hmi,
+        Screen(1, "Main", title_bar=False),
+    ):
+        warnings.simplefilter("ignore")
+        at = (4, 4, least - warned, 80)
+        lamp("", tag="RUN", on="Runs", off="Stopped", font=font, at=at)
+    found = [str(each) for each in hmi.warnings if "breaks the word 'Stopped'" in str(each)]
+    assert bool(found) is warned
+    assert all(f"Make it at least {least} pixels wide" in each for each in found)

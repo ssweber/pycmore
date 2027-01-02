@@ -389,8 +389,14 @@ class Lines:
         """
         name, size = self.font.name, self.size
         if _fixed_width(name, "0") is not None:
-            last = "~" if cell(name) is None else "\xff"
-            fixed = [((_fixed_width(name, char) or 0) * size / 1000, char <= last) for char in line]
+            koyo = cell(name) is not None
+            last = "\xff" if koyo else "~"
+            # Windows draws each character of a bold KOYO font one pixel wider, because there is no file for bold.
+            more = int(koyo and self.font.bold)
+            fixed = [
+                ((_fixed_width(name, char) or 0) * size / 1000 + more, char <= last)
+                for char in line
+            ]
             return sum(part for part, _ in fixed), sum(part for part, sure in fixed if not sure)
         if micro:
             return self._micro_width(line)
@@ -461,8 +467,9 @@ class Lines:
         known = width - unknown
         if not micro:
             return int(width + 0.5), int(known + unknown / 1.25 + 0.5)
-        # EA1-PGM rounds the width of each character.
-        return width, known / (1 if tight else 1.1) + unknown / 1.25
+        # EA1-PGM rounds the width of each character. Those of a KOYO font are whole pixels already.
+        exact = tight or cell(self.font.name) is not None
+        return width, known / (1 if exact else 1.1) + unknown / 1.25
 
     def text_height(self, *, micro: bool, tight: bool = False, ea9: bool = False) -> int:
         """Return the least height that shows each line whole. The descent of the last can be cut.
@@ -549,7 +556,9 @@ class Lines:
             rounded += int(part * self.font.size * 4 / 3000 + 0.5)
             rounded += self.font.bold and name in _NO_BOLD_FILE
             if micro:
-                pixels = int(pixels + 0.5) + (bold and known is None)
+                # `width` has the pixel of a bold KOYO character already. It is not used for other characters.
+                counted = koyo and " " <= char <= "\xff"
+                pixels = int(pixels + 0.5) + (bold and known is None and not counted)
                 pixels += 0 if koyo or key in "0-." else 2 + size // 24
             total += pixels
         if not micro and not koyo:
@@ -755,12 +764,16 @@ class ShownPicture:
     angle: int = 0
 
 
-def image_element(box: Box, picture: Picture, place: Box) -> str:
-    """Return *picture* at *place*, which counts from the corner of *box*, without the parts outside *box*."""
+def image_element(box: Box, picture: Picture, place: Box, *, sharp: bool = False) -> str:
+    """Return *picture* at *place*, which counts from the corner of *box*, without the parts outside *box*.
+
+    With *sharp*, a picture that is smaller or larger than *place* keeps its colors and gets no mixed ones.
+    """
+    rendering = 'image-rendering="pixelated" ' if sharp else ""
     return (
         f'<svg x="{box.x}" y="{box.y}" width="{box.width}" height="{box.height}">'
         f'<image x="{place.x}" y="{place.y}" width="{place.width}" height="{place.height}" '
-        f'preserveAspectRatio="none" href="{data_address(picture)}"/></svg>'
+        f'preserveAspectRatio="none" {rendering}href="{data_address(picture)}"/></svg>'
     )
 
 
