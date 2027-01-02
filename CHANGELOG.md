@@ -2,65 +2,48 @@
 
 <!-- Entries follow the CHANGELOG rule in the bob plugin's `writing` skill. -->
 
-## Unreleased
+## 0.5.0 - 2027-01-02
+
+We ran the objects that show or write a number in the simulators of C-more 9.03, the EA9 editor and C-more Micro, and fixed what was wrong. Some objects are now a little larger, because a panel could leave out digits at the old size. Run your scripts again and read the warnings. If you read EA9 projects with `read_ea9`, read the entry about it under Fixed first.
 
 ### Breaking changes
 
-- `write_micro` now refuses scaling on a `numeric_display` or a `numeric_entry`, and a `display_tag` on a `numeric_entry`. C-more Micro ignores both, so it shows and writes the number in the tag without the scaling, and an entry shows the tag that it writes. 0.4.0 accepted them without a warning.
-  - Scale the number in the PLC, or pass `decimals=` if only the point is wrong. For a `display_tag`, put a `numeric_display` with that tag next to the entry.
-  - `read_micro` and `move_screens` now remove these settings from an old project and list them in `losses`. After a move, a number that the C-more Micro showed whole shows the same value. A longer one can show as `#####`, and a `Floating_PT_32` number can have an exponent. A note in `losses` of `move_screens` names the exponent.
-  - Check the limits of each entry in `losses`, because somebody may have meant them for the scaled number. If the tag cannot hold a limit, such as 950.5 for a `Signed_int_16` tag, `read_micro` rounds it, and the operator can enter the same numbers as before. If at most one number is left, it keeps the limits, and `write_micro` warns.
-- `numeric_display` and `numeric_entry` are now wider if you pass no `width=`, so a full row may no longer fit. C-more shows a very small or a very large `Floating_PT_32` number with an exponent, such as -0.004 as -4.0e-03, and at the old width the operator saw almost nothing of it. If a row has no room, pass the real range of the tag as `limits=`, or fewer `decimals=`. `Panel(..., exponents=False)` brings the old widths back, except where a last digit was missing.
-  - On a 4 inch panel, a `Floating_PT_32` number with a label and 0 to 3 decimals needs 120, 139, 152 and 165 pixels instead of 110. With a suffix, larger panels are affected too. On a 7 inch CM5, 2 decimals and " bar" need 238 pixels instead of 200.
-  - On an EA9 panel, a whole number needs up to 9 pixels more, because the last digit was missing. A `Floating_PT_32` number with the suffix " MWh" can need 65 more.
-  - `font="grow"` now chooses a smaller font for a `Floating_PT_32` number, so that the exponent fits too. A `numeric_display` of 200 x 96 pixels with 1 decimal on a 7 inch CM5 gets 26 points instead of 32. A `bar` of 290 x 200 pixels with `limits=(0, 100)` gets 40 instead of 48 there. It also gets 40 on an EA9 panel, where `exponents=False` does not bring 48 back.
-- `numeric_display` and `numeric_entry` on an EA9 panel now refuse a `width=` at which the last digit is missing. In the simulator of the EA9 editor, -8888.888 showed as -8888.88, and 0.4.0 gave no error. Pass the width that the message names, or leave `width=` out.
-- `bar` with `look="up"` or `look="down"` is now up to 10 pixels wider on a 6 inch EA9 panel if you pass no `width=`, and up to 17 with decimals. With the theme `CLASSIC`, it is up to 18 pixels wider on the larger EA9 panels, and up to 28 with decimals. In the simulator of the EA9 editor, a bar that is a little too narrow shows no digits at all.
-  - A screen of a 6 inch panel has no room for two such bars side by side if they have the theme `CLASSIC`, decimals and a `Signed_int_32` tag. You then get a warning. Use a 16-bit tag, leave out the decimals or put the bars on two screens.
-- `bar` with `look="up"` or `look="down"` and a `Floating_PT_32` tag can now be wider on a CM5 if you pass no `width=`. In the simulator of C-more 9.03, such a bar showed no digits if its screen opened with a very small or a very large number. `Panel(..., exponents=False)` brings the old widths back.
-  - With `CLASSIC` and a label on a 4 inch panel, 1, 2 and 3 decimals need 126, 134 and 142 pixels instead of 117 to 120. On larger panels, 3 decimals need 177 instead of 168. The other themes need more only on a 4 inch panel from 3 decimals on, or with 5 decimals. With a larger font, every theme and every `look=` except a ring can need more on every CM5.
-  - Some full rows no longer fit, and you then get a warning. Examples with 3 decimals are four bars with a `MATERIAL` theme on a 4 inch panel, and seven with `CLASSIC` on a 15 inch panel. Pass fewer `decimals=`.
-- `slider` with `CLASSIC` is now 10 pixels higher on a 6 inch EA9 panel if you pass neither a label nor a `height=`. With the `PLANT` themes, it is 2 pixels higher. With `look="up"` or `look="down"` and `CLASSIC`, it is up to 4 pixels wider. In the simulator of the EA9 editor, the slider with `CLASSIC` showed no digits.
-- `lamp` with `on=""`, `off=""`, a label of two lines and the theme `CLASSIC` is now 14 pixels higher on an EA9 panel if you pass no `height=`, and 2 pixels higher on a 6 inch panel. In the simulator of the EA9 editor, the middle of a lower lamp can be gray instead of the color of its state. With a label of three lines, it is up to 34 pixels higher. A `text_display` without texts is up to 22 pixels higher, and a `text_lookup` up to 5.
-- The functions of `pycmore.screens` now refuse two kinds of settings on a C-more Micro, because its simulator does not show them as their names say. 0.4.0 accepted both without a warning. `read_micro` still reads an old project that has them.
-  - Nothing blinks there, so leave out settings such as `on.text_blink`.
-  - The light fill effects, such as `vertical_1a`, are as dark as the others there. Use the effect without the `a`.
-- `bar`, `slider` and `thumbwheel` now give a warning on an EA9 panel if your `width=` or `height=` is so small that the panel may show no digits. Pass the size that the message names, or a smaller font.
+- `numeric_display` and `numeric_entry` are now wider if you pass no `width=`, so a full row may no longer fit. C-more shows a very small or a very large `Floating_PT_32` number with an exponent, such as -0.004 as -4.0e-03, and that had no room. `font="grow"` chooses a smaller font for the same reason.
+  - On a 4 inch CM5, such a number with a label and 1 decimal needs 139 pixels instead of 110.
+  - If a row has no room, pass the real range as `limits=`, or fewer `decimals=`. You can also use `Panel(..., exponents=False)`, but read its entry under Added first.
+  - On an EA9 panel, whole numbers are a few pixels wider too, because the last digit was missing. If a row has no room, pass `digits=`.
+- `bar`, `slider` and `thumbwheel` can now be larger if you pass no `width=` or `height=`. This affects an upright `bar` and the theme `CLASSIC` on an EA9 panel most. In the simulators, a bar or a slider could show no digits at all. If a screen has no room, pass fewer `decimals=` or none, or use a 16-bit tag.
+- `numeric_display` and `numeric_entry` on an EA9 panel now refuse a `width=` at which the last digit is missing. Pass the width that the message names, or leave `width=` out.
+- `lamp` and `text_display` without texts, and `text_lookup`, can now be higher on an EA9 panel if the label has several lines, mostly with the theme `CLASSIC`. At the old height, a lamp could be gray instead of the color of its state.
+- On a C-more Micro, pycmore now refuses settings that do not work there. 0.4.0 accepted them without a warning.
+  - Scaling of a `numeric_display` or a `numeric_entry`: scale the number in the PLC.
+  - `display_tag` of a `numeric_entry`: put a `numeric_display` with that tag next to the entry.
+  - A blinking text, and the light fill effects such as `vertical_1a`: leave them out, or use the effect without the `a`.
+  - `read_micro` and `move_screens` remove these settings from an old project and name them in `losses`. Only `move_screens` removes a blink. Check the limits of an entry that had scaling.
 
 ### Added
 
-- `Panel(..., exponents=False)` makes screens on which a `Floating_PT_32` number shows without an exponent, such as 0.0 instead of 2.0e-02. After the import, check Disable Exponent Notation in the Panel Manager of your project, because an import does not bring it. On an EA9 panel, a number that is too long then shows without its first digits. [Guide](https://pyrung.com/pycmore/guides/screens-objects/#numbers-without-an-exponent)
-  - `read_ea9` and `pycmore write-script` keep the setting of an old EA9 project. 0.4.0 only listed it as a section that pycmore does not decode.
-- `pycmore write-script` now lists, at the top of the script, settings of the Panel Manager that differ from those of a new project, such as the Start Screen Number. `losses` of `read_ea9` and `read_micro` names them too. 0.4.0 only said that the section EA-ATR has bytes that pycmore does not decode. [Guide](https://pyrung.com/pycmore/guides/screens-old-project/#what-you-get)
+- `Panel(..., exponents=False)` makes screens on which a `Floating_PT_32` number shows without an exponent, such as 0.0 instead of 2.0e-02. An import does not bring this setting, so also check Disable Exponent Notation in the Panel Manager of your project. On an EA9 panel, a number that is too long then shows without its first digits, such as 12,345,678 as 345678.0. [Guide](https://pyrung.com/pycmore/guides/screens-objects/#numbers-without-an-exponent)
+- `pycmore write-script` now lists, at the top of the script, the settings of the Panel Manager that differ from those of a new project, such as the Start Screen Number. Check them in the project that you import the screens into. [Guide](https://pyrung.com/pycmore/guides/screens-old-project/#what-you-get)
+
+### Changed
+
+- The preview now draws the frames and the fill effects of buttons, lamps, texts, numbers and labels. 0.4.0 put a dashed outline around an object if it could not draw them.
+- You now get a warning if an object is so small that the panel may not show it right:
+  - `bar`, `slider` and `thumbwheel` can show no digits on an EA9 panel.
+  - A number with an exponent can lose digits.
+  - An object with a label can be gray in the middle on an EA9 panel.
+- You now get a warning for two things on a C-more Micro: a `Floating_PT_32` number with 3 or more decimals, which can lose its first digits, and a `selector` with `states=` on a 32-bit tag, which can write a wrong number. Use a 16-bit tag for the `selector`.
 
 ### Fixed
 
-- `numeric_display` and `numeric_entry` now give a warning if a number with an exponent does not fit in your `width=`. At such a width, the simulator of the EA9 editor showed -8.89e+09 as -8.89e+0. A `bar` gives a similar warning on a CM5, where it can show no digits at all.
-- `numeric_display` and `numeric_entry` with 3 or more decimals on a `Floating_PT_32` tag now give a warning on a C-more Micro, which has only 7 digits for such a number. In the simulator of an EA3-T4CL, 12345.678 with `decimals=3` showed as 2345.678. Pass fewer `decimals=`, or, on a `numeric_display`, the real range as `limits=`.
-- `selector` with `states=` on a 32-bit tag now gives a warning on a C-more Micro, because a press changes only the lower 16 bits of the tag. In the simulator of an EA3-T4CL, the button for 2 wrote -65534 into a tag that held -1. Use a 16-bit tag. It is fine if nothing else writes the tag.
-- An object with a label on an EA9 panel now gives a warning if it is so small for its frame that its middle can be gray instead of the color of its state. We saw this on lamps, buttons, switches and text displays in the simulator of the EA9 editor. Pass the size that the message names, or use a thinner frame, such as `simple`.
-- `pycmore write-script` now names, in a comment, each setting of an old C-more Micro project that had no effect there, such as the scaling of a number. The script leaves these settings out.
-- `write_micro` and `move_screens` now accept an up and down button and a lamp with a drawing that somebody made in C-more Micro. 0.4.0 refused such a button if its tag was unsigned, BCD or floating point, and it refused every such lamp.
-- `pycmore write-script` no longer writes a note that the data type of an up and down button was signed, if the old project does not name a type. The old button counted in the type of its tag.
-- `write_ea9` now accepts all eight number keypads of the EA9 editor for a `Floating_PT_32` tag. 0.4.0 refused the one that the EA9 editor gives to each new entry.
-- `read_micro` no longer reports a Tab Index in another order than the screen just because the screen has a trend. A trend has no Tab Index.
-- The preview of a `slider` on a CM5 now shows a small `Floating_PT_32` number as C-more's simulator does, such as 0.0 for 0.02 with `decimals=1`. 0.4.0 drew 2.0e-02.
-- `bar` and `slider` with hidden digits now accept a scale with numbers of 8 or more digits for a `Floating_PT_32` tag on an EA9 panel. The simulator of the EA9 editor shows such numbers in full. 0.4.0 refused them.
-- `read_ea9` now returns the digits, wheels and decimals that the EA9 editor uses if the file does not name them. With 0.4.0 and older, some objects looked different after `read_ea9` and `write_ea9`. This happened with files of the EA9 editor 6.52, and if you put objects from `read_ea9` into a screen of your own:
-  - A `NumericEntry`, a `NumericDisplay` and the number of a slider, a bar or a gauge showed up to 10 digits instead of 5. A `Thumbwheel` with an `Unsigned_int_16` tag had 5 wheels instead of 4, so an operator could set a higher number. The scale of a bar or a gauge with a `Floating_PT_32` tag had other decimals.
-  - If you made a project this way, compare these objects with the old project, or read the old project again. The scripts of `pycmore write-script` had the right numbers.
-  - `write_ea9` and `write_micro` now warn if an entry, a display, a thumbwheel or the number of a slider, a bar or a gauge from an old project shows fewer digits than its tag can have.
-- `write_ea9` now accepts the screens that `read_ea9` returns for a project of the EA9 editor 6.80. 0.4.0 refused every such screen, because it names the version 6.80.
-- `write_ea9` and `pycmore write-script` now accept more objects as the EA9 editor makes them: a selector without texts, a trend, an alarm list, a QR code and a multi state indicator. 0.4.0 refused them or left them out of the script.
-- `write_ea9` now writes a slider, a bar, a gauge or a screen list of an old EA9 project also if it shows something that a new one may not, such as rounded numbers or too few digits on its scale. It warns about most of these. 0.4.0 could refuse such an object.
-- `pycmore write-script` now keeps an old slider, bar or gauge that has room only with its own look or font, such as an upright bar with large digits. If an old one shows fewer digits than its limits need, the script now makes it with more digits. 0.4.0 left both kinds out and put an empty space there.
-- On an EA9 panel, a gauge now shows its `high` band in the color that you pass, also if its edge comes from a tag. In the simulator of the EA9 editor, a file of 0.4.0 showed it in red. If `high_high` is on with a fixed edge and another color, you get a warning, because the panel then uses the color of `high_high`.
-- `write_ea9` now warns if a slider, a bar or a gauge of an old project shows its number with other decimals on a CM5 than on an EA9 panel, such as 1234.00 instead of 1234.
-- `write_ea9` and `pycmore write-script` now accept a transparent picture of the EA9 editor that names no color. C-more leaves out white in such a picture, and pycmore now writes white. 0.4.0 refused these pictures.
-- `move_screens` now turns off each blink of an old C-more Micro project, and one note names the objects. In the simulator of C-more Micro, nothing blinks. 0.4.0 kept the setting, so the text started to blink on the new panel.
-- `move_screens` now gives an object the dark fill effect that the C-more Micro showed. 0.4.0 kept a light effect of the old project, such as `vertical_1a`.
-- The preview now draws the frames of all objects except a picture that shows one of several files. It also draws the fill effects of buttons, lamps, texts, numbers and labels, but not those of other objects, such as a slider. A text or a label at the left or the right, and a label at the bottom, are now where C-more's simulators show them.
-- `pycmore write-script` now keeps the texts that a selector shows on its pressed buttons, if they differ from the others. In a script of your own, pass them as `settings={"on_texts": ("Auto on", "Manual on")}`.
+- `read_ea9` now returns the digits, wheels and decimals that the EA9 editor uses if the file does not name them. With 0.4.0 and older, a number could show 10 digits instead of 5 after `read_ea9` and `write_ea9`, and a `Thumbwheel` could have 5 wheels instead of 4, so that an operator could set a higher number.
+  - If you made a project this way, compare these objects with the old project. Scripts from `pycmore write-script` had the right numbers.
+- `write_ea9` now accepts the screens that `read_ea9` returns for a project of the EA9 editor 6.80. 0.4.0 refused all of them.
+- `write_ea9` and `pycmore write-script` now accept more objects that the EA9 editor made, such as a trend, an alarm list, a QR code and a selector without texts. 0.4.0 refused them or left them out of the script.
+- A gauge on an EA9 panel now shows its `high` band in the color that you pass, also if its edge comes from a tag. In the simulator, a file of 0.4.0 showed it in red.
+- `move_screens` now keeps the look that a C-more Micro really showed. With 0.4.0, a text that had never blinked there could start to blink on the new panel.
+- `write_micro` and `move_screens` now accept two objects that somebody made in C-more Micro: an up and down button, and a lamp that shows a drawing. 0.4.0 refused every such lamp and some of the buttons.
 
 ## 0.4.0 - 2026-12-31
 
