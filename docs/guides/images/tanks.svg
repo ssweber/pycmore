@@ -8,14 +8,14 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="784" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="72.2" lengthAdjust="spacingAndGlyphs">Tanks</text>
+<text x="16" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="72.2" lengthAdjust="spacingAndGlyphs">Tanks</text>
 </g>
 <g><title>Rectangle GR_Raw_water</title>
 <rect x="16.5" y="76.5" width="375" height="387" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
 </g>
 <g><title>StaticText ST_Raw_water</title>
 <rect x="28" y="88" width="352" height="27" fill="#e7e3e7"/>
-<text x="31" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="98.84" lengthAdjust="spacingAndGlyphs">Raw water</text>
+<text x="28" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="98.84" lengthAdjust="spacingAndGlyphs">Raw water</text>
 </g>
 <g><title>BarMeter BM_Tank1_Level</title>
 <rect x="28" y="131" width="176" height="321" fill="#e7e3e7"/>
@@ -100,7 +100,7 @@
 </g>
 <g><title>StaticText ST_Clean_water</title>
 <rect x="420" y="88" width="352" height="27" fill="#e7e3e7"/>
-<text x="423" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="112.16" lengthAdjust="spacingAndGlyphs">Clean water</text>
+<text x="420" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="112.16" lengthAdjust="spacingAndGlyphs">Clean water</text>
 </g>
 <g><title>BarMeter BM_Tank2_Level</title>
 <rect x="420" y="131" width="176" height="321" fill="#e7e3e7"/>

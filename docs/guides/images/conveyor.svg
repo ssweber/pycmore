@@ -8,7 +8,7 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="784" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="115.23" lengthAdjust="spacingAndGlyphs">Conveyor</text>
+<text x="16" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="115.23" lengthAdjust="spacingAndGlyphs">Conveyor</text>
 </g>
 <g><title>PushButton PB_Jog</title>
 <rect x="16" y="84" width="160" height="80" fill="#c6c3c6"/>

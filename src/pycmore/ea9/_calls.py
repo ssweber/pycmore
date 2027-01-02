@@ -1063,7 +1063,7 @@ class Call:
             if more and height:
                 # A frame with thick sides can leave too little width too.
                 buttons = pressed(width, height)[0] if checked_inside else width
-                fault = _fault(styled, project, width, height, TOUCH)
+                fault = _fault(styled, project, width, height, TOUCH, gray=False)
                 if buttons < columns * TOUCH or any(fault):
                     width += more // 2
             # With a known type or number of digits, the object cannot be narrower.
@@ -1447,14 +1447,22 @@ def inside_of(styled: StyledObject) -> Callable[[int, int], tuple[int, int]]:
 
 
 def _fault(
-    obj: StyledObject, project: ProjectContents, width: int, height: int, touch: int
+    obj: StyledObject,
+    project: ProjectContents,
+    width: int,
+    height: int,
+    touch: int,
+    *,
+    gray: bool = True,
 ) -> tuple[str | None, str | None]:
     """Return the `size_problem` and the `size_warning` of *obj* at *width* x *height* pixels.
 
     If only the label of a later language causes the problem, the object works in the first one. So that is a warning.
+    If *gray* is False, or if there is a problem, leave out the `gray_flaw`.
     """
     rect = Rect(0, 0, width, height)
     problem = obj.size_problem(rect, touch=touch, project=project)
+    obj = replace(obj, ea9=project.panel.ea9 and gray and not problem)
     first, *others = obj.for_each_label()
     flaw = first.size_warning(rect, touch=touch)
     for each in () if problem else others:

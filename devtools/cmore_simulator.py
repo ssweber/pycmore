@@ -37,7 +37,7 @@ import micro_copy
 import micro_state
 from simulator_programs import CM5, Color, Point, Program
 
-from pycmore.ea9._draw import PALETTE
+from pycmore.ea9._palette import PALETTE
 from pycmore.ea9._schema import LanguageText
 from pycmore.ea9.kinds.system_controls import VolumeControl
 from pycmore.ea9.micro import read_micro

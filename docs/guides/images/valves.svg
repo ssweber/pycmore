@@ -8,14 +8,14 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="784" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="79.17" lengthAdjust="spacingAndGlyphs">Valves</text>
+<text x="16" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="79.17" lengthAdjust="spacingAndGlyphs">Valves</text>
 </g>
 <g><title>Rectangle GR_Inlet</title>
 <rect x="16.5" y="76.5" width="245" height="387" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
 </g>
 <g><title>StaticText ST_Inlet</title>
 <rect x="28" y="88" width="222" height="27" fill="#e7e3e7"/>
-<text x="31" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="41.06" lengthAdjust="spacingAndGlyphs">Inlet</text>
+<text x="28" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="41.06" lengthAdjust="spacingAndGlyphs">Inlet</text>
 </g>
 <g><title>ValveIndicator VA_Inlet_Opened</title>
 <rect x="28" y="131" width="222" height="104" fill="#e7e3e7"/>
@@ -68,7 +68,7 @@
 </g>
 <g><title>StaticText ST_Outlet</title>
 <rect x="290" y="88" width="221" height="27" fill="#e7e3e7"/>
-<text x="293" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="57.72" lengthAdjust="spacingAndGlyphs">Outlet</text>
+<text x="290" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="57.72" lengthAdjust="spacingAndGlyphs">Outlet</text>
 </g>
 <g><title>ValveIndicator VA_Outlet_Opened</title>
 <rect x="290" y="131" width="221" height="104" fill="#e7e3e7"/>
@@ -121,7 +121,7 @@
 </g>
 <g><title>StaticText ST_Drain</title>
 <rect x="551" y="88" width="221" height="27" fill="#e7e3e7"/>
-<text x="554" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="51.08" lengthAdjust="spacingAndGlyphs">Drain</text>
+<text x="551" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="51.08" lengthAdjust="spacingAndGlyphs">Drain</text>
 </g>
 <g><title>ValveIndicator VA_Drain_Opened</title>
 <rect x="551" y="131" width="221" height="104" fill="#e7e3e7"/>

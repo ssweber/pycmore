@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cache, lru_cache, partial
 from typing import TYPE_CHECKING, Self
@@ -17,9 +17,23 @@ from typing import TYPE_CHECKING, Self
 from ._font_widths import UNITS, FontWidths, drawn, font_widths
 from ._fonts import SIZES, Font, cell, fonts_for, missing_characters
 from ._images import Picture, data_address, drawn_size
-from ._palette import PALETTE
 from ._rect import Rect
 from ._schema import Alignment, Frame, LabelAlignment, LabelPosition
+from ._shapes import (
+    EA9_FRAMES,
+    FRAMES,
+    MICRO_FRAMES,
+    MICRO_GROOVE,
+    Box,
+    Sides,
+    decimal,
+    fill_elements,
+    hex_color,
+    rect_element,
+    shade,
+    side_elements,
+    stroke_element,
+)
 from ._values import word_list
 
 if TYPE_CHECKING:
@@ -73,6 +87,10 @@ WHITE = 15  # white, for a numeric entry and a numeric display
 DEFAULT_FONT = Font("Arial", 12)
 
 PAD = 3  # The pixels between a text and the side of its box that it is aligned with.
+# The same pixels for the text and the label of a control, which `add_text` gets the real room of: at the left and at
+# the right, at the top, and at the bottom. They come from pictures of the three simulators. The second ones are for the
+# EA9 editor 6.80 and for C-more Micro 4.51.
+_PADS, _PADS_OLDER = (0, 1, 2), (1, 2, 1)
 _NAMED = 3  # The number of characters, and of other fonts, that `font_flaw` names.
 _STRIP = 16  # The smallest height of a label strip.
 _STANDARD_STRIP = 17  # The height of the strip of a label with one line in Arial 12.
@@ -182,119 +200,25 @@ def clean(text: str) -> str:
     return text.replace('"', "&quot;").replace("\r", " ").replace("\n", " ")
 
 
-def decimal(value: float) -> str:
-    """Return *value* with at most two digits after the point."""
-    return f"{value:.2f}".rstrip("0").rstrip(".")
-
-
-@dataclass(frozen=True)
-class Box:
-    """A rectangle that can have a size of 0."""
-
-    x: int
-    y: int
-    width: int
-    height: int
-
-    @property
-    def right(self) -> int:
-        return self.x + self.width
-
-    @property
-    def bottom(self) -> int:
-        return self.y + self.height
-
-    def inset(self, left: int, top: int, right: int, bottom: int) -> Box:
-        """Return the box with each side moved inward. It stays inside this box."""
-        return Box(
-            min(self.x + left, self.right),
-            min(self.y + top, self.bottom),
-            max(0, self.width - left - right),
-            max(0, self.height - top - bottom),
-        )
-
-
-def hex_color(number: int) -> str:
-    """Return color *number* of the palette, such as `#ff0000`."""
-    return "#" + PALETTE[number]
-
-
-def shade(number: int, factor: float) -> str:
-    """Return color *number* mixed with black if *factor* < 0, or with white if it is > 0.
-
-    A factor of -0.5 halves each channel. A factor of 0.5 moves each channel half way to 255.
-    """
-    parts = []
-    for start in (0, 2, 4):
-        part = int(PALETTE[number][start : start + 2], 16)
-        part = part * (1 + factor) if factor < 0 else part + (255 - part) * factor
-        parts.append(f"{int(part):02x}")
-    return "#" + "".join(parts)
-
-
-def rect_element(box: Box, fill: str) -> str:
-    """Return *box* filled with *fill*."""
-    return (
-        f'<rect x="{box.x}" y="{box.y}" width="{box.width}" height="{box.height}" fill="{fill}"/>'
-    )
-
-
-def stroke_element(box: Box, color: str, extra: str = "") -> str:
-    """Return a line one pixel wide on the outermost pixels of *box*."""
-    return (
-        f'<rect x="{decimal(box.x + 0.5)}" y="{decimal(box.y + 0.5)}" width="{max(0, box.width - 1)}" '
-        f'height="{max(0, box.height - 1)}" fill="none" stroke="{color}"{extra}/>'
-    )
-
-
-# A side of a bevel is made of bands, listed from the outer edge inward. Each band is a width in
-# pixels and a factor for `shade`.
-_Bands = tuple[tuple[int, float], ...]
-_RAISED_TOP: _Bands = ((1, -0.5), (4, 2 / 3), (1, 1 / 3), (1, 0.2), (1, 0.1))
-_RAISED_SIDE: _Bands = ((2, -0.5), (3, -0.2), (1, -0.125), (2, -0.05))
-# The groove around the face of a lamp. One list is for the top, one for the left and right
-# sides and one for the bottom.
-_LAMP_TOP: _Bands = ((1, -0.86), (4, -0.5), (1, -0.57), (1, -0.72), (1, -0.86), (1, -0.2))
-_LAMP_TOP += ((1, -0.125),)
-_LAMP_SIDE: _Bands = ((2, -0.86), (3, -0.72), (1, -0.57), (2, -0.5), (1, -0.2), (1, -0.125))
-_LAMP_BOTTOM: _Bands = ((2, -0.86), (3, -0.72), (1, -0.57), (2, -0.5), (2, 2 / 3))
-# The double frame, and its groove around the face of a lamp.
-_DOUBLE: _Bands = ((4, -0.5),)
-_DOUBLE_LAMP: _Bands = ((4, -0.5), (3, 2 / 3), (3, -0.5))
-_LIGHT, _DARK = (1, 2 / 3), (1, -2 / 3)
 # The ring of a round button and that of a round lamp. C-more 9.03 draws the same ring in every frame but
 # None.
-_BUTTON_RING: _Bands = ((1, -0.57), (2, -0.5), (1, -0.57), (1, -0.2), (1, -0.05))
-_LAMP_RING: _Bands = ((1, 0), (1, 2 / 3), (3, 1 / 3), (1, 0.1))
+_BUTTON_RING = ((1, -0.57), (2, -0.5), (1, -0.57), (1, -0.2), (1, -0.05))
+_LAMP_RING = ((1, 0), (1, 2 / 3), (3, 1 / 3), (1, 0.1))
 
 
-def bevel(box: Box, color: int, top: _Bands, side: _Bands, bottom: _Bands) -> list[str]:
-    """Return *box* filled with *color*, with mitered bands along its sides."""
-    result = [rect_element(box, hex_color(color))]
-    depth = sum(width for width, _ in top)
-    if min(box.width, box.height) < 2 * depth:
-        result.append(stroke_element(box, shade(color, -0.5)))
-        return result
-    x, y, r, b = box.x, box.y, box.right, box.bottom
-    corners = {
-        "top": lambda d, e: ((x + d, y + d), (r - d, y + d), (r - e, y + e), (x + e, y + e)),
-        "bottom": lambda d, e: ((x + d, b - d), (r - d, b - d), (r - e, b - e), (x + e, b - e)),
-        "left": lambda d, e: ((x + d, y + d), (x + d, b - d), (x + e, b - e), (x + e, y + e)),
-        "right": lambda d, e: ((r - d, y + d), (r - d, b - d), (r - e, b - e), (r - e, y + e)),
-    }
-    for where, bands in (("top", top), ("bottom", bottom), ("left", side), ("right", side)):
-        at = 0
-        for width, factor in bands:
-            points = " ".join(f"{px},{py}" for px, py in corners[where](at, at + width))
-            result.append(f'<polygon points="{points}" fill="{shade(color, factor)}"/>')
-            at += width
-    return result
-
-
-def circle_elements(box: Box, color: int, frame: int | None, *, lamp: bool = False) -> list[str]:
+def circle_elements(
+    box: Box,
+    color: int,
+    frame: int | None,
+    *,
+    lamp: bool = False,
+    effect: int | None = None,
+    pale: bool = False,
+) -> list[str]:
     """Return the largest circle that C-more 9.03 draws in *box*, filled with *color*.
 
-    One pixel around it stays free. *frame* is the frame of the object, and *lamp* is True for a lamp.
+    One pixel around it stays free. *frame* is the frame of the object, and *lamp* is True for a lamp. *effect* and
+    *pale* are those of `fill_elements`.
     """
     x, y = decimal(box.x + box.width / 2), decimal(box.y + box.height / 2)
     radius = max(min(box.width, box.height) / 2 - 1, 0)
@@ -307,35 +231,76 @@ def circle_elements(box: Box, color: int, frame: int | None, *, lamp: bool = Fal
             f'<circle cx="{x}" cy="{y}" r="{decimal(max(radius, 0))}" fill="{shade(color, factor)}"{extra}/>'
         )
         radius -= width
+    if effect:
+        side = min(box.width, box.height)
+        square = Box(box.x + (box.width - side) // 2, box.y + (box.height - side) // 2, side, side)
+        # The effect covers the innermost lines of the ring, except on an EA9 panel.
+        edge = (6 if pale else 3 if lamp else 4) if frame else 1
+        result += fill_elements(square, color, effect, pale=pale, ellipse=edge)
     return result
 
 
-def _ellipse_elements(box: Box, color: int, frame: int | None, *, lamp: bool) -> list[str]:
-    """Return the ellipse that EA1-PGM 4.51 draws in *box*, filled with *color*."""
+def _ellipse_elements(
+    box: Box, color: int, frame: int | None, *, lamp: bool, effect: int | None
+) -> list[str]:
+    """Return the ellipse that EA1-PGM 4.51 draws in *box*, filled with *color* and with the fill effect *effect*."""
     lines = [(0.5, "#000000"), (1.5, "#ffffff"), (2.5, "#000000")] if lamp else [(0.5, "#000000")]
-    result = []
-    for depth, stroke in lines if frame else [(2.5, "#000000")]:
+    result, lines = [], lines if frame else [(2.5, "#000000")]
+    for depth, stroke in lines:
         across, down = (decimal(max(side / 2 - depth, 0)) for side in (box.width, box.height))
         result.append(
             f'<ellipse cx="{decimal(box.x + box.width / 2)}" cy="{decimal(box.y + box.height / 2)}" '
             f'rx="{across}" ry="{down}" fill="{hex_color(color)}" stroke="{stroke}"/>'
         )
+    if effect:
+        result += fill_elements(box, color, effect, pale=True, ellipse=math.ceil(lines[-1][0]))
     return result
 
 
-def _simple_face(box: Box, color: int) -> list[str]:
-    """Return the face of the Simple frame: a dark edge, and a shade along the bottom."""
-    result = [rect_element(box, hex_color(color))]
+def _simple_face(box: Box, color: int, effect: int | None, *, pale: bool) -> list[str]:
+    """Return the face of the Simple frame: a dark edge, and a shade along the bottom.
+
+    *effect* and *pale* are those of `fill_elements`. The edge and the shade lie over the fill effect.
+    """
+    result = fill_elements(box, color, effect, pale=pale)
     edge = shade(color, -0.5)
     result.append(rect_element(Box(box.x, box.y, box.width, min(1, box.height)), edge))
     result.append(rect_element(Box(box.x, box.y, min(1, box.width), box.height), edge))
     result.append(rect_element(Box(box.right - 1, box.y, min(1, box.width), box.height), edge))
+    return result + _bottom_shade(box, color)
+
+
+def _bottom_shade(box: Box, color: int) -> list[str]:
+    """Return the shade along the bottom of a box with *color* in the Simple frame, if it has room for it."""
     factors = (-0.05, -0.125, -0.2, -0.25, -1 / 3)
-    if box.height >= 4 * len(factors):
-        for index, factor in enumerate(factors):
-            y = box.bottom - 2 * (len(factors) - index)
-            result.append(rect_element(Box(box.x, y, box.width, 2), shade(color, factor)))
-    return result
+    if box.height < 4 * len(factors):
+        return []
+    return [
+        rect_element(Box(box.x, box.bottom - 2 * n, box.width, 2), shade(color, factor))
+        for n, factor in zip(range(len(factors), 0, -1), factors, strict=True)
+    ]
+
+
+def _framed(
+    box: Box, color: int, effect: int | None, sides: Sides, depth: int, *, pale: bool
+) -> list[str]:
+    """Return *box* filled with *color* and with the fill effect *effect*, with *sides* along its edges.
+
+    *depth* is how far the frame moves a text from the side. An effect with a shape of its own starts there, and the
+    innermost lines of some frames lie over it. *pale* is that of `fill_elements`.
+    """
+    if min(box.width, box.height) < 2 * sides.depth:
+        return [rect_element(box, hex_color(color)), stroke_element(box, shade(color, -0.5))]
+    inner = box.inset(depth, depth, depth, depth)
+    result = fill_elements(box, color, effect, pale=pale, inner=inner)
+    return result + side_elements(box, color, sides)
+
+
+def _micro_sides(box: Box, sides: Sides) -> list[str]:
+    """Return *sides* of C-more Micro along the edges of *box*, or a black line if *box* has no room for them."""
+    if min(box.width, box.height) < 2 * sides.depth:
+        return [stroke_element(box, "#000000")] if min(box.width, box.height) > 0 else []
+    return side_elements(box, 0, sides)
 
 
 @dataclass(frozen=True)
@@ -690,6 +655,8 @@ def add_text(
     *,
     checked: bool = False,
     other: str = "use a smaller font",
+    room: Box | None = None,
+    pads: tuple[int, int, int] = (PAD, PAD, PAD),
 ) -> None:
     """Draw *content* in *box*, placed as *alignment* says.
 
@@ -697,16 +664,20 @@ def add_text(
     *canvas*, which are on top of all objects. A text that is not *checked* yet, such as a number, is checked
     here. *other* is what the user can do then besides a larger object. Every text gets the check of
     `font_flaw` here.
+
+    A text that *alignment* moves to a side goes to that side of *room*, or of *box* without a *room*. *pads* are the
+    pixels that stay free there: at the left and at the right, at the top, and at the bottom.
     """
     if not checked:
-        room = box.width, box.height
-        flaw = fit_text(canvas, content, room, room, share=(0, 0), breaks=False, other=other)[1]
+        size = box.width, box.height
+        flaw = fit_text(canvas, content, size, size, share=(0, 0), breaks=False, other=other)[1]
     column, row = alignment % 3, alignment // 3
     height = content.line_height * len(content.lines)
-    top = (box.y + PAD, box.y + (box.height - height) / 2, box.bottom - PAD - height)[row]
+    room, (beside, above, below) = room or box, pads
+    top = (room.y + above, box.y + (box.height - height) / 2, room.bottom - below - height)[row]
     if flaw and height > box.height:
         top = box.y
-    x = (box.x + PAD, box.x + box.width / 2, box.right - PAD)[column]
+    x = (room.x + beside, box.x + box.width / 2, room.right - beside)[column]
     anchor = ("start", "middle", "end")[column]
     font = content.font
     family = "".join(c for c in font.name if c not in "'\\")
@@ -738,13 +709,16 @@ def add_text(
 class Canvas:
     """The elements of a picture. `marks` are on top of the elements of all objects.
 
-    `micro` is True for a picture of a C-more Micro. `flaws` says what is wrong with each text that has a red
-    mark. The warnings are the same sentences. `way` is what they tell the user to do. If it is None,
-    that is a larger object or a shorter text. In `way`, ``{more}`` stands for the pixels of width that are
-    missing. `circle_way` is the same for a text in a circle, but not for the label of its object. If `strict`,
-    a text also counts as wrong if only its estimated width is too large, or if the descent of its last line is
-    cut. `move_screens` chooses a font with that. With a `margin`, a text also counts as wrong if it leaves fewer
-    pixels than that free inside each edge of its room. ``font="grow"`` uses it, and no user sees that sentence.
+    `micro` is True for a picture of a C-more Micro, and `ea9` for one of an EA9 panel.
+
+    `flaws` says what is wrong with each text that has a red mark. The warnings are the same sentences. `way` is what
+    they tell the user to do. If it is None, that is a larger object or a shorter text. In `way`, ``{more}`` stands for
+    the pixels of width that are missing. `circle_way` is the same for a text in a circle, but not for the label of its
+    object.
+
+    If `strict`, a text also counts as wrong if only its estimated width is too large, or if the descent of its last
+    line is cut. `move_screens` chooses a font with that. With a `margin`, a text also counts as wrong if it leaves
+    fewer pixels than that free inside each edge of its room. ``font="grow"`` uses it, and no user sees that sentence.
     """
 
     out: list[str] = field(default_factory=list)
@@ -755,6 +729,7 @@ class Canvas:
     circle_way: str | None = None
     strict: bool = False
     margin: int = 0
+    ea9: bool = False
 
     def flag(self, flaw: TextFlaw, x: float, y: float, width: float, height: float) -> None:
         """Add the sentence *flaw* and a red mark at the text that it is about."""
@@ -1250,6 +1225,43 @@ def fit_text(
     return lines, flaw(1, what, needed, shorter)
 
 
+# The simulator of the EA9 editor showed the color of an object with a label if each side of the part inside the outer
+# frame had this many pixels. The next smaller size in the pictures was 1 to 6 pixels smaller, and the middle was gray.
+_COLORED_FROM: Mapping[int, int] = {
+    Frame.THREE_D_1: 33,
+    Frame.THREE_D_2: 33,
+    Frame.THREE_D_4: 17,
+    Frame.AQUA: 29,
+    Frame.BLACK: 25,
+    Frame.CLASSIC: 29,
+    Frame.CLASSIC_2: 23,
+    Frame.GRAY_1: 23,
+    Frame.GRAY_2: 21,
+    Frame.GRAY_3: 25,
+    Frame.GRAY_4: 25,
+    Frame.GRAY_5: 25,
+    Frame.GREEN: 25,
+}
+
+
+def colored_size(frame: int | None, label: Label) -> tuple[int, int] | None:
+    """Return the smallest size at which an EA9 panel shows the color of an object with *frame* and *label*.
+
+    In a smaller object, the middle can be gray. C-more draws the frame twice: around the object, and around the part
+    without the label. Return None for a frame that never had a gray middle.
+
+    The rule comes from pictures of lamps, buttons, switches and text displays. A round lamp kept its color.
+    """
+    least = None if frame is None else _COLORED_FROM.get(frame)
+    if least is None:
+        return None
+    caption, sides = text_lines(label.text, label.font), 2 * side_of(frame)
+    count = len(caption.lines)
+    # Each further line of the label takes 2 pixels more than its own height.
+    strip = 5 + caption.label_height * count + 2 * (count - 1)
+    return least + sides, least + sides + strip
+
+
 def frame_growth(frame: int | None) -> int:
     """Return how much more height *frame* takes in C-more 9.03 than the simple frame, with a label.
 
@@ -1259,10 +1271,10 @@ def frame_growth(frame: int | None) -> int:
 
 
 def drawn_frame(frame: int | None, *, micro: bool) -> int | None:
-    """Return the frame that the preview draws for *frame*.
+    """Return the frame whose room the layout counts for *frame*.
 
-    The frames of EA1-PGM take 1 to 4 pixels on each side. Of the frames that the preview can draw, the
-    simple one is the closest.
+    On a C-more Micro, every frame but None counts as the simple one, with 1 pixel on each side. The frames there take
+    1 to 4 pixels. `_shapes.MICRO_FRAMES` has what the preview draws.
     """
     return FRAME_SIMPLE if micro and frame else frame
 
@@ -1296,6 +1308,26 @@ def strip_height(label: Label) -> int:
     return max(_STRIP, caption.line_height * len(caption.lines))
 
 
+def _aligned_rooms(
+    rect: Rect, frame: int | None, label: Label | None, inside: Box, *, groove: bool, micro: bool
+) -> tuple[Box, Box]:
+    """Return where a text and the label lie if their alignment moves them to a side of their room.
+
+    *inside* is what the frame and the label leave of *rect* in the preview, and *groove* is that of `text_edges`. Only
+    the left and the right side of the second box count.
+    """
+    whole = Box(rect.x, rect.y, rect.width, rect.height)
+    if micro:
+        inner = micro_inside(rect, Frame.DEFAULT if frame is None else frame, label)
+        depth = _MICRO_GROOVE // 2 if groove and frame != FRAME_NONE else 0
+        return inner.inset(depth, depth, depth, depth), Box(
+            inner.x, rect.y, inner.width, rect.height
+        )
+    side, inner, _ = _depths(frame)
+    depth = side + (inner if groove else 0)
+    return inside.inset(depth, depth, depth, depth), whole.inset(side, 0, side, 0)
+
+
 def _draw_round(
     canvas: Canvas,
     rect: Rect,
@@ -1315,12 +1347,16 @@ def _draw_round(
             canvas.out.append(rect_element(inside, "#ffffff"))
             box = inside.inset(1, 1, 1, 1)
         if face.back is not None:
-            canvas.out.extend(_ellipse_elements(box, face.back, frame, lamp=face.sunken))
+            effect = face.style.back_effect
+            canvas.out.extend(
+                _ellipse_elements(box, face.back, frame, lamp=face.sunken, effect=effect)
+            )
     else:
         part = _circle_box((rect.width, rect.height), frame, label)
         box = Box(rect.x + part.x, rect.y + part.y, part.width, part.height)
         if face.back is not None:
-            canvas.out.extend(circle_elements(box, face.back, frame, lamp=face.sunken))
+            look = {"effect": face.style.back_effect, "pale": canvas.ea9}
+            canvas.out.extend(circle_elements(box, face.back, frame, lamp=face.sunken, **look))
     width, height = (max(side, 0) for side in room)
     return Box(box.x + (box.width - width) // 2, box.y + (box.height - height) // 2, width, height)
 
@@ -1375,78 +1411,96 @@ def draw_control(
     lines, flaw = fitted
     sides, ends = edges_of(frame, None, False, rect.height, micro=micro)
     label_room = rect.width - sides, rect.height - ends
-    out, frame = canvas.out, drawn_frame(frame, micro=micro)
+    given, out, frame = frame, canvas.out, drawn_frame(frame, micro=micro)
     box = Box(rect.x, rect.y, rect.width, rect.height)
-    back = face.back
+    back, effect, pale = face.back, face.style.back_effect, micro or canvas.ea9
     inside = box_inside(rect, frame, label, micro=micro, rest=rest)
+    between = between_sides(inside, frame)
+    look = None if micro or given is None else FRAMES.get(given)
+    if canvas.ea9 and given is not None:
+        look = EA9_FRAMES.get(given, look)
+    framed, lines_around = frame not in (None, FRAME_NONE), None
+    shown = box
+    if micro and given is not None and (lines_around := MICRO_FRAMES.get(given)):
+        # The layout counts one pixel for each side of a frame. The others cover a part of the face and of the label.
+        more = [max(sum(width for width, _ in bands) - 1, 0) for bands in lines_around]
+        shown, inside = box.inset(*more), inside.inset(*more)
+    aligned, beside = _aligned_rooms(rect, given, label, inside, groove=face.sunken, micro=micro)
+    pads = _PADS_OLDER if micro or canvas.ea9 else _PADS
     label_box, text_box = None, inside
     if label is not None:
         strip = _strip_in(frame, label, rect.height, micro=micro, rest=rest)
         below = label.position == LabelPosition.BOTTOM
         label_back = LIGHT_GRAY if label.back_color is None else label.back_color
-        margins = {FRAME_SIMPLE: 1, FRAME_3D: 8, FRAME_DOUBLE: 5}
-        margin = margins.get(frame if frame is not None else -1, 0)
-        inner = box.inset(margin, margin, margin, margin)
-        height = strip + (1 if frame == FRAME_3D else 0)
-        height = min(height, inner.height)
+        edge = side_of(frame)
+        inner = shown.inset(edge, edge, edge, edge)
+        # The editor draws the text of a top label a bit lower in the 3D frame.
+        height = min(strip + (frame == FRAME_3D and not below), inner.height)
         y = inner.bottom - height if below else inner.y
-        # The editor draws the text of a top label one pixel lower in the 3D frame.
-        y += 1 if frame == FRAME_3D and not below else 0
         label_box = Box(inner.x, y, inner.width, height)
 
-        if frame == FRAME_3D:
-            out += bevel(box, label_back, _RAISED_TOP, _RAISED_SIDE, _RAISED_SIDE)
-        elif frame == FRAME_DOUBLE:
-            out += bevel(box, label_back, (*_DOUBLE, _LIGHT), _DOUBLE, (*_DOUBLE, _DARK))
+        filled = partial(fill_elements, effect=label.back_effect, pale=pale)
+        if look is not None:
+            depth = frame_depth(frame)
+            out += _framed(box, label_back, label.back_effect, look.button, depth, pale=pale)
         elif frame == FRAME_SIMPLE and face.circle and not micro:
-            out += _simple_face(box, label_back)
+            out += _simple_face(box, label_back, label.back_effect, pale=pale)
         else:
-            out.append(rect_element(box, hex_color(label_back)))
-        lined = frame in (FRAME_SIMPLE, FRAME_3D, FRAME_DOUBLE) or (
-            not micro and (face.circle or frame == FRAME_NONE)
-        )
-        if lined and inside.height:
-            black = inside.bottom + 1 if below else inside.y - 2
-            white = inside.bottom if below else inside.y - 1
-            if below and frame == FRAME_NONE:
-                black, white = white, black
-            # In the Simple frame, the black line is one pixel short on each side.
-            line = inside if frame in (FRAME_3D, FRAME_DOUBLE) else inside.inset(1, 0, 1, 0)
+            out += filled(shown, label_back)
+            if below and frame == FRAME_SIMPLE and not micro:
+                out += _bottom_shade(box, label_back)
+        if inside.height and (framed if micro else face.circle or frame is not None):
+            black = inside.bottom if below else inside.y - 2
+            # In the frames without a shade of their own, the black line is one pixel short on each side.
+            short = not micro and _depths(frame)[0] == _depths(frame)[2]
+            line = inside.inset(1, 0, 1, 0) if short else inside
+            black += micro and below
             out.append(rect_element(Box(line.x, black, line.width, 1), "#000000"))
-            out.append(rect_element(Box(inside.x, white, inside.width, 1), "#ffffff"))
+            if not micro:
+                out.append(rect_element(Box(inside.x, black + 1, inside.width, 1), "#ffffff"))
 
     if face.circle:
         text_box = _draw_round(canvas, rect, frame, label, face, room)
-    elif frame == FRAME_SIMPLE and back is not None:
-        out += _simple_face(inside, back)
-    elif frame == FRAME_3D and back is not None:
-        if face.sunken:
-            out += bevel(inside, back, _LAMP_TOP, _LAMP_SIDE, _LAMP_BOTTOM)
-        else:
-            out += bevel(inside, back, _RAISED_TOP, _RAISED_SIDE, _RAISED_SIDE)
-    elif frame == FRAME_DOUBLE and back is not None:
-        sides = _DOUBLE_LAMP if face.sunken else _DOUBLE
-        out += bevel(inside, back, (*sides, _LIGHT), sides, (*sides, _DARK))
-    else:
-        if back is not None:
-            out.append(rect_element(inside, hex_color(back)))
+    elif back is None:
         if frame != FRAME_NONE:
             out.append(stroke_element(box, "#808080"))
-    room = between_sides(inside, frame)
+    elif lines_around is not None:
+        area = shown
+        if label is not None:
+            # Only one line is between the label and the face.
+            over, under = (0, 1) if below else (1, 0)
+            area = Box(inside.x, inside.y - over, inside.width, inside.height + over + under)
+            area = area if framed else inside
+        out += fill_elements(area, back, effect, pale=pale)
+        if framed and face.sunken:
+            groove = area if label is not None else area.inset(1, 1, 1, 1)
+            out += _micro_sides(groove, MICRO_GROOVE)
+    elif frame == FRAME_SIMPLE:
+        out += _simple_face(inside, back, effect, pale=pale)
+    elif look is not None:
+        depth = frame_depth(frame) + (_depths(frame)[1] if face.sunken else 0)
+        sides = look.lamp if face.sunken else look.button
+        out += _framed(inside, back, effect, sides, depth, pale=pale)
+    else:
+        out += fill_elements(inside, back, effect, pale=pale)
+        out.append(stroke_element(box, "#808080"))
+    if lines_around is not None and (label is not None or not face.circle) and back is not None:
+        out += _micro_sides(box, lines_around)
     if face.picture is not None:
-        for_picture = picture_room(rect, frame, label, sunken=face.sunken, micro=micro)
+        for_picture = picture_room(rect, given, label, sunken=face.sunken, micro=micro)
         if micro and back is not None:
-            out.append(rect_element(for_picture, hex_color(back)))  # C-more Micro shades nothing.
+            out += fill_elements(for_picture, back, effect, pale=pale)
         if min(for_picture.width, for_picture.height) > 0:
             out.append(picture_element(for_picture, face.picture, micro=micro))
-    if frame == FRAME_SIMPLE and label is not None and (micro or not face.circle):
-        edge = LIGHT_GRAY if label.back_color is None else label.back_color
-        out.append(stroke_element(box, shade(edge, -0.5)))
-        out.append(rect_element(Box(box.x, box.bottom - 1, box.width, 1), shade(edge, -1 / 3)))
+    if frame == FRAME_SIMPLE and label is not None and not (micro or face.circle):
+        edge_back = LIGHT_GRAY if label.back_color is None else label.back_color
+        out.append(stroke_element(box, shade(edge_back, -0.5)))
+        out.append(rect_element(Box(box.x, box.bottom - 1, box.width, 1), shade(edge_back, -1 / 3)))
 
     color = _TEXT if face.style.text_color is None else face.style.text_color
     alignment = Alignment.CENTER if face.alignment is None else face.alignment
-    add_text(canvas, lines, text_box, color, alignment, flaw, checked=True)
+    place = text_box if face.circle else aligned
+    add_text(canvas, lines, text_box, color, alignment, flaw, checked=True, room=place, pads=pads)
     if label is not None and label_box is not None:
         color = _TEXT if label.text_color is None else label.text_color
         side = LabelAlignment.CENTER if label.alignment is None else label.alignment
@@ -1458,5 +1512,8 @@ def draw_control(
             caption = replace(caption, lines=caption.lines[:count])
         # C-more does not break a line of a label. It leaves out the words that do not fit.
         flaw = fit_text(canvas, whole, label_room, size, breaks=False, label=True)[1]
-        add_text(canvas, caption, label_box, color, side, flaw, checked=True)
-    return room
+        beside = replace(beside, y=label_box.y, height=label_box.height)
+        add_text(
+            canvas, caption, label_box, color, side, flaw, checked=True, room=beside, pads=pads
+        )
+    return between
