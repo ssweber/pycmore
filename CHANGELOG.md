@@ -6,7 +6,7 @@
 
 ### Fixed
 
-- On a C-more Micro, you now get a warning if a word in a KOYO font is up to 10 % too wide for its object. The panel breaks such a word into two lines, and the preview now shows that. 0.5.0 showed the word on one line.
+- On a C-more Micro, you now get a warning for every word in a KOYO font that is too wide for its object. 0.5.0 warned only if the word was more than 10 % too wide, and it did not count the extra pixel of each bold character. C-more's simulator breaks such a word into two lines, and the preview now shows that.
 - On a C-more Micro, the preview of a `lamp` with a drawing, such as `look="green_led"`, no longer looks blurred.
 
 ## 0.5.0 - 2027-01-02

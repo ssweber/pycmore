@@ -219,18 +219,33 @@ def test_visibility_is_the_condition_of_when() -> None:
     assert display.visibility == Visibility(True, "RUN", Condition.EQUAL, 0)
 
 
-@pytest.mark.parametrize(("width", "warned"), [(110, True), (118, False)])
-def test_a_word_in_a_koyo_font_that_is_a_few_pixels_too_wide_gets_a_warning(
-    width: int, warned: bool
+# The least width at which a lamp showed "Stopped" on one line in the simulator of an EA3-T4CL. With one pixel less, it
+# showed "Stoppe" and "d". In a bold font, each character has one pixel more.
+WHOLE_IN_KOYO = [
+    (Font("KOYO6x8LO", 6), 48),
+    (Font("KOYO6x8LO", 6, bold=True), 55),
+    (Font("KOYO8x16LO", 12), 62),
+    (Font("KOYO8x16LO", 12, bold=True), 69),
+    (Font("KOYO16x16LO", 12), 118),
+    (Font("KOYO16x16LO", 12, bold=True), 125),
+    (Font("KOYO16x32LO", 24), 118),
+    (Font("KOYO16x32LO", 24, bold=True), 125),
+]
+
+
+@pytest.mark.parametrize(("font", "least"), WHOLE_IN_KOYO)
+@pytest.mark.parametrize("warned", [True, False])
+def test_a_word_in_a_koyo_font_that_is_a_pixel_too_wide_gets_a_warning(
+    font: Font, least: int, warned: bool
 ) -> None:
-    """Each character has 16 pixels. In the simulator of an EA3-T4CL, the lamp with 110 pixels showed "Stoppe" and "d"."""
-    font = Font("KOYO16x16LO", 12)
     with (
         warnings.catch_warnings(),
         Panel(PANEL_EA3_4IN, PLANT_LIGHT.with_fonts(small=True), tags=[RUN]) as hmi,
         Screen(1, "Main", title_bar=False),
     ):
         warnings.simplefilter("ignore")
-        lamp("Pump 1", tag="RUN", on="Runs", off="Stopped", font=font, at=(4, 4, width, 60))
+        at = (4, 4, least - warned, 80)
+        lamp("", tag="RUN", on="Runs", off="Stopped", font=font, at=at)
     found = [str(each) for each in hmi.warnings if "breaks the word 'Stopped'" in str(each)]
     assert bool(found) is warned
+    assert all(f"Make it at least {least} pixels wide" in each for each in found)
