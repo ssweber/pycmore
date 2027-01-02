@@ -205,7 +205,9 @@ def _samples(setting: Setting) -> tuple[Any, ...]:
 
 
 def code(value: object) -> str:
-    """Return *value* as a caller writes it."""
+    """Return *value* as a caller writes it. Settings are without their braces, as in the other captions."""
+    if isinstance(value, Mapping):
+        return ", ".join(f"{code(name)}: {code(each)}" for name, each in value.items())
     if isinstance(value, sc.Font):
         style = "".join(f", {name}=True" for name in ("bold", "italic") if getattr(value, name))
         return f'Font("{value.name}", {value.size}{style})'
@@ -507,6 +509,8 @@ _BLINKS = (
     "It blinks between its color and the color 127 - n of the palette, where n is the number of its color. "
     "The preview does not draw that."
 )
+_CUT_LABEL = "The last word of the label is missing, and pycmore does not warn."
+_PALE = "The text is paler, and 3 pixels higher."
 _TWO = ("9.03", "6.80")
 
 
@@ -533,8 +537,34 @@ def _differs_of_a_lamp(sheet: Sheet) -> dict[str, dict[str, str]]:
         "round": round_lamp,
         "round-on": round_lamp,
         "frame-low": dict.fromkeys(_TWO, "No text shows. pycmore warns about this size."),
-        "long-label": dict.fromkeys(
-            ("6.80", "4.51"), "The last word of the label is missing, and pycmore does not warn."
+        "long-label": dict.fromkeys(("6.80", "4.51"), _CUT_LABEL),
+    }
+
+
+def _differs_of_a_switch(sheet: Sheet) -> dict[str, dict[str, str]]:
+    simple = {
+        "9.03": "The preview draws the picture of the switch in a simpler way.",
+        "6.80": "The preview draws the picture of the switch in a simpler way. Here, its edges are rough.",
+    }
+    broken = {"6.80": 'C-more breaks "Hand" into two lines, and pycmore does not warn.'}
+    return {
+        **_differs_of_blinking(sheet),
+        # In each look, the picture with the bit on differs in the same way.
+        **{_key("look", look): simple for look in words(SwitchStyle)},
+        "on-text-blink": {"9.03": _STILL, "6.80": _BLINKS},
+        "long-label": {"6.80": _CUT_LABEL},
+        "texts-slide-across": broken,
+        "texts-lever-across": broken,
+    }
+
+
+def _differs_of_a_number(sheet: Sheet) -> dict[str, dict[str, str]]:
+    return {
+        **_differs_of_blinking(sheet),
+        "long-label": dict.fromkeys(("6.80", "4.51"), _CUT_LABEL),
+        "font-courier-new-16": {"9.03": _PALE},
+        "point-tag": dict.fromkeys(
+            PROGRAMS, "The number in Places moves the point. The preview does not draw that."
         ),
     }
 
@@ -545,7 +575,7 @@ def _differs_of_a_button() -> dict[str, dict[str, str]]:
             ("6.80", "4.51"),
             "The letters are wider than in the preview. The text reaches the frame.",
         ),
-        "font-courier-new-16": {"9.03": "The text is paler, and 3 pixels higher."},
+        "font-courier-new-16": {"9.03": _PALE},
     }
 
 
@@ -737,7 +767,8 @@ def _switch() -> Sheet:
     both = of("off", "tag=…"), of("plain-on", "tag=…", numbers=ON)
     rows["States"].insert(0, Row("The bit is off, and on", both, code=False))
     groups = {name: tuple(rows[name]) for name in GROUPS if rows[name]}
-    return Sheet("switch", groups, {}, make.left_out, make.some)
+    sheet = Sheet("switch", groups, {}, make.left_out, make.some)
+    return replace(sheet, differs=_differs_of_a_switch(sheet))
 
 
 _LONG = (165, 60)
@@ -823,7 +854,7 @@ def _number_rows(make: Maker) -> Iterator[Row]:
             floating("exponent-negative", -0.004, decimals=1),
             floating("exponent-places", 0.0004, decimals=3),
             floating("exponent-large", 12345678),
-            floating("exponent-largest", -3.0e38, decimals=2),
+            floating("exponent-very-large", -3.0e20, decimals=2),
         ),
         code=False,
     )
@@ -897,7 +928,8 @@ def _number(function: str, left_out: Mapping[str, str]) -> tuple[Maker, dict[str
 def _numeric_display() -> Sheet:
     make, rows = _number("numeric_display", _LEFT_OUT_OF_A_DISPLAY)
     groups = {name: tuple(rows[name]) for name in GROUPS if rows[name]}
-    return Sheet(make.function, groups, {}, make.left_out, make.some)
+    sheet = Sheet(make.function, groups, {}, make.left_out, make.some)
+    return replace(sheet, differs=_differs_of_a_number(sheet))
 
 
 def _numeric_entry() -> Sheet:
@@ -913,7 +945,8 @@ def _numeric_entry() -> Sheet:
     )
     rows["Numbers"].append(Row("It shows another tag than it writes", (shown,), code=False))
     groups = {name: tuple(rows[name]) for name in GROUPS if rows[name]}
-    return Sheet(make.function, groups, {}, make.left_out, make.some)
+    sheet = Sheet(make.function, groups, {}, make.left_out, make.some)
+    return replace(sheet, differs=_differs_of_a_number(sheet))
 
 
 SHEETS: Mapping[str, Callable[[], Sheet]] = {

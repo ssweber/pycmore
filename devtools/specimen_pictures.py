@@ -184,21 +184,31 @@ def _take(sim: cs.Simulator, page: Page) -> dict[str, list[bytes]]:
     return found
 
 
-def photograph(sheet: Sheet, program: str, out: Path) -> Mapping[str, Sequence[bytes]]:
-    """Return the pictures of every variant that *program* has, by its key. *out* is a folder for the run."""
-    if not (found := tuple(pages(sheet, program))):
-        return {}
-    tags = (*TAGS, STATE)
-    micro = program == vm.MICRO
-    path = out / ("sheet.mgp" if micro else "sheet.eap9")
+_RUN_TAGS = (*TAGS, STATE)
+
+
+def panel(sheet: Sheet, program: str) -> sc.Panel:
+    """Return the panel with all screens that `photograph` opens in the simulator of *program*."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with sc.Panel(PROGRAMS[program].panel, THEME, tags=tags) as hmi:
-            for page in found:
+        with sc.Panel(PROGRAMS[program].panel, THEME, tags=_RUN_TAGS) as hmi:
+            for page in pages(sheet, program):
                 with sc.Screen(page.number, f"Page {page.number}", title_bar=False):
                     for variant, at in page.placed:
                         specimens.add(sheet.function, variant, at)
                     page.add_controls()
+    return hmi
+
+
+def photograph(sheet: Sheet, program: str, out: Path) -> Mapping[str, Sequence[bytes]]:
+    """Return the pictures of every variant that *program* has, by its key. *out* is a folder for the run."""
+    if not (found := tuple(pages(sheet, program))):
+        return {}
+    micro = program == vm.MICRO
+    path = out / ("sheet.mgp" if micro else "sheet.eap9")
+    hmi = panel(sheet, program)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
         write: Any = sc.write_micro if micro else sc.write_ea9
         write(path, hmi)
     screens: tuple[Any, ...] = hmi.screens
@@ -212,7 +222,7 @@ def photograph(sheet: Sheet, program: str, out: Path) -> Mapping[str, Sequence[b
             session.open(path)
 
     pictures: dict[str, list[bytes]] = {}
-    with cs.simulate(opened, screens, tags, out, program=vm.PROGRAMS[program]) as sim:
+    with cs.simulate(opened, screens, _RUN_TAGS, out, program=vm.PROGRAMS[program]) as sim:
         for page in found:
             pictures |= _take(sim, page)
     return pictures

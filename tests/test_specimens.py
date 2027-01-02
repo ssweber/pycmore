@@ -427,6 +427,8 @@ def test_the_captions_say_what_the_call_has() -> None:
     assert '<span class="standard">a finger on it</span>' in figure
     figure = page.partition('<figure id="two-texts-on"')[2].partition("</figure>")[0]
     assert '<span class="standard">the bit is on</span>' in figure
+    page = specimen_page.page(specimens.sheet("numeric_display"))
+    assert "<code>&quot;total_digits&quot;: 4, &quot;fractional_digits&quot;: 1</code>" in page
 
 
 def test_both_pictures_of_a_blinking_object_are_on_the_page(tmp_path: Path) -> None:
@@ -437,10 +439,19 @@ def test_both_pictures_of_a_blinking_object_are_on_the_page(tmp_path: Path) -> N
     assert found == [b"light", b"dark"]
 
 
+@SHEETS
 @pytest.mark.parametrize("program", PROGRAMS)
-def test_no_object_touches_another_one_on_a_screen_of_the_run(program: str) -> None:
+def test_pycmore_can_build_the_screens_of_the_run(sheet: Sheet, program: str) -> None:
+    """A recipe loads the numbers of the tags, and it cannot load each number that a tag can have."""
+    numbers = [page.number for page in specimen_pictures.pages(sheet, program)]
+    assert [screen.number for screen in specimen_pictures.panel(sheet, program).screens] == numbers
+
+
+@SHEETS
+@pytest.mark.parametrize("program", PROGRAMS)
+def test_no_object_touches_another_one_on_a_screen_of_the_run(sheet: Sheet, program: str) -> None:
     size, seen = PROGRAMS[program].panel, []
-    for page in specimen_pictures.pages(specimens.sheet("button"), program):
+    for page in specimen_pictures.pages(sheet, program):
         taken: set[tuple[int, int]] = set()
         for variant, (left, top) in page.placed:
             edge = specimens.MARGIN
@@ -455,7 +466,7 @@ def test_no_object_touches_another_one_on_a_screen_of_the_run(program: str) -> N
             assert not points & taken, variant.key
             taken |= points
             seen.append(variant)
-    assert len(seen) == len(specimens.available(specimens.sheet("button"), program))
+    assert len(seen) == len(specimens.available(sheet, program))
 
 
 def test_the_page_says_which_program_lacks_the_object() -> None:
@@ -480,3 +491,14 @@ def test_the_page_says_that_it_has_only_some_words_of_a_setting() -> None:
     words = "The sheet has only 4 of its 55 words. The sheet of button has all of them."
     assert found["label.back_effect"] == words
     assert "label.back_effect" not in specimen_page.left_out(specimens.sheet("button"))
+
+
+@pytest.mark.parametrize("pictures", [False, True])
+def test_the_page_says_that_pycmore_refuses_a_size(pictures: bool, tmp_path: Path) -> None:
+    """Each program has the frame, but the number has no room in it on CM5 and EA9."""
+    sheet = specimens.sheet("numeric_display")
+    given = specimen_page.Pictures(sheet, tmp_path) if pictures else None
+    page = specimen_page.page(sheet, given)
+    figure = page.partition('<figure id="frame-low"')[2].partition("</figure>")[0]
+    assert "<b>CM5, EA9:</b> pycmore refuses this size" in figure
+    assert "does not have" not in figure

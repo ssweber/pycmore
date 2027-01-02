@@ -147,6 +147,11 @@ def _own_preview(sheet: Sheet, variant: Variant, program: str) -> str | None:
     return None if same or specimens.not_drawn(svg) else svg
 
 
+def _is_too_small(error: Lacks) -> bool:
+    """Return whether the program has every setting of a variant, but pycmore refuses the object at its size."""
+    return " pixels of height for the number, which needs " in str(error)
+
+
 def _cells(sheet: Sheet, variant: Variant, pictures: Pictures | None) -> list[Cell]:
     """Return the cells of *variant*: the preview, and with *pictures* one for each program.
 
@@ -162,7 +167,8 @@ def _cells(sheet: Sheet, variant: Variant, pictures: Pictures | None) -> list[Ce
             built = specimens.build(sheet.function, variant, program)
         except Lacks as error:
             if pictures:
-                cells.append(Cell(name, word="does not have it", reason=str(error)))
+                word = "pycmore refuses this size" if _is_too_small(error) else "does not have it"
+                cells.append(Cell(name, word=word, reason=str(error)))
             continue
         if own := _own_preview(sheet, variant, program):
             cells.append(Cell(f"Preview for {name}", (_svg(own),)))
@@ -191,6 +197,7 @@ def _twin(row: Row, variant: Variant, program: str, pictures: Pictures) -> Varia
 
 
 _LACKS = "It does not have this."
+_TOO_SMALL = "pycmore refuses this size, because the number needs more height."
 
 
 def notes(
@@ -201,8 +208,10 @@ def notes(
     for program, (name, _, _) in specimens.programs(sheet).items():
         try:
             built = specimens.build(sheet.function, variant, program)
-        except Lacks:
-            if docs:
+        except Lacks as error:
+            if _is_too_small(error):
+                found.append((name, _TOO_SMALL))
+            elif docs:
                 found.append((name, _LACKS))
             continue
         if built.instead and docs:
