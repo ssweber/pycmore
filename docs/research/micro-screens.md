@@ -257,6 +257,11 @@ a condition, pycmore writes the color of `on_color` as the second color, as it d
 
 EA1-PGM saves the delays of a button. pycmore refuses them for the reason in "What a press does".
 
+A call refuses the settings that make a text or its back color blink. EA1-PGM keeps them if a file has them, and the
+DLLs list them. But its dialogs hide the check box, its help names no blinking text, and its simulator showed every
+text without blinking for 15 seconds. That was so for twelve types, such as `PushButton`, `NumericDisplay` and `Recipe`.
+`read_micro` and `write_micro` keep the values of an old project. `move_screens` turns each blink off.
+
 Some values are missing too:
 
 - **Frames:** C-more Micro has eight frames of its own. pycmore uses five of them:
@@ -273,7 +278,9 @@ Some values are missing too:
   14 other frames of EA9 on every object. The functions of `pycmore.ea9.build` give the nearest frame of
   these five and warn. We compared pictures of C-more 9.03 and EA1-PGM 4.51 to choose the nearest frame.
 - **Fill effects:** EA1-PGM draws the ten effects Mixed1 to Mixed5a as an empty box or as a solid color.
-  pycmore refuses them. The other 45 look as their names in EA9 say.
+  pycmore refuses them. Of the other 45, the 22 with an `a`, such as `horizontal_1a`, go to white in EA9. EA1-PGM and
+  its simulator draw them as dark as the ones without an `a`, and its dialog does not offer them. pycmore refuses them
+  too, and its message names the dark effect. `read_micro` reads a light effect as the dark one and lists it in `losses`.
 - **Line styles:** EA1-PGM draws the edge of a rectangle or a circle as a solid line. pycmore refuses the
   dashed and the dotted style there. A line can have them.
 - **Keypads:** a numeric entry has only the keypad of the system. The two default keypads of pycmore, 11401

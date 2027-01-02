@@ -8,7 +8,7 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="784" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="83.31" lengthAdjust="spacingAndGlyphs">Pumps</text>
+<text x="16" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="83.31" lengthAdjust="spacingAndGlyphs">Pumps</text>
 </g>
 <g><title>IndicatorLight IL_Pump1_Run</title>
 <rect x="16" y="76" width="160" height="80" fill="#d6d3d6"/>
@@ -65,7 +65,7 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="340" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="90.25" lengthAdjust="spacingAndGlyphs">Pump 1</text>
+<text x="16" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="90.25" lengthAdjust="spacingAndGlyphs">Pump 1</text>
 </g>
 <g><title>PushButton PB_Close</title>
 <rect x="360" y="0" width="88" height="60" fill="#c6c3c6"/>

@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from pycmore.ea9._draw import PALETTE
+from pycmore.ea9._palette import PALETTE
 from pycmore.live._hidden import _png
 from pycmore.screens import (
     PANEL_4IN,

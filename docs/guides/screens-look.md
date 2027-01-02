@@ -215,13 +215,13 @@ hmi.save_preview("frames")
 
 For all objects, change the theme: `replace(PLANT_LIGHT, frame="raised")`. These four work on every panel, but a button of a C-more Micro gets `simple` in place of `none`.
 
-C-more has 15 more frames. The preview draws a dashed magenta outline for them, and a C-more Micro gets the one in the last column:
+C-more has 15 more frames. A C-more Micro gets the one in the last column:
 
 | Frame | Look | On a C-more Micro |
 |---|---|---|
 | `default` | a beveled edge, less wide than `raised` | the same |
-| `3d2`, `3d6` | as `raised` and `default`, but with a light groove | `raised` |
-| `3d5` | almost as `default` | `raised` |
+| `3d2`, `3d6` | as `raised` and `default`, but a lamp or a display has a lighter groove | `raised` |
+| `3d5` | the same as `default` | `raised` |
 | `3d4`, `gray5` | a light edge at the left and the top, and a darker one at the right and the bottom | `raised` |
 | `classic`, `classic2` | as `3d4`, with black lines. The edge of `classic` is wider. | `raised` |
 | `gray1`, `gray2` | thin white and black lines | `raised` |

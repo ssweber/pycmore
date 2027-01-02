@@ -34,7 +34,7 @@ from pycmore.ea9._fonts import MICRO_FONTS
 from pycmore.ea9._images import PictureFile, png_of
 from pycmore.ea9._object import StyledObject
 from pycmore.ea9._palette import PALETTE
-from pycmore.ea9._schema import ActionName, FrameName
+from pycmore.ea9._schema import ActionName, FrameName, LabelPosition
 from pycmore.ea9.kinds import FUNCTIONS
 from pycmore.ea9.micro import _micro_problems
 from pycmore.ea9.svg import to_svg
@@ -159,7 +159,7 @@ Every call works on a CM5 and an EA9 panel.
     test_each_call_works_where_the_table_says
 Each also accepts `width=`, `height=`, `grow=`, `at=`, `visible=`, `style=`, `name=` and `settings=`, but a `line` has only a length.
     test_every_object_accepts_the_common_arguments
-`settings=` is for [the options that have no argument of their own](https://pyrung.com/pycmore/reference/api/screen-settings/), as in `lamp("Fault", tag="Fault", settings={"on.text_blink": True})`.
+`settings=` is for [the options that have no argument of their own](https://pyrung.com/pycmore/reference/api/screen-settings/), as in `lamp("Fault", tag="Fault", settings={"label.position": "bottom"})`.
     test_the_settings
 
 The first five are for `lamp`, `text`, `box`, `circle`, `line`, `roles=` and `zones=`.
@@ -754,7 +754,7 @@ def test_every_object_accepts_the_common_arguments(size: PanelSize) -> None:
 def test_the_settings() -> None:
     call = next(each for each in quoted(PROSE) if "settings={" in each)
     for size in (CM5, EA9, MICRO):
-        assert last(call, size).on.text_blink
+        assert last(call, size).label.position == LabelPosition.BOTTOM
     with pytest.raises(LayoutError, match="Use action= instead"):
         built("button('A', tag='A', settings={'action': 'toggle'})")
 

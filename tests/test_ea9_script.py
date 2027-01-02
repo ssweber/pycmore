@@ -798,7 +798,7 @@ def test_settings_that_no_call_accepts_are_named() -> None:
 
 
 @pytest.mark.parametrize("exact", [False, True])
-def test_blink_zeros_and_shapes_are_no_look(exact: bool) -> None:
+def test_zeros_and_shapes_are_no_look_and_a_blink_is_left_out(exact: bool) -> None:
     lamp = IndicatorLight(
         "Alarm",
         Rect(10, 10, 100, 60),
@@ -812,10 +812,21 @@ def test_blink_zeros_and_shapes_are_no_look(exact: bool) -> None:
     project = project_of((lamp, number, ring, mark))
     code = format_script(project, exact=exact)
     new: dict[type, Any] = {type(obj): obj for obj in screens_of(code, project)[0].objects}
-    assert new[IndicatorLight].on.text_blink
+    assert not new[IndicatorLight].on.text_blink
+    said = "C-more Micro did not use this setting, so it is missing here: on.text_blink was True."
+    assert said in comments(code)
     assert new[NumericDisplay].justify == Justify.LEADING_ZEROS
     assert new[Circle].ellipse is False
     assert (new[Rectangle].object_style, new[Rectangle].sides) == (RectangleStyle.POLYGON, 5)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_lamp_of_an_ea9_project_keeps_its_blink(exact: bool) -> None:
+    on = Caption(text="ON", back_color=16, text_blink=True)
+    old = IndicatorLight("Alarm", Rect(10, 10, 100, 60), tag="T1", on=on, off=Caption(text="OFF"))
+    project = ea9_project(screen_of(1, (old,)))
+    (new,) = _objects_of(made_script(project, exact=exact), project)
+    assert new.on.text_blink
 
 
 @pytest.mark.parametrize("exact", [False, True])

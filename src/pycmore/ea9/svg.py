@@ -17,10 +17,7 @@ from ..tags import Tag, TagDataType
 from ._calls import COMPARISONS, KINDS
 from ._checks import held_problem
 from ._draw import (
-    FRAME_3D,
-    FRAME_DOUBLE,
     FRAME_NONE,
-    FRAME_SIMPLE,
     PAD,
     Box,
     Canvas,
@@ -39,6 +36,7 @@ from ._object import TEXT_GROUPS, StyledObject, get_field, with_fields
 from ._panels import PanelSize
 from ._records import ObjectRecord
 from ._schema import STYLE, VISIBILITY, Condition, LanguageText
+from ._shapes import MICRO_FRAMES
 from ._values import shown, word_list
 from .kinds.popup_windows import ShowPopupWindow
 from .objects import RawObject, Screen
@@ -92,13 +90,19 @@ def _drawn(cls: type[StyledObject]) -> frozenset[str]:
 
 
 @cache
-def _solid(cls: type[StyledObject]) -> frozenset[str]:
-    """Return the paths of the fill effects of *cls*.
-
-    The preview fills with one color. That is the fill effect 0, which the editor calls Solid.
-    """
+def _effects(cls: type[StyledObject]) -> frozenset[str]:
+    """Return the paths of the fill effects of *cls*."""
     groups = cls.groups().items()
     return frozenset(f"{name}.back_effect" for name, group in groups if group in TEXT_GROUPS)
+
+
+def _shows_effect(obj: StyledObject, path: str, state: str, micro: bool) -> bool:
+    """Return whether the preview draws the fill effect at *path*. Some types draw their background themselves."""
+    pictures = []
+    for each in (obj, with_fields(obj, {path: 0})):
+        each.draw(canvas := Canvas(micro=micro), state)
+        pictures.append(canvas.out)
+    return pictures[0] != pictures[1]
 
 
 def _unused_groups(obj: StyledObject, face: Face | None) -> set[str]:
@@ -132,10 +136,10 @@ def _condition(obj: StyledObject) -> str | None:
     return f"{visibility.tag} {sign} {value}"
 
 
-def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]:
+def _differences(obj: StyledObject, face: Face | None, state: str, micro: bool) -> list[str]:
     """Return the settings of *obj* that the picture with *face* may not show."""
     cls = type(obj)
-    drawn, solid = _drawn(cls) | obj.drawn_now(micro), _solid(cls)
+    drawn, effects = _drawn(cls) | obj.drawn_now(micro), _effects(cls)
     unused = _unused_groups(obj, face)
     no_look = _NO_LOOK | cls.NO_LOOK
     paths = {prop.id: prop.path for prop in cls.SETTINGS}
@@ -156,7 +160,9 @@ def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]
         each = set(value) if isinstance(value, tuple) else {value}
         if each == {cls.PLAIN.get(prop.path, ...)}:
             continue
-        if prop.path in drawn or prop.path in no_look or (prop.path in solid and value == 0):
+        if prop.path in drawn or prop.path in no_look:
+            continue
+        if prop.path in effects and (value == 0 or _shows_effect(obj, prop.path, state, micro)):
             continue
         found.append(names.get(prop.path, prop.path))
     for item in obj.extra:
@@ -165,7 +171,7 @@ def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]
         name = paths.get(item.id) or cls.setting_name(item.id) or f"property {item.id:#06x}"
         if not _used(name, unused):
             continue
-        if name in drawn or name in solid:
+        if name in drawn or name in effects:
             # The preview draws this setting, but no field has the value.
             found.append(f"{name} (not read)")
         elif name in no_look or item.id in no_look:
@@ -179,8 +185,7 @@ def _differences(obj: StyledObject, face: Face | None, micro: bool) -> list[str]
 
     # Without a back color, the preview draws a thin border in place of the frame.
     bare = face is not None and face.back is None
-    frames = (FRAME_SIMPLE,) if micro else (FRAME_SIMPLE, FRAME_3D, FRAME_DOUBLE)
-    if frame not in (None, FRAME_NONE) and (bare or frame not in frames):
+    if frame not in (None, FRAME_NONE) and (bare or (micro and frame not in MICRO_FRAMES)):
         found.append(f"frame {shown(frame)}")
     return list(dict.fromkeys(found))
 
@@ -375,8 +380,9 @@ def to_svg(
     An object gets a magenta dashed outline on top of all objects if it has a setting that the
     preview does not draw and that may change the look. The `<title>` of the object names the
     settings. The preview draws the texts, the colors, the fonts, the alignment, the label, the
-    digits and the frames ``none``, ``simple``, ``raised`` and ``double``. For a C-more Micro, it draws
-    only ``none`` and ``simple``.
+    digits and the frames, and the fill effects of buttons, lamps, texts, numbers and labels. Of a frame or
+    a fill effect, some pixels can have another shade than on the panel. For a C-more Micro, it draws the
+    five frames that `write_micro` writes.
     These settings have no mark, because they do not change the look: the name, the description,
     the tags, the action, the screen that a button shows, the delays, the sound, the password, the
     lock, the keypad, the range, scaling, focus, notification and the style of a numeric entry. The
@@ -384,10 +390,11 @@ def to_svg(
     those two. `StyledObject.NO_LOOK` of each type has the complete list. Every other setting that
     an object has is marked, also if its value is 0. Examples are:
 
-    - a fill effect other than Solid, blinking or interlock
+    - blinking or interlock
+    - a fill effect that the picture does not show, such as that of a slider or of a text without a back color
     - `visibility.enabled` without a tag, or with a part of the condition that no field can hold
     - DATATYPE, a decimal point that comes from a tag, or on a CM5 `justify` without a value of the tag
-    - every other frame, and the frame of a static text without a back color
+    - the frame of a static text without a back color, or of a picture that shows one of several files
     - DISPLAYFRAME on an object with no frame type
     - a value in `extra` that the field cannot hold, such as a font number that was not in
       the font map
@@ -407,6 +414,8 @@ def to_svg(
       on several tags, such as that of `visible=`, and *values* has only some of them. The `<title>` says why.
     - A slider, a bar or a gauge has the magenta outline too if its numbers depend on the data type
       of its tag, or if the numbers of its scale reach outside it. The `<title>` says which.
+    - An object with a label on an EA9 panel has the magenta outline too if it is so small for its frame that its
+      middle can be gray. The picture shows the color of its state.
     - A `RawObject` is an outline with its type and name. A group does not show its children.
     - A static text with no text, no background and no frame is an outline.
     - An object that extends past the right or the lower edge of the panel is drawn in full. The area
@@ -420,7 +429,7 @@ def to_svg(
       show a text whole in another state or language, or in another object of the stack, the red dashed
       rectangle is around the object. The `<title>` names the text, and the state or the language.
     - The functions of `pycmore.ea9.build` give a warning about a text for each object that has a red
-      rectangle here, and for no other object.
+      rectangle here, and for no other object. If the middle of the object can be gray, they warn about that instead.
     - `Message`, `Text` and the names on the buttons of a static screen list are examples, because the
       preview does not know the texts that C-more shows there. They get a red rectangle only if there is
       no room for one line.
@@ -494,7 +503,7 @@ def to_svg(
         screen = replace(screen, objects=tuple(_with_values(screen.objects, values)))
     if state == "on":
         screen = replace(screen, objects=tuple(_in_state_on(screen.objects)))
-    panel = Box(0, 0, size.width, size.height)
+    panel, ea9 = Box(0, 0, size.width, size.height), size.ea9
     boxes = [
         _raw(obj.record)[0] if isinstance(obj, RawObject) else _box(obj) for obj in screen.objects
     ]
@@ -540,10 +549,14 @@ def to_svg(
             notes.append(f"Shown while {condition}.")
         shown_while = len(notes)
         face = obj.face(state)
-        if differences := _differences(obj, face, micro):
+        if differences := _differences(obj, face, state, micro):
             notes.append(f"Not shown: {', '.join(differences)}.")
         if guess := obj.guess():
             notes.append(guess)
+        if ea9 and obj.can_be_gray():
+            notes.append(
+                "Its middle can be gray on the panel, because it is too small for its frame."
+            )
         if depends:
             notes.append(
                 "C-more shows this value differently for each data type. Pass Panel(tags=...)."
@@ -575,7 +588,7 @@ def to_svg(
         title = f"{what}. {' '.join(notes)}" if notes else what
         out.append(f"<g><title>{clean(title)}</title>")
         # An object outside the panel has its edge mark, and no mark for its texts.
-        obj.draw(Canvas(out, [] if outside else marks, micro), state)
+        obj.draw(Canvas(out, [] if outside else marks, micro, ea9=ea9), state)
         out.append("</g>")
         if outside:
             marks += _edge_mark(what, box, size, taken)

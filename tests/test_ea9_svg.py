@@ -159,11 +159,7 @@ def test_each_type_with_each_frame_is_drawn_at_its_rectangle(cls: type[Any], fra
         obj = replace(obj, content=Caption(back_color=33))
     root = draw(obj)
     [group] = groups(root)
-    if frame in (None, 0, 16, 18, 25):
-        assert not outlines(root)
-    else:
-        assert len(outlines(root)) == 1
-        assert f"frame {frame!r}" in title(group)
+    assert not outlines(root)
     points = [p.split(",") for e in group.iter(f"{NS}polygon") for p in e.get("points", "").split()]
     xs, ys = [int(x) for x, _ in points], [int(y) for _, y in points]
     bevel = bool(points) and (min(xs), min(ys), max(xs), max(ys)) == (16, 68, 202, 172)
@@ -212,10 +208,10 @@ def test_only_an_object_that_shows_something_has_a_groove(frame: FrameName):
     assert counts[0] > counts[5]
 
 
-@pytest.mark.parametrize("frame", ["none", "default", "simple", "raised", "double"])
-def test_a_frame_that_the_preview_of_a_micro_does_not_draw_is_marked(frame: FrameName):
+@pytest.mark.parametrize("frame", ["none", "default", "simple", "raised", "double", "aqua"])
+def test_the_preview_of_a_micro_marks_only_a_frame_that_a_micro_does_not_have(frame: FrameName):
     svg = to_svg(Screen(1, "s", (lamp(frame=frame),)), PANEL_EA3_4IN)
-    assert (f"Not shown: frame {frame!r}." in svg) == (frame not in ("none", "simple"))
+    assert (f"Not shown: frame {frame!r}." in svg) == (frame == "aqua")
 
 
 def test_label_at_the_bottom_is_below_the_face():
@@ -489,7 +485,6 @@ def test_every_setting_of_the_editor_is_drawn_marked_or_proven(kind: str, key: i
         NumericEntry("X", RECT, justify=Justify.LEADING_ZEROS),
         NumericEntry("X", RECT, use_decimal_point_tag=True),
         StaticText("X", RECT, visibility=Visibility(enabled=True)),
-        lamp(off=Caption(back_effect=16)),
         lamp(off=Caption(text_blink=True)),
         NumericEntry("X", RECT, value=ValueStyle(back_blink=True)),
         NumericEntry("X", RECT, extra=(Property(0x267D, 0),)),

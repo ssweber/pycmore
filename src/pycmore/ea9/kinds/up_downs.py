@@ -15,8 +15,8 @@ from .._calls import Call, Common, adds
 from .._draw import (
     CAN_BE_EMPTY,
     DEFAULT_FONT,
-    FRAME_3D,
-    FRAME_DOUBLE,
+    FRAME_NONE,
+    FRAME_SIMPLE,
     LIGHT_GRAY,
     WHITE,
     Box,
@@ -370,7 +370,7 @@ class IncDecValue(StyledObject):
         box = draw_control(canvas, self.rect, frame, label, face)
         if single:
             return
-        if not canvas.micro and frame not in (FRAME_3D, FRAME_DOUBLE):
+        if not canvas.micro and frame in (None, FRAME_NONE, FRAME_SIMPLE):
             box = box_inside(self.rect, frame, label)  # The buttons share the frame of the object.
         half = box.width // 2
         if canvas.micro:

@@ -160,6 +160,8 @@ def test_every_setting_of_the_fixture_moves_to_the_same_field(
                     font = "Arial" if was.name.startswith("KOYO") else was.name
                     assert (now.name, now.bold, now.italic) == (font, was.bold, was.italic)
                     assert now.size <= int(was.size * factor)
+                elif "blink" in prop.path:
+                    assert now is False, (obj.name, prop.path)
                 elif prop.path == "line_width":
                     assert now == min(4, int(was * factor))
                 elif prop.path == "corner" and _rounded(obj):

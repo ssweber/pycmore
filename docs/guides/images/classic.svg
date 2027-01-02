@@ -8,230 +8,230 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="784" height="60" fill="#000094"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="65.25" lengthAdjust="spacingAndGlyphs">Mixer</text>
+<text x="16" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="65.25" lengthAdjust="spacingAndGlyphs">Mixer</text>
 </g>
 <g><title>IndicatorLight IL_Run</title>
 <rect x="16" y="76" width="246" height="186" fill="#c6c3c6"/>
-<polygon points="16,76 262,76 261,77 17,77" fill="#636163"/>
-<polygon points="17,77 261,77 257,81 21,81" fill="#ecebec"/>
-<polygon points="21,81 257,81 256,82 22,82" fill="#d9d7d9"/>
-<polygon points="22,82 256,82 255,83 23,83" fill="#d1cfd1"/>
-<polygon points="23,83 255,83 254,84 24,84" fill="#cbc9cb"/>
-<polygon points="16,262 262,262 260,260 18,260" fill="#636163"/>
-<polygon points="18,260 260,260 257,257 21,257" fill="#9e9c9e"/>
-<polygon points="21,257 257,257 256,256 22,256" fill="#adaaad"/>
-<polygon points="22,256 256,256 254,254 24,254" fill="#bcb9bc"/>
-<polygon points="16,76 16,262 18,260 18,78" fill="#636163"/>
-<polygon points="18,78 18,260 21,257 21,81" fill="#9e9c9e"/>
-<polygon points="21,81 21,257 22,256 22,82" fill="#adaaad"/>
-<polygon points="22,82 22,256 24,254 24,84" fill="#bcb9bc"/>
-<polygon points="262,76 262,262 260,260 260,78" fill="#636163"/>
-<polygon points="260,78 260,260 257,257 257,81" fill="#9e9c9e"/>
-<polygon points="257,81 257,257 256,256 256,82" fill="#adaaad"/>
-<polygon points="256,82 256,256 254,254 254,84" fill="#bcb9bc"/>
+<polygon points="16,76 262,76 261,77 17,77" fill="#636163" shape-rendering="crispEdges"/>
+<polygon points="17,77 261,77 257,81 21,81" fill="#ecebec" shape-rendering="crispEdges"/>
+<polygon points="21,81 257,81 256,82 22,82" fill="#d9d7d9" shape-rendering="crispEdges"/>
+<polygon points="22,82 256,82 255,83 23,83" fill="#d1cfd1" shape-rendering="crispEdges"/>
+<polygon points="23,83 255,83 254,84 24,84" fill="#cbc9cb" shape-rendering="crispEdges"/>
+<polygon points="16,262 262,262 260,260 18,260" fill="#636163" shape-rendering="crispEdges"/>
+<polygon points="18,260 260,260 257,257 21,257" fill="#9e9c9e" shape-rendering="crispEdges"/>
+<polygon points="21,257 257,257 256,256 22,256" fill="#adaaad" shape-rendering="crispEdges"/>
+<polygon points="22,256 256,256 254,254 24,254" fill="#bcb9bc" shape-rendering="crispEdges"/>
+<polygon points="16,76 16,262 18,260 18,78" fill="#636163" shape-rendering="crispEdges"/>
+<polygon points="18,78 18,260 21,257 21,81" fill="#9e9c9e" shape-rendering="crispEdges"/>
+<polygon points="21,81 21,257 22,256 22,82" fill="#adaaad" shape-rendering="crispEdges"/>
+<polygon points="22,82 22,256 24,254 24,84" fill="#bcb9bc" shape-rendering="crispEdges"/>
+<polygon points="262,76 262,262 260,260 260,78" fill="#636163" shape-rendering="crispEdges"/>
+<polygon points="260,78 260,260 257,257 257,81" fill="#9e9c9e" shape-rendering="crispEdges"/>
+<polygon points="257,81 257,257 256,256 256,82" fill="#adaaad" shape-rendering="crispEdges"/>
+<polygon points="256,82 256,256 254,254 254,84" fill="#bcb9bc" shape-rendering="crispEdges"/>
 <rect x="25" y="102" width="228" height="1" fill="#000000"/>
 <rect x="25" y="103" width="228" height="1" fill="#ffffff"/>
 <rect x="25" y="104" width="228" height="149" fill="#00f300"/>
-<polygon points="25,104 253,104 252,105 26,105" fill="#002200"/>
-<polygon points="26,105 252,105 248,109 30,109" fill="#007900"/>
-<polygon points="30,109 248,109 247,110 31,110" fill="#006800"/>
-<polygon points="31,110 247,110 246,111 32,111" fill="#004400"/>
-<polygon points="32,111 246,111 245,112 33,112" fill="#002200"/>
-<polygon points="33,112 245,112 244,113 34,113" fill="#00c200"/>
-<polygon points="34,113 244,113 243,114 35,114" fill="#00d400"/>
-<polygon points="25,253 253,253 251,251 27,251" fill="#002200"/>
-<polygon points="27,251 251,251 248,248 30,248" fill="#004400"/>
-<polygon points="30,248 248,248 247,247 31,247" fill="#006800"/>
-<polygon points="31,247 247,247 245,245 33,245" fill="#007900"/>
-<polygon points="33,245 245,245 243,243 35,243" fill="#aafbaa"/>
-<polygon points="25,104 25,253 27,251 27,106" fill="#002200"/>
-<polygon points="27,106 27,251 30,248 30,109" fill="#004400"/>
-<polygon points="30,109 30,248 31,247 31,110" fill="#006800"/>
-<polygon points="31,110 31,247 33,245 33,112" fill="#007900"/>
-<polygon points="33,112 33,245 34,244 34,113" fill="#00c200"/>
-<polygon points="34,113 34,244 35,243 35,114" fill="#00d400"/>
-<polygon points="253,104 253,253 251,251 251,106" fill="#002200"/>
-<polygon points="251,106 251,251 248,248 248,109" fill="#004400"/>
-<polygon points="248,109 248,248 247,247 247,110" fill="#006800"/>
-<polygon points="247,110 247,247 245,245 245,112" fill="#007900"/>
-<polygon points="245,112 245,245 244,244 244,113" fill="#00c200"/>
-<polygon points="244,113 244,244 243,243 243,114" fill="#00d400"/>
+<polygon points="25,104 253,104 252,105 26,105" fill="#002200" shape-rendering="crispEdges"/>
+<polygon points="26,105 252,105 248,109 30,109" fill="#007900" shape-rendering="crispEdges"/>
+<polygon points="30,109 248,109 247,110 31,110" fill="#006800" shape-rendering="crispEdges"/>
+<polygon points="31,110 247,110 246,111 32,111" fill="#004400" shape-rendering="crispEdges"/>
+<polygon points="32,111 246,111 245,112 33,112" fill="#002200" shape-rendering="crispEdges"/>
+<polygon points="33,112 245,112 244,113 34,113" fill="#00c200" shape-rendering="crispEdges"/>
+<polygon points="34,113 244,113 243,114 35,114" fill="#00d400" shape-rendering="crispEdges"/>
+<polygon points="25,253 253,253 251,251 27,251" fill="#002200" shape-rendering="crispEdges"/>
+<polygon points="27,251 251,251 248,248 30,248" fill="#004400" shape-rendering="crispEdges"/>
+<polygon points="30,248 248,248 247,247 31,247" fill="#006800" shape-rendering="crispEdges"/>
+<polygon points="31,247 247,247 245,245 33,245" fill="#007900" shape-rendering="crispEdges"/>
+<polygon points="33,245 245,245 243,243 35,243" fill="#aafbaa" shape-rendering="crispEdges"/>
+<polygon points="25,104 25,253 27,251 27,106" fill="#002200" shape-rendering="crispEdges"/>
+<polygon points="27,106 27,251 30,248 30,109" fill="#004400" shape-rendering="crispEdges"/>
+<polygon points="30,109 30,248 31,247 31,110" fill="#006800" shape-rendering="crispEdges"/>
+<polygon points="31,110 31,247 33,245 33,112" fill="#007900" shape-rendering="crispEdges"/>
+<polygon points="33,112 33,245 34,244 34,113" fill="#00c200" shape-rendering="crispEdges"/>
+<polygon points="34,113 34,244 35,243 35,114" fill="#00d400" shape-rendering="crispEdges"/>
+<polygon points="253,104 253,253 251,251 251,106" fill="#002200" shape-rendering="crispEdges"/>
+<polygon points="251,106 251,251 248,248 248,109" fill="#004400" shape-rendering="crispEdges"/>
+<polygon points="248,109 248,248 247,247 247,110" fill="#006800" shape-rendering="crispEdges"/>
+<polygon points="247,110 247,247 245,245 245,112" fill="#007900" shape-rendering="crispEdges"/>
+<polygon points="245,112 245,245 244,244 244,113" fill="#00c200" shape-rendering="crispEdges"/>
+<polygon points="244,113 244,244 243,243 243,114" fill="#00d400" shape-rendering="crispEdges"/>
 <text x="139" y="185.7" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="29.98" lengthAdjust="spacingAndGlyphs">ON</text>
 <text x="139" y="99.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#000000" textLength="55.8" lengthAdjust="spacingAndGlyphs">Running</text>
 </g>
 <g><title>NumericDisplay ND_Speed</title>
 <rect x="278" y="76" width="245" height="186" fill="#c6c3c6"/>
-<polygon points="278,76 523,76 522,77 279,77" fill="#636163"/>
-<polygon points="279,77 522,77 518,81 283,81" fill="#ecebec"/>
-<polygon points="283,81 518,81 517,82 284,82" fill="#d9d7d9"/>
-<polygon points="284,82 517,82 516,83 285,83" fill="#d1cfd1"/>
-<polygon points="285,83 516,83 515,84 286,84" fill="#cbc9cb"/>
-<polygon points="278,262 523,262 521,260 280,260" fill="#636163"/>
-<polygon points="280,260 521,260 518,257 283,257" fill="#9e9c9e"/>
-<polygon points="283,257 518,257 517,256 284,256" fill="#adaaad"/>
-<polygon points="284,256 517,256 515,254 286,254" fill="#bcb9bc"/>
-<polygon points="278,76 278,262 280,260 280,78" fill="#636163"/>
-<polygon points="280,78 280,260 283,257 283,81" fill="#9e9c9e"/>
-<polygon points="283,81 283,257 284,256 284,82" fill="#adaaad"/>
-<polygon points="284,82 284,256 286,254 286,84" fill="#bcb9bc"/>
-<polygon points="523,76 523,262 521,260 521,78" fill="#636163"/>
-<polygon points="521,78 521,260 518,257 518,81" fill="#9e9c9e"/>
-<polygon points="518,81 518,257 517,256 517,82" fill="#adaaad"/>
-<polygon points="517,82 517,256 515,254 515,84" fill="#bcb9bc"/>
+<polygon points="278,76 523,76 522,77 279,77" fill="#636163" shape-rendering="crispEdges"/>
+<polygon points="279,77 522,77 518,81 283,81" fill="#ecebec" shape-rendering="crispEdges"/>
+<polygon points="283,81 518,81 517,82 284,82" fill="#d9d7d9" shape-rendering="crispEdges"/>
+<polygon points="284,82 517,82 516,83 285,83" fill="#d1cfd1" shape-rendering="crispEdges"/>
+<polygon points="285,83 516,83 515,84 286,84" fill="#cbc9cb" shape-rendering="crispEdges"/>
+<polygon points="278,262 523,262 521,260 280,260" fill="#636163" shape-rendering="crispEdges"/>
+<polygon points="280,260 521,260 518,257 283,257" fill="#9e9c9e" shape-rendering="crispEdges"/>
+<polygon points="283,257 518,257 517,256 284,256" fill="#adaaad" shape-rendering="crispEdges"/>
+<polygon points="284,256 517,256 515,254 286,254" fill="#bcb9bc" shape-rendering="crispEdges"/>
+<polygon points="278,76 278,262 280,260 280,78" fill="#636163" shape-rendering="crispEdges"/>
+<polygon points="280,78 280,260 283,257 283,81" fill="#9e9c9e" shape-rendering="crispEdges"/>
+<polygon points="283,81 283,257 284,256 284,82" fill="#adaaad" shape-rendering="crispEdges"/>
+<polygon points="284,82 284,256 286,254 286,84" fill="#bcb9bc" shape-rendering="crispEdges"/>
+<polygon points="523,76 523,262 521,260 521,78" fill="#636163" shape-rendering="crispEdges"/>
+<polygon points="521,78 521,260 518,257 518,81" fill="#9e9c9e" shape-rendering="crispEdges"/>
+<polygon points="518,81 518,257 517,256 517,82" fill="#adaaad" shape-rendering="crispEdges"/>
+<polygon points="517,82 517,256 515,254 515,84" fill="#bcb9bc" shape-rendering="crispEdges"/>
 <rect x="287" y="102" width="227" height="1" fill="#000000"/>
 <rect x="287" y="103" width="227" height="1" fill="#ffffff"/>
 <rect x="287" y="104" width="227" height="149" fill="#000000"/>
-<polygon points="287,104 514,104 513,105 288,105" fill="#000000"/>
-<polygon points="288,105 513,105 509,109 292,109" fill="#000000"/>
-<polygon points="292,109 509,109 508,110 293,110" fill="#000000"/>
-<polygon points="293,110 508,110 507,111 294,111" fill="#000000"/>
-<polygon points="294,111 507,111 506,112 295,112" fill="#000000"/>
-<polygon points="295,112 506,112 505,113 296,113" fill="#000000"/>
-<polygon points="296,113 505,113 504,114 297,114" fill="#000000"/>
-<polygon points="287,253 514,253 512,251 289,251" fill="#000000"/>
-<polygon points="289,251 512,251 509,248 292,248" fill="#000000"/>
-<polygon points="292,248 509,248 508,247 293,247" fill="#000000"/>
-<polygon points="293,247 508,247 506,245 295,245" fill="#000000"/>
-<polygon points="295,245 506,245 504,243 297,243" fill="#aaaaaa"/>
-<polygon points="287,104 287,253 289,251 289,106" fill="#000000"/>
-<polygon points="289,106 289,251 292,248 292,109" fill="#000000"/>
-<polygon points="292,109 292,248 293,247 293,110" fill="#000000"/>
-<polygon points="293,110 293,247 295,245 295,112" fill="#000000"/>
-<polygon points="295,112 295,245 296,244 296,113" fill="#000000"/>
-<polygon points="296,113 296,244 297,243 297,114" fill="#000000"/>
-<polygon points="514,104 514,253 512,251 512,106" fill="#000000"/>
-<polygon points="512,106 512,251 509,248 509,109" fill="#000000"/>
-<polygon points="509,109 509,248 508,247 508,110" fill="#000000"/>
-<polygon points="508,110 508,247 506,245 506,112" fill="#000000"/>
-<polygon points="506,112 506,245 505,244 505,113" fill="#000000"/>
-<polygon points="505,113 505,244 504,243 504,114" fill="#000000"/>
+<polygon points="287,104 514,104 513,105 288,105" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="288,105 513,105 509,109 292,109" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="292,109 509,109 508,110 293,110" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="293,110 508,110 507,111 294,111" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="294,111 507,111 506,112 295,112" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="295,112 506,112 505,113 296,113" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="296,113 505,113 504,114 297,114" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="287,253 514,253 512,251 289,251" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="289,251 512,251 509,248 292,248" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="292,248 509,248 508,247 293,247" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="293,247 508,247 506,245 295,245" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="295,245 506,245 504,243 297,243" fill="#aaaaaa" shape-rendering="crispEdges"/>
+<polygon points="287,104 287,253 289,251 289,106" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="289,106 289,251 292,248 292,109" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="292,109 292,248 293,247 293,110" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="293,110 293,247 295,245 295,112" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="295,112 295,245 296,244 296,113" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="296,113 296,244 297,243 297,114" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="514,104 514,253 512,251 512,106" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="512,106 512,251 509,248 509,109" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="509,109 509,248 508,247 508,110" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="508,110 508,247 506,245 506,112" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="506,112 506,245 505,244 505,113" fill="#000000" shape-rendering="crispEdges"/>
+<polygon points="505,113 505,244 504,243 504,114" fill="#000000" shape-rendering="crispEdges"/>
 <text x="400.5" y="188.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#00f300" textLength="70.02" lengthAdjust="spacingAndGlyphs"> 1250</text>
 <text x="400.5" y="99.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#000000" textLength="77.42" lengthAdjust="spacingAndGlyphs">Speed, rpm</text>
 </g>
 <g><title>NumericEntry NE_Speed_SP</title>
 <rect x="539" y="76" width="245" height="186" fill="#c6c3c6"/>
-<polygon points="539,76 784,76 783,77 540,77" fill="#636163"/>
-<polygon points="540,77 783,77 779,81 544,81" fill="#ecebec"/>
-<polygon points="544,81 779,81 778,82 545,82" fill="#d9d7d9"/>
-<polygon points="545,82 778,82 777,83 546,83" fill="#d1cfd1"/>
-<polygon points="546,83 777,83 776,84 547,84" fill="#cbc9cb"/>
-<polygon points="539,262 784,262 782,260 541,260" fill="#636163"/>
-<polygon points="541,260 782,260 779,257 544,257" fill="#9e9c9e"/>
-<polygon points="544,257 779,257 778,256 545,256" fill="#adaaad"/>
-<polygon points="545,256 778,256 776,254 547,254" fill="#bcb9bc"/>
-<polygon points="539,76 539,262 541,260 541,78" fill="#636163"/>
-<polygon points="541,78 541,260 544,257 544,81" fill="#9e9c9e"/>
-<polygon points="544,81 544,257 545,256 545,82" fill="#adaaad"/>
-<polygon points="545,82 545,256 547,254 547,84" fill="#bcb9bc"/>
-<polygon points="784,76 784,262 782,260 782,78" fill="#636163"/>
-<polygon points="782,78 782,260 779,257 779,81" fill="#9e9c9e"/>
-<polygon points="779,81 779,257 778,256 778,82" fill="#adaaad"/>
-<polygon points="778,82 778,256 776,254 776,84" fill="#bcb9bc"/>
+<polygon points="539,76 784,76 783,77 540,77" fill="#636163" shape-rendering="crispEdges"/>
+<polygon points="540,77 783,77 779,81 544,81" fill="#ecebec" shape-rendering="crispEdges"/>
+<polygon points="544,81 779,81 778,82 545,82" fill="#d9d7d9" shape-rendering="crispEdges"/>
+<polygon points="545,82 778,82 777,83 546,83" fill="#d1cfd1" shape-rendering="crispEdges"/>
+<polygon points="546,83 777,83 776,84 547,84" fill="#cbc9cb" shape-rendering="crispEdges"/>
+<polygon points="539,262 784,262 782,260 541,260" fill="#636163" shape-rendering="crispEdges"/>
+<polygon points="541,260 782,260 779,257 544,257" fill="#9e9c9e" shape-rendering="crispEdges"/>
+<polygon points="544,257 779,257 778,256 545,256" fill="#adaaad" shape-rendering="crispEdges"/>
+<polygon points="545,256 778,256 776,254 547,254" fill="#bcb9bc" shape-rendering="crispEdges"/>
+<polygon points="539,76 539,262 541,260 541,78" fill="#636163" shape-rendering="crispEdges"/>
+<polygon points="541,78 541,260 544,257 544,81" fill="#9e9c9e" shape-rendering="crispEdges"/>
+<polygon points="544,81 544,257 545,256 545,82" fill="#adaaad" shape-rendering="crispEdges"/>
+<polygon points="545,82 545,256 547,254 547,84" fill="#bcb9bc" shape-rendering="crispEdges"/>
+<polygon points="784,76 784,262 782,260 782,78" fill="#636163" shape-rendering="crispEdges"/>
+<polygon points="782,78 782,260 779,257 779,81" fill="#9e9c9e" shape-rendering="crispEdges"/>
+<polygon points="779,81 779,257 778,256 778,82" fill="#adaaad" shape-rendering="crispEdges"/>
+<polygon points="778,82 778,256 776,254 776,84" fill="#bcb9bc" shape-rendering="crispEdges"/>
 <rect x="548" y="102" width="227" height="1" fill="#000000"/>
 <rect x="548" y="103" width="227" height="1" fill="#ffffff"/>
 <rect x="548" y="104" width="227" height="149" fill="#ffffff"/>
-<polygon points="548,104 775,104 774,105 549,105" fill="#7f7f7f"/>
-<polygon points="549,105 774,105 770,109 553,109" fill="#ffffff"/>
-<polygon points="553,109 770,109 769,110 554,110" fill="#ffffff"/>
-<polygon points="554,110 769,110 768,111 555,111" fill="#ffffff"/>
-<polygon points="555,111 768,111 767,112 556,112" fill="#ffffff"/>
-<polygon points="548,253 775,253 773,251 550,251" fill="#7f7f7f"/>
-<polygon points="550,251 773,251 770,248 553,248" fill="#cccccc"/>
-<polygon points="553,248 770,248 769,247 554,247" fill="#dfdfdf"/>
-<polygon points="554,247 769,247 767,245 556,245" fill="#f2f2f2"/>
-<polygon points="548,104 548,253 550,251 550,106" fill="#7f7f7f"/>
-<polygon points="550,106 550,251 553,248 553,109" fill="#cccccc"/>
-<polygon points="553,109 553,248 554,247 554,110" fill="#dfdfdf"/>
-<polygon points="554,110 554,247 556,245 556,112" fill="#f2f2f2"/>
-<polygon points="775,104 775,253 773,251 773,106" fill="#7f7f7f"/>
-<polygon points="773,106 773,251 770,248 770,109" fill="#cccccc"/>
-<polygon points="770,109 770,248 769,247 769,110" fill="#dfdfdf"/>
-<polygon points="769,110 769,247 767,245 767,112" fill="#f2f2f2"/>
+<polygon points="548,104 775,104 774,105 549,105" fill="#7f7f7f" shape-rendering="crispEdges"/>
+<polygon points="549,105 774,105 770,109 553,109" fill="#ffffff" shape-rendering="crispEdges"/>
+<polygon points="553,109 770,109 769,110 554,110" fill="#ffffff" shape-rendering="crispEdges"/>
+<polygon points="554,110 769,110 768,111 555,111" fill="#ffffff" shape-rendering="crispEdges"/>
+<polygon points="555,111 768,111 767,112 556,112" fill="#ffffff" shape-rendering="crispEdges"/>
+<polygon points="548,253 775,253 773,251 550,251" fill="#7f7f7f" shape-rendering="crispEdges"/>
+<polygon points="550,251 773,251 770,248 553,248" fill="#cccccc" shape-rendering="crispEdges"/>
+<polygon points="553,248 770,248 769,247 554,247" fill="#dfdfdf" shape-rendering="crispEdges"/>
+<polygon points="554,247 769,247 767,245 556,245" fill="#f2f2f2" shape-rendering="crispEdges"/>
+<polygon points="548,104 548,253 550,251 550,106" fill="#7f7f7f" shape-rendering="crispEdges"/>
+<polygon points="550,106 550,251 553,248 553,109" fill="#cccccc" shape-rendering="crispEdges"/>
+<polygon points="553,109 553,248 554,247 554,110" fill="#dfdfdf" shape-rendering="crispEdges"/>
+<polygon points="554,110 554,247 556,245 556,112" fill="#f2f2f2" shape-rendering="crispEdges"/>
+<polygon points="775,104 775,253 773,251 773,106" fill="#7f7f7f" shape-rendering="crispEdges"/>
+<polygon points="773,106 773,251 770,248 770,109" fill="#cccccc" shape-rendering="crispEdges"/>
+<polygon points="770,109 770,248 769,247 769,110" fill="#dfdfdf" shape-rendering="crispEdges"/>
+<polygon points="769,110 769,247 767,245 767,112" fill="#f2f2f2" shape-rendering="crispEdges"/>
 <text x="661.5" y="188.58" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#000000" textLength="70.02" lengthAdjust="spacingAndGlyphs"> 1300</text>
 <text x="661.5" y="99.4" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="15" fill="#000000" textLength="93.22" lengthAdjust="spacingAndGlyphs">Set point, rpm</text>
 </g>
 <g><title>PushButton PB_Start</title>
 <rect x="16" y="278" width="180" height="186" fill="#00c300"/>
-<polygon points="16,278 196,278 195,279 17,279" fill="#006100"/>
-<polygon points="17,279 195,279 191,283 21,283" fill="#aaebaa"/>
-<polygon points="21,283 191,283 190,284 22,284" fill="#55d755"/>
-<polygon points="22,284 190,284 189,285 23,285" fill="#33cf33"/>
-<polygon points="23,285 189,285 188,286 24,286" fill="#19c919"/>
-<polygon points="16,464 196,464 194,462 18,462" fill="#006100"/>
-<polygon points="18,462 194,462 191,459 21,459" fill="#009c00"/>
-<polygon points="21,459 191,459 190,458 22,458" fill="#00aa00"/>
-<polygon points="22,458 190,458 188,456 24,456" fill="#00b900"/>
-<polygon points="16,278 16,464 18,462 18,280" fill="#006100"/>
-<polygon points="18,280 18,462 21,459 21,283" fill="#009c00"/>
-<polygon points="21,283 21,459 22,458 22,284" fill="#00aa00"/>
-<polygon points="22,284 22,458 24,456 24,286" fill="#00b900"/>
-<polygon points="196,278 196,464 194,462 194,280" fill="#006100"/>
-<polygon points="194,280 194,462 191,459 191,283" fill="#009c00"/>
-<polygon points="191,283 191,459 190,458 190,284" fill="#00aa00"/>
-<polygon points="190,284 190,458 188,456 188,286" fill="#00b900"/>
+<polygon points="16,278 196,278 195,279 17,279" fill="#006100" shape-rendering="crispEdges"/>
+<polygon points="17,279 195,279 191,283 21,283" fill="#aaebaa" shape-rendering="crispEdges"/>
+<polygon points="21,283 191,283 190,284 22,284" fill="#55d755" shape-rendering="crispEdges"/>
+<polygon points="22,284 190,284 189,285 23,285" fill="#33cf33" shape-rendering="crispEdges"/>
+<polygon points="23,285 189,285 188,286 24,286" fill="#19c919" shape-rendering="crispEdges"/>
+<polygon points="16,464 196,464 194,462 18,462" fill="#006100" shape-rendering="crispEdges"/>
+<polygon points="18,462 194,462 191,459 21,459" fill="#009c00" shape-rendering="crispEdges"/>
+<polygon points="21,459 191,459 190,458 22,458" fill="#00aa00" shape-rendering="crispEdges"/>
+<polygon points="22,458 190,458 188,456 24,456" fill="#00b900" shape-rendering="crispEdges"/>
+<polygon points="16,278 16,464 18,462 18,280" fill="#006100" shape-rendering="crispEdges"/>
+<polygon points="18,280 18,462 21,459 21,283" fill="#009c00" shape-rendering="crispEdges"/>
+<polygon points="21,283 21,459 22,458 22,284" fill="#00aa00" shape-rendering="crispEdges"/>
+<polygon points="22,284 22,458 24,456 24,286" fill="#00b900" shape-rendering="crispEdges"/>
+<polygon points="196,278 196,464 194,462 194,280" fill="#006100" shape-rendering="crispEdges"/>
+<polygon points="194,280 194,462 191,459 191,283" fill="#009c00" shape-rendering="crispEdges"/>
+<polygon points="191,283 191,459 190,458 190,284" fill="#00aa00" shape-rendering="crispEdges"/>
+<polygon points="190,284 190,458 188,456 188,286" fill="#00b900" shape-rendering="crispEdges"/>
 <text x="106" y="378.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000" textLength="45.53" lengthAdjust="spacingAndGlyphs">Start</text>
 </g>
 <g><title>PushButton PB_Stop</title>
 <rect x="212" y="278" width="180" height="186" fill="#940000"/>
-<polygon points="212,278 392,278 391,279 213,279" fill="#4a0000"/>
-<polygon points="213,279 391,279 387,283 217,283" fill="#dbaaaa"/>
-<polygon points="217,283 387,283 386,284 218,284" fill="#b75555"/>
-<polygon points="218,284 386,284 385,285 219,285" fill="#a93333"/>
-<polygon points="219,285 385,285 384,286 220,286" fill="#9e1919"/>
-<polygon points="212,464 392,464 390,462 214,462" fill="#4a0000"/>
-<polygon points="214,462 390,462 387,459 217,459" fill="#760000"/>
-<polygon points="217,459 387,459 386,458 218,458" fill="#810000"/>
-<polygon points="218,458 386,458 384,456 220,456" fill="#8c0000"/>
-<polygon points="212,278 212,464 214,462 214,280" fill="#4a0000"/>
-<polygon points="214,280 214,462 217,459 217,283" fill="#760000"/>
-<polygon points="217,283 217,459 218,458 218,284" fill="#810000"/>
-<polygon points="218,284 218,458 220,456 220,286" fill="#8c0000"/>
-<polygon points="392,278 392,464 390,462 390,280" fill="#4a0000"/>
-<polygon points="390,280 390,462 387,459 387,283" fill="#760000"/>
-<polygon points="387,283 387,459 386,458 386,284" fill="#810000"/>
-<polygon points="386,284 386,458 384,456 384,286" fill="#8c0000"/>
+<polygon points="212,278 392,278 391,279 213,279" fill="#4a0000" shape-rendering="crispEdges"/>
+<polygon points="213,279 391,279 387,283 217,283" fill="#dbaaaa" shape-rendering="crispEdges"/>
+<polygon points="217,283 387,283 386,284 218,284" fill="#b75555" shape-rendering="crispEdges"/>
+<polygon points="218,284 386,284 385,285 219,285" fill="#a93333" shape-rendering="crispEdges"/>
+<polygon points="219,285 385,285 384,286 220,286" fill="#9e1919" shape-rendering="crispEdges"/>
+<polygon points="212,464 392,464 390,462 214,462" fill="#4a0000" shape-rendering="crispEdges"/>
+<polygon points="214,462 390,462 387,459 217,459" fill="#760000" shape-rendering="crispEdges"/>
+<polygon points="217,459 387,459 386,458 218,458" fill="#810000" shape-rendering="crispEdges"/>
+<polygon points="218,458 386,458 384,456 220,456" fill="#8c0000" shape-rendering="crispEdges"/>
+<polygon points="212,278 212,464 214,462 214,280" fill="#4a0000" shape-rendering="crispEdges"/>
+<polygon points="214,280 214,462 217,459 217,283" fill="#760000" shape-rendering="crispEdges"/>
+<polygon points="217,283 217,459 218,458 218,284" fill="#810000" shape-rendering="crispEdges"/>
+<polygon points="218,284 218,458 220,456 220,286" fill="#8c0000" shape-rendering="crispEdges"/>
+<polygon points="392,278 392,464 390,462 390,280" fill="#4a0000" shape-rendering="crispEdges"/>
+<polygon points="390,280 390,462 387,459 387,283" fill="#760000" shape-rendering="crispEdges"/>
+<polygon points="387,283 387,459 386,458 386,284" fill="#810000" shape-rendering="crispEdges"/>
+<polygon points="386,284 386,458 384,456 384,286" fill="#8c0000" shape-rendering="crispEdges"/>
 <text x="302" y="378.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="44.39" lengthAdjust="spacingAndGlyphs">Stop</text>
 </g>
 <g><title>PushButton PB_Reset</title>
 <rect x="408" y="278" width="180" height="186" fill="#0000c6"/>
-<polygon points="408,278 588,278 587,279 409,279" fill="#000063"/>
-<polygon points="409,279 587,279 583,283 413,283" fill="#aaaaec"/>
-<polygon points="413,283 583,283 582,284 414,284" fill="#5555d9"/>
-<polygon points="414,284 582,284 581,285 415,285" fill="#3333d1"/>
-<polygon points="415,285 581,285 580,286 416,286" fill="#1919cb"/>
-<polygon points="408,464 588,464 586,462 410,462" fill="#000063"/>
-<polygon points="410,462 586,462 583,459 413,459" fill="#00009e"/>
-<polygon points="413,459 583,459 582,458 414,458" fill="#0000ad"/>
-<polygon points="414,458 582,458 580,456 416,456" fill="#0000bc"/>
-<polygon points="408,278 408,464 410,462 410,280" fill="#000063"/>
-<polygon points="410,280 410,462 413,459 413,283" fill="#00009e"/>
-<polygon points="413,283 413,459 414,458 414,284" fill="#0000ad"/>
-<polygon points="414,284 414,458 416,456 416,286" fill="#0000bc"/>
-<polygon points="588,278 588,464 586,462 586,280" fill="#000063"/>
-<polygon points="586,280 586,462 583,459 583,283" fill="#00009e"/>
-<polygon points="583,283 583,459 582,458 582,284" fill="#0000ad"/>
-<polygon points="582,284 582,458 580,456 580,286" fill="#0000bc"/>
+<polygon points="408,278 588,278 587,279 409,279" fill="#000063" shape-rendering="crispEdges"/>
+<polygon points="409,279 587,279 583,283 413,283" fill="#aaaaec" shape-rendering="crispEdges"/>
+<polygon points="413,283 583,283 582,284 414,284" fill="#5555d9" shape-rendering="crispEdges"/>
+<polygon points="414,284 582,284 581,285 415,285" fill="#3333d1" shape-rendering="crispEdges"/>
+<polygon points="415,285 581,285 580,286 416,286" fill="#1919cb" shape-rendering="crispEdges"/>
+<polygon points="408,464 588,464 586,462 410,462" fill="#000063" shape-rendering="crispEdges"/>
+<polygon points="410,462 586,462 583,459 413,459" fill="#00009e" shape-rendering="crispEdges"/>
+<polygon points="413,459 583,459 582,458 414,458" fill="#0000ad" shape-rendering="crispEdges"/>
+<polygon points="414,458 582,458 580,456 416,456" fill="#0000bc" shape-rendering="crispEdges"/>
+<polygon points="408,278 408,464 410,462 410,280" fill="#000063" shape-rendering="crispEdges"/>
+<polygon points="410,280 410,462 413,459 413,283" fill="#00009e" shape-rendering="crispEdges"/>
+<polygon points="413,283 413,459 414,458 414,284" fill="#0000ad" shape-rendering="crispEdges"/>
+<polygon points="414,284 414,458 416,456 416,286" fill="#0000bc" shape-rendering="crispEdges"/>
+<polygon points="588,278 588,464 586,462 586,280" fill="#000063" shape-rendering="crispEdges"/>
+<polygon points="586,280 586,462 583,459 583,283" fill="#00009e" shape-rendering="crispEdges"/>
+<polygon points="583,283 583,459 582,458 582,284" fill="#0000ad" shape-rendering="crispEdges"/>
+<polygon points="582,284 582,458 580,456 580,286" fill="#0000bc" shape-rendering="crispEdges"/>
 <text x="498" y="378.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="54.42" lengthAdjust="spacingAndGlyphs">Reset</text>
 </g>
 <g><title>PushButton PB_Jog</title>
 <rect x="604" y="278" width="180" height="186" fill="#525152"/>
-<polygon points="604,278 784,278 783,279 605,279" fill="#292829"/>
-<polygon points="605,279 783,279 779,283 609,283" fill="#c5c5c5"/>
-<polygon points="609,283 779,283 778,284 610,284" fill="#8b8b8b"/>
-<polygon points="610,284 778,284 777,285 611,285" fill="#747374"/>
-<polygon points="611,285 777,285 776,286 612,286" fill="#636263"/>
-<polygon points="604,464 784,464 782,462 606,462" fill="#292829"/>
-<polygon points="606,462 782,462 779,459 609,459" fill="#414041"/>
-<polygon points="609,459 779,459 778,458 610,458" fill="#474647"/>
-<polygon points="610,458 778,458 776,456 612,456" fill="#4d4c4d"/>
-<polygon points="604,278 604,464 606,462 606,280" fill="#292829"/>
-<polygon points="606,280 606,462 609,459 609,283" fill="#414041"/>
-<polygon points="609,283 609,459 610,458 610,284" fill="#474647"/>
-<polygon points="610,284 610,458 612,456 612,286" fill="#4d4c4d"/>
-<polygon points="784,278 784,464 782,462 782,280" fill="#292829"/>
-<polygon points="782,280 782,462 779,459 779,283" fill="#414041"/>
-<polygon points="779,283 779,459 778,458 778,284" fill="#474647"/>
-<polygon points="778,284 778,458 776,456 776,286" fill="#4d4c4d"/>
+<polygon points="604,278 784,278 783,279 605,279" fill="#292829" shape-rendering="crispEdges"/>
+<polygon points="605,279 783,279 779,283 609,283" fill="#c5c5c5" shape-rendering="crispEdges"/>
+<polygon points="609,283 779,283 778,284 610,284" fill="#8b8b8b" shape-rendering="crispEdges"/>
+<polygon points="610,284 778,284 777,285 611,285" fill="#747374" shape-rendering="crispEdges"/>
+<polygon points="611,285 777,285 776,286 612,286" fill="#636263" shape-rendering="crispEdges"/>
+<polygon points="604,464 784,464 782,462 606,462" fill="#292829" shape-rendering="crispEdges"/>
+<polygon points="606,462 782,462 779,459 609,459" fill="#414041" shape-rendering="crispEdges"/>
+<polygon points="609,459 779,459 778,458 610,458" fill="#474647" shape-rendering="crispEdges"/>
+<polygon points="610,458 778,458 776,456 612,456" fill="#4d4c4d" shape-rendering="crispEdges"/>
+<polygon points="604,278 604,464 606,462 606,280" fill="#292829" shape-rendering="crispEdges"/>
+<polygon points="606,280 606,462 609,459 609,283" fill="#414041" shape-rendering="crispEdges"/>
+<polygon points="609,283 609,459 610,458 610,284" fill="#474647" shape-rendering="crispEdges"/>
+<polygon points="610,284 610,458 612,456 612,286" fill="#4d4c4d" shape-rendering="crispEdges"/>
+<polygon points="784,278 784,464 782,462 782,280" fill="#292829" shape-rendering="crispEdges"/>
+<polygon points="782,280 782,462 779,459 779,283" fill="#414041" shape-rendering="crispEdges"/>
+<polygon points="779,283 779,459 778,458 778,284" fill="#474647" shape-rendering="crispEdges"/>
+<polygon points="778,284 778,458 776,456 776,286" fill="#4d4c4d" shape-rendering="crispEdges"/>
 <text x="694" y="378.2" text-anchor="middle" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#ffffff" textLength="35.52" lengthAdjust="spacingAndGlyphs">Jog</text>
 </g>
 </svg>

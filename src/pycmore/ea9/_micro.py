@@ -32,7 +32,20 @@ from ._number_formats import number_format
 from ._object import StyledObject, get_field, with_fields
 from ._passwords import NO_PASSWORD, PasswordGroups
 from ._records import ObjectRecord, Property
-from ._schema import LABEL, LANGUAGES, Alignment, Choice, Each, FillEffect, Frame, Justify, listed
+from ._schema import (
+    LABEL,
+    LANGUAGES,
+    Alignment,
+    Choice,
+    Each,
+    FillEffect,
+    Frame,
+    Justify,
+    One,
+    Rule,
+    listed,
+    single,
+)
 from ._values import cut, shown, word_list
 
 MAX_TAG_NAME = MICRO_LIMITS.tag_name
@@ -154,7 +167,12 @@ def function_keys(
 _FRAME = 0x21FB
 # EA1-PGM draws the effects Mixed1 to Mixed5a as an empty box or as a solid color.
 _MIXED = {*range(112, 118), *range(128, 132)}
-_EFFECTS = {int(effect): int(effect) for effect in sorted(FillEffect) if effect not in _MIXED}
+# The other effects with an "a" go to white in EA9. EA1-PGM and its simulator draw them as dark as the ones without
+# an "a", and its dialog does not offer them.
+_LIGHT = {int(effect): int(effect) & 0xFF for effect in sorted(FillEffect) if effect > 0xFF}
+_EFFECTS = {
+    int(effect): int(effect) for effect in sorted(FillEffect) if effect not in {*_MIXED, *_LIGHT}
+}
 _VALUES: Mapping[int, Mapping[int, int | None]] = {
     **dict.fromkeys((0x328D, 0x3292, 0x3297), _EFFECTS),
     # Print.ini in the program folder has the numbers of the frames: None is 0, Theme 1, Line 2, Button-1 3,
@@ -302,6 +320,10 @@ _ON_OFF = {
     *(0x30DD, 0x30DE, 0x312F, 0x6295, 0x1296, 0x3297, 0x2299),
 }
 _DELAYS = {0x13B9, 0x23BA, 0x13BB, 0x23BC}
+# That a text blinks, or the color behind it: of an object with one text, for ON and for OFF. EA1-PGM hides the
+# check boxes for them in its dialogs, but it keeps the values of a file.
+_BLINKING = {0x128C, 0x128E, 0x1291, 0x1293, 0x1296, 0x1298}
+STILL = "Nothing blinks in the simulator of C-more Micro. Leave it out."
 _TRANSPARENT = 0x16A9
 # Settings that EA1-PGM saves, but pycmore refuses because nobody knows what a panel does with them.
 _UNPROVEN: Mapping[int, str] = {
@@ -863,8 +885,37 @@ class Refusal:
         return f"{self.path} is {cut(shown(self.value))}. {self.reason}"
 
 
-def _values(kind: MicroType, key: int) -> Mapping[int, int | None] | None:
+def _values(kind: MicroType, key: int, rule: Rule | None = None) -> Mapping[int, int | None] | None:
+    """Return the values that C-more Micro has for the setting *key*, or None if it has all of them.
+
+    *rule* is the rule of the field. Every fill effect has the same values, so no type needs a row for one.
+    """
+    if rule is not None and is_effect(rule):
+        return _EFFECTS
     return kind.values.get(key) or _VALUES.get(key)
+
+
+def is_effect(rule: Rule) -> bool:
+    """Return True if *rule* is that of a fill effect, or of a tuple of them."""
+    each = single(rule)
+    return isinstance(each, Choice) and each.enum is FillEffect
+
+
+def _dark(effect: int) -> int:
+    """Return the fill effect that C-more Micro draws for *effect*."""
+    return FillEffect(_LIGHT[effect]) if effect in _LIGHT else effect
+
+
+def blinks(obj: StyledObject) -> dict[str, Any]:
+    """Return the settings of *obj* that let a text or its background blink, by path.
+
+    `read_micro` keeps them, and nothing blinks on a C-more Micro.
+    """
+    return {
+        prop.path: value
+        for prop in obj.SETTINGS
+        if prop.id in _BLINKING and (value := get_field(obj, prop.path))
+    }
 
 
 def _named(type_name: str, article: str = "a") -> str:
@@ -946,8 +997,9 @@ def refusals(
     """Yield each thing of *obj* that C-more Micro does not have.
 
     Pass True for *fitted* if *obj* comes from `StyledObject.fitted`. That method can write the settings
-    of `MicroType.calculated`, which a caller cannot set. Pass True for *in_call* if `StyledObject.parts` will
-    add the objects for the settings of `MicroType.apart`, or for a type of `IN_PARTS`.
+    of `MicroType.calculated`, which a caller cannot set. Pass True for *in_call* if a caller of a function set the
+    fields. Then `StyledObject.parts` adds the objects for the settings of `MicroType.apart` and for a type of
+    `IN_PARTS`, and a setting without an effect is refused that an old project can have.
     """
     type_name = type(obj).__name__
     kind = TYPES.get(type_name) or (IN_PARTS.get(type_name) if in_call else None)
@@ -970,6 +1022,9 @@ def refusals(
             prop.id,
             *on,
         }:
+            continue
+        if in_call and value and prop.id in _BLINKING and kind.accepts(prop.id):
+            yield Refusal(prop.path, value, STILL)
             continue
         if prop.id in kind.apart:
             # A switch that is off needs no other object, and `parts` adds one for a switch that is on.
@@ -1003,12 +1058,12 @@ def refusals(
                 reason = f"C-more Micro has one tag for this and for {other.path}, which is {shown(unused)}."
                 yield Refusal(prop.path, value, f"{reason} Leave {prop.path} out.")
             continue
-        values = _values(kind, prop.id)
+        values = _values(kind, prop.id, prop.rule)
         # A value that EA1-PGM has for other types has no effect on a type without the setting.
         there = prop.id in kind.values or kind.has(prop.id) or type_name in IN_PARTS
-        rule, each = prop.rule, (value,)
-        if isinstance(rule, Each) and prop.id in kind.values:
-            rule, each = rule.rule, [one for one in value if one is not None]
+        rule, each = single(prop.rule), (value,)
+        if rule is not prop.rule and isinstance(value, tuple):
+            each = tuple(one for one in value if one is not None)
         if values is not None and all(
             one in values and (there or values[one] is None) for one in each
         ):
@@ -1027,6 +1082,12 @@ def refusals(
             elif enum is not None:
                 choices = shown(enum(next(iter(values))))
             reason = f"In C-more Micro, it can be only {choices}."
+            if enum is FillEffect and all(_dark(one) in values for one in each):
+                dark: Any = _dark(value)
+                if isinstance(value, tuple):
+                    dark = tuple(None if one is None else _dark(one) for one in value)
+                use = f"like {shown(dark)}. Use that one, or leave it out."
+                reason = f"C-more Micro draws it dark, {use}"
             yield Refusal(prop.path, value, reason)
     if refusal := _joined_refusal(obj, kind):
         yield refusal
@@ -1197,8 +1258,9 @@ def ea9_record(
     kind = TYPES[cls.__name__]
     ids = {prop.path: prop.id for prop in cls.SETTINGS}
     flags = {prop.id for prop in cls.SETTINGS if prop.rule.unset is False}
-    record = replace(record, properties=tuple(dict.fromkeys(record.properties)))
+    rules = {prop.id: prop.rule for prop in cls.SETTINGS}
     lost: list[tuple[Property, str]] = []
+    record = _with_dark_effects(record, kind, rules, lost)
     if kind.joined:
         record = _with_parts(record, kind, kind.joined, lost)
     counts = Counter(item.id for item in record.properties)
@@ -1233,8 +1295,13 @@ def ea9_record(
         elif item.id == _SCREENNUMBER and elsewhere:
             why = "The button may go to another place than the screen of this number."
             lost.append((item, f"{why} {_NOT_KEPT}"))
-        elif not once or (values := _values(kind, item.id)) is None:
+        elif not once or (values := _values(kind, item.id, rules.get(item.id))) is None:
             kept.append(item)
+        elif values is _EFFECTS and isinstance(item.value, tuple):
+            if all(each in values for _, each in item.value):
+                kept.append(item)
+            else:
+                lost.append((item, _NO_VALUE))
         elif found := [n for n, own in values.items() if own is not None and own == item.value]:
             kept.append(Property(item.id, found[0]))
         # In the list of each type, Button-1 follows Line.
@@ -1243,7 +1310,7 @@ def ea9_record(
             why = "This is Button-1 of EA1-PGM. The object has 'raised', and write_micro writes Button-2."
             lost.append((item, why))
         else:
-            lost.append((item, f"pycmore has no such value for C-more Micro. {_NOT_KEPT}"))
+            lost.append((item, _NO_VALUE))
     kept = _with_firsts(with_zeros(kept, kind.zeros), kind)
     for key, same in kind.replaced.items():
         if not counts[key] or (counts[key] == 1 and has[key] == 0):
@@ -1260,6 +1327,37 @@ def ea9_record(
             kept.append(Property(key, kind.defaults[key]))
     kept = with_button_texts(kept, cls.__name__)
     return replace(record, type_name=cls.__name__, properties=tuple(kept)), tuple(lost)
+
+
+def _with_dark_effects(
+    record: ObjectRecord,
+    kind: MicroType,
+    rules: Mapping[int, Rule],
+    lost: list[tuple[Property, str]],
+) -> ObjectRecord:
+    """Return *record* with the effect that C-more Micro draws in place of each light one. Add those to *lost*.
+
+    *rules* has the rule of each field by the ID of its setting in EA9. A setting that the file has twice with one
+    value is in the result once.
+    """
+    renamed = {own: key for key, own in kind.renamed.items()}
+    items = []
+    for item in dict.fromkeys(record.properties):
+        rule = rules.get(renamed.get(item.id, item.id))
+        if rule is not None and is_effect(rule) and item.id not in kind.calculated:
+            pairs: Any = item.value if isinstance(item.value, tuple) else ((0, item.value),)
+            if any(each in _LIGHT for _, each in pairs):
+                known = {*FillEffect}
+                effects = [FillEffect(each) if each in known else each for _, each in pairs]
+                dark = tuple((position, int(_dark(each))) for position, each in pairs)
+                each_one = isinstance(rule, Each) and not isinstance(rule, One)
+                has = tuple(map(_dark, effects)) if each_one else _dark(effects[0])
+                why = f"C-more Micro draws it dark. The object has {shown(has)}."
+                old = tuple(enumerate(effects)) if isinstance(item.value, tuple) else effects[0]
+                lost.append((Property(item.id, old), why))
+                item = Property(item.id, dark if isinstance(item.value, tuple) else dark[0][1])
+        items.append(item)
+    return replace(record, properties=tuple(dict.fromkeys(items)))
 
 
 def _with_parts(
@@ -1349,6 +1447,7 @@ def _with_firsts(items: list[Property], kind: MicroType) -> list[Property]:
 
 
 _NOT_KEPT = "The object does not have it."
+_NO_VALUE = f"pycmore has no such value for C-more Micro. {_NOT_KEPT}"
 _LABEL_SHOWN = next(prop.id for prop in LABEL if prop.path == "label.shown")
 
 

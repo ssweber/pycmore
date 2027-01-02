@@ -302,6 +302,18 @@ to 26 points was up to 11% wider there in Arial, about 15% in Verdana and 7% in 
 Tahoma and Times New Roman, it was at most 4% wider. `spike/ea9_simulator/text_widths.py` measures this. What an EA9 panel
 draws is not known.
 
+On 2027-01-01, we found the rule for Arial in the simulators of 6.80 and of C-more Micro 4.51. Both break a line if the
+room is narrower than the width that Windows gives the text. That is the result of `GetTextExtentPoint32W` for Arial at
+4/3 pixels for each point, rounded to a whole pixel. Seven texts in Arial 12, Arial 12 bold and Arial 16 bold, each at 14
+widths, broke exactly there in both. "Transfer pump" in Arial 12 bold needs 112 pixels, and pycmore says 104 for C-more
+9.03. Nobody has tried another font or size. The check of `fit_text` does not know this rule, so it stays silent if the
+text needs 104 to 112 pixels. A check with the rule needs a table of these widths. Without other standard sizes it would
+warn about objects whose size pycmore chose itself.
+
+"Start the transfer pump" on a button of 110 pixels in Arial 12 bold reaches the frame on both, and still gets no warning.
+That is right: its second line, "transfer pump", needs 107 pixels and has 110 on an EA9 panel and 108 on a C-more Micro. So
+the panel shows all of it.
+
 `Lines.wrapped` breaks a text as C-more 9.03 and EA1-PGM do. In pictures of both, a button, a lamp and
 a static text break at a space. A word breaks only if it is wider than the object, and then after any
 letter, also in "Semi-automatic" and "Auto/Manual". If there are too many lines, C-more 9.03 starts at
@@ -357,6 +369,55 @@ Without them, it can warn too early about a Greek word: "Αντλία" in Arial 
 
 Each of the 34 texts needed exactly the width that the Windows function `GetTextExtentPoint32` gives for Arial with
 a height of `round(points * 4 / 3)` pixels. A table from this function can replace the estimate.
+
+### The frames and fill effects of the preview
+
+`src/pycmore/ea9/_shapes.py` has the widths and the colors of each frame, and the gradients of each fill effect. They come
+from pictures of the simulators of C-more 9.03, EA9 6.80 and C-more Micro 4.51, taken on 2026-12-31 and 2027-01-01. Each frame
+was there as a button and as a lamp, in five colors, at two sizes, and with a label at the top and at the bottom. In each
+program, each effect was there on a button of 76 x 44 and of 224 x 60 pixels, in two colors. Corner, Center and Diagonal were
+also there at 60 x 140. `tests/fixtures/preview_pixels.json` has the colors of some pixels. What we saw:
+
+- 9.03 and 6.80 draw the frames the same, except around a lamp. There, Classic2 has one line more in 6.80, and the left
+  side of Aqua is a little darker.
+- Default and 3D5 look the same. As buttons, 3D6 looks like them, and 3D2 looks like 3D1.
+- An effect makes a color darker by two thirds in 9.03, and by half in 6.80 and 4.51. Corner and Center make it darker
+  by half in all three.
+- An effect with an `a` ends in white in 9.03 and 6.80. In 4.51 it is the same as the one without.
+- A Corner effect has a gradient over the whole object along its short side. At the far end, a triangle with two equal
+  sides has the same gradient along the long side.
+- 9.03 draws a Diagonal effect as one gradient from corner to corner. 6.80 and 4.51 draw lines of one color, from the left
+  side to the top. This table has both ends of three lines on an object of 76 x 44 pixels, in pixels from the top left
+  corner. The half below the last line is the same, turned by 180 degrees. Diagonal Down is the mirror image of Diagonal Up.
+
+  | Line | Left end | Upper end |
+  | --- | --- | --- |
+  | first | 0, 0 | 32, 0 |
+  | halfway | 0, 22 | 54, 0 |
+  | last | 0, 44 | 76, 0 |
+
+- Mixed3 and Mixed5 have a dark edge at each end. It takes a fifteenth of the length, rounded down.
+- Mixed2 has a fade inside its edge, and the fade starts less dark in 6.80 than in 9.03.
+
+### When an EA9 panel shows gray in place of the color
+
+In the simulator of the EA9 editor 6.80, a small lamp with a label had a gray middle. Only its frame had the color of the
+state. C-more draws the frame twice: around the object, and around the part without the label. We think that it leaves out
+the color if the two frames take the whole width or height.
+
+We took pictures of 437 objects on 2027-01-01. 62 had a gray middle and 282 had their color. The others were round, or
+nobody can see their middle between the two frames. `tests/fixtures/ea9_gray_middle.json` has the sizes of the 344. Take the
+size of an object. Subtract the outer frame on both sides, and from the height also the label and 5 pixels. `_COLORED_FROM`
+in `src/pycmore/ea9/_draw.py` has the smallest side at which we saw the color, for each frame. In each of the 62 gray
+objects, a side was smaller than that.
+
+- The frames None, Simple, Default, Double, 3D5 and 3D6 never had a gray middle. A round lamp and an object without a label
+  did not either.
+- Buttons, switches and text displays were there only with the frame 3D1. pycmore uses the numbers of a lamp for them with
+  the other frames, and for other objects with a label, such as a numeric display. We saw no small ones of these.
+- A label with two lines takes 2 pixels more than two labels with one line. pycmore adds 2 pixels for the third line too,
+  and nobody has looked at that.
+- The limits can be up to 5 pixels too high, because we did not take a picture of each size. pycmore warns below them.
 
 ### Every project starts from a base
 

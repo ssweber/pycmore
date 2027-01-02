@@ -428,6 +428,11 @@ class _Bitmap(StyledObject):
         """Return the object with the result of *change* for the `Image` of each state."""
         raise NotImplementedError
 
+    def colors_inside(self) -> set[int]:
+        return (
+            set()
+        )  # Nobody has looked at a small picture with a label in the simulator of the EA9 editor.
+
     def picture_files(self) -> tuple[PictureFile, ...] | None:
         images = self.images()
         if all(image.picture is None for image in images):

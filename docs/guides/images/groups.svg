@@ -8,14 +8,14 @@
 </g>
 <g><title>StaticText ST_Title</title>
 <rect x="16" y="0" width="784" height="60" fill="#424142"/>
-<text x="19" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="88.84" lengthAdjust="spacingAndGlyphs">Groups</text>
+<text x="16" y="39" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="25" font-weight="bold" fill="#ffffff" textLength="88.84" lengthAdjust="spacingAndGlyphs">Groups</text>
 </g>
 <g><title>Rectangle GR_Tank</title>
 <rect x="16.5" y="76.5" width="250" height="387" fill="#e7e3e7" stroke="#848284" stroke-width="1"/>
 </g>
 <g><title>StaticText ST_Tank</title>
 <rect x="28" y="88" width="227" height="27" fill="#e7e3e7"/>
-<text x="31" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="46.62" lengthAdjust="spacingAndGlyphs">Tank</text>
+<text x="28" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="46.62" lengthAdjust="spacingAndGlyphs">Tank</text>
 </g>
 <g><title>NumericDisplay ND_Level</title>
 <rect x="28" y="131" width="200" height="96" fill="#e7e3e7"/>
@@ -58,7 +58,7 @@
 </g>
 <g><title>StaticText ST_Valves</title>
 <rect x="295" y="88" width="477" height="27" fill="#e7e3e7"/>
-<text x="298" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="63.31" lengthAdjust="spacingAndGlyphs">Valves</text>
+<text x="295" y="108.7" text-anchor="start" style="white-space:pre" font-family="'Arial', Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#212021" textLength="63.31" lengthAdjust="spacingAndGlyphs">Valves</text>
 </g>
 <g><title>IndicatorLight IL_Valve1</title>
 <rect x="295" y="167" width="149" height="80" fill="#e7e3e7"/>
