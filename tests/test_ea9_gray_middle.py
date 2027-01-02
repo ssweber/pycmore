@@ -242,5 +242,6 @@ def test_an_old_object_gets_one_note() -> None:
 def test_a_label_with_more_lines_in_another_language_counts() -> None:
     obj, _ = built(lambda: sc.lamp("Run", tag="Bit", width=160, height=86))
     assert not obj.can_be_gray()
-    for texts in (("Run", "Run\nfeed"), ("Run\nfeed", "Run")):
+    for language in (0, 1, 8):
+        texts = tuple("Run\nfeed" if n == language else "Run" for n in range(9))
         assert with_fields(obj, {"label.text": texts}).can_be_gray()
