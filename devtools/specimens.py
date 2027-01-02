@@ -524,7 +524,7 @@ def _differs_of_blinking(sheet: Sheet) -> dict[str, dict[str, str]]:
 
 _REMARK_ABOUT_LAMPS = (
     "In EA9, the edges of the colored drawings are rougher than in the preview, except those of the squares. "
-    "Only the first drawing of each row has the yellow frame for that."
+    "The other drawings in a row have no yellow frame for that."
 )
 _REMARK_ABOUT_SWITCHES = (
     "On this page, each picture of a switch differs from the preview in the way that the notes of the row look=… say. "
@@ -609,6 +609,9 @@ def _differs_of_a_button(sheet: Sheet) -> dict[str, dict[str, str]]:
             "The letters are wider than in the preview. The text reaches the frame.",
         ),
         "font-courier-new-16": {"9.03": _PALE},
+        "look-round": dict.fromkeys(
+            PROGRAMS, "The edge of the ring is rougher than in the preview."
+        ),
     }
 
 

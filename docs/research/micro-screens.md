@@ -984,9 +984,9 @@ Runs on 2026-12-23 also showed these things about C-more itself, and no test rep
 
 On 2027-01-02, the simulator of an EA3-T4CL showed the word "Stopped" on a `lamp` in KOYO fonts:
 
-- A word with exactly the room of its characters stayed on one line. With one pixel less, its last letter went to a
-  second line.
-- In bold, each character needed one pixel more than in the name of the font. So the word needs 119 pixels in bold
+- If the room was exactly as wide as the characters, the word stayed on one line. With one pixel less, its last
+  letter went to a second line.
+- In bold, each character needed one pixel more than the name of the font says. So the word needs 119 pixels in bold
   KOYO16x16LO, and 112 without bold. The run had the fonts KOYO6x8LO, KOYO8x16LO, KOYO16x16LO and KOYO16x32LO.
 - A `button` and a `text` in bold KOYO8x16LO and KOYO16x16LO fit the same rule. The run did not find their exact limit.
 

@@ -7,6 +7,7 @@
 ### Fixed
 
 - On a C-more Micro, you now get a warning for every word in a KOYO font that is too wide for its object. 0.5.0 warned only if the word was more than 10 % too wide, and it did not count the extra pixel of each bold character. C-more's simulator breaks such a word into two lines, and the preview now shows that.
+  - In a bold KOYO font, some round objects are now a few pixels wider. A `text_display` or `text_entry` of a tag can need more room. If you get a `LayoutError` with the number of characters that fit, make the object wider.
 - On a C-more Micro, the preview of a `lamp` with a drawing, such as `look="green_led"`, no longer looks blurred.
 
 ## 0.5.0 - 2027-01-02

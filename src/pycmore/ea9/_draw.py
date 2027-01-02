@@ -556,8 +556,9 @@ class Lines:
             rounded += int(part * self.font.size * 4 / 3000 + 0.5)
             rounded += self.font.bold and name in _NO_BOLD_FILE
             if micro:
-                # `width` has that pixel already for a KOYO font.
-                pixels = int(pixels + 0.5) + (bold and known is None and not koyo)
+                # `width` has the pixel of a bold KOYO character already. It is not used for other characters.
+                counted = koyo and " " <= char <= "\xff"
+                pixels = int(pixels + 0.5) + (bold and known is None and not counted)
                 pixels += 0 if koyo or key in "0-." else 2 + size // 24
             total += pixels
         if not micro and not koyo:

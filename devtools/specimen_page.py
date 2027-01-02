@@ -285,8 +285,8 @@ def _is_code(caption: str) -> bool:
 
 
 _ROUNDED = (
-    "C-more Micro rounds each color. So its gray and white surfaces have a slightly different tint than in the preview, "
-    "and no yellow frame for that."
+    "C-more Micro rounds each color. So its gray and white surfaces have a slightly different tint than in the preview. "
+    "Those pictures have no yellow frame for that."
 )
 
 

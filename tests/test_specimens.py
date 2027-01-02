@@ -580,7 +580,7 @@ def test_the_page_with_pictures_says_which_differences_have_no_frame(tmp_path: P
         return specimen_page.page(sheet, specimen_page.Pictures(sheet, tmp_path))
 
     assert "Only the first picture of each look has the yellow frame" in page("switch")
-    assert "Only the first drawing of each row has the yellow frame" in page("lamp")
+    assert "The other drawings in a row have no yellow frame" in page("lamp")
     assert "C-more Micro rounds each color." in page("button")
     assert "C-more Micro rounds each color." not in page("switch")
     assert "yellow frame" not in specimen_page.page(specimens.sheet("lamp"))

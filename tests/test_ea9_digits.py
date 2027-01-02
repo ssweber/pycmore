@@ -918,3 +918,9 @@ def test_more_decimals_than_a_scale_can_have_is_an_error() -> None:
     found = report(lambda: fill(8)).errors
     assert len(found) == 3
     assert all("display.fractional_digits is 8. Pass at most 7." in each for each in found)
+
+
+@pytest.mark.parametrize("char", ["1", "\u20ac"])
+def test_a_bold_koyo_character_counts_its_extra_pixel_once(char: str) -> None:
+    plain, bold = (Lines((char,), Font("KOYO16x16LO", 12, bold=bold)) for bold in (False, True))
+    assert bold.number_width(char, micro=True) == plain.number_width(char, micro=True) + 1
