@@ -108,7 +108,7 @@ from ._panels import PANEL_EA3_4IN, PANEL_EA3_6IN, PanelSize
 from ._program import PROGRAMS, Program
 from ._protections import protection_warnings
 from ._records import ObjectRecord, ProjectRecord, Property, ScreenRecord, parse_project
-from ._schema import FontRef, Names, PictureRef, TagRef, single
+from ._schema import FontRef, Names, One, PictureRef, TagRef, single
 from ._source import tag_database
 from ._values import character_problem, shown, some_of
 from ._warned import NAME, Flaw, site_of
@@ -804,7 +804,7 @@ def _read_object(
     def found_refusals(obj: StyledObject) -> Iterable[Refusal]:
         return refusals(obj) if micro else ()
 
-    effects = {prop.id for prop in obj.SETTINGS if is_effect(prop.rule)}
+    effects = {prop.id: prop.rule for prop in obj.SETTINGS if is_effect(prop.rule)}
 
     def told_value(item: Property) -> object:
         """Return the value of *item* as the user knows it."""
@@ -812,7 +812,8 @@ def _read_object(
             # The tag that an object does not use has a name, and its number says nothing to the user.
             return names["tags"].get(item.value, item.value)
         if item.id in effects and isinstance(item.value, tuple):
-            return tuple(each for _, each in item.value)
+            values = tuple(each for _, each in item.value)
+            return values[0] if isinstance(effects[item.id], One) else values
         return item.value
 
     told = [(item.id, told_value(item), why) for item, why in lost]

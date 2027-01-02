@@ -640,11 +640,15 @@ class StyledObject:
         return found and f"is {self.rect.width} x {self.rect.height} pixels. {found}"
 
     def least_colored(self) -> tuple[int, int] | None:
-        """Return the smallest size at which an EA9 panel shows the color of the object, or None if any size does."""
+        """Return the smallest size at which an EA9 panel shows the color of the object, or None if any size does.
+
+        The label can have more lines in one language than in another, and the one with the most counts.
+        """
         label = self.shown_label()
-        if label is None or self.is_round():
+        if label is None or self.is_round() or not self.colors_inside():
             return None
-        return colored_size(self.shown_frame(), label) if self.colors_inside() else None
+        sizes = [colored_size(self.shown_frame(), each) for each in in_languages(label)]
+        return max(filter(None, sizes), default=None)
 
     def colors_inside(self) -> set[int]:
         """Return the back colors of the part inside the frame, for `gray_flaw`.

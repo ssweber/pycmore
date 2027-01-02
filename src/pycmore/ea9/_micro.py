@@ -1353,7 +1353,7 @@ def _with_dark_effects(
                 each_one = isinstance(rule, Each) and not isinstance(rule, One)
                 has = tuple(map(_dark, effects)) if each_one else _dark(effects[0])
                 why = f"C-more Micro draws it dark. The object has {shown(has)}."
-                old = tuple(enumerate(effects)) if each_one else effects[0]
+                old = tuple(enumerate(effects)) if isinstance(item.value, tuple) else effects[0]
                 lost.append((Property(item.id, old), why))
                 item = Property(item.id, dark if isinstance(item.value, tuple) else dark[0][1])
         items.append(item)

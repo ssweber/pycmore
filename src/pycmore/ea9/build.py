@@ -807,7 +807,7 @@ class _Page(_blocks.ScreenBlock):
                 added[n] = node, obj
             for node, obj in () if problems else added:
                 flaws = _text_flaws(node, obj, micro=size.micro)
-                if size.ea9 and any(each.can_be_gray() for each in obj.for_each_label()):
+                if size.ea9 and obj.can_be_gray():
                     # That warning names a size at which the texts have room too.
                     flaws = [each for each in flaws if isinstance(each[1], FontFlaw)]
                 if flaws:

@@ -18,7 +18,7 @@ import pytest
 from pycmore import Tag
 from pycmore import TagDataType as T
 from pycmore import screens as sc
-from pycmore.ea9._object import ProjectContents, StyledObject
+from pycmore.ea9._object import ProjectContents, StyledObject, with_fields
 from pycmore.ea9.svg import to_svg
 
 MEASURED: list[dict[str, Any]] = json.loads(
@@ -237,3 +237,10 @@ def test_an_old_object_gets_one_note() -> None:
         found = list(old.wrong_shows(contents))
         assert len(found) == count
         assert all(each.startswith("is 160 x 66 pixels.") and GRAY in each for each in found)
+
+
+def test_a_label_with_more_lines_in_another_language_counts() -> None:
+    obj, _ = built(lambda: sc.lamp("Run", tag="Bit", width=160, height=86))
+    assert not obj.can_be_gray()
+    for texts in (("Run", "Run\nfeed"), ("Run\nfeed", "Run")):
+        assert with_fields(obj, {"label.text": texts}).can_be_gray()
