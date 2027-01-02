@@ -653,10 +653,10 @@ class StyledObject:
     def colors_inside(self) -> set[int]:
         """Return the back colors of the part inside the frame, for `gray_flaw`.
 
-        A type with its own `draw` has none, unless it overrides this. Nobody has looked at a small picture either.
+        A type with its own `draw` has none, unless it overrides this.
         """
         faces = [face for state in self.states() if (face := self.face(state))]
-        return {face.back for face in faces if face.back is not None and face.picture is None}
+        return {face.back for face in faces if face.back is not None}
 
     def can_be_gray(self) -> bool:
         """Return whether the middle of the object can be gray on an EA9 panel, because its frame is too thick."""
@@ -675,7 +675,7 @@ class StyledObject:
         color = "the color of its state" if len(self.colors_inside()) > 1 else "its own color"
         width, height = self._with_room(max(rect.width, least[0]), max(rect.height, least[1]))
         text = (
-            f"In the simulator of the EA9 editor, the middle of such an object is gray instead of {color}. Make it at "
+            f"In the simulator of the EA9 editor, the middle of such an object can be gray instead of {color}. Make it at "
             f"least {width} x {height} pixels{self.or_thinner_frame()}."
         )
         short = (

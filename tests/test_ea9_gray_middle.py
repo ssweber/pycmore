@@ -21,15 +21,19 @@ from pycmore import screens as sc
 from pycmore.ea9._object import ProjectContents, StyledObject, with_fields
 from pycmore.ea9.svg import to_svg
 
+from .test_ea9_feel import PICTURES
+
 MEASURED: list[dict[str, Any]] = json.loads(
     (Path(__file__).parent / "fixtures" / "ea9_gray_middle.json").read_text("utf-8")
 )
 TAGS = (Tag("Bit", T.DISCRETE), Tag("Number", T.SIGNED_INT_16))
-GRAY = "the middle of such an object is gray"
+GRAY = "the middle of such an object can be gray"
 EA9 = [getattr(sc, name) for name in sc.__all__ if name.startswith("PANEL_EA9_")]
 THEMES = ("CLASSIC", "MATERIAL_DARK", "MATERIAL_LIGHT", "PLANT_DARK", "PLANT_LIGHT")
 LABELS = ("Run", "Run\nfeed", "Run\nthe\nfeed")
+# `text_lookup` gets its text from a message that pycmore does not know.
 NO_TEXT: dict[str, Callable[..., object]] = {
+    "text_lookup": lambda label, **more: sc.text_lookup(label, tag="Number", **more),
     "lamp": lambda label, **more: sc.lamp(label, tag="Bit", on="", off="", **more),
     "text_display": lambda label, **more: sc.text_display(
         label, tag="Number", states={0: "", 1: ""}, **more
@@ -106,7 +110,7 @@ def test_gray_was_seen_with_each_frame_that_can_cause_it() -> None:
 def test_no_object_of_the_standard_size_gets_the_warning(
     name: str, theme: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only an object without any text is higher because of the rule, and only as much as the rule needs."""
+    """Only an object of `NO_TEXT` is higher because of the rule, and only as much as the rule needs."""
     short = name.removesuffix(" without texts")
     add = WITH_TEXT[name] if name in WITH_TEXT else NO_TEXT[short]
     for size in (*EA9, sc.PANEL_7IN, sc.PANEL_4IN):
@@ -193,8 +197,9 @@ def test_the_warning_in_the_terminal_is_one_line() -> None:
         lambda: sc.lamp("", tag="Bit", width=160, height=40),
         lambda: sc.lamp("Run", tag="Bit", width=120, height=90, look="round"),
         lambda: sc.screen_button("Main", to=1, width=160, height=60),
+        lambda: sc.picture_button(PICTURES[0], label="Run", tag="Bit", width=160, height=62),
     ],
-    ids=["thin frame", "no label", "round", "screen button"],
+    ids=["thin frame", "no label", "round", "screen button", "picture button"],
 )
 def test_an_object_that_keeps_its_color_gets_no_such_warning(call: Callable[[], object]) -> None:
     _, warnings = built(call)
