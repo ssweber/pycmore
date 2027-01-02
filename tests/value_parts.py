@@ -666,6 +666,11 @@ class Zones(Dial):
         edge = self.part_of(number)
         needle, dial = self.part(load), self.dial(look)
         colors = {name: look.color(n) for name, n in (("low", FILLED), ("high", TRACK))}
+        below = number < self.ends()[0]
+        if below and look.program == vm.EA9 and "low" in self.bands:
+            # The simulator of the EA9 editor then draws `low` and `high` with the edge in the middle of this range. It
+            # does not do so with one of them, with the outer bands, or with a range from 0.
+            edge = 0.5
         for n in range(1, 20):
             part = n / 20
             if min(abs(part - edge), abs(part - needle)) < 0.06:
@@ -673,7 +678,7 @@ class Zones(Dial):
             points = [dial.point(part, dial.radius * share / 100) for share in range(66, 112, 2)]
             around = [look.picture.at(round(x), round(y)) for x, y in points]
             seen = [name for name, color in colors.items() if color in around]
-            if look.program == vm.CM5 and number < self.ends()[0]:
+            if below and look.program == vm.CM5:
                 # C-more 9.03 then draws neither band.
                 wanted = []
             else:
