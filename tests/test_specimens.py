@@ -209,6 +209,13 @@ def test_a_known_difference_is_no_problem() -> None:
     ]
 
 
+def test_an_object_that_does_not_blink_against_its_note_is_a_problem() -> None:
+    sheet = specimens.sheet("lamp")
+    assert sheet.differs["off-back-blink"]["9.03"] == specimens._BLINKS
+    pictures = _pictures(sheet, "9.03") | {"off-back-blink": [NO_PICTURE]}
+    assert list(specimens.problems(sheet, "9.03", pictures)) == ["off-back-blink does not blink."]
+
+
 def test_a_text_that_blinks_against_its_note_is_a_problem() -> None:
     sheet = replace(
         specimens.sheet("button"), differs={"off-text-blink": {"9.03": specimens._STILL}}
@@ -468,7 +475,11 @@ def test_the_page_for_the_docs_has_only_previews_and_says_what_a_program_lacks()
     assert "<b>Micro:</b> It does not have this." in figure
     # The preview only marks these, so they have no picture there.
     assert 'id="off-back-blink"' not in page
-    assert "<code>&quot;off.back_blink&quot;: True</code> (not on Micro)" in page
+    words = page.partition("<code>&quot;off.back_blink&quot;: True</code> (")[2].partition(
+        ")</span>"
+    )[0]
+    assert words.startswith("CM5, EA9: It blinks between its color and ")
+    assert words.endswith(", not on Micro")
     figure = page.partition('<figure id="frame-3d2"')[2].partition("</figure>")[0]
     assert "<b>Micro:</b> &quot;raised&quot; instead" in figure
 

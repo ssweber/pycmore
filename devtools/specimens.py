@@ -456,7 +456,8 @@ def _button() -> Sheet:
         *rows["States"],
     ]
     groups = {name: tuple(rows[name]) for name in GROUPS if rows[name]}
-    return Sheet("button", groups, _differs_of_a_button(), make.left_out)
+    sheet = Sheet("button", groups, {}, make.left_out)
+    return replace(sheet, differs=_differs_of_a_button(sheet))
 
 
 _OWN_OF_A_NUMBER = frozenset(
@@ -600,8 +601,9 @@ def _differs_of_a_number(sheet: Sheet) -> dict[str, dict[str, str]]:
     }
 
 
-def _differs_of_a_button() -> dict[str, dict[str, str]]:
+def _differs_of_a_button(sheet: Sheet) -> dict[str, dict[str, str]]:
     return {
+        **_differs_of_blinking(sheet),
         "long": dict.fromkeys(
             ("6.80", "4.51"),
             "The letters are wider than in the preview. The text reaches the frame.",
@@ -1161,6 +1163,8 @@ def problems(sheet: Sheet, program: str, pictures: Mapping[str, Sequence[bytes]]
         note = sheet.differs.get(variant.key, {}).get(program)
         if note == _STILL and len(shown) > 1:
             yield f"{variant.key} blinks, but its note says that it does not."
+        if note == _BLINKS and len(shown) < 2:
+            yield f"{variant.key} does not blink."
         if note is not None or variant.plain is None:
             continue
         if variant.blinks and len(shown) < 2:
