@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import warnings
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -216,3 +217,20 @@ def test_a_tag_with_more_characters_than_fit_is_a_note(tmp_path: Path, add: Any)
 def test_visibility_is_the_condition_of_when() -> None:
     display = _built(visible=when("RUN", "==", 0)).screens[0].objects[0]
     assert display.visibility == Visibility(True, "RUN", Condition.EQUAL, 0)
+
+
+@pytest.mark.parametrize(("width", "warned"), [(110, True), (118, False)])
+def test_a_word_in_a_koyo_font_that_is_a_few_pixels_too_wide_gets_a_warning(
+    width: int, warned: bool
+) -> None:
+    """Each character has 16 pixels. In the simulator of an EA3-T4CL, the lamp with 110 pixels showed "Stoppe" and "d"."""
+    font = Font("KOYO16x16LO", 12)
+    with (
+        warnings.catch_warnings(),
+        Panel(PANEL_EA3_4IN, PLANT_LIGHT.with_fonts(small=True), tags=[RUN]) as hmi,
+        Screen(1, "Main", title_bar=False),
+    ):
+        warnings.simplefilter("ignore")
+        lamp("Pump 1", tag="RUN", on="Runs", off="Stopped", font=font, at=(4, 4, width, 60))
+    found = [str(each) for each in hmi.warnings if "breaks the word 'Stopped'" in str(each)]
+    assert bool(found) is warned

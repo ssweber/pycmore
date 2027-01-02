@@ -461,8 +461,9 @@ class Lines:
         known = width - unknown
         if not micro:
             return int(width + 0.5), int(known + unknown / 1.25 + 0.5)
-        # EA1-PGM rounds the width of each character.
-        return width, known / (1 if tight else 1.1) + unknown / 1.25
+        # EA1-PGM rounds the width of each character, but each one of a KOYO font has the same whole number of pixels.
+        exact = tight or cell(self.font.name) is not None
+        return width, known / (1 if exact else 1.1) + unknown / 1.25
 
     def text_height(self, *, micro: bool, tight: bool = False, ea9: bool = False) -> int:
         """Return the least height that shows each line whole. The descent of the last can be cut.
@@ -755,12 +756,16 @@ class ShownPicture:
     angle: int = 0
 
 
-def image_element(box: Box, picture: Picture, place: Box) -> str:
-    """Return *picture* at *place*, which counts from the corner of *box*, without the parts outside *box*."""
+def image_element(box: Box, picture: Picture, place: Box, *, sharp: bool = False) -> str:
+    """Return *picture* at *place*, which counts from the corner of *box*, without the parts outside *box*.
+
+    With *sharp*, a picture that is smaller or larger than *place* keeps its colors and gets no mixed ones.
+    """
+    rendering = 'image-rendering="pixelated" ' if sharp else ""
     return (
         f'<svg x="{box.x}" y="{box.y}" width="{box.width}" height="{box.height}">'
         f'<image x="{place.x}" y="{place.y}" width="{place.width}" height="{place.height}" '
-        f'preserveAspectRatio="none" href="{data_address(picture)}"/></svg>'
+        f'preserveAspectRatio="none" {rendering}href="{data_address(picture)}"/></svg>'
     )
 
 

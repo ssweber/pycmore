@@ -304,7 +304,8 @@ class GraphicIndicatorLight(StyledObject):
             width, height = max(1, room.height * width // height), room.height
         # C-more Micro rounds each half down before it subtracts them.
         x, y = room.width // 2 - width // 2, room.height // 2 - height // 2
-        canvas.out.append(image_element(room, picture, Box(x, y, width, height)))
+        # In the simulator of an EA3-T4CL, a scaled drawing had no mixed colors at its edges.
+        canvas.out.append(image_element(room, picture, Box(x, y, width, height), sharp=scaled))
 
 
 def _missing(style: Drawing, script: str) -> str | None:
