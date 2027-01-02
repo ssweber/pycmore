@@ -507,6 +507,8 @@ def test_an_old_slider_does_not_get_fewer_digits(
     old = replace(old, screens=(replace(screen, objects=tuple(found)),))
     code = made_script(old, target=tmp_path / "made.py", exact=exact).text
     assert "digits=3" not in code
+    # With `exact`, the script names the slider as missing, because all digits of the type have no room.
+    assert ("Missing:" in code) == exact
 
 
 @windows

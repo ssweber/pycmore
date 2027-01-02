@@ -38,7 +38,7 @@ AutomationDirect did not make pycmore and does not support it.
 - **Not every missing first digit gives a warning.** pycmore warns only from `decimals=3` on, or about too few `digits=`. For a CM5, it warns only about too few `digits=`. In your own calls, only a `numeric_display` or a `numeric_entry` without `limits=` gets these warnings. So pycmore never warns that the PLC can send a number outside your `limits=`. With scaling or a tag that sets the point, `decimals=3` gives none either.
 - **On an EA9 panel, a ring shows the nearest limit** when the number is outside `limits=`, for example 100 for 120. A ring is a `bar` with a look such as `"circle_1"`. Pass wider limits, or put a `numeric_display` next to it. This is from the simulator of the EA9 editor.
 - **A narrow `slider` on a CM5 can show no digits** if its `Floating_PT_32` tag holds a number far outside `limits=`, such as -44,444,444, when the screen opens. The digits come back when the screen opens again with a number inside `limits=`. Make the slider wider. This is from the simulator of C-more 9.03.
-- **Keep the edge of a gauge band inside `limits=`** if the edge comes from a tag. If both edges are below the range, C-more 9.03 draws neither `low` nor `high`, and the EA9 editor can draw the edge in the middle of the scale. This is from the simulators.
+- **Keep the edge of a gauge band inside `limits=`** if the edge comes from a tag. If both edges are below the range, C-more 9.03 draws neither band, and the EA9 editor can draw the edge in the middle of the scale. This is from the simulators.
 
 ## What the command does not write
 
