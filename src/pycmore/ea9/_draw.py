@@ -461,7 +461,7 @@ class Lines:
         known = width - unknown
         if not micro:
             return int(width + 0.5), int(known + unknown / 1.25 + 0.5)
-        # EA1-PGM rounds the width of each character, but each one of a KOYO font has the same whole number of pixels.
+        # EA1-PGM rounds the width of each character. In a KOYO font, each one has the same width, in whole pixels.
         exact = tight or cell(self.font.name) is not None
         return width, known / (1 if exact else 1.1) + unknown / 1.25
 

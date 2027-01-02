@@ -697,7 +697,9 @@ def _standard_size(function: str, *args: Any, **options: Any) -> tuple[int, int]
     """Return the size that an object gets on a 4 inch CM5 if the call names none."""
     with sc.Panel(sc.PANEL_4IN, THEME, tags=TAGS) as hmi, sc.Screen(1, "One", title_bar=False):
         getattr(sc, function)(*args, **options)
-    rect = hmi.screens[0].objects[-1].rect
+    (*_, obj) = hmi.screens[0].objects
+    assert isinstance(obj, StyledObject)
+    rect = obj.rect
     return rect.width, rect.height
 
 
@@ -870,7 +872,9 @@ def _number_rows(make: Maker) -> Iterator[Row]:
     )
 
 
-def _number(function: str, left_out: Mapping[str, str]) -> tuple[Maker, dict[str, list[Row]]]:
+def _number(
+    function: str, left_out: Mapping[str, str], some: Mapping[type[IntEnum], tuple[str, ...]]
+) -> tuple[Maker, dict[str, list[Row]]]:
     """Return the maker and the rows that `numeric_display` and `numeric_entry` both have."""
     size = (110, 94)
     make = Maker(
@@ -880,7 +884,7 @@ def _number(function: str, left_out: Mapping[str, str]) -> tuple[Maker, dict[str
         left_out,
         numbers={NUMBER: 1234},
         own=_OWN_OF_A_NUMBER,
-        some=SOME_EFFECTS,
+        some=some,
         larger={"frame": (size, "high")},
     )
     of = make.variant
@@ -926,14 +930,16 @@ def _number(function: str, left_out: Mapping[str, str]) -> tuple[Maker, dict[str
 
 
 def _numeric_display() -> Sheet:
-    make, rows = _number("numeric_display", _LEFT_OUT_OF_A_DISPLAY)
+    make, rows = _number("numeric_display", _LEFT_OUT_OF_A_DISPLAY, SOME_EFFECTS)
     groups = {name: tuple(rows[name]) for name in GROUPS if rows[name]}
     sheet = Sheet(make.function, groups, {}, make.left_out, make.some)
     return replace(sheet, differs=_differs_of_a_number(sheet))
 
 
 def _numeric_entry() -> Sheet:
-    make, rows = _number("numeric_entry", _LEFT_OUT_OF_AN_ENTRY)
+    # An entry is white, and `vertical_2a` mixes its color with white.
+    effects = ("horizontal_1", "diagonal_up_3", "vertical_2", "mixed_4")
+    make, rows = _number("numeric_entry", _LEFT_OUT_OF_AN_ENTRY, {FillEffect: effects})
     other = {"use_display_tag": True, "display_tag": FLOAT}
     shown = make.variant(
         "display-tag",
