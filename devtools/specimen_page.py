@@ -13,9 +13,15 @@ it takes the C-more lock. The pictures stay in DIR, in `pictures`. Without `--ru
 If pycmore builds a variant in another way since then, for example with another color of the theme, the page says that it
 has no picture.
 
-After a run, the command lists what is wrong in the pictures, and then returns 1. It also lists the variants that look
-different in two of the programs, and says which of them have a note, or a preview of their own for each program. Compare
-them with the previews, and say in `Sheet.differs` what the preview does not show.
+The command returns 1 if it finds something wrong in the pictures, and lists it:
+
+- After a run, it checks the new pictures with `specimens.problems`.
+- With and without a run, it compares the place of each number with the preview. `Sheet.differs` needs a note about each
+  number that is in another place.
+
+After a run, it also lists the variants that look different in two of the programs, and says which of them have a note, or
+a preview of their own for each program. Compare them with the previews, and say in `Sheet.differs` what the preview does
+not show.
 
 `specimens.py` says what is on a sheet.
 """
@@ -278,6 +284,12 @@ def _is_code(caption: str) -> bool:
     return any(sign in caption for sign in '="(') and not caption.startswith("On a ")
 
 
+_ROUNDED = (
+    "C-more Micro rounds each color. So its gray and white surfaces have a slightly different tint than in the preview, "
+    "and no yellow frame for that."
+)
+
+
 def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
     """Return the sheet as HTML. Without *pictures*, it is the version for the docs."""
     name = sheet.function
@@ -301,7 +313,9 @@ def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
     out = ["<!doctype html>", '<html lang="en">', '<meta charset="utf-8">']
     out += ['<meta name="viewport" content="width=device-width">', f"<title>{name}</title>"]
     out.append(f'<body class="{"test" if pictures else "docs"}">')
-    out += [f"<style>{_STYLE}</style>", f"<h1>{name}</h1>", f'<p class="lead">{escape(lead)}</p>']
+    out += [f"<style>{_STYLE}</style>", f"<h1>{name}</h1>"]
+    remarks = [*sheet.remarks, *[_ROUNDED] * ("4.51" in has)] if pictures else []
+    out += [f'<p class="lead">{escape(text)}</p>' for text in (lead, *remarks)]
     links = [f'<a href="#{group.lower()}">{group}</a>' for group in sheet.groups]
     if pictures:
         links.append('<a href="#differs">What differs</a>')
@@ -367,8 +381,11 @@ def left_out(sheet: Sheet) -> dict[str, str]:
     names = [*specimens.arguments(function), *specimens.gen_reference.accepted(function)]
     found = {name: reasons[name] for name in names if name in reasons}
     for name, setting in specimens.gen_reference.accepted(function).items():
-        if some := sheet.some.get(getattr(setting.rule, "enum", None)):
-            count = f"{len(some)} of its {len(offered(setting.rule.enum))} words"
+        enum = getattr(setting.rule, "enum", None)
+        if enum is not None and enum in sheet.some:
+            calls = (variant.options.get("settings", {}) for variant in sheet.variants())
+            shown = {settings[name] for settings in calls if name in settings}
+            count = f"{len(shown)} of its {len(offered(enum))} words"
             found[name] = f"The sheet has only {count}. The sheet of button has all of them."
     return found
 
@@ -401,13 +418,13 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True, metavar="DIR")
     parser.add_argument("--run", nargs="+", choices=PROGRAMS, default=(), metavar="VERSION")
     args = parser.parse_args(arguments)
+    # It loads the tools that drive C-more, which `--help` does not need.
+    import specimen_pictures
+
     sheet, folder = specimens.sheet(args.function), args.out / "pictures" / args.function
     args.out.mkdir(parents=True, exist_ok=True)
     wrong = False
     for program in args.run:
-        # It loads the tools that drive C-more, which only a run needs.
-        import specimen_pictures
-
         run = Path(tempfile.mkdtemp(prefix="pycmore-specimens-")).resolve()
         print(
             f"Taking the pictures in the simulator of {PROGRAMS[program].long}. "
@@ -422,10 +439,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
         for problem in specimens.problems(sheet, program, taken):
             wrong = True
             print(f"  {problem}")
+    saved = Pictures(sheet, folder)
+    for program in specimens.programs(sheet):
+        for problem in specimen_pictures.moved_numbers(sheet, program, saved.of):
+            wrong = True
+            print(f"{PROGRAMS[program].long}: {problem}")
     if args.run:
-        _list_unlike(sheet, Pictures(sheet, folder))
+        _list_unlike(sheet, saved)
     for name, pictures in (
-        (sheet.function, Pictures(sheet, folder)),
+        (sheet.function, saved),
         (f"{sheet.function}-docs", None),
     ):
         path = args.out / f"{name}.html"

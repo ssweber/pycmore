@@ -39,3 +39,5 @@ def test_each_variant_looks_different_in_the_simulator(
         pytest.skip(f"{specimens.PROGRAMS[program].long} has no {function}.")
     pictures = specimen_pictures.photograph(sheet, program, tmp_path)
     assert list(specimens.problems(sheet, program, pictures)) == []
+    moved = specimen_pictures.moved_numbers(sheet, program, lambda each, _: pictures[each.key])
+    assert list(moved) == []

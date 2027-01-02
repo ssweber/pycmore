@@ -135,6 +135,8 @@ class Sheet:
     left_out: Mapping[str, str] = field(default_factory=dict)
     #: The words of an enum that stand for all of them. The sheet has every word of an enum that is not here.
     some: Mapping[type[IntEnum], tuple[str, ...]] = field(default_factory=dict)
+    #: Sentences for the top of the page about a difference that many variants have. Only some of them are in `differs`.
+    remarks: tuple[str, ...] = ()
 
     def variants(self) -> Iterator[Variant]:
         for rows in self.groups.values():
@@ -519,21 +521,34 @@ def _differs_of_blinking(sheet: Sheet) -> dict[str, dict[str, str]]:
     return {each.key: dict.fromkeys(_TWO, _BLINKS) for each in sheet.variants() if each.blinks}
 
 
+_REMARK_ABOUT_LAMPS = (
+    "In EA9, the edges of the colored drawings are rougher than in the preview, except those of the squares. "
+    "Only the first drawing of each row has the yellow frame for that."
+)
+_REMARK_ABOUT_SWITCHES = (
+    "On this page, each picture of a switch differs from the preview in the way that the notes of the row look=… say. "
+    "Only the first picture of each look has the yellow frame for that."
+)
+
+
 def _differs_of_a_lamp(sheet: Sheet) -> dict[str, dict[str, str]]:
     round_lamp = {
         "9.03": "No letter shows outside the circle. pycmore warns about this size.",
         "6.80": "Only the first line shows. pycmore warns about this size.",
     }
-    # One note for each family of drawings is enough. C-more draws the squares as the preview does.
-    firsts = (row.variants[0].key for row in sheet.groups["Look"])
+    # One note for each family of drawings is enough, as `_REMARK_ABOUT_LAMPS` says.
+    firsts = [row.variants[0].key for row in sheet.groups["Look"] if "…_" in row.title]
     rough = {
         key: {"6.80": "The edges of the drawings in this row are rougher than in the preview."}
         for key in firsts
-        if key.startswith("look-") and key != "look-rectangle" and "square" not in key
+        if "square" not in key
     }
+    wide = {"6.80": "The edges of the drawing are rougher than in the preview."}
     return {
         **_differs_of_blinking(sheet),
         **rough,
+        "drawing-wide": wide,
+        "drawing-wide-on": wide,
         "round": round_lamp,
         "round-on": round_lamp,
         "frame-low": dict.fromkeys(_TWO, "No text shows. pycmore warns about this size."),
@@ -542,15 +557,21 @@ def _differs_of_a_lamp(sheet: Sheet) -> dict[str, dict[str, str]]:
 
 
 def _differs_of_a_switch(sheet: Sheet) -> dict[str, dict[str, str]]:
-    simple = {
-        "9.03": "The preview draws the picture of the switch in a simpler way.",
-        "6.80": "The preview draws the picture of the switch in a simpler way. Here, its edges are rough.",
-    }
+    simple = "The preview draws the picture of the switch in a simpler way."
+    rough = {"9.03": simple, "6.80": f"{simple} Here, its edges are rough."}
+    covered = (
+        "Here, the strip at the bottom of the frame covers a part of the rocker, "
+        "and the lamp on the rocker is brighter than in CM5."
+    )
+    rocker = {"9.03": simple, "6.80": f"{simple} {covered}"}
     broken = {"6.80": 'C-more breaks "Hand" into two lines, and pycmore does not warn.'}
     return {
         **_differs_of_blinking(sheet),
-        # In each look, the picture with the bit on differs in the same way.
-        **{_key("look", look): simple for look in words(SwitchStyle)},
+        # `_REMARK_ABOUT_SWITCHES` is about the other variants.
+        **{
+            _key("look", look): rocker if look.startswith("rocker") else rough
+            for look in words(SwitchStyle)
+        },
         "on-text-blink": {"9.03": _STILL, "6.80": _BLINKS},
         "long-label": {"6.80": _CUT_LABEL},
         "texts-slide-across": broken,
@@ -560,11 +581,15 @@ def _differs_of_a_switch(sheet: Sheet) -> dict[str, dict[str, str]]:
 
 def _differs_of_a_number(sheet: Sheet) -> dict[str, dict[str, str]]:
     keys = {each.key for each in sheet.variants()}
-    right = ("number-0", "decimals-2-of-5", "scaling", "float", "float-zero", "display-tag")
+    right = (
+        *("number-0", "decimals-2-of-5", "decimals-2-of-minus-5", "scaling", "display-tag"),
+        *("float", "float-negative", "float-rounded", "float-whole", "float-zero"),
+    )
     left = ("exponent-places", "exponent-very-large", "too-long-float")
     return {
         **_differs_of_blinking(sheet),
-        # It is at least 6 pixels. C-more seems to give each unused digit the width of a digit, and not of a space.
+        # These numbers are at least 6 pixels from their place in the preview. We assume that the EA9 simulator gives
+        # each unused digit the width of a digit, and not of a space.
         **{key: {"6.80": "The number is farther to the right."} for key in right if key in keys},
         **{key: {"6.80": "The number is farther to the left."} for key in left},
         "long-label": dict.fromkeys(("6.80", "4.51"), _CUT_LABEL),
@@ -696,7 +721,7 @@ def _lamp() -> Sheet:
     rows["States"].insert(0, Row("The bit is off, and on", both, code=False))
     groups = {name: tuple(rows[name]) for name in GROUPS if rows[name]}
     sheet = Sheet("lamp", groups, {}, left_out, make.some)
-    return replace(sheet, differs=_differs_of_a_lamp(sheet))
+    return replace(sheet, differs=_differs_of_a_lamp(sheet), remarks=(_REMARK_ABOUT_LAMPS,))
 
 
 def _standard_size(function: str, *args: Any, **options: Any) -> tuple[int, int]:
@@ -776,7 +801,7 @@ def _switch() -> Sheet:
     rows["States"].insert(0, Row("The bit is off, and on", both, code=False))
     groups = {name: tuple(rows[name]) for name in GROUPS if rows[name]}
     sheet = Sheet("switch", groups, {}, make.left_out, make.some)
-    return replace(sheet, differs=_differs_of_a_switch(sheet))
+    return replace(sheet, differs=_differs_of_a_switch(sheet), remarks=(_REMARK_ABOUT_SWITCHES,))
 
 
 _LONG = (165, 60)
@@ -856,7 +881,7 @@ def _number_rows(make: Maker) -> Iterator[Row]:
         code=False,
     )
     yield Row(
-        "A Floating_PT_32 number that C-more shows with an exponent",
+        "A Floating_PT_32 number that CM5 and EA9 show with an exponent. A Micro shows 0 for each of these",
         (
             floating("exponent-small", 0.004, decimals=1),
             floating("exponent-negative", -0.004, decimals=1),

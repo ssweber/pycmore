@@ -12,6 +12,7 @@ import re
 import sys
 import time
 import warnings
+import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import product
@@ -25,6 +26,8 @@ import specimens
 from specimens import MARGIN, PROGRAMS, TAGS, THEME, Lacks, Sheet, Variant
 
 from pycmore import screens as sc
+from pycmore.ea9._draw import text_lines
+from pycmore.ea9._fonts import Font, stored_font
 from pycmore.ea9._images import decode_picture
 from pycmore.ea9.objects import Screen as Plain
 from pycmore.tags import Tag, TagDataType
@@ -40,8 +43,9 @@ SLOW = 0.5
 """How many seconds an object of the EA3-T4CL may need to show a number that a mark shows already."""
 
 STATE = Tag("State", TagDataType.UNSIGNED_INT_16)
-"""The tag that says which button somebody pressed last. Its marks prove that the other tags have their numbers too.
+"""The tag that says which button the run pressed last. Each state of the run has another number.
 
+So the marks of this tag prove that the press arrived, and that the other tags have their numbers too.
 A box cannot compare a Floating_PT_32 tag with a number, so there is no mark for such a tag.
 """
 _BITS = tuple(tag.tag_name for tag in TAGS if tag.data_type is TagDataType.DISCRETE)
@@ -56,6 +60,9 @@ class Page:
 
     number: int
     placed: Sequence[tuple[Variant, tuple[int, int]]]
+    #: The number of its first state. `pages` counts the states through the whole run. If they started at 1 on each
+    #: page, a mark of the page before could hide a lost press.
+    first: int = 1
 
     def states(self) -> list[Numbers]:
         """Return the numbers of the tags that the pictures need, each set of them one time."""
@@ -83,7 +90,7 @@ class Page:
             values = {
                 tag: bool(number) if tag in _BITS else number for tag, number in state.items()
             }
-            values[STATE.tag_name] = n + 1
+            values[STATE.tag_name] = self.first + n
             sc.recipe_button(_load(n), values=values, at=(2 + 30 * n, 2, _BUTTON, 24))
         left = 2 + 30 * len(states)
         with sc.row(gap=_GAP, at=(left, 2, 478 - left, 24)):
@@ -95,7 +102,7 @@ class Page:
         states = self.states()
         seen = [*states, *(variant.all_numbers() for variant, _ in self.placed)]
         bits = {bit: sorted({numbers[bit] for numbers in seen}) for bit in _BITS}
-        return bits | {STATE.tag_name: list(range(1, len(states) + 1))}
+        return bits | {STATE.tag_name: list(range(self.first, self.first + len(states)))}
 
     def has_room(self) -> bool:
         """Return whether the buttons and the marks fit beside each other."""
@@ -113,7 +120,7 @@ def pages(sheet: Sheet, program: str) -> Iterator[Page]:
     """Yield the screens for *program*. Those that blink are together, because their screens take longer."""
     size, gap = PROGRAMS[program].panel, 2 * MARGIN
     variants = sorted(specimens.available(sheet, program), key=lambda each: each.blinks)
-    number, placed = 2, []
+    number, first, placed = 2, 1, []
     x, y, high = gap, TOP, 0
     for n, variant in enumerate(variants):
         width, height = variant.size
@@ -122,12 +129,14 @@ def pages(sheet: Sheet, program: str) -> Iterator[Page]:
         begins = n > 0 and variant.blinks != variants[n - 1].blinks
         begins = begins or not Page(number, (*placed, (variant, (x, y)))).has_room()
         if placed and (begins or y + height + gap > size.height):
-            yield Page(number, tuple(placed))
+            page = Page(number, tuple(placed), first)
+            yield page
+            first += len(page.states())
             number, placed, x, y, high = number + 1, [], gap, TOP, 0
         placed.append((variant, (x, y)))
         x, high = x + width + gap, max(high, height)
     if placed:
-        yield Page(number, tuple(placed))
+        yield Page(number, tuple(placed), first)
 
 
 def _crop(picture: cs.Picture, variant: Variant, at: tuple[int, int]) -> bytes:
@@ -155,7 +164,7 @@ def _shoot(sim: cs.Simulator, page: Page, state: Numbers) -> dict[str, list[byte
 
 
 def _check(sim: cs.Simulator, numbers: Numbers, state: int, after: str) -> None:
-    """Wait until the marks on the screen show the bits of *numbers* and *state*, which counts from 1.
+    """Wait until the marks on the screen show the bits of *numbers* and the number *state* in `STATE`.
 
     Raise `SimulatorError` if they do not.
 
@@ -172,15 +181,16 @@ def _take(sim: cs.Simulator, page: Page) -> dict[str, list[bytes]]:
     sim.open(page.number)
     found: dict[str, list[bytes]] = {}
     for n, state in enumerate(page.states()):
+        count = page.first + n
         press = f"a press on {_load(n)} of screen {page.number}"
         sim.press(_load(n))
-        _check(sim, state, n + 1, press)
+        _check(sim, state, count, press)
         found |= _shoot(sim, page, state)
         for variant, at in page.of(state, finger=True):
             with sim.held(variant.key):
-                _check(sim, variant.all_numbers(), n + 1, f"a press on {variant.key}")
+                _check(sim, variant.all_numbers(), count, f"a press on {variant.key}")
                 found[variant.key] = [_crop(sim.picture(), variant, at)]
-            _check(sim, state, n + 1, f"the release of {variant.key}")
+            _check(sim, state, count, f"the release of {variant.key}")
     return found
 
 
@@ -234,27 +244,120 @@ _FAR = 24
 """How far a channel of two pixels is apart if they count as different. C-more Micro rounds a channel by up to 7."""
 _MANY = 20
 """How many pixels differ in two pictures that do not look the same."""
-_TEXT = re.compile(
-    r'<text x="([\d.]+)" y="([\d.]+)" text-anchor="(\w+)"[^>]*? font-size="([\d.]+)"'
-)
-_WIDE = re.compile(r'textLength="([\d.]+)"')
+_SHIFT = 6
+"""How many pixels a number is away from its place in the preview if the sheet needs a note about it.
+
+The letters of two programs are not equally wide. That alone moved the middle of a number by up to 5 pixels.
+"""
+_AROUND = 24
+"""How many pixels beside its place in the preview `moved_numbers` looks for a number."""
+_ALIKE = 60
+"""How far a channel of a pixel can be from the color of a text if the pixel is part of a letter."""
+_NUMBER = re.compile(r"\s*[-$]?[\d#]\S*\s*")
+"""A number without a unit. The space before a unit can be as wide as the gap between a number and its frame."""
 
 Point = tuple[int, int]
+
+
+@dataclass(frozen=True)
+class _Line:
+    """A line of text in a preview. *left* and *width* include the spaces at its ends."""
+
+    text: str
+    left: float
+    width: float
+    #: Where the letters stand, and the size of the font in pixels.
+    base: float
+    high: float
+    color: tuple[int, ...]
+    font: Font
+
+    def edges(self) -> tuple[float, float]:
+        """Return where the first character starts and where the last one ends, without the spaces."""
+
+        def wide(text: str) -> float:
+            return text_lines(text, self.font).width(text)[0]
+
+        scale = self.width / wide(self.text)
+        before = self.text[: -len(self.text.lstrip())]
+        left = self.left + wide(before) * scale
+        return left, left + wide(self.text.strip()) * scale
+
+
+def _lines(picture: str) -> Iterator[_Line]:
+    """Yield the lines of text in *picture*, which is a preview."""
+    for text in ET.fromstring(picture).iter("{http://www.w3.org/2000/svg}text"):
+        given = text.attrib
+        if "textLength" not in given or not (line := text.text or "").strip():
+            continue
+        width = float(given["textLength"])
+        before = {"start": 0, "middle": width / 2, "end": width}[given["text-anchor"]]
+        name = given["font-family"].split("'")[1]
+        bold, italic = given.get("font-weight") == "bold", given.get("font-style") == "italic"
+        color = tuple(bytes.fromhex(given["fill"].removeprefix("#")))
+        high, base = float(given["font-size"]), float(given["y"])
+        font = stored_font(name, 100, bold, italic)
+        yield _Line(line, float(given["x"]) - before, width, base, high, color, font)
 
 
 def _text_pixels(function: str, variant: Variant, program: str) -> set[Point]:
     """Return the points where *program* can draw a text, from the preview and with some room around it."""
     found: set[Point] = set()
-    for element in specimens.preview(function, variant, program).split("<text ")[1:]:
-        place, wide = _TEXT.match("<text " + element), _WIDE.search(element)
-        if place is None or wide is None:
-            continue
-        x, y, high, width = float(place[1]), float(place[2]), float(place[4]), float(wide[1])
-        left = x - {"start": 0, "middle": width / 2, "end": width}[place[3]]
-        room = 6 + 0.1 * width
-        across = range(int(left - room), int(left + width + room) + 1)
-        found |= set(product(across, range(int(y - high - 4), int(y + high / 3 + 5))))
+    for line in _lines(specimens.preview(function, variant, program)):
+        room = 6 + 0.1 * line.width
+        across = range(int(line.left - room), int(line.left + line.width + room) + 1)
+        down = range(int(line.base - line.high - 4), int(line.base + line.high / 3 + 5))
+        found |= set(product(across, down))
     return found
+
+
+def _shift(line: _Line, data: bytes) -> float | None:
+    """Return how many pixels the number *line* is farther to the right in the picture *data* than in the preview.
+
+    Return None if the picture does not show it. The two middles count, because the letters are not equally wide.
+    """
+    picture = decode_picture(data)
+    left, right = line.edges()
+    across = range(max(0, int(left) - _AROUND), min(picture.width, int(right) + _AROUND + 1))
+    down = range(max(0, int(line.base - 0.75 * line.high)), min(picture.height, int(line.base) + 1))
+
+    def is_letter(x: int, y: int) -> bool:
+        at = 3 * (y * picture.width + x)
+        pixel = picture.pixels[at : at + 3]
+        return all(abs(a - b) <= _ALIKE for a, b in zip(pixel, line.color, strict=True))
+
+    # A wide gap is between the number and something else, such as the frame.
+    groups: list[list[int]] = []
+    for x in across:
+        if any(is_letter(x, y) for y in down):
+            if not groups or x - groups[-1][-1] > 0.4 * line.high:
+                groups.append([])
+            groups[-1].append(x)
+    shifts = [(group[0] + group[-1] + 1 - left - right) / 2 for group in groups]
+    return min(shifts, key=abs, default=None)
+
+
+def moved_numbers(
+    sheet: Sheet, program: str, pictures: Callable[[Variant, str], Sequence[bytes]]
+) -> Iterator[str]:
+    """Yield a sentence about each number that *program* shows in another place than the preview, or not at all.
+
+    *pictures* is that of `unlike`. A variant with a note in `Sheet.differs` does not count, because somebody has looked
+    at it already. A number with a unit does not count either.
+    """
+    for variant in specimens.available(sheet, program):
+        shown = pictures(variant, program)
+        if not shown or program in sheet.differs.get(variant.key, {}):
+            continue
+        for line in _lines(specimens.preview(sheet.function, variant, program)):
+            if not _NUMBER.fullmatch(line.text):
+                continue
+            what = f"{variant.key} has no note, and the number {line.text.strip()}"
+            if (shift := _shift(line, shown[0])) is None:
+                yield f"{what} is not in the picture."
+            elif abs(shift) >= _SHIFT:
+                side = "right" if shift > 0 else "left"
+                yield f"{what} is {abs(shift):.0f} pixels farther to the {side} than in the preview."
 
 
 def _far_pixels(variant: Variant, one: bytes, two: bytes) -> set[Point]:
