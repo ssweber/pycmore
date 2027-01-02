@@ -45,6 +45,7 @@ from pycmore.ea9._object import StyledObject, get_field, with_fields
 from pycmore.ea9._panels import PanelSize
 from pycmore.ea9._schema import FillEffect, Flag, FontRef, Int, ObjectStyle, Setting, offered, words
 from pycmore.ea9._sizes import Size
+from pycmore.ea9.kinds.buttons import SwitchStyle
 from pycmore.ea9.kinds.lamps import LampLook
 from pycmore.ea9.svg import to_svg
 from pycmore.ea9.themes import STATES
@@ -454,6 +455,41 @@ def _button() -> Sheet:
     return Sheet("button", groups, _differs_of_a_button(), make.left_out)
 
 
+_OWN_OF_A_NUMBER = frozenset(
+    (
+        *("total_digits", "fractional_digits", "prefix"),
+        *("use_decimal_point_tag", "decimal_point_tag", "use_display_tag", "display_tag"),
+        *(f"scaling.{name}" for name in ("enabled", "plc1", "plc2", "display1", "display2")),
+    )
+)
+"""The settings for which `_number_rows` makes the variants."""
+_LEFT_OUT_OF_A_DISPLAY = {
+    "tag": "It decides which number shows. The group Numbers has several of them.",
+    "limits": "It is a promise about the numbers in the PLC, and C-more does not get it.",
+}
+_KEYPAD = "It changes what a press does."
+_LEFT_OUT_OF_AN_ENTRY = {
+    "tag": "It decides which number shows. The group Numbers has several of them.",
+    "limits": "It decides which numbers the operator can enter.",
+    **dict.fromkeys(("object_style", "keypad"), _KEYPAD),
+    **dict.fromkeys(
+        (f"range.{name}" for name in ("enabled", "minimum", "maximum")),
+        "It decides which numbers the operator can enter.",
+    ),
+    **dict.fromkeys(
+        (f"focus.{name}" for name in ("enabled", "tag", "condition", "value")),
+        "It decides when an input device can enter a number.",
+    ),
+    **dict.fromkeys(
+        (f"notification.{name}" for name in ("enabled", "tag", "handshake_tag", "timeout")),
+        "It tells the PLC about a new number.",
+    ),
+}
+_LEFT_OUT_OF_A_SWITCH = {
+    "tag": "It decides which bit the switch shows. The group States has both states of the bit.",
+    "press_delay": "It changes when the press counts.",
+    "sound": "One can only hear it.",
+}
 _LEFT_OUT_OF_A_LAMP = {
     "tag": "It decides which bit the lamp shows. The group States has both states of the bit.",
 }
@@ -465,6 +501,42 @@ _LEFT_OUT_OF_A_BUTTON = {
     "sound": "One can only hear it.",
 }
 _STILL = "The text does not blink."
+
+
+_BLINKS = (
+    "It blinks between its color and the color 127 - n of the palette, where n is the number of its color. "
+    "The preview does not draw that."
+)
+_TWO = ("9.03", "6.80")
+
+
+def _differs_of_blinking(sheet: Sheet) -> dict[str, dict[str, str]]:
+    """Return the note for each variant that blinks. Without an exception, the two colors were always such a pair."""
+    return {each.key: dict.fromkeys(_TWO, _BLINKS) for each in sheet.variants() if each.blinks}
+
+
+def _differs_of_a_lamp(sheet: Sheet) -> dict[str, dict[str, str]]:
+    round_lamp = {
+        "9.03": "No letter shows outside the circle. pycmore warns about this size.",
+        "6.80": "Only the first line shows. pycmore warns about this size.",
+    }
+    # One note for each family of drawings is enough. C-more draws the squares as the preview does.
+    firsts = (row.variants[0].key for row in sheet.groups["Look"])
+    rough = {
+        key: {"6.80": "The edges of the drawings in this row are rougher than in the preview."}
+        for key in firsts
+        if key.startswith("look-") and key != "look-rectangle" and "square" not in key
+    }
+    return {
+        **_differs_of_blinking(sheet),
+        **rough,
+        "round": round_lamp,
+        "round-on": round_lamp,
+        "frame-low": dict.fromkeys(_TWO, "No text shows. pycmore warns about this size."),
+        "long-label": dict.fromkeys(
+            ("6.80", "4.51"), "The last word of the label is missing, and pycmore does not warn."
+        ),
+    }
 
 
 def _differs_of_a_button() -> dict[str, dict[str, str]]:
@@ -495,7 +567,7 @@ def _both(make: Maker, key: str, caption: str, **more: Any) -> tuple[Variant, Va
 def _fonts(make: Maker, *fonts: sc.Font) -> Row:
     """Return a variant for each of *fonts*, and one with the largest font that fits."""
     made = (make.variant(_key("font", font), code(font), font=font) for font in fonts)
-    return Row("font=…", (*made, make.variant("font-grow", '"grow"', font="grow")))
+    return Row("font=…", (*made, make.variant("font-grow", '"grow"', font="grow", plain=None)))
 
 
 _SQUARE = (60, 60)
@@ -537,6 +609,7 @@ def _drawings_of_a_lamp(make: Maker) -> Iterator[Row]:
                 make, "drawing-wide", 'look="green_led", width=110, height=60', look="green_led"
             ),
         ),
+        code=False,
     )
 
 
@@ -586,10 +659,265 @@ def _lamp() -> Sheet:
     both = of("off", 'off="Stopped"'), of("plain-on", 'on="Runs"', numbers=ON)
     rows["States"].insert(0, Row("The bit is off, and on", both, code=False))
     groups = {name: tuple(rows[name]) for name in GROUPS if rows[name]}
-    return Sheet("lamp", groups, {}, left_out, make.some)
+    sheet = Sheet("lamp", groups, {}, left_out, make.some)
+    return replace(sheet, differs=_differs_of_a_lamp(sheet))
 
 
-SHEETS: Mapping[str, Callable[[], Sheet]] = {"button": _button, "lamp": _lamp}
+def _standard_size(function: str, *args: Any, **options: Any) -> tuple[int, int]:
+    """Return the size that an object gets on a 4 inch CM5 if the call names none."""
+    with sc.Panel(sc.PANEL_4IN, THEME, tags=TAGS) as hmi, sc.Screen(1, "One", title_bar=False):
+        getattr(sc, function)(*args, **options)
+    rect = hmi.screens[0].objects[-1].rect
+    return rect.width, rect.height
+
+
+def _switch() -> Sheet:
+    make = Maker("switch", "Pump 1", {"tag": BIT}, _LEFT_OUT_OF_A_SWITCH, some=SOME_EFFECTS)
+    of = make.variant
+    rows = make.of_settings()
+    looks = {
+        look: _standard_size("switch", "Pump 1", tag=BIT, look=look) for look in words(SwitchStyle)
+    }
+    pairs = (
+        _both(make, _key("look", look), code(look), look=look, size=size)
+        for look, size in looks.items()
+    )
+    rows["Look"].insert(0, Row("look=…", tuple(each for pair in pairs for each in pair)))
+    rows["Size"] = [
+        Row("The standard sizes", tuple(make.sizes()), code=False),
+        Row(
+            "width=…, height=…",
+            (
+                of("wide", "width=228, height=94", size=(228, 94), plain=None),
+                of("low", "width=110, height=60", size=(110, 60), plain=None),
+                of(
+                    "wide-slide",
+                    'look="slide_across", width=228, height=60',
+                    look="slide_across",
+                    size=(228, 60),
+                    plain=None,
+                ),
+                of(
+                    "high-lever",
+                    'look="lever_up", width=60, height=128',
+                    look="lever_up",
+                    size=(60, 128),
+                    plain=None,
+                ),
+            ),
+        ),
+    ]
+    texts: dict[str, Any] = {"on": "Auto", "off": "Hand"}
+    shown = 'on="Auto", off="Hand"'
+    rows["Text"] = [
+        Row(
+            "switch(…)",
+            (
+                of("no-label", '""', text=""),
+                of("long-label", '"Transfer pump 1"', text="Transfer pump 1"),
+                of("texts", shown, **texts),
+                *(
+                    of(
+                        _key("texts", look),
+                        f"look={code(look)}, {shown}",
+                        look=look,
+                        size=looks[look],
+                        plain=_key("look", look),
+                        **texts,
+                    )
+                    for look in ("slide_across", "slide_up", "lever_across", "lever_up")
+                ),
+                of("no-texts", 'on="", off=""', on="", off=""),
+            ),
+        ),
+        _fonts(make, sc.Font("Arial", 9), sc.Font("Arial", 16, bold=True)),
+        *rows["Text"],
+    ]
+    rows["Colors"].insert(0, Row("role=…", _words(make, "role", make.kind.cls.ROLES)))
+    both = of("off", "tag=…"), of("plain-on", "tag=…", numbers=ON)
+    rows["States"].insert(0, Row("The bit is off, and on", both, code=False))
+    groups = {name: tuple(rows[name]) for name in GROUPS if rows[name]}
+    return Sheet("switch", groups, {}, make.left_out, make.some)
+
+
+_LONG = (165, 60)
+"""The size for a Floating_PT_32 number, which can have an exponent, and for a number with a unit."""
+
+
+def _number_rows(make: Maker) -> Iterator[Row]:
+    """Yield the rows of a numeric display or a numeric entry that are about its number."""
+    of = make.variant
+    places = ((1, 1234), (2, 1234), (3, 1234), (2, 5), (2, -5))
+    yield Row(
+        "decimals=…",
+        tuple(
+            of(
+                _key("decimals", n, "of", number % 65536),
+                f"decimals={n}",
+                decimals=n,
+                numbers={NUMBER: number},
+            )
+            for n, number in places
+        ),
+    )
+    yield Row(
+        "Other numbers",
+        tuple(
+            of(f"number-{number % 65536}", 'tag="Number"', numbers={NUMBER: number})
+            for number in (0, -1234, 32767, -32768)
+        ),
+        code=False,
+    )
+    unit: dict[str, Any] = {"size": _LONG, "plain": "long-plain"}
+    zeros, few = {"justify": "leading_zeros"}, {"total_digits": 4, "fractional_digits": 1}
+    scaled = {"enabled": True, "plc1": 0, "plc2": 4095, "display1": 0, "display2": 100}
+    scaling = {f"scaling.{name}": value for name, value in scaled.items()}
+    point = {"use_decimal_point_tag": True, "decimal_point_tag": PLACES}
+    yield Row(
+        "What stands around the number",
+        (
+            of("long-plain", "without a unit", size=_LONG, plain=None),
+            of("suffix", 'suffix=" rpm"', suffix=" rpm", **unit),
+            of("suffix-degrees", 'suffix=" °C", decimals=1', suffix=" °C", decimals=1, **unit),
+            of("prefix", '"prefix": "$"', settings={"prefix": "$"}, **unit),
+            of("digits", "digits=4, limits=(0, 9999)", digits=4, limits=(0, 9999), plain=None),
+            of("digits-settings", code(few), settings=few),
+            of("zeros-negative", code(zeros), settings=zeros, numbers={NUMBER: -12}),
+        ),
+        code=False,
+    )
+    yield Row(
+        "A number that is not that of the tag",
+        (
+            of("scaling", 'settings={"scaling.…": …}, from 0 … 4095 to 0 … 100', settings=scaling),
+            of("point-tag", code(point), settings=point, numbers={NUMBER: 1234, PLACES: 2}),
+        ),
+        code=False,
+    )
+
+    def floating(key: str, number: float, **options: Any) -> Variant:
+        given = "".join(f", {name}={value}" for name, value in options.items())
+        options = {"tag": FLOAT, "size": _LONG, "plain": None, **options}
+        return of(key, f'tag="Float"{given}', numbers={FLOAT: number}, **options)
+
+    yield Row(
+        "A Floating_PT_32 tag",
+        (
+            floating("float", 12.5, decimals=1),
+            floating("float-negative", -0.25, decimals=2),
+            floating("float-rounded", 0.126, decimals=2),
+            floating("float-whole", 99.5),
+            floating("float-zero", 0, decimals=3),
+        ),
+        code=False,
+    )
+    yield Row(
+        "A Floating_PT_32 number that C-more shows with an exponent",
+        (
+            floating("exponent-small", 0.004, decimals=1),
+            floating("exponent-negative", -0.004, decimals=1),
+            floating("exponent-places", 0.0004, decimals=3),
+            floating("exponent-large", 12345678),
+            floating("exponent-largest", -3.0e38, decimals=2),
+        ),
+        code=False,
+    )
+    yield Row(
+        "A number that is too long. pycmore warns about these",
+        (
+            of("too-long", "digits=3", digits=3),
+            of("too-long-negative", "digits=3", digits=3, numbers={NUMBER: -1234}),
+            of("too-long-decimals", "digits=3, decimals=1", digits=3, decimals=1),
+            floating("too-long-float", 12345, digits=4),
+        ),
+        code=False,
+    )
+
+
+def _number(function: str, left_out: Mapping[str, str]) -> tuple[Maker, dict[str, list[Row]]]:
+    """Return the maker and the rows that `numeric_display` and `numeric_entry` both have."""
+    size = (110, 94)
+    make = Maker(
+        function,
+        "Speed",
+        {"tag": NUMBER},
+        left_out,
+        numbers={NUMBER: 1234},
+        own=_OWN_OF_A_NUMBER,
+        some=SOME_EFFECTS,
+        larger={"frame": (size, "high")},
+    )
+    of = make.variant
+    rows = make.of_settings()
+    rows["Size"] = [
+        Row("The standard sizes", tuple(make.sizes()), code=False),
+        Row(
+            "width=…, height=…",
+            (
+                of("wide", "width=228, height=60", size=(228, 60), plain=None),
+                of("high", "width=110, height=94", size=size, plain=None),
+                of("low", f'{function}("", …), height=30', text="", size=(110, 30), plain=None),
+                of("frame-low", '"frame": "raised", height=60', settings={"frame": "raised"}),
+            ),
+        ),
+    ]
+    rows["Text"] = [
+        Row(
+            f"{function}(…)",
+            (
+                of("no-label", '""', text=""),
+                of(
+                    "two-line-label",
+                    r'"Speed\nhall 2"',
+                    text="Speed\nhall 2",
+                    size=size,
+                    plain="high",
+                ),
+                of("long-label", '"Transfer pump 1"', text="Transfer pump 1"),
+            ),
+        ),
+        _fonts(
+            make,
+            sc.Font("Arial", 12),
+            sc.Font("Arial", 20, bold=True),
+            sc.Font("Courier New", 16),
+            sc.Font("KOYO16x16LO", 12),
+        ),
+        *rows["Text"],
+    ]
+    rows["Numbers"] = [*_number_rows(make), *rows["Numbers"]]
+    return make, rows
+
+
+def _numeric_display() -> Sheet:
+    make, rows = _number("numeric_display", _LEFT_OUT_OF_A_DISPLAY)
+    groups = {name: tuple(rows[name]) for name in GROUPS if rows[name]}
+    return Sheet(make.function, groups, {}, make.left_out, make.some)
+
+
+def _numeric_entry() -> Sheet:
+    make, rows = _number("numeric_entry", _LEFT_OUT_OF_AN_ENTRY)
+    other = {"use_display_tag": True, "display_tag": FLOAT}
+    shown = make.variant(
+        "display-tag",
+        code(other),
+        settings=other,
+        size=_LONG,
+        plain="long-plain",
+        numbers={NUMBER: 1234, FLOAT: 56},
+    )
+    rows["Numbers"].append(Row("It shows another tag than it writes", (shown,), code=False))
+    groups = {name: tuple(rows[name]) for name in GROUPS if rows[name]}
+    return Sheet(make.function, groups, {}, make.left_out, make.some)
+
+
+SHEETS: Mapping[str, Callable[[], Sheet]] = {
+    "button": _button,
+    "lamp": _lamp,
+    "switch": _switch,
+    "numeric_display": _numeric_display,
+    "numeric_entry": _numeric_entry,
+}
 
 
 @cache
@@ -705,8 +1033,9 @@ def not_drawn(picture: str) -> str | None:
 
 def drawn(picture: str) -> str:
     """Return the objects of *picture*, without what differs between two panels or only names an object."""
-    _, _, objects = _TITLE.sub("", picture).partition("<g>")
-    return _LENGTH.sub("", objects)
+    # The first object is the background of the screen, which is as large as the panel.
+    _, _, *objects = _TITLE.sub("", picture).split("<g>")
+    return _LENGTH.sub("", "".join(objects))
 
 
 def available(sheet: Sheet, program: str) -> Sequence[Variant]:
@@ -719,6 +1048,11 @@ def available(sheet: Sheet, program: str) -> Sequence[Variant]:
             continue
         found.append(variant)
     return found
+
+
+def programs(sheet: Sheet) -> dict[str, Program]:
+    """Return the programs that have the object of *sheet*, by their version. C-more Micro has no `switch`."""
+    return {version: found for version, found in PROGRAMS.items() if available(sheet, version)}
 
 
 def is_standard(sheet: Sheet, variant: Variant) -> bool:

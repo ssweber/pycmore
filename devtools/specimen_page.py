@@ -37,6 +37,8 @@ from pathlib import Path
 import specimens
 from specimens import MARGIN, PROGRAMS, Lacks, Row, Sheet, Variant
 
+from pycmore.ea9._schema import offered
+
 _STYLE = """
 :root { --pixel: 1px; color-scheme: light; }
 * { box-sizing: border-box; }
@@ -155,7 +157,7 @@ def _cells(sheet: Sheet, variant: Variant, pictures: Pictures | None) -> list[Ce
     if specimens.not_drawn(svg):
         label = "Only a mark"
     cells = [Cell(label, (_svg(svg),))]
-    for program, (name, _, _) in PROGRAMS.items():
+    for program, (name, _, _) in specimens.programs(sheet).items():
         try:
             built = specimens.build(sheet.function, variant, program)
         except Lacks as error:
@@ -196,7 +198,7 @@ def notes(
 ) -> list[tuple[str, str]]:
     """Return the sentences below *variant*, each with the name of the program that it is about."""
     found, docs = [], pictures is None
-    for program, (name, _, _) in PROGRAMS.items():
+    for program, (name, _, _) in specimens.programs(sheet).items():
         try:
             built = specimens.build(sheet.function, variant, program)
         except Lacks:
@@ -236,7 +238,7 @@ def _card(sheet: Sheet, variant: Variant, row: Row, pictures: Pictures | None) -
         out += [f'<img src="{link}" alt="{alt}">' for link in cell.pictures]
         out.append("</div>")
     out.append("</div>")
-    chips = _states(variant)
+    chips = _states(sheet, variant)
     chips += ["standard"] if specimens.is_standard(sheet, variant) else []
     plain_words = not _is_code(variant.caption)
     text = escape(variant.caption)
@@ -248,12 +250,16 @@ def _card(sheet: Sheet, variant: Variant, row: Row, pictures: Pictures | None) -
     return "\n".join(out)
 
 
-def _states(variant: Variant) -> list[str]:
-    """Return what the picture of *variant* shows besides the code: the numbers of the tags, and a finger."""
+def _states(sheet: Sheet, variant: Variant) -> list[str]:
+    """Return what the picture of *variant* shows besides the code: the numbers of the tags, and a finger.
+
+    The text at the top of the page has the numbers of the plain object, so leave them out.
+    """
+    usual = sheet.variant("plain").numbers
     found = [
         "the bit is on" if tag == specimens.BIT else f"{tag} is {number}"
         for tag, number in variant.numbers.items()
-        if number
+        if number != usual.get(tag)
     ]
     return found + ["a finger on it"] * (variant.finger is not None)
 
@@ -267,7 +273,7 @@ def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
     """Return the sheet as HTML. Without *pictures*, it is the version for the docs."""
     name = sheet.function
     if pictures:
-        programs = ", ".join(f"{p.name} is {p.long}" for p in PROGRAMS.values())
+        programs = ", ".join(f"{p.name} is {p.long}" for p in specimens.programs(sheet).values())
         lead = (
             f"Every way that a {name} can look, with the code for it. Each picture beside the preview comes from the "
             f"simulator: {programs}. A yellow frame means that the picture is not what the preview for that program "
@@ -276,6 +282,13 @@ def page(sheet: Sheet, pictures: Pictures | None = None) -> str:
         )
     else:
         lead = f"Every way that a {name} can look, with the code for it. The pictures are previews of pycmore."
+    usual = sheet.variant("plain").numbers.items()
+    lead += "".join(
+        f" The tag {tag} has the number {number}, unless the picture says another one."
+        for tag, number in usual
+    )
+    has = specimens.programs(sheet)
+    lead += "".join(f" {p.long} has no {name}." for v, p in PROGRAMS.items() if v not in has)
     out = ["<!doctype html>", '<html lang="en">', '<meta charset="utf-8">']
     out += ['<meta name="viewport" content="width=device-width">', f"<title>{name}</title>"]
     out.append(f'<body class="{"test" if pictures else "docs"}">')
@@ -343,7 +356,12 @@ def left_out(sheet: Sheet) -> dict[str, str]:
     """Return the settings and the arguments that are not on *sheet*, each with the reason."""
     function, reasons = sheet.function, {**specimens.LEFT_OUT, **sheet.left_out}
     names = [*specimens.arguments(function), *specimens.gen_reference.accepted(function)]
-    return {name: reasons[name] for name in names if name in reasons}
+    found = {name: reasons[name] for name in names if name in reasons}
+    for name, setting in specimens.gen_reference.accepted(function).items():
+        if some := sheet.some.get(getattr(setting.rule, "enum", None)):
+            count = f"{len(some)} of its {len(offered(setting.rule.enum))} words"
+            found[name] = f"The sheet has only {count}. The sheet of button has all of them."
+    return found
 
 
 def _list_unlike(sheet: Sheet, pictures: Pictures) -> None:
