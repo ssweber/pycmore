@@ -27,7 +27,7 @@ from specimens import MARGIN, PROGRAMS, TAGS, THEME, Lacks, Sheet, Variant
 from pycmore import screens as sc
 from pycmore.ea9._images import decode_picture
 from pycmore.ea9.objects import Screen as Plain
-from pycmore.tags import TagDataType
+from pycmore.tags import Tag, TagDataType
 from tests import value_matrix as vm
 from tests.test_ea9_images import png
 from tests.test_simulator_live import import_project
@@ -38,6 +38,14 @@ BLINKING = 8.0
 """The most seconds to wait for both pictures of the objects that blink."""
 SLOW = 0.5
 """How many seconds an object of the EA3-T4CL may need to show a number that a mark shows already."""
+
+STATE = Tag("State", TagDataType.UNSIGNED_INT_16)
+"""The tag that says which button somebody pressed last. Its marks prove that the other tags have their numbers too.
+
+A box cannot compare a Floating_PT_32 tag with a number, so there is no mark for such a tag.
+"""
+_BITS = tuple(tag.tag_name for tag in TAGS if tag.data_type is TagDataType.DISCRETE)
+_BUTTON, _GAP = 28, 2
 
 Numbers = Mapping[str, float]
 
@@ -66,20 +74,34 @@ class Page:
         ]
 
     def add_controls(self) -> None:
-        """Add a button for each state to the open screen, and a mark for each number of a tag.
+        """Add a button for each state to the open screen, and marks for the state and for each bit.
 
         Add them after the other objects. Then C-more draws a mark after the objects with the same number.
         """
         states = self.states()
         for n, state in enumerate(states):
-            bits = {tag.tag_name for tag in TAGS if tag.data_type is TagDataType.DISCRETE}
-            values = {tag: bool(number) if tag in bits else number for tag, number in state.items()}
-            sc.recipe_button(_load(n), values=values, at=(2 + 30 * n, 2, 28, 24))
+            values = {
+                tag: bool(number) if tag in _BITS else number for tag, number in state.items()
+            }
+            values[STATE.tag_name] = n + 1
+            sc.recipe_button(_load(n), values=values, at=(2 + 30 * n, 2, _BUTTON, 24))
         left = 2 + 30 * len(states)
+        with sc.row(gap=_GAP, at=(left, 2, 478 - left, 24)):
+            for tag, numbers in self._marks().items():
+                cs.marks(tag, *numbers)
+
+    def _marks(self) -> dict[str, list[float]]:
+        """Return the numbers that need a mark, by the name of their tag."""
+        states = self.states()
         seen = [*states, *(variant.all_numbers() for variant, _ in self.placed)]
-        with sc.row(gap=2, at=(left, 2, 478 - left, 24)):
-            for tag in TAGS:
-                cs.marks(tag.tag_name, *sorted({numbers[tag.tag_name] for numbers in seen}))
+        bits = {bit: sorted({numbers[bit] for numbers in seen}) for bit in _BITS}
+        return bits | {STATE.tag_name: list(range(1, len(states) + 1))}
+
+    def has_room(self) -> bool:
+        """Return whether the buttons and the marks fit beside each other."""
+        marks = sum(map(len, self._marks().values()))
+        needed = len(self.states()) * (_BUTTON + _GAP) + marks * (cs.MARK_SIZE + _GAP)
+        return needed <= 476
 
 
 def _load(n: int) -> str:
@@ -98,6 +120,7 @@ def pages(sheet: Sheet, program: str) -> Iterator[Page]:
         if x + width + gap > size.width:
             x, y, high = gap, y + high + gap, 0
         begins = n > 0 and variant.blinks != variants[n - 1].blinks
+        begins = begins or not Page(number, (*placed, (variant, (x, y)))).has_room()
         if placed and (begins or y + height + gap > size.height):
             yield Page(number, tuple(placed))
             number, placed, x, y, high = number + 1, [], gap, TOP, 0
@@ -131,13 +154,16 @@ def _shoot(sim: cs.Simulator, page: Page, state: Numbers) -> dict[str, list[byte
     return found
 
 
-def _check(sim: cs.Simulator, numbers: Numbers, after: str) -> None:
-    """Wait until the marks on the screen show *numbers*. Raise `SimulatorError` if they do not.
+def _check(sim: cs.Simulator, numbers: Numbers, state: int, after: str) -> None:
+    """Wait until the marks on the screen show the bits of *numbers* and *state*, which counts from 1.
+
+    Raise `SimulatorError` if they do not.
 
     A simulator can lose a press. Without this check, the pictures would show another state than the sheet says.
     """
     what = f"The tags did not get the numbers {dict(numbers)} after {after}"
-    sim.wait(what, lambda: all(sim.value(tag) == number for tag, number in numbers.items()))
+    wanted = {bit: numbers[bit] for bit in _BITS} | {STATE.tag_name: state}
+    sim.wait(what, lambda: all(sim.value(tag) == number for tag, number in wanted.items()))
     time.sleep(SLOW)
 
 
@@ -148,24 +174,26 @@ def _take(sim: cs.Simulator, page: Page) -> dict[str, list[bytes]]:
     for n, state in enumerate(page.states()):
         press = f"a press on {_load(n)} of screen {page.number}"
         sim.press(_load(n))
-        _check(sim, state, press)
+        _check(sim, state, n + 1, press)
         found |= _shoot(sim, page, state)
         for variant, at in page.of(state, finger=True):
             with sim.held(variant.key):
-                _check(sim, variant.all_numbers(), f"a press on {variant.key}")
+                _check(sim, variant.all_numbers(), n + 1, f"a press on {variant.key}")
                 found[variant.key] = [_crop(sim.picture(), variant, at)]
-            _check(sim, state, f"the release of {variant.key}")
+            _check(sim, state, n + 1, f"the release of {variant.key}")
     return found
 
 
 def photograph(sheet: Sheet, program: str, out: Path) -> Mapping[str, Sequence[bytes]]:
     """Return the pictures of every variant that *program* has, by its key. *out* is a folder for the run."""
-    found = tuple(pages(sheet, program))
+    if not (found := tuple(pages(sheet, program))):
+        return {}
+    tags = (*TAGS, STATE)
     micro = program == vm.MICRO
     path = out / ("sheet.mgp" if micro else "sheet.eap9")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with sc.Panel(PROGRAMS[program].panel, THEME, tags=TAGS) as hmi:
+        with sc.Panel(PROGRAMS[program].panel, THEME, tags=tags) as hmi:
             for page in found:
                 with sc.Screen(page.number, f"Page {page.number}", title_bar=False):
                     for variant, at in page.placed:
@@ -184,7 +212,7 @@ def photograph(sheet: Sheet, program: str, out: Path) -> Mapping[str, Sequence[b
             session.open(path)
 
     pictures: dict[str, list[bytes]] = {}
-    with cs.simulate(opened, screens, TAGS, out, program=vm.PROGRAMS[program]) as sim:
+    with cs.simulate(opened, screens, tags, out, program=vm.PROGRAMS[program]) as sim:
         for page in found:
             pictures |= _take(sim, page)
     return pictures

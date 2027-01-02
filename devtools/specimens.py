@@ -12,6 +12,7 @@ settings do not say:
 
 - the arguments of the plain object
 - the texts, sizes, fonts, roles and looks that are worth a picture
+- the values of the settings in `Maker.own`, such as a number of digits, because no rule says which ones are worth a picture
 - the states, as the numbers of the tags in `TAGS`
 - what a simulator shows in another way than the preview
 
@@ -26,7 +27,8 @@ import re
 import sys
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from enum import IntEnum
 from functools import cache
 from html import unescape
 from pathlib import Path
@@ -41,9 +43,11 @@ from pycmore.ea9._calls import KINDS, Common, Kind
 from pycmore.ea9._ea9_defaults import ea9_defaults
 from pycmore.ea9._object import StyledObject, get_field, with_fields
 from pycmore.ea9._panels import PanelSize
-from pycmore.ea9._schema import Flag, FontRef, Int, Setting, offered
+from pycmore.ea9._schema import FillEffect, Flag, FontRef, Int, ObjectStyle, Setting, offered, words
 from pycmore.ea9._sizes import Size
+from pycmore.ea9.kinds.lamps import LampLook
 from pycmore.ea9.svg import to_svg
+from pycmore.ea9.themes import STATES
 from pycmore.tags import Tag, TagDataType
 
 
@@ -64,11 +68,13 @@ PROGRAMS: Mapping[str, Program] = {
 
 # The same fonts on each panel, so that the pictures of the three programs compare.
 THEME = sc.PLANT_LIGHT.with_fonts(small=True)
-BIT, OTHER, NUMBER = "Bit", "Other", "Number"
+BIT, OTHER, NUMBER, FLOAT, PLACES = "Bit", "Other", "Number", "Float", "Places"
 TAGS = (
     Tag(BIT, TagDataType.DISCRETE),
     Tag(OTHER, TagDataType.DISCRETE),
     Tag(NUMBER, TagDataType.SIGNED_INT_16),
+    Tag(FLOAT, TagDataType.FLOATING_PT_32),
+    Tag(PLACES, TagDataType.UNSIGNED_INT_16),
 )
 """The tags of the objects. A variant says which numbers they have in its picture."""
 ON: Mapping[str, float] = {BIT: 1}
@@ -93,7 +99,7 @@ class Variant:
     size: tuple[int, int]
     #: The number of each tag in the picture. A tag that is missing has 0.
     numbers: Mapping[str, float] = field(default_factory=dict)
-    #: The numbers that change while a finger is on the object, or None if the picture shows no finger.
+    #: The bits that change while a finger is on the object, or None if the picture shows no finger.
     finger: Mapping[str, float] | None = None
     #: Whether the picture changes by itself. The sheet then has both pictures.
     blinks: bool = False
@@ -126,6 +132,8 @@ class Sheet:
     differs: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     #: The settings and the arguments of this object that are not on the sheet, each with the reason.
     left_out: Mapping[str, str] = field(default_factory=dict)
+    #: The words of an enum that stand for all of them. The sheet has every word of an enum that is not here.
+    some: Mapping[type[IntEnum], tuple[str, ...]] = field(default_factory=dict)
 
     def variants(self) -> Iterator[Variant]:
         for rows in self.groups.values():
@@ -136,7 +144,12 @@ class Sheet:
         return next(each for each in self.variants() if each.key == key)
 
 
-GROUPS = ("Look", "Size", "Text", "Colors", "States")
+GROUPS = ("Look", "Size", "Text", "Numbers", "Colors", "States")
+
+SOME_EFFECTS: Mapping[type[IntEnum], tuple[str, ...]] = {
+    FillEffect: ("horizontal_1", "diagonal_up_3", "vertical_2a", "mixed_4")
+}
+"""One fill effect of each kind, for `Sheet.some`. The sheet of `button` has all of them."""
 
 LEFT_OUT: Mapping[str, str] = {
     "visibility.enabled": "It decides whether the object is there, and not how it looks.",
@@ -163,6 +176,7 @@ LEFT_OUT: Mapping[str, str] = {
 
 _GROUP_OF = {
     **dict.fromkeys(("font", "alignment", "position"), "Text"),
+    **dict.fromkeys(("justify", "comma_separator"), "Numbers"),
     **dict.fromkeys(("text_color", "back_color", "back_effect"), "Colors"),
     **dict.fromkeys(("text_blink", "back_blink"), "States"),
 }
@@ -219,8 +233,16 @@ class Maker:
     options: Mapping[str, Any]
     #: That of `Sheet`.
     left_out: Mapping[str, str] = field(default_factory=dict)
-    #: The label of the variants that need one.
+    #: The label of the variants that need one, if the object has the argument ``label=``.
     label: str = "Pump 1"
+    #: The numbers of the tags in each picture that does not say other ones.
+    numbers: Mapping[str, float] = field(default_factory=dict)
+    #: The settings for which the function of the sheet makes the variants itself.
+    own: frozenset[str] = frozenset()
+    #: That of `Sheet`.
+    some: Mapping[type[IntEnum], tuple[str, ...]] = field(default_factory=dict)
+    #: The settings that need a larger object than the plain one: the size, and the key of a variant with that size.
+    larger: Mapping[str, tuple[tuple[int, int], str]] = field(default_factory=dict)
 
     @property
     def kind(self) -> Kind:
@@ -249,7 +271,8 @@ class Maker:
         size = size or self.size("label" in given)
         text = self.text if text is None else text
         plain = None if plain == key else plain
-        return Variant(key, caption, text, given, size, numbers or {}, finger, blinks, plain)
+        numbers = self.numbers if numbers is None else numbers
+        return Variant(key, caption, text, given, size, numbers, finger, blinks, plain)
 
     def of_settings(self) -> dict[str, list[Row]]:
         """Return the rows of every setting that changes the picture, by their group.
@@ -263,21 +286,26 @@ class Maker:
         settings = gen_reference.accepted(self.function)
         # What the object shows while its tag is off comes first, because the other variants show that too.
         for name in sorted(settings, key=lambda name: name.startswith(("on.", "label."))):
-            if name in LEFT_OUT or name in self.left_out or name in self.kind.arguments:
+            if {name} & (LEFT_OUT.keys() | self.left_out.keys() | self.kind.arguments | self.own):
                 continue
             setting, part = settings[name], name.rpartition(".")[2]
-            values = _samples(setting)
             enum = getattr(setting.rule, "enum", None)
+            values = self.some.get(enum) or _samples(setting)
             if enum in shown:
                 values = values[1:2]
             shown.add(enum if enum is not None else name)
             group = "States" if name.startswith("on.") else _GROUP_OF.get(part, "Look")
             own = len(values) > _OWN_ROW
             size = _SWATCH if own and part == "back_effect" else None
+            size, other = self.larger.get(name, (size, None))
             first = _key(name, values[0])
             made = [
                 self._of_setting(
-                    name, value, own, size, first if size and value != values[0] else None
+                    name,
+                    value,
+                    own,
+                    size,
+                    other or (first if size and value != values[0] else None),
                 )
                 for value in values
             ]
@@ -295,10 +323,10 @@ class Maker:
         self, name: str, value: object, own: bool, size: tuple[int, int] | None, plain: str | None
     ) -> Variant:
         caption = code(value) if own else f'"{name}": {code(value)}'
-        numbers = ON if name.startswith("on.") else {}
+        numbers = ON if name.startswith("on.") else None
         more: dict[str, Any] = {}
         plain = plain or ("plain-on" if numbers else "plain")
-        if name.startswith("label."):
+        if name.startswith("label.") and self.kind.labeled:
             plain, more = "label", dict[str, Any](label=self.label)
         return self.variant(
             _key(name, value),
@@ -314,12 +342,13 @@ class Maker:
     def sizes(self) -> list[Variant]:
         """Return a variant for each standard size of the object, without a label and with one."""
         fonts = sc.PLANT_LIGHT.with_fonts()
-        large: dict[str, Any] = {"font": fonts.button_font}
+        font = fonts.value_font if self.numbers else fonts.button_font
+        large: dict[str, Any] = {"font": font}
         found = [
             self.variant("plain", "On a 4 inch panel"),
             self.variant(
                 "large",
-                f"On a larger panel, where the theme has {code(fonts.button_font)}",
+                f"On a larger panel, where the theme has {code(font)}",
                 size=_whole(self.kind.size),
                 **large,
             ),
@@ -421,10 +450,13 @@ def _button() -> Sheet:
         ),
         *rows["States"],
     ]
-    groups = {name: tuple(rows[name]) for name in GROUPS}
+    groups = {name: tuple(rows[name]) for name in GROUPS if rows[name]}
     return Sheet("button", groups, _differs_of_a_button(), make.left_out)
 
 
+_LEFT_OUT_OF_A_LAMP = {
+    "tag": "It decides which bit the lamp shows. The group States has both states of the bit.",
+}
 _LEFT_OUT_OF_A_BUTTON = {
     "tag": "It decides which bit the button shows. The group States has both states of the bit.",
     "action": "It decides what a press does to the tag.",
@@ -445,16 +477,119 @@ def _differs_of_a_button() -> dict[str, dict[str, str]]:
     }
 
 
-def _words(make: Maker, argument: str, words: Iterable[str]) -> tuple[Variant, ...]:
-    """Return a variant for each of the *words* of *argument*."""
+def _words(make: Maker, argument: str, words: Iterable[str], **more: Any) -> tuple[Variant, ...]:
+    """Return a variant for each of the *words* of *argument*. *more* is for `Maker.variant`."""
     options: list[dict[str, Any]] = [{argument: word} for word in words]
     return tuple(
-        make.variant(_key(argument, each[argument]), code(each[argument]), **each)
+        make.variant(_key(argument, each[argument]), code(each[argument]), **each, **more)
         for each in options
     )
 
 
-SHEETS: Mapping[str, Callable[[], Sheet]] = {"button": _button}
+def _both(make: Maker, key: str, caption: str, **more: Any) -> tuple[Variant, Variant]:
+    """Return a variant while the bit is off, and the same one while it is on."""
+    off = make.variant(key, caption, plain=None, **more)
+    return off, make.variant(f"{key}-on", caption, plain=key, numbers=ON, **more)
+
+
+def _fonts(make: Maker, *fonts: sc.Font) -> Row:
+    """Return a variant for each of *fonts*, and one with the largest font that fits."""
+    made = (make.variant(_key("font", font), code(font), font=font) for font in fonts)
+    return Row("font=…", (*made, make.variant("font-grow", '"grow"', font="grow")))
+
+
+_SQUARE = (60, 60)
+
+
+def _drawings_of_a_lamp(make: Maker) -> Iterator[Row]:
+    """Yield a row for each family of drawings that `lamp` has, and one with other calls of a drawing."""
+    make = replace(make, options={"tag": BIT}, text="")
+    families: dict[str, list[str]] = {"look=…, in black and white": []}
+    for look in LampLook:
+        word = look.name.lower()
+        if word in words(ObjectStyle):
+            continue
+        # The words of the drawings with colors are like "green_shiny_led".
+        family = (
+            word.partition("_")[2] if f"green_{word.partition('_')[2]}" in words(LampLook) else ""
+        )
+        title = f'look="…_{family}"' if family else "look=…, in black and white"
+        families.setdefault(title, []).append(word)
+    for title, looks in families.items():
+        pairs = (
+            _both(make, _key("look", look), code(look), look=look, size=_SQUARE) for look in looks
+        )
+        yield Row(title, tuple(each for pair in pairs for each in pair))
+    framed = 'look="lock", settings={"frame": "raised"}'
+    yield Row(
+        "look=…, with a label, a frame or another shape",
+        (
+            *_both(make, "drawing-label", 'lamp("Clamp", look="lock")', text="Clamp", look="lock"),
+            *_both(
+                make,
+                "drawing-frame",
+                framed,
+                look="lock",
+                size=_SQUARE,
+                settings={"frame": "raised"},
+            ),
+            *_both(
+                make, "drawing-wide", 'look="green_led", width=110, height=60', look="green_led"
+            ),
+        ),
+    )
+
+
+def _lamp() -> Sheet:
+    options: dict[str, Any] = {"tag": BIT, "on": "Runs", "off": "Stopped"}
+    size = (110, 94)
+    larger = {"frame": (size, "high")}
+    left_out = _LEFT_OUT_OF_A_LAMP
+    make = Maker("lamp", "Pump 1", options, left_out, some=SOME_EFFECTS, larger=larger)
+    high: dict[str, Any] = {"size": size, "plain": "high"}
+    of = make.variant
+    rows = make.of_settings()
+    low = of("frame-low", '"frame": "raised", height=60', settings={"frame": "raised"})
+    shapes = (*_words(make, "look", ("rectangle",)), *_both(make, "round", '"round"', look="round"))
+    rows["Look"] = [Row("look=…", shapes), *rows["Look"], *_drawings_of_a_lamp(make)]
+    rows["Size"] = [
+        Row("The standard sizes", tuple(make.sizes()), code=False),
+        Row(
+            "width=…, height=…",
+            (
+                of("wide", "width=228, height=60", size=(228, 60), plain=None),
+                of("high", "width=110, height=94", size=size, plain=None),
+                of("low", 'lamp("", …), height=30', text="", size=(110, 30), plain=None),
+                low,
+            ),
+        ),
+    ]
+    rows["Text"] = [
+        Row(
+            "lamp(…)",
+            (
+                of("no-label", '""', text=""),
+                of("two-line-label", r'"Pump 1\nhall 2"', text="Pump 1\nhall 2", **high),
+                of("long-label", '"Transfer pump 1"', text="Transfer pump 1"),
+                of("two-lines", r'off="Not\nready"', off="Not\nready", **high),
+                of("long", 'off="Waits for the tank"', off="Waits for the tank", **high),
+                of("no-text", 'on="", off=""', on="", off=""),
+            ),
+        ),
+        _fonts(
+            make, sc.Font("Arial", 9), sc.Font("Arial", 16, bold=True), sc.Font("KOYO16x16LO", 12)
+        ),
+        *rows["Text"],
+    ]
+    roles = _words(make, "role", STATES, numbers=ON, plain="plain-on")
+    rows["Colors"].insert(0, Row("role=…", roles))
+    both = of("off", 'off="Stopped"'), of("plain-on", 'on="Runs"', numbers=ON)
+    rows["States"].insert(0, Row("The bit is off, and on", both, code=False))
+    groups = {name: tuple(rows[name]) for name in GROUPS if rows[name]}
+    return Sheet("lamp", groups, {}, left_out, make.some)
+
+
+SHEETS: Mapping[str, Callable[[], Sheet]] = {"button": _button, "lamp": _lamp}
 
 
 @cache
@@ -570,7 +705,7 @@ def not_drawn(picture: str) -> str | None:
 
 def drawn(picture: str) -> str:
     """Return the objects of *picture*, without what differs between two panels or only names an object."""
-    _, _, objects = _TITLE.sub("", picture).rpartition("<g>")
+    _, _, objects = _TITLE.sub("", picture).partition("<g>")
     return _LENGTH.sub("", objects)
 
 

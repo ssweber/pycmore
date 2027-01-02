@@ -26,16 +26,43 @@ import specimens
 from specimens import LEFT_OUT, PROGRAMS, Sheet, Variant
 
 from pycmore import screens as sc
+from pycmore.ea9 import _drawings
 from pycmore.ea9._calls import KINDS
 from pycmore.ea9._schema import offered
 from pycmore.ea9.svg import _NO_LOOK
 
 from . import value_matrix as vm
+from .test_micro_drawings import bmp
 
 SHEETS = pytest.mark.parametrize(
     "sheet", [specimens.sheet(name) for name in specimens.SHEETS], ids=lambda s: s.function
 )
 NO_PICTURE = b"no picture"
+
+
+@pytest.fixture(scope="module")
+def program_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Write a folder like that of C-more Micro, with a plain picture for each state of each drawing."""
+    folder = tmp_path_factory.mktemp("program")
+    images = folder / "GraphicIndicatorLight" / "Image"
+    images.mkdir(parents=True)
+    lines = []
+    for drawing in _drawings.Drawing:
+        lines += [f"[{drawing.value}]", f"60 = {drawing.value}on.dat, {drawing.value}off.dat"]
+        for state, green in (("on", 200), ("off", 100)):
+            (images / f"{drawing.value}{state}.dat").write_bytes(
+                bmp(60, 60, (drawing.value, green, 0))
+            )
+    (images.parent / "GraphicIndicatorLight.ini").write_text("\n".join(lines), encoding="cp1252")
+    return folder
+
+
+@pytest.fixture(autouse=True)
+def installed(
+    program_folder: Path, keep_drawings_of_the_computer_out: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Let pycmore find the drawings of `program_folder`, so that it can build each lamp on every computer."""
+    monkeypatch.setattr(_drawings, "micro_folder", lambda script="": program_folder)
 
 
 def settings_of(variant: Variant) -> dict[str, Any]:
@@ -55,10 +82,13 @@ def words_on(sheet: Sheet) -> Iterator[tuple[Any, Any]]:
 def test_each_setting_and_each_argument_is_on_the_sheet_or_has_a_reason(sheet: Sheet) -> None:
     variants = list(sheet.variants())
     shown = {name for v in variants for name in (*v.options, *settings_of(v))}
-    # Each variant has a size and a text.
-    shown |= {"width", "height", "text"}
-    accepted = specimens.gen_reference.accepted(sheet.function)
-    names = {*accepted, *specimens.arguments(sheet.function)}
+    accepted, arguments = (
+        specimens.gen_reference.accepted(sheet.function),
+        specimens.arguments(sheet.function),
+    )
+    # Each variant has a size and a text, which is the first argument.
+    shown |= {"width", "height", arguments[0]}
+    names = {*accepted, *arguments}
     assert names - shown - set(LEFT_OUT) - set(sheet.left_out) == set()
 
 
@@ -83,7 +113,7 @@ def test_each_word_of_a_setting_is_on_the_sheet(sheet: Sheet) -> None:
     left_out = {*LEFT_OUT, *sheet.left_out}
     rules = [setting.rule for name, setting in accepted.items() if name not in left_out]
     enums: set[Any] = {rule.enum for rule in rules if hasattr(rule, "enum")}
-    wanted = {(enum, word) for enum in enums for word in offered(enum)}
+    wanted = {(enum, word) for enum in enums for word in sheet.some.get(enum, offered(enum))}
     assert wanted - set(words_on(sheet)) == set()
 
 
@@ -192,11 +222,15 @@ def test_a_text_that_blinks_against_its_note_is_a_problem() -> None:
 
 
 class FakePanel:
-    """A simulator that shows the numbers of the tags in the color of each pixel. It can lose one press."""
+    """A simulator that shows the numbers of the tags in the color of each pixel. It can lose one press.
+
+    Like a real one, it has no marks for the tags `Number`, `Float` and `Places`.
+    """
 
     def __init__(self, page: specimen_pictures.Page, lost: int | None) -> None:
         self.page, self.lost, self.presses = page, lost, 0
         self.numbers: dict[str, float] = {tag.tag_name: 0 for tag in specimens.TAGS}
+        self.numbers["State"] = 0
 
     def open(self, number: int) -> None:
         assert number == self.page.number
@@ -207,7 +241,8 @@ class FakePanel:
 
     def press(self, text: str) -> None:
         if self._counts():
-            self.numbers = dict(self.page.states()[int(text.removeprefix("S")) - 1])
+            state = int(text.removeprefix("S"))
+            self.numbers = {**self.page.states()[state - 1], "State": state}
 
     @contextmanager
     def held(self, key: str) -> Generator[None]:
@@ -223,6 +258,7 @@ class FakePanel:
             raise cs.SimulatorError(what)
 
     def value(self, tag: str) -> float:
+        assert tag in ("Bit", "Other", "State")
         return self.numbers[tag]
 
     def settle(self) -> FakePanel:
@@ -231,7 +267,8 @@ class FakePanel:
     picture = settle
 
     def row(self, _x: int, _y: int, width: int) -> bytes:
-        return bytes(int(number) for number in self.numbers.values()) * width
+        shown = (number for tag, number in self.numbers.items() if tag != "State")
+        return bytes(map(int, shown)) * width
 
 
 def _in_states(*states: tuple[Mapping[str, float], Mapping[str, float] | None]) -> Any:
@@ -275,19 +312,19 @@ def test_a_lost_press_never_gives_a_picture_of_another_state(
     except cs.SimulatorError as error:
         assert "did not get the numbers" in str(error)
     else:
-        # The tags have the numbers of the first state already.
-        assert (lost, taken) == (1, right)
+        assert taken == right
 
 
 @pytest.mark.parametrize("program", PROGRAMS)
-def test_each_screen_of_the_run_has_a_mark_for_each_number(program: str) -> None:
+def test_each_screen_of_the_run_has_a_mark_for_each_state(program: str) -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        hmi = sc.Panel(PROGRAMS[program].panel, specimens.THEME, tags=specimens.TAGS)
+        tags = (*specimens.TAGS, specimen_pictures.STATE)
+        hmi = sc.Panel(PROGRAMS[program].panel, specimens.THEME, tags=tags)
         with hmi, sc.Screen(2, "Page 2", title_bar=False):
             PAGE.add_controls()
     names = [getattr(obj, "name", "") for obj in hmi.screens[0].objects]
-    wanted = {"Bit": (0, 1), "Other": (0, 1), "Number": (0, 5, 7)}
+    wanted = {"Bit": (0, 1), "Other": (0, 1), "State": (1, 2, 3, 4)}
     marks = {f"{cs.MARK} {tag} {number}" for tag, numbers in wanted.items() for number in numbers}
     assert marks <= set(names)
     assert [name for name in names if name.startswith("RC_")] == [
