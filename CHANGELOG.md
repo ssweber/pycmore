@@ -2,6 +2,13 @@
 
 <!-- Entries follow the CHANGELOG rule in the bob plugin's `writing` skill. -->
 
+## Unreleased
+
+### Fixed
+
+- On a C-more Micro, you now get a warning if a word in a KOYO font is up to 10 % too wide for its object. The panel breaks such a word into two lines, and the preview now shows that. 0.5.0 showed the word on one line.
+- On a C-more Micro, the preview of a `lamp` with a drawing, such as `look="green_led"`, no longer looks blurred.
+
 ## 0.5.0 - 2027-01-02
 
 We ran the objects that show or write a number in the simulators of C-more 9.03, the EA9 editor and C-more Micro, and fixed what was wrong. Some objects are now a little larger, because a panel could leave out digits at the old size. Run your scripts again and read the warnings. If you read EA9 projects with `read_ea9`, read the entry about it under Fixed first.

@@ -559,8 +559,14 @@ def _differs_of_a_switch(sheet: Sheet) -> dict[str, dict[str, str]]:
 
 
 def _differs_of_a_number(sheet: Sheet) -> dict[str, dict[str, str]]:
+    keys = {each.key for each in sheet.variants()}
+    right = ("number-0", "decimals-2-of-5", "scaling", "float", "float-zero", "display-tag")
+    left = ("exponent-places", "exponent-very-large", "too-long-float")
     return {
         **_differs_of_blinking(sheet),
+        # It is at least 6 pixels. C-more seems to give each unused digit the width of a digit, and not of a space.
+        **{key: {"6.80": "The number is farther to the right."} for key in right if key in keys},
+        **{key: {"6.80": "The number is farther to the left."} for key in left},
         "long-label": dict.fromkeys(("6.80", "4.51"), _CUT_LABEL),
         "font-courier-new-16": {"9.03": _PALE},
         "point-tag": dict.fromkeys(
